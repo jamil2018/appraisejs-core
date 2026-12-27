@@ -48,6 +48,7 @@ export function TestRunDetails({ testRun: initialTestRun }: TestRunDetailsProps)
         runId={testRun.runId}
         projectId={testRun.targetProjectId}
         logsHref="#test-run-logs"
+        pageStatus={testRun.status}
         ownershipUnconfirmed={ownershipUnconfirmed}
         actions={
           testRun.status === TestRunStatus.RUNNING ? (

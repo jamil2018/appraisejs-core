@@ -30,7 +30,7 @@ export const dynamic = 'force-dynamic'
 const Dashboard = async ({ searchParams }: { searchParams: Promise<{ project?: string }> }) => {
   const { project } = await searchParams
   const activeProject = await requireActiveProject(project)
-  const [entityMetrics, metrics, testSuiteExecutionData, unfinishedJourney] = await Promise.all([
+  const [entityMetrics, metrics, testSuiteExecutionData, unfinishedJourney, environment] = await Promise.all([
     getEntityMetrics(activeProject.id),
     getDashboardMetrics(activeProject.id),
     getTestSuiteExecutionData(activeProject.id),
@@ -38,6 +38,11 @@ const Dashboard = async ({ searchParams }: { searchParams: Promise<{ project?: s
       where: { targetProjectId: activeProject.id, status: { in: ['ACTIVE', 'PAUSED'] }, stage: { not: 'CLOSED' } },
       orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
       select: { id: true },
+    }),
+    prisma.environment.findFirst({
+      where: { targetProjectId: activeProject.id, archivedAt: null },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { baseUrl: true },
     }),
   ])
   const { testCasesCount, testSuitesCount, runningTestRunsCount } = entityMetrics
@@ -74,6 +79,7 @@ const Dashboard = async ({ searchParams }: { searchParams: Promise<{ project?: s
         entityMetrics={entityMetrics}
         projectId={activeProject.id}
         unfinishedJourneyId={unfinishedJourney?.id}
+        firstTestAddress={environment?.baseUrl}
       />
 
       <div className="grid min-w-0 items-start gap-4 xl:grid-cols-2" id="dashboard-content">

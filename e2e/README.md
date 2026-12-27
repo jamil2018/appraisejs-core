@@ -27,6 +27,7 @@ workers cause unique-constraint and foreign-key failures in CI and locally.
 | `crud-configuration.spec.ts` | Configuration entity CRUD                        |
 | `crud-tests.spec.ts`         | Suites, cases, template-based create             |
 | `authoring.spec.ts`          | Inline dialogs, flow panel, authoring            |
+| `first-test.spec.ts`         | Web address to a real passing run, own database  |
 | `runs-and-reports.spec.ts`   | Seeded runs, reports, create form (no execution) |
 
 Helpers live under `e2e/helpers/` (`ui`, `navigation`, `table`, `forms`, `test-data`).
@@ -43,7 +44,7 @@ Seeded IDs are exported as `seededIds` for deep-link tests.
 
 **Out of scope (covered elsewhere):**
 
-- Live `cucumber-js` execution and report JSON ingestion during E2E
+- Live `cucumber-js` execution and report JSON ingestion, except in `first-test.spec.ts`
 - Locator picker companion / external browser extension flows
 - Runtime capsule execution, which is covered by focused runtime and artifact-access suites
 

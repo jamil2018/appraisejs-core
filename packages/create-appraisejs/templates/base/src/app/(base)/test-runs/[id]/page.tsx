@@ -10,6 +10,7 @@ import { HistoricalRerunControl } from './historical-rerun-control'
 import Link from 'next/link'
 import { historicalRunChoices, readHistoricalRerun } from '@/services/test-run/historical-rerun-service'
 import { getTestRunByIdAction } from '@/actions/test-run/test-run-actions'
+import { FirstTestNextSteps } from '@/components/first-test/first-test-next-steps'
 import { TestRunDetails } from '@/components/test-run/test-run-details'
 import { TestRunHeader } from '@/components/test-run/test-run-header'
 import { TestRunLiveProvider } from '@/components/test-run/test-run-live-provider'
@@ -34,12 +35,13 @@ interface TestRunDetailPageProps {
     q?: string
     scenario?: string
     cursor?: string
+    firstTest?: string
   }>
 }
 
 export default async function TestRunDetailPage({ params, searchParams }: TestRunDetailPageProps) {
   const { id } = await params
-  const { scenario, project, view, back: returnTo, module: moduleId, filter, q, cursor } = await searchParams
+  const { scenario, project, view, back: returnTo, module: moduleId, filter, q, cursor, firstTest } = await searchParams
   const activeProject = await requireActiveProject(project)
   const selectedModule = await requireExecutionModule(activeProject.id, moduleId)
   if (selectedModule) await requireModuleRun(activeProject.id, selectedModule.id, id)
@@ -105,6 +107,7 @@ export default async function TestRunDetailPage({ params, searchParams }: TestRu
       />
 
       <div className="flex min-w-0 flex-col gap-4">
+        {firstTest === '1' && <FirstTestNextSteps initialTestRun={testRun} />}
         {typeof response.data === 'object' &&
           response.data !== null &&
           'reportVerificationNote' in response.data &&

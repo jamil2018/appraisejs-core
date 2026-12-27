@@ -31,7 +31,7 @@ const targetKinds: Array<{ value: TargetKind; label: string }> = [
 
 export default function RegisterProjectDialog(
   props: {
-    defaultOpen?: boolean
+    triggerVariant?: 'default' | 'outline'
     open?: boolean
     onOpenChange?: (open: boolean) => void
     hideTrigger?: boolean
@@ -39,7 +39,7 @@ export default function RegisterProjectDialog(
   } = {},
 ) {
   const router = useRouter()
-  const [internalOpen, setInternalOpen] = useState(props.defaultOpen ?? false)
+  const [internalOpen, setInternalOpen] = useState(false)
   const open = props.open ?? internalOpen
   const setOpen = props.onOpenChange ?? setInternalOpen
   const [targetKind, setTargetKind] = useState<TargetKind>('LOCAL_APP')
@@ -112,7 +112,7 @@ export default function RegisterProjectDialog(
       }}
     >
       {!props.hideTrigger && (
-        <DialogTrigger render={<Button />}>
+        <DialogTrigger render={<Button variant={props.triggerVariant} />}>
           <Plus aria-hidden="true" data-icon="inline-start" />
           Register project
         </DialogTrigger>
