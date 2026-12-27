@@ -65,7 +65,8 @@ The browser adapter accepts only structured public examples. Models cannot suppl
 - `JourneyObservation` records a versioned, scoped semantic state. Navigation, interactions and document changes
   expire the in-process capture. Transition edges bind a control reference to the prior state.
 - `JourneyProductClaim` holds observed subject, action and signal with revision ancestry. The lookup key includes
-  project, account, anonymous profile, origin, environment version, route, region and data identity. Scope alone
+  project, account, anonymous profile, origin, environment version, route, region, data identity and the approved
+  text. A result saved for other text on the same control is neither reused nor a contradiction. Scope alone
   never establishes truth. `JourneyVerification` binds exact states and completed operations in the consuming
   Journey. A new Journey needs a new check even for an unchanged claim.
 - `JourneyDesignQuestion` stores open findings independently of user questions. Technical interruptions, access limits,

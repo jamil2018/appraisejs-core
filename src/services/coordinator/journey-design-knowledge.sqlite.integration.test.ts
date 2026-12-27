@@ -400,3 +400,120 @@ it('requires a scoped question and another check when a different Journey disput
   expect((await verifyPin(db, identity, scopeHash, probe, original)).observationId).toBe('first')
   expect((await verifyPin(db, identity, scopeHash, probe, verified)).observationId).toBe('fresh')
 })
+
+it('checks new text on a control that an earlier Journey used, and still reports a control that changed', async () => {
+  const click = (expected: string): DesignProbe => ({
+    ...probe,
+    id: 'click',
+    kind: 'activate',
+    region: 'main',
+    targetRole: 'button',
+    fieldName: 'Standard delivery',
+    expected,
+  })
+  const button = {
+    role: 'button',
+    name: 'Standard delivery',
+    region: 'main',
+    enabled: true,
+    ref: 'control',
+    parent: null,
+    locator: 'button',
+  } as const
+  async function check(
+    journey: string,
+    run: string,
+    expected: string,
+  ): Promise<[ReturnType<typeof scope>, ObserverCheck]> {
+    const at = { ...scope(journey), runId: run }
+    const before: ObserverObservation = {
+      id: run + '-before',
+      route: probe.route,
+      generation: 1,
+      capturedAt: new Date().toISOString(),
+      complete: true,
+      signature: hash(run),
+      digest: hash(run),
+      tree: [button],
+    }
+    const after: ObserverObservation = {
+      ...before,
+      id: run + '-after',
+      generation: 2,
+      tree: [button, { ...button, role: 'status', name: expected, ref: 'signal', locator: 'output' }],
+      transition: { action: 'activate', beforeId: before.id, targetRef: 'control', documentChanged: false },
+    }
+    await saveObservation(at, before)
+    await saveObservation(at, after)
+    await checkpoint(db, at, 'activate', 'DONE', { probeId: 'click' })
+    return [
+      at,
+      {
+        probeId: 'click',
+        status: 'VERIFIED',
+        reason: 'OBSERVED_CHANGE',
+        subject: button.name,
+        signal: expected,
+        observationIds: [before.id, after.id],
+        beforeId: before.id,
+        afterId: after.id,
+        targetRef: 'control',
+        signalRef: 'signal',
+        bindings: { field: 'button', result: 'output' },
+      },
+    ]
+  }
+  const record = async (journey: string, run: string, expected: string) => {
+    const [at, result] = await check(journey, run, expected)
+    return recordVerification(db, at, scopeHash, click(expected), result)
+  }
+  const [arrival, total] = ['Arrives in 5 days', 'Total: $25']
+
+  const first = await record('first', 'a', arrival)
+  const second = await record('second', 'b', total)
+  expect(second).toMatchObject({ status: 'VERIFIED', reason: 'OBSERVED_CHANGE' })
+  expect(second.claimRevisionId).not.toBe(first.claimRevisionId)
+  expect(await db.journeyDesignQuestion.count()).toBe(0)
+  // Both results stay usable, and a later Journey reuses the one for its own text.
+  await expect(verifyPin(db, scope('first'), scopeHash, click(arrival), first)).resolves.toMatchObject({
+    signal: arrival,
+  })
+  await expect(verifyPin(db, scope('second'), scopeHash, click(total), second)).resolves.toMatchObject({
+    signal: total,
+  })
+  expect((await record('third', 'c', arrival)).claimRevisionId).toBe(first.claimRevisionId)
+
+  // Earlier versions saved the second Journey's check as a conflict with the first result.
+  const conflict = {
+    ...second,
+    claimRevisionId: first.claimRevisionId,
+    status: 'MISMATCH',
+    reason: 'STORED_CLAIM_DIFFERS',
+  }
+  await db.journeyVerification.create({ data: { ...conflict, id: 'old-false-conflict', runId: 'old' } })
+  await expect(verifyPin(db, scope('first'), scopeHash, click(arrival), first)).resolves.toMatchObject({
+    signal: arrival,
+  })
+
+  // A conflict about the same text still counts.
+  const { resultJson } = first
+  await db.journeyVerification.create({ data: { ...conflict, id: 'real-conflict', runId: 'real', resultJson } })
+  await expect(verifyPin(db, scope('first'), scopeHash, click(arrival), first)).rejects.toThrow(/stale/)
+  expect(await record('third', 'd', arrival)).toMatchObject({ status: 'MISMATCH', reason: 'STORED_CLAIM_DIFFERS' })
+})
+
+it('reports a potential regression when text that an earlier Journey verified no longer appears', async () => {
+  await recordVerification(db, scope('first'), scopeHash, probe, await observe('first'))
+  const missing: ObserverCheck = {
+    ...(await observe('second', 'Stock')),
+    status: 'UNRESOLVED',
+    reason: 'TARGET_NOT_FOUND',
+    signal: 'No reliable observation',
+    targetRef: null,
+    signalRef: null,
+    bindings: {},
+  }
+  expect((await recordVerification(db, scope('second'), scopeHash, probe, missing)).status).toBe('UNRESOLVED')
+  expect(await db.journeyDesignCheckpoint.count({ where: { operation: 'potential_regression' } })).toBe(1)
+  expect(await db.journeyDesignQuestion.findFirst()).toMatchObject({ open: true, reason: 'TARGET_NOT_FOUND' })
+})
