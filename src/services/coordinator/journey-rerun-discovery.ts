@@ -347,7 +347,7 @@ async function requireQueued(tx: Db, { cycle, design }: Discovery) {
     blocked(changed)
 }
 
-export async function refreshRetryDiscovery(input: Request, client: PrismaClient) {
+export async function authorizeRetryDiscovery(input: Request, client: PrismaClient) {
   const { journeyId, targetProjectId, expectedStateHash } = input
   const r = await client.$transaction(async tx => {
     const journey = await tx.qualityJourney.findFirstOrThrow({
@@ -403,7 +403,9 @@ export async function refreshRetryDiscovery(input: Request, client: PrismaClient
       retry: { validate: validateRetryInspection, finish: finishRetryInspection },
     }
   })
-  if (r) await runDesignInspection(r, client)
+  return async () => {
+    if (r) await runDesignInspection(r, client)
+  }
 }
 
 async function finishRetryInspection(tx: Db, run: RunScope) {

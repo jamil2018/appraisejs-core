@@ -100,6 +100,7 @@ export function ConversationMessageItem({
   nextStepRequest,
   activeOffer = false,
   replySelection,
+  inJourney,
 }: {
   message: ConversationMessage
   projectId: string
@@ -107,6 +108,8 @@ export function ConversationMessageItem({
   providerRead?: React.ReactNode
   nextStepRequest?: string
   activeOffer?: boolean
+  /** Set on the Journey's own page, which shows its current run beside the chat. */
+  inJourney?: boolean
   replySelection?: import('@/lib/conversation/reply-selection').ChatReplySelection
 }) {
   const fromUser = message.role === 'USER'
@@ -205,6 +208,7 @@ export function ConversationMessageItem({
                     binding={record.historicalRerun}
                     conversationId={message.conversationId}
                     messageId={message.id}
+                    inJourney={inJourney}
                   />
                 )}
               </li>
