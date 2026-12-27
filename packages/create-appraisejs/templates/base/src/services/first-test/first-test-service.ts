@@ -90,7 +90,8 @@ async function firstTestsSuite(tx: Tx, projectId: string) {
 
 /** Save the check as an ordinary editable test. Asking for the same check again returns the saved test. */
 export async function saveFirstTest({ path, check }: FirstTestPage, projectId: string) {
-  const title = check.kind === 'heading' ? `${path} shows “${check.text}”` : `${path} is titled “${check.text}”`
+  const words = check.text.replace(/\s+/g, ' ')
+  const title = check.kind === 'heading' ? `${path} shows “${words}”` : `${path} is titled “${words}”`
   return prisma.$transaction(async tx => {
     const suite = await firstTestsSuite(tx, projectId)
     const saved = await tx.testCase.findFirst({
@@ -103,13 +104,13 @@ export async function saveFirstTest({ path, check }: FirstTestPage, projectId: s
       check.kind === 'title'
         ? step(
             'browser.browser.assertion.assert.page.title',
-            `the page title is “${check.text}”`,
+            `the page title is “${words}”`,
             { expected: check.text },
             2,
           )
         : step(
             'browser.assertions.text',
-            `the page heading contains “${check.text}”`,
+            `the page heading contains “${words}”`,
             {
               target: (await headingLocator(tx, projectId, suite.moduleId, path, check.selector)).id,
               text: check.text,

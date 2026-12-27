@@ -243,6 +243,7 @@ type RunCockpitProps = {
   actions?: ReactNode
   stepsInStage?: boolean
   ownershipUnconfirmed?: boolean
+  pageStatus?: string
   onProgress?: (runId: string, progress: RunProgress | null) => void
 }
 
@@ -254,9 +255,10 @@ export function RunCockpit({
   onProgress,
   stepsInStage,
   ownershipUnconfirmed,
+  pageStatus,
 }: RunCockpitProps) {
   const [caseId, setCaseId] = useState<string>()
-  const { progress, unavailable, refresh } = useRunProgress(runId, projectId, caseId)
+  const { progress, unavailable, refresh } = useRunProgress(runId, projectId, caseId, pageStatus)
   useEffect(() => {
     onProgress?.(runId, unavailable || ownershipUnconfirmed ? null : progress)
     return () => onProgress?.(runId, null)

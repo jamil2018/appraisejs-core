@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react'
 
 import type { RunProgress } from '@/lib/test-run/run-progress'
 
-export function useRunProgress(runId: string, projectId: string, caseId?: string) {
+/** `pageStatus` is the status shown elsewhere on the page; a change there reads progress again at once. */
+export function useRunProgress(runId: string, projectId: string, caseId?: string, pageStatus?: string) {
   const [progress, setProgress] = useState<RunProgress | null>(null)
   const [unavailable, setUnavailable] = useState(false)
   const [retry, setRetry] = useState(0)
@@ -49,7 +50,7 @@ export function useRunProgress(runId: string, projectId: string, caseId?: string
       disposed = true
       window.clearTimeout(timeout)
     }
-  }, [caseId, projectId, retry, runId])
+  }, [caseId, pageStatus, projectId, retry, runId])
 
   return { progress, unavailable, refresh: () => setRetry(current => current + 1) }
 }

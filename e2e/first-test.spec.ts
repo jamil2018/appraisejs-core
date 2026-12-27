@@ -16,7 +16,7 @@ async function serveSite() {
       response.end(
         '<main><h1>Loading…</h1></main><script>setTimeout(() => (document.querySelector("main").innerHTML = "<h1>Your orders</h1>"), 500)</script>',
       )
-    else if (request.url === '/') response.end('<h1>Welcome to "Acme" &amp; Co</h1>')
+    else if (request.url === '/') response.end('<h1><span>Welcome</span> to "Acme" &amp;&nbsp;Co</h1>')
     else response.writeHead(404).end('<h1>Not found</h1>')
   })
   sites.push(site)

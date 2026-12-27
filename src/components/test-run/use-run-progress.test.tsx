@@ -68,6 +68,25 @@ describe('useRunProgress', () => {
     expect(fetchProgress).toHaveBeenCalledTimes(2)
   })
 
+  it('reads progress again at once when the page already shows a new status', async () => {
+    vi.useFakeTimers()
+    const latest = completed('Finished run')
+    const fetchProgress = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ ...latest, status: 'RUNNING' }))
+      .mockResolvedValueOnce(Response.json(latest))
+    vi.stubGlobal('fetch', fetchProgress)
+
+    const { result, rerender } = renderHook(({ status }) => useRunProgress('run', 'project', undefined, status), {
+      initialProps: { status: 'RUNNING' },
+    })
+    await act(async () => {})
+    rerender({ status: 'COMPLETED' })
+    await act(async () => {})
+
+    expect(result.current.progress).toEqual(latest)
+  })
+
   it('clears a scheduled poll when the cockpit unmounts', async () => {
     vi.useFakeTimers()
     const fetchProgress = vi.fn().mockResolvedValueOnce(Response.json({ ...completed('Running'), status: 'RUNNING' }))

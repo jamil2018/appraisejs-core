@@ -34,13 +34,21 @@ it('picks heading words the text check can find', () => {
   expect(headingText({ raw: 'Freshbread daily', shown: 'FRESH\nBREAD DAILY', parts: ['Fresh', 'bread daily'] })).toBe(
     'bread daily',
   )
+  // The text check doesn't treat a non-breaking space as a plain one.
+  expect(
+    headingText({
+      raw: 'Fresh bread\u00a0daily',
+      shown: 'Fresh bread\u00a0daily',
+      parts: ['Fresh', ' bread\u00a0daily'],
+    }),
+  ).toBe('Fresh bread\u00a0daily')
 })
 
 describe('readFirstTestPage', () => {
   let site: Server
   let origin: string
   let visits = 0
-  const pages: Record<string, () => string> = {
+  const pages: Partial<Record<string, () => string>> = {
     '/many': () => '<h1 style="display:none">Phone</h1><h1>Desktop</h1>',
     '/changing': () => `<h1>Visitor ${++visits}</h1><h2>Opening hours</h2>`,
     '/random': () => `<title>${++visits}</title><h1>Visitor ${visits}</h1>`,

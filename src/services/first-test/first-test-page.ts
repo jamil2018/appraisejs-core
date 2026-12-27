@@ -43,7 +43,10 @@ export function isSameSite(requested: URL, landed: URL) {
 
 /** Pick words that are both readable and an exact part of the element's text, which is what the test compares. */
 export function headingText({ raw, shown, parts }: HeadingReading) {
-  const whole = shown.replace(/\s+/g, ' ').trim()
+  const words = shown.replace(/\s+/g, ' ').trim()
+  // Keep the element's own spaces: a non-breaking one looks like a plain space but doesn't compare as equal.
+  const start = raw.replace(/\s/g, ' ').indexOf(words)
+  const whole = start < 0 ? '' : raw.slice(start, start + words.length)
   const candidates = [whole, ...parts.map(part => part.trim()).sort((a, b) => b.length - a.length)]
   return candidates.find(text => text.length > 1 && text.length <= 200 && !/[\r\n]/.test(text) && raw.includes(text))
 }
