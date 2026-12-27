@@ -1,3 +1,4 @@
+import type { SavedRun } from './saved-test-request'
 import { workspaceHistoryHref } from './workspace-history'
 import { AI_PROVIDERS_PATH, withProjectScope } from '@/lib/project-scope'
 import type { EditorPrefill } from '@/services/conversation/editor-handoff'
@@ -47,6 +48,10 @@ export type ConversationRecord = Omit<WorkspaceRecord, 'kind'> & {
   rerunRole?: 'source' | 'successor'
   historicalRerun?: { reviewHash: string; scenarioRevisionId?: string; reportId?: string; reportStepId?: string }
   suitePrefill?: { name?: string }
+  /** Saved tests offered or started from this reply. */
+  savedRun?: SavedRun
+  /** The project export this reply described. Another export needs a new reply. */
+  exportReview?: string
   editorPrefill?: EditorPrefill
   stageDefinitionHash?: string
   /** Saved editable brief for a Journey offered inside this chat. */

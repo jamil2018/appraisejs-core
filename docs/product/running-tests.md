@@ -19,6 +19,8 @@ for matching cases across suites. Check the scope before starting. For a managed
 3. Review the target and selection, then choose **Start**. Open the run details and watch progress.
    If a prerequisite is missing, check the active project, saved case, suite membership and environment.
 
+You can also [ask for a run in Chat](chat.md#run-or-export-saved-tests).
+
 ## Following a run
 
 Open **Technical logs** on the run details page. For more than 500 lines, use **Earlier** and

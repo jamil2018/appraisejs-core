@@ -1025,6 +1025,8 @@ export async function createTestRunFromValidatedValue(
 }
 
 export type IndependentAuthoredSelectionInput = {
+  /** Chat saves the run's id before the run exists, so one reply can start only one run. */
+  id?: string
   targetProjectId: string
   moduleId?: string
   environmentId: string
@@ -1144,6 +1146,7 @@ export async function createIndependentAuthoredCapsuleTestRun(input: Independent
       currentTarget.kind === 'REMOTE_BLACK_BOX' ? frozenRemoteEnvironmentPacketSnapshot(currentEnvironment) : null
     return tx.testRun.create({
       data: {
+        id: input.id,
         name: input.name,
         targetProjectId: input.targetProjectId,
         environmentId: input.environmentId,

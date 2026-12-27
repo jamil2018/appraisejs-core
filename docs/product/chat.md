@@ -64,6 +64,20 @@ Select the lookup provider in Chat. Try asking “How many active scenarios are 
 Check the answer against the local command. If no models appear, check the account and host prerequisites,
 then reopen provider setup. A successful lookup alone does not establish Journey readiness.
 
+## Run or export saved tests
+
+In an ordinary chat, ask “Run the Home smoke suite on Local”, “Run “Guest checkout”” or “Run my tests”.
+This works without an AI provider. If you have several environments and name none, Chat asks which one to use.
+
+- Tests that only open and read pages start right away.
+- If any test clicks, types or uses a custom step, Chat lists the tests, marks those that may change data and
+  waits for you to choose **Run**. The run doesn’t stop to ask again, so check the environment first.
+
+The reply follows the run and explains each failure. An assistant can offer a run, but only you can start it.
+
+Ask “Export my tests” to see what is ready and what is left out, then choose **Download tests**. The download
+always covers the whole project. See [running exported tests](running-tests.md#run-journey-tests-outside-appraisejs).
+
 ## Set autonomy for new Journeys
 
 **Autonomy** in the composer applies to Journeys you start from this chat. It starts at **Ask at each step**.

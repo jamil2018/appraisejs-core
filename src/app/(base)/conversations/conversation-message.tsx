@@ -16,6 +16,8 @@ import type { ConversationMessage } from '@/services/conversation/conversation-s
 
 import { ChatReplyMarkdown } from './chat-reply-markdown'
 import { ChatHistoricalRerunCard } from './chat-historical-rerun-card'
+import { ChatSavedRunCard } from './chat-saved-run-card'
+import { ChatExportDownload } from './chat-export-download'
 import { ChatSuiteOffer } from './chat-suite-offer'
 import { JourneyBriefOffer } from './journey-brief-offer'
 import { CaseDeletionReviewCard } from './case-deletion-review-card'
@@ -89,6 +91,33 @@ function MessageRecord({
         </Link>
       )}
     </div>
+  )
+}
+
+function RecordCards({
+  record,
+  inJourney,
+  ...scope
+}: {
+  record: ConversationMessage['records'][number]
+  inJourney?: boolean
+  projectId: string
+  conversationId: string
+  messageId: string
+}) {
+  return (
+    <>
+      {record.savedRun && <ChatSavedRunCard {...scope} record={record} savedRun={record.savedRun} />}
+      {record.exportReview && <ChatExportDownload projectId={scope.projectId} review={record.exportReview} />}
+      {record.kind === 'TEST_RUN' && record.historicalRerun && (
+        <ChatHistoricalRerunCard
+          {...scope}
+          inJourney={inJourney}
+          testRunId={record.id}
+          binding={record.historicalRerun}
+        />
+      )}
+    </>
   )
 }
 
@@ -201,11 +230,10 @@ export function ConversationMessageItem({
                   conversationPath={conversationPath}
                   messageId={message.id}
                 />
-                {message.role === 'APPRAISE' && record.kind === 'TEST_RUN' && record.historicalRerun && (
-                  <ChatHistoricalRerunCard
+                {message.role === 'APPRAISE' && (
+                  <RecordCards
+                    record={record}
                     projectId={projectId}
-                    testRunId={record.id}
-                    binding={record.historicalRerun}
                     conversationId={message.conversationId}
                     messageId={message.id}
                     inJourney={inJourney}
