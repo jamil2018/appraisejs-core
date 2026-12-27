@@ -15,6 +15,7 @@ import { useHydrated } from '@/hooks/use-hydrated'
 import { AutonomyDial } from '@/components/quality-journey/autonomy-dial'
 import { Button } from '@/components/ui/button'
 import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
+import { journeyBriefFormId } from '@/lib/conversation/typed-control'
 import type { JourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import { Label } from '@/components/ui/label'
 import { ComposerSendButton } from '@/components/ui/composer-send-button'
@@ -242,6 +243,7 @@ export function QualityJourneyCreateForm({
       )}
       <JourneyRegressionReview review={regression} disabled={isPending} />
       <form
+        id={journeyBriefFormId}
         className="journey-chat-surface journey-composer grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2"
         onSubmit={event => {
           event.preventDefault()
