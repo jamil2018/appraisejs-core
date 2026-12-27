@@ -26,6 +26,11 @@ in each new case and save it separately.
 
 ## Editing and saving
 
+String inputs in the step editor accept multiple lines. Press Enter for a line break, then choose **Save step**
+to keep your text. Reopening the step preserves line breaks, quotes and leading zeros.
+The generated step description shows each line break as `↵`. The test uses the original text.
+Optional fields containing only whitespace are treated as blank.
+
 Choose **Enter immersive flow editing** to use the full window. Choose **Exit immersive flow editing**
 or press Escape to return to the form. If a step dialog is open, close it first.
 

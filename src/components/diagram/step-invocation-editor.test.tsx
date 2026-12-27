@@ -90,6 +90,34 @@ describe('StepInvocationEditor', () => {
     expect(onSave).toHaveBeenCalledWith({ url: '/' })
   })
 
+  it('preserves literal line breaks when reopening, editing and saving a string input', () => {
+    const onSave = vi.fn()
+    const initial = 'First line\n"double" \'single\' 雪 {item} 007'
+    const Harness = () => {
+      const [values, setValues] = useState<Record<string, unknown>>({ text: initial })
+      return (
+        <StepInvocationEditor
+          title="Edit step invocation"
+          definition={{ ...definition, inputs: [{ name: 'text', type: 'string', required: true }] }}
+          values={values}
+          errors={{}}
+          onCancel={vi.fn()}
+          onChange={(name, value) => setValues(current => ({ ...current, [name]: value }))}
+          onErrorsChange={vi.fn()}
+          onSave={onSave}
+        />
+      )
+    }
+    render(<Harness />)
+    const field = screen.getByRole('textbox', { name: 'text' })
+    expect(field).toHaveValue(initial)
+    const revised = initial + '\nAnother line'
+    fireEvent.change(field, { target: { value: revised } })
+    expect(field).toHaveValue(revised)
+    fireEvent.click(screen.getByRole('button', { name: 'Save step' }))
+    expect(onSave).toHaveBeenCalledWith({ text: revised })
+  })
+
   it('keeps invalid JSON in the editor and does not call save', () => {
     const jsonDefinition: StepDefinitionOption = {
       ...definition,
