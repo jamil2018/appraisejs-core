@@ -82,7 +82,15 @@ const failureSelect = {
       steps: {
         where: { hidden: false },
         orderBy: { order: 'asc' },
-        select: { id: true, keyword: true, name: true, order: true, status: true, errorMessage: true },
+        select: {
+          id: true,
+          keyword: true,
+          name: true,
+          order: true,
+          status: true,
+          errorMessage: true,
+          screenshotPath: true,
+        },
       },
       hooks: { where: { status: 'FAILED' }, select: { errorMessage: true } },
     },
@@ -98,7 +106,13 @@ function readFailedStep(recorded: RecordedCase | undefined) {
   const message = step ? step.errorMessage : recorded?.reportScenario?.hooks[0]?.errorMessage
   // "And" and "But" continue the step before them.
   const keyword = steps.slice(0, index + 1).findLast(item => item.keyword !== 'AND' && item.keyword !== 'BUT')?.keyword
-  return { id: step?.id, key: step ? `${step.order} ${step.name}` : null, message, checkingStep: keyword === 'THEN' }
+  return {
+    id: step?.id,
+    key: step ? `${step.order} ${step.name}` : null,
+    message,
+    checkingStep: keyword === 'THEN',
+    screenshot: Boolean(step?.screenshotPath),
+  }
 }
 
 async function readEarlierLinks(

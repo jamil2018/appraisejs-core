@@ -1573,6 +1573,7 @@ const historyEventLabels = new Map<string, string>([
   ['OPERATIONAL_PAUSE', 'Journey paused'],
   ['OPERATIONAL_RESUME', 'Journey resumed'],
   ['ENDED_REQUEST_RETRY_REQUESTED', 'Agent request sent again'],
+  ['RETAINED_REPORT_RECOVERY_REQUESTED', 'Saved report recovery requested'],
   ['OPERATIONAL_PAUSE_CLEANUP', 'Paused work closed out'],
   ['COMMAND_PUBLISH_RUN_RESULT', 'Run result recorded'],
 ])

@@ -147,6 +147,19 @@ export function describeObservedFailure(assertion: Assertion) {
         'Inspect the reported element at this step and compare its text and locator with the approved assertion.',
     }
   }
+  const missed =
+    /^(?:Error: )?The exact text "([^"\r\n]{1,80})" was not on the page\.(?: The closest text was "([^"\r\n]{1,80})"\.)?$/.exec(
+      diagnostic,
+    )
+  if (missed && assertion.step.expected.includes(missed[1]!)) {
+    return {
+      observed:
+        `The page did not show “${missed[1]}” when the assertion ran.` +
+        (missed[2] ? ` The closest text was “${sanitizeDiagnosticText(missed[2])}”.` : ''),
+      nextStep:
+        'Repeat the step on the page. If what it shows now is right, update the expected text. If not, it is a bug.',
+    }
+  }
   return {
     observed: 'The runner recorded this approved step as failed.',
     nextStep: 'Inspect the failed step’s diagnostic and compare the target and timing with the approved assertion.',

@@ -1,5 +1,5 @@
 import { releaseAppManagedWorkerAfterCleanup } from './app-managed-worker-pool'
-import type { PrismaClient } from '@prisma/client'
+import type { Prisma, PrismaClient, QualityJourney, QualityJourneyWorkAttempt } from '@prisma/client'
 import { z } from 'zod'
 import prisma from '@/config/db-config'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
@@ -8,7 +8,13 @@ import { ServiceError } from '@/services/shared/errors'
 import { appManagedTriageDefinitions, appManagedTriageOutputSchema } from './app-managed-triage-contract'
 import { hashQualityJourneyExecutionValue } from '@/lib/quality-journey'
 import type { TriageInput } from './quality-journey-triage-input'
-import { triageRemediationError, validateQualityJourneyTriageReport } from './quality-journey-triage-validation'
+import {
+  reconcileCoverageOutcomes,
+  triageRemediationError,
+  validateQualityJourneyTriageReport,
+} from './quality-journey-triage-validation'
+import { retainedReportRecoveryEventType } from './ended-request-lease'
+import { readInternalTriagerAssignment } from './quality-journey-triage-service'
 import { appManagedTriageAssignmentSchema } from './app-managed-triage-evidence'
 import { appManagedAnalysisCredential } from './app-managed-analysis-credential'
 import {
@@ -123,6 +129,38 @@ export async function getAppManagedTriageRecovery(input: Scope, client: PrismaCl
   return { attemptId: attempt.id, candidateHash: state.data.candidateHash }
 }
 
+/** People return to a saved report long after its lease ended. Renew it on the record, for this one recovery. */
+async function renewRecoveryLease(
+  journey: QualityJourney,
+  attempt: QualityJourneyWorkAttempt,
+  candidateHash: string,
+  tx: Prisma.TransactionClient,
+) {
+  if (attempt.leaseExpiresAt > new Date(Date.now() + 60_000)) return
+  const renewed = await tx.qualityJourneyWorkAttempt.updateMany({
+    where: { id: attempt.id, status: 'IN_PROGRESS' },
+    data: { leaseExpiresAt: new Date(Date.now() + 5 * 60_000) },
+  })
+  if (!renewed.count) return
+  await tx.qualityJourneyEvent.create({
+    data: {
+      id: `qje_report_recovery_${hashCanonical({ attemptId: attempt.id, candidateHash }).slice(7, 31)}`,
+      journeyId: journey.id,
+      targetProjectId: journey.targetProjectId,
+      sequence: (await tx.qualityJourneyEvent.count({ where: { journeyId: journey.id } })) + 1,
+      eventType: retainedReportRecoveryEventType,
+      predecessorStateHash: journey.stateHash,
+      successorStateHash: journey.stateHash,
+      payloadJson: canonicalContractJson({
+        schemaVersion: 'appraise.retained-report-recovery/v1',
+        attemptId: attempt.id,
+        workItemId: attempt.workItemId,
+        candidateHash,
+      }),
+    },
+  })
+}
+
 /** One canonical-only continuation of the exact retained report. It never calls a native sender. */
 export async function recoverAppManagedTriage(
   input: Scope & { expectedStateHash: string; attemptId: string; candidateHash: string },
@@ -162,11 +200,14 @@ export async function recoverAppManagedTriage(
     leaseId: attempt.leaseId,
   }
   await assertCoordinatorAttemptSession(binding, client)
-  const used = await client.qualityJourneyWorkAttempt.updateMany({
-    where: { id: attempt.id, failureJson: attempt.failureJson },
-    data: { failureJson: canonicalContractJson({ ...state, canonicalRecoveryUsed: true }) },
+  await client.$transaction(async tx => {
+    const used = await tx.qualityJourneyWorkAttempt.updateMany({
+      where: { id: attempt.id, failureJson: attempt.failureJson },
+      data: { failureJson: canonicalContractJson({ ...state, canonicalRecoveryUsed: true }) },
+    })
+    if (used.count !== 1) deny('Report recovery was already consumed.')
+    await renewRecoveryLease(journey, attempt, state.candidateHash, tx)
   })
-  if (used.count !== 1) deny('Report recovery was already consumed.')
   let delivery: Awaited<ReturnType<typeof createManagedQualityJourneyRoleDelivery>> | undefined
   try {
     let committed = false
@@ -191,12 +232,17 @@ export async function recoverAppManagedTriage(
         callId: 'retained-triage-read',
       })
       const assignment = appManagedTriageAssignmentSchema.parse(read.result)
+      // Reports retained before outcomes were reconciled can still carry a wrong label. The retained copy stays as it was.
+      const report = structuredClone(state.candidate.arguments.report)
+      const item = await client.qualityJourneyWorkItem.findUniqueOrThrow({ where: { id: attempt.workItemId } })
+      const frozen = await client.$transaction(tx => readInternalTriagerAssignment(journey, item, tx))
+      reconcileCoverageOutcomes(report, frozen)
       const accepted = await delivery.invoke({
         ...state.candidate,
         arguments: {
           ...state.candidate.arguments,
           report: {
-            ...state.candidate.arguments.report,
+            ...report,
             schemaVersion: 'appraise.quality-journey/v1',
             reportRevisionId: assignment.reportRevisionId,
             executionCycleId: assignment.executionCycleId,

@@ -299,6 +299,11 @@ The internal gateway uses versioned admission and derives output references from
 partial, rejected, superseded, cross-target, or hash-drifted inputs. Generic completion rejects `AUTOMATOR` so a
 worker cannot publish a generic result in place of the materialization record.
 
+A managed report review follows its own findings: when a requirement's outcome contradicts them, Appraise records the
+outcome the findings support and never derives a pass. A saved review that was refused can be recovered once without
+another AI request. If its lease has ended, the recovery renews it for that submission and records a
+`RETAINED_REPORT_RECOVERY_REQUESTED` event; the original claim receipt still proves the first lease.
+
 For stock Codex work, the retained `EXTERNAL_V1` assignment uses
 `quality_journey_external_automator_materialize_v1` with its admitted assignment identity and secret. The route
 resolves Journey and target identity server-side; callers cannot supply those authority fields. An uncertain reply

@@ -95,6 +95,9 @@ do next. No AI provider is needed. The label is a reading of the recorded eviden
 | **Permission needed**     | The test asked to change something and did not get permission.                                                                                   |
 | **Cause unclear**         | The evidence does not point to one cause. A test that has never passed is always here, unless its error or the Journey's review shows the cause. |
 
+When a Journey test does not find the text it expects, the failure names that text. If one text on the page is clearly
+similar, such as another total, it is named too. Runs from before this was added keep their shorter message.
+
 A test counts as unchanged when its steps, elements, browser and environment are the same. Appraise compares with
 up to 10 earlier runs and ignores outages. Runs without a saved copy of the test cannot be compared.
 

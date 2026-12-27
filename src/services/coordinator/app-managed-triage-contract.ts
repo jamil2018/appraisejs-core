@@ -1,5 +1,5 @@
 import { coverageGaps } from '@/lib/quality-journey/requirement-coverage'
-import { supportedChecks, verifiedCoverage } from './quality-journey-triage-validation'
+import { reconcileCoverageOutcomes, supportedChecks, verifiedCoverage } from './quality-journey-triage-validation'
 import type { TriageInput } from './quality-journey-triage-input'
 import type { reviewSealedRuns } from './app-managed-operator-triage'
 import { z } from 'zod'
@@ -52,6 +52,7 @@ export function compileAppManagedTriageOutput(
       withheld = true
     }
   }
+  reconcileCoverageOutcomes(report, input)
   if (withheld)
     report.summary =
       'Some required behavior remains unverified. Review the missing evidence before accepting the results.'

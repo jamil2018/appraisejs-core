@@ -72,6 +72,17 @@ class MissingPublicData extends Error {
   }
 }
 
+const resultSteps = [
+  'browser.synchronization.wait.for.element.state',
+  'browser.assertions.visible',
+  'browser.text.assertion.assert.element.equals.text',
+]
+/** Quote only short, ordinary text that needs no escaping in the report. */
+const quotable = (text: string) =>
+  text.length <= 80 &&
+  /^[\p{L}\p{M}\p{N} .,!?:;()'’$€£%&/–—_-]+$/u.test(text) &&
+  !/\d{5}|[\p{L}\p{N}_-]{32}|\b(?:password|secret|token|credential|authorization|bearer)\b/iu.test(text)
+
 /** These explain a stop that is not a defect in the tested site, so their exact words reach the report. */
 class RunPermissionError extends Error {}
 const permissionMessages: Record<string, string> = {
@@ -209,6 +220,23 @@ export async function guardVerifiedRun(
     )
       refuse()
     return state
+  }
+  /** Says that the approved text was missing, only when a settled public page shows that it was. */
+  async function missedText() {
+    if (!resultSteps.includes(operations[next - 1]!) || !expected || (!bindings.result && !bindings.link)) return
+    try {
+      if (network.blocked) return
+      await sample()
+      const page = await doc.nearest(expected)
+      if (!page || network.blocked) return
+      // Text chosen from the current page belongs to the site's visitors, so it is never quoted.
+      if (reviewed.dataRule || searchSetup?.dataRule || !quotable(expected))
+        return 'The expected text was not on the page.'
+      const closest = page.closest && quotable(page.closest) ? ` The closest text was "${page.closest}".` : ''
+      return `The exact text "${expected}" was not on the page.${closest}`
+    } catch {
+      return
+    }
   }
   async function discover() {
     if (!reviewed.dataRule && !searchSetup?.dataRule) return
@@ -570,8 +598,10 @@ export async function guardVerifiedRun(
   // Driver messages may contain network URLs, selector strings, query values and page text.
   return {
     before: (index: number) =>
-      before(index).catch(error => {
+      before(index).catch(async error => {
         if (error instanceof MissingPublicData || error instanceof RunPermissionError) throw error
+        const missed = index === next - 1 && (await missedText())
+        if (missed) throw new Error(missed)
         refuse()
       }),
     after: (index: number) =>
@@ -579,6 +609,7 @@ export async function guardVerifiedRun(
         if (error instanceof RunPermissionError) throw error
         refuse()
       }),
+    missedText,
     complete: () => {
       if (network.blocked || next !== operations.length || policy !== resolvedReview) refuse()
     },

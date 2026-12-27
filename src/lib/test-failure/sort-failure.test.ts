@@ -73,6 +73,25 @@ describe('sortFailure', () => {
     expect(sort(wrongText, ['PASSED', 'FAILED_SAME_STEP'], { reviewed: 'APP' }).kind).toBe('FLAKY')
   })
 
+  it('names the approved text a verified run missed and the closest text on the page', () => {
+    const missed = 'Error: The exact text "Total: $45" was not on the page.'
+    const close = `${missed} The closest text was "Total: $40".`
+    expect(sort(close)).toMatchObject({
+      kind: 'UNCLEAR',
+      happened: 'The test expects “Total: $45”, but the page did not show it. The closest text was “Total: $40”.',
+      next: 'Open the page and compare it with what the failed step expects.',
+    })
+    expect(sort(close, ['PASSED']).kind).toBe('BUG')
+    expect(sort(missed, ['PASSED'])).toMatchObject({
+      kind: 'UNCLEAR',
+      happened: 'The test expects “Total: $45”, but the page did not show it.',
+    })
+    expect(sort('Error: The expected text was not on the page.').happened).toBe(
+      'The text this test expects was not on the page.',
+    )
+    expect(sort(wrongText, [], { screenshot: true }).next).toContain('screenshot')
+  })
+
   it('quotes ordinary page text and withholds credential-like values', () => {
     expect(sort("AssertionError: expected 'Out of stock' to equal 'In stock'").happened).toBe(
       'The page showed “Out of stock” where the test expects “In stock”.',

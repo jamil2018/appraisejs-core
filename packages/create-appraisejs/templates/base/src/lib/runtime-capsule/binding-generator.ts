@@ -73,7 +73,7 @@ export function generateExecutableBindings(input: {
   const editFailureHandler = input.guarded
     ? `const dispatchWithValueFreeEditFailure = async input => {
   try { return await dispatchStepInvocation(input) }
-  catch { throw new Error('The approved browser operation failed. Check the current page against the verified design.') }
+  catch { throw new Error(await input.context.world.missedText?.() ?? 'The approved browser operation failed. Check the current page against the verified design.') }
 }
 `
     : managedEditFailureHandler(input.sealedDefinitions)

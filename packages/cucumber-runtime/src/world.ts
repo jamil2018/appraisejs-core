@@ -17,6 +17,8 @@ export class CustomWorld extends World {
   traceStarted = false
   /** Set only by the managed operation dispatcher; human-authored execution stays unchanged. */
   sealedBaseUrl: string | undefined
+  /** Set only for a verified Journey run. Explains a failed result check without the driver's own message. */
+  missedText: (() => Promise<string | undefined>) | undefined
   data: ScenarioData = {
     vars: {},
   }

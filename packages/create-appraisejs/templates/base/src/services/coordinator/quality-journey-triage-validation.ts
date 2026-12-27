@@ -212,6 +212,29 @@ function validateCoverage(report: Pick<QualityJourneyTriageReport, 'coverage' | 
   }
 }
 
+/**
+ * A requirement's outcome follows from the reviewer's own findings, so a wrong label for it must not
+ * discard the review. Never derive a pass: only the reviewer can claim one.
+ */
+export function reconcileCoverageOutcomes(
+  report: Pick<QualityJourneyTriageReport, 'coverage' | 'findings'>,
+  input: TriageInput,
+) {
+  for (const row of report.coverage) {
+    const scenarios = input.scenarios
+      .filter(s => s.intent.requirementIds?.includes(row.requirementId))
+      .map(s => s.revisionId)
+    const outcome = coverageOutcome(
+      report.findings.filter(f => scenarios.includes(f.scenarioRevisionId)),
+      input.runs.filter(r => scenarios.includes(r.scenarioRevisionId)),
+      scenarios,
+    )
+    if (outcome === 'PASSED' || outcome === row.outcome) continue
+    row.outcome = outcome
+    delete row.verifiedChecks
+  }
+}
+
 function coverageOutcome(
   findings: QualityJourneyTriageReport['findings'],
   runs: TriageInput['runs'],
