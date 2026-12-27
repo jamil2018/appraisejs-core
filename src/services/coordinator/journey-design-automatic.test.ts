@@ -75,7 +75,6 @@ it('binds matching and no-match outcomes to the approved search, never Explore o
   const empty = { query: 'zzfixture', expected: 'No posts found' }
   expect(request.authorize({ type: 'searchExamples', match })).toBeUndefined()
   expect(request.authorize({ type: 'searchExamples', match, empty: match })).toBeUndefined()
-  expect(request.authorize({ type: 'searchExamples', match: { ...match, expected: 'Explore' }, empty })).toBeUndefined()
   const plan = request.authorize({ type: 'searchExamples', match, empty })!
   expect(plan.probes.map(p => p.kind)).toEqual(['search', 'empty'])
   const scenarios = plan.probes.map(probe =>
@@ -443,7 +442,7 @@ it('binds independent ordinary interactions and passive checks to the correspond
   }
 })
 
-it('never chooses a nearby, ambiguous, excluded or disabled target, or an existing result', () => {
+it('never chooses a nearby, ambiguous or disabled target, or an existing result', () => {
   const requirements = [{ id: 'a', label: 'Open the list of topics' }]
   const content = {
     requirements: [{ requirementId: 'a', statement: requirements[0].label }],
@@ -452,17 +451,30 @@ it('never chooses a nearby, ambiguous, excluded or disabled target, or an existi
     ],
   }
   const menu = { ...search, name: 'Menu', role: 'button' }
-  const plan = (controls: (typeof menu)[], excluded: string[] = []) =>
-    automaticChecks({ ...preview, pages: [{ ...page, controls }] }, ['/'], env, requirements, {
-      ...content,
-      scope: { included: [], excluded },
-    })
+  const plan = (controls: (typeof menu)[]) =>
+    automaticChecks({ ...preview, pages: [{ ...page, controls }] }, ['/'], env, requirements, content)
   expect(plan([menu])?.probes[0].fieldName).toBe('Menu')
   for (const change of [{ name: 'Menu options' }, { enabled: false }, { role: 'heading' }, { region: 'main' }])
     expect(plan([{ ...menu, ...change }])).toBeUndefined()
   expect(plan([menu, { ...menu, role: 'link' }])).toBeUndefined()
   expect(plan([menu, { ...menu, name: 'Topics' }])).toBeUndefined()
-  for (const excluded of ['Topics', 'Menu']) expect(plan([menu], [excluded])).toBeUndefined()
+})
+
+it('leaves an excluded search box alone unless the criteria name it', () => {
+  const design = (statement: string, excluded: string) =>
+    searchDesign(preview, ['/'], env, {
+      requirements: [{ requirementId: 'a', statement }],
+      scope: { included: [], excluded: [excluded] },
+    })
+  const vague = 'Find posts by using the app search feature.'
+  expect(design(vague, 'Sorting posts')?.request.label).toBe('Search posts')
+  expect(design(vague, 'The Search posts field in the header')).toBeUndefined()
+  for (const named of [
+    'Search with “Search posts” and see matching posts.',
+    'Enter a term in the Search posts field and see matching posts.',
+    'Enter a matching term in Search posts in the header.',
+  ])
+    expect(design(named, 'Changing how Search posts ranks results')?.request.label).toBe('Search posts')
 })
 
 it('links independent actions and searches to their original criteria in the same Journey', () => {

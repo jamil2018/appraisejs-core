@@ -66,6 +66,8 @@ const shopPlan = {
     ['full', 'Open /cart/full.', '“Two pens in your cart” appears.'],
   ],
   included: ['/products', '/cart', '/cart/empty', '/cart/full'],
+  // Mentions the controls under test, the way a provider words an exclusion.
+  excluded: ['Page controls other than Show sizes and View cart', 'Changing the price of small and large pens'],
   constraints: ['Only anonymous read-only browsing on the specified local fixture.'],
 }
 
@@ -132,7 +134,9 @@ function charter(task: z.infer<typeof analysis>) {
   const objective = task.immutableRequirement.data.objective
   const followup = Boolean(task.followup)
   const cart = objective.startsWith('Check the cart')
-  const { ask, dynamic, criteria, included, constraints } = planFor(objective, followup)
+  const plan = planFor(objective, followup)
+  const { ask, dynamic, criteria, included, constraints } = plan
+  const excluded = 'excluded' in plan ? plan.excluded : ['Sign-in']
   const sourceRefs = Object.keys(task.immutableRequirement.data).map(field => 'intake.' + field)
   const requirements = criteria.map(([requirementId, statement]) => ({ requirementId, statement, sourceRefs }))
   return {
@@ -148,7 +152,7 @@ function charter(task: z.infer<typeof analysis>) {
         objectives: [objective],
         scope: {
           included,
-          excluded: ['Sign-in'],
+          excluded,
         },
         actors: ['Anonymous visitor'],
         requirements,

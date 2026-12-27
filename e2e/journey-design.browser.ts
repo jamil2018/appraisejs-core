@@ -686,6 +686,7 @@ test('one Journey checks four pages of a shop, from its brief to its results and
     await expect(page.getByRole('region', { name: 'Pages to check' }).getByRole('listitem')).toHaveText(
       ['/products', '/cart/empty', '/cart/full'].map(path => site.origin + path),
     )
+    await expect(page.getByText('Page controls other than Show sizes and View cart')).toBeVisible()
     await photo('1-criteria')
     await approve.click()
     await expect(page.getByRole('button', { name: 'Approve pending scenarios' })).toBeVisible()

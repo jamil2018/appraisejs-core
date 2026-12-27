@@ -28,6 +28,16 @@ function charter(criteria: [id: string, action: string, outcome: string][], extr
 const add: [string, string, string] = ['add', 'Click “Add one” in the main area.', '“2 pens” appears.']
 const remove: [string, string, string] = ['remove', 'Click “Remove” in the main area.', '“Your cart is empty” appears.']
 
+it('accepts criteria for named buttons and texts that an Excluded line also mentions', () => {
+  const excluded = [
+    'Stock changes other than Add one and Remove.',
+    'Changing the price of 2 pens',
+    'How Your cart is empty is translated',
+  ]
+  const named = { ...charter([add, remove]), scope: { included: [], excluded } }
+  expect(checkCriteria(preview, named)).toEqual({ pages: [origin + '/shelf'], unsupported: [] })
+})
+
 it('names the page that can check every criterion', () => {
   expect(checkCriteria(preview, charter([add, remove]))).toEqual({ pages: [origin + '/shelf'], unsupported: [] })
 })
