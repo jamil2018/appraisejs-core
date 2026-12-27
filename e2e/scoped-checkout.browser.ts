@@ -204,9 +204,10 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
     expect(await prisma.qualityJourney.count({ where: { targetProjectId } })).toBe(1)
     expect(visits).toBe(beforeRun + 1)
     expect(deniedRequests).toBe(0)
-    if (retryRequested(mismatch)) {
+    const retry = requestedRetry(mismatch)
+    if (retry) {
       displayed = confirmation
-      await retryCheckout(page, cycles[0].id, targetProjectId, testRunId, steps.length)
+      await retry(page, cycles[0].id, targetProjectId, testRunId, steps.length)
       return
     }
     if (mismatch)
@@ -233,6 +234,43 @@ async function checkRunSteps(testRunId: string, targetProjectId: string, stepCou
     expect(results.filter(step => step.status === 'FAILED')).toMatchObject([
       { name: expect.stringContaining('assert element equals text') },
     ])
+}
+
+/** One approved step became several browser actions here. Its failure must stay explainable and rerunnable. */
+async function rerunFromChat(page: Page, _source: string, targetProjectId: string, testRunId: string) {
+  const step = await prisma.reportStep.findFirstOrThrow({
+    where: { status: 'FAILED', reportScenario: { reportFeature: { report: { testRunId, targetProjectId } } } },
+    include: { reportScenario: { include: { reportFeature: true } } },
+  })
+  const reader = await page.context().newPage()
+  const { reportId } = step.reportScenario.reportFeature
+  await reader.goto(`/reports/${reportId}?project=${targetProjectId}&step=${step.id}#step-evidence`)
+  await reader.getByRole('button', { name: 'Explain this failure' }).click()
+  await expect(reader.getByRole('region', { name: 'Failure explanation' })).toContainText('Order number 1042')
+
+  await reader.goto(`/conversations/new?project=${targetProjectId}`)
+  const replies = reader.getByRole('list', { name: 'Messages' }).locator('li[data-role="APPRAISE"]')
+  const composer = reader.getByRole('textbox', { name: 'Message the assistant' })
+  const ask = async (request: string) => {
+    const index = await replies.count()
+    await composer.fill(request)
+    await composer.press('Enter')
+    await expect(replies).toHaveCount(index + 1)
+    return replies.nth(index)
+  }
+  await ask('Show recent failed runs')
+  await reader.reload()
+  await expect(await ask('Why did it fail?')).toContainText('Order number 1042')
+  const review = await ask('Rerun that check')
+  await review.getByRole('button', { name: 'Rerun this approved check' }).click()
+  await review.getByRole('button', { name: 'Review run permission' }).click()
+  await review.getByRole('button', { name: 'Allow and rerun' }).click()
+  await review.getByRole('link', { name: 'Open Journey to start the rerun' }).click()
+  await reader.getByRole('button', { name: 'Allow discovery and run retry' }).click()
+  await expect
+    .poll(() => prisma.testRun.findMany({ where: { targetProjectId, id: { not: testRunId } } }))
+    .toMatchObject([{ status: 'COMPLETED', result: 'PASSED', evidenceHealth: 'valid' }])
+  await reader.close()
 }
 
 /** Downloads the finished Journey's order test from its results and runs it as a separate program. */
@@ -455,8 +493,10 @@ async function retryCheckout(page: Page, source: string, targetProjectId: string
   await reader.close()
 }
 
-function retryRequested(mismatch: boolean) {
-  return mismatch && process.env.APPRAISE_E2E_RETRY === '1'
+function requestedRetry(mismatch: boolean) {
+  if (!mismatch) return
+  if (process.env.APPRAISE_E2E_CHAT_RERUN === '1') return rerunFromChat
+  if (process.env.APPRAISE_E2E_RETRY === '1') return retryCheckout
 }
 
 function checkoutUrl(address: ReturnType<ReturnType<typeof createServer>['address']>) {

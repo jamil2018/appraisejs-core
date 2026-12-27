@@ -3,6 +3,7 @@ import { z } from 'zod'
 
 import prisma from '@/config/db-config'
 import { readNativeFailureObservation } from '@/lib/runtime-capsule/native-report'
+import { approvedStepAt } from '@/lib/quality-journey/approved-step-mapping'
 import { preparedRuntimeCapsuleSchema } from '@/lib/quality-journey/automation-contracts'
 import { readApprovedScenario } from '@/services/coordinator/prepared-scenario-approval'
 import {
@@ -353,11 +354,8 @@ function readMappedApproval(prepared: Prepared, frozen: FrozenSnapshot, stepInde
   const approval = readApprovedScenario(prepared)
   const mapping = readPreparedSteps(prepared, frozen)
   if (!approval || !mapping) return null
-  const { steps } = approval.exact.behavioralIntent
-  // The Automator seals the one-to-one source-step mapping, including its order.
-  if (mapping.length !== steps.length || mapping.some((stepId, i) => stepId !== steps[i].stepId)) return null
-  if (new Set(mapping).size !== mapping.length) return null
-  return { ...approval, step: steps[stepIndex] }
+  const step = approvedStepAt(approval.exact.behavioralIntent.steps, mapping, stepIndex)
+  return step && { ...approval, step }
 }
 
 async function readVerifiedLineage(report: HistoricalReport, client: PrismaClient, access: ReadArtifacts) {

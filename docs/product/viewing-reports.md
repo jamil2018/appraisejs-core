@@ -65,6 +65,8 @@ For browser-verified designs, the new run waits in **Activity**. Choose **Allow 
 to repeat the selected browser actions for discovery before running the tests. The browser check can interact
 with the target. Reloading the page does not grant permission. The original discovery stays with the approved
 scenarios. The new cycle records its own checks and must match the reviewed actions and bindings.
+You can also ask for the rerun in project chat, or start it from the failed run's page. The waiting rerun then
+links to the Journey where you allow it.
 
 If the environment, approval or permission is stale, cancel the queued run and review the scope again.
 If discovery stopped during an action, check its outcome before repeating it. A queued run supplies no
