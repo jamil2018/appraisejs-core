@@ -1,13 +1,12 @@
 'use client'
 
-import { ArrowRight, CircleCheck, CircleHelp, CircleX, Pencil, Search, TestTubeDiagonal, Trash2 } from 'lucide-react'
+import { ArrowRight, CircleCheck, CircleHelp, CircleX, Pencil, Search, Trash2 } from 'lucide-react'
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 
 import { deleteTargetProjectAction, selectTargetProjectAction } from '@/actions/target-project/target-project-actions'
 import { Button } from '@/components/ui/button'
 import { CollectionEmpty } from '@/components/data-state/collection-layout'
-import FirstTestForm from '@/components/first-test/first-test-form'
 import EditProjectDialog from '@/components/projects/edit-project-dialog'
 import RegisterProjectDialog from '@/components/projects/register-project-dialog'
 import { Badge } from '@/components/ui/badge'
@@ -27,6 +26,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { toast } from '@/hooks/use-toast'
 import type { AgentPreflightReceiptSummary } from '@/lib/agent-preflight/contracts'
 import { withProjectScope } from '@/lib/project-scope'
+
+import { FirstJourneyStart, type FirstJourneyProviders } from './first-journey-start'
 
 type Project = {
   id: string
@@ -56,7 +57,10 @@ export default function ProjectManagement({
   returnTo,
   registrationReturnTo,
   activeProjectId,
+  providers = { connected: [], checking: false },
 }: {
+  /** Used only while there are no projects. */
+  providers?: FirstJourneyProviders
   registrationReturnTo?: string
   activeProjectId?: string
   settingsProjectId?: string
@@ -78,7 +82,7 @@ export default function ProjectManagement({
 
   const registration = (
     <RegisterProjectDialog
-      triggerVariant={projects.length ? 'default' : 'outline'}
+      triggerVariant={projects.length || providers.connected.length ? 'default' : 'outline'}
       onRegistered={
         registrationReturnTo === undefined
           ? undefined
@@ -87,17 +91,7 @@ export default function ProjectManagement({
     />
   )
   if (!projects.length) {
-    return (
-      <CollectionEmpty
-        title="Get your first passing test"
-        description="Paste the address of a page. AppraiseJS opens it, saves a test for its heading and runs it. You don’t need an AI provider."
-        icon={<TestTubeDiagonal />}
-      >
-        <FirstTestForm />
-        <p className="text-sm text-muted-foreground">Or set up a project without a test.</p>
-        {registration}
-      </CollectionEmpty>
-    )
+    return <FirstJourneyStart providers={providers} registration={registration} />
   }
 
   return (
