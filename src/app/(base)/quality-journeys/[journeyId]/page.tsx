@@ -93,6 +93,7 @@ import {
   chatAnalysisReviewSchema,
 } from '@/lib/conversation/analysis-review'
 import { chatScenarioReviewSchema } from '@/lib/conversation/scenario-review'
+import { latestRerunReview } from '@/lib/conversation/rerun-review'
 import { runStopReviewSchema } from '@/lib/conversation/run-stop-review'
 import { readJourneyConversation } from '@/services/conversation/journey-conversation-service'
 import { readJourneyRunEvidence } from '@/services/conversation/conversation-journey-evidence'
@@ -1039,6 +1040,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
         }
         projectId={project.id}
         conversationPath={conversationPath}
+        inJourney
       />
     )
   })
@@ -1374,6 +1376,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
                 managedActive && stage !== 'CLOSED' ? { journeyId, autonomy: journey.journey.autonomy } : undefined
               }
               {...bindings}
+              rerunReview={beforeOrdinal ? undefined : latestRerunReview(thread?.messages ?? [])}
               runPermissionReview={
                 chatExecution && 'runPermissionReview' in chatExecution ? chatExecution.runPermissionReview : undefined
               }

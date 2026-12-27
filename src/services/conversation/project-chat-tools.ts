@@ -41,6 +41,8 @@ import { answerConversationReportRequest } from './conversation-report-requests'
 import { answerProjectRunStats } from './project-run-stats'
 import { answerHistoricalRerun } from './historical-rerun-request'
 import { answerRunStatus } from './run-status-request'
+import { answerSavedTestRun } from './saved-test-run'
+import { answerTestExport } from './test-export-request'
 import { answerSuiteCreation } from './suite-creation'
 import { suitePrefillSchema } from './suite-prefill'
 
@@ -964,25 +966,42 @@ export function bindProjectChatTools(
       },
     }),
     defineTool({
+      name: 'offer_saved_test_run',
+      kind: 'human handoff',
+      description:
+        'Offer to run tests that are already saved: one test, one suite or all of them. The user reviews the list and starts it. Never starts a run itself. For Journey reruns use review_approved_rerun.',
+      schema: z
+        .object({
+          scope: z.enum(['all', 'suite', 'test', 'any']),
+          name: z.string().trim().max(160),
+          environment: z.string().trim().max(160),
+        })
+        .strict()
+        .refine(({ scope, name }) => (scope === 'all') === !name),
+      parameters: strictObject({
+        scope: { type: 'string', enum: ['all', 'suite', 'test', 'any'], description: 'Use any if unsure.' },
+        name: { type: 'string', description: 'Suite or test name as the user gave it. Empty string for all.' },
+        environment: { type: 'string', description: 'Environment name if the user gave one, otherwise empty string.' },
+      }),
+      async run({ scope, name, environment }) {
+        const { content, records } = await answerSavedTestRun(targetProjectId, {
+          scope,
+          name,
+          ...(environment && { environmentName: environment }),
+        })
+        return { text: content, records }
+      },
+    }),
+    defineTool({
       name: 'review_standalone_export',
       kind: 'human handoff',
       description:
-        'Check whether the selected project can download its approved standalone tests and open Export & CI. Does not download files, set up CI, or write to a remote.',
+        'Check which saved tests can be exported as a standalone Playwright project and offer the download to the user. Covers the whole project. Does not set up CI or write to a remote.',
       schema: z.object({}).strict(),
       parameters: strictObject(),
       async run() {
-        const status = await previewPlaywrightProject(targetProjectId).then(
-          ({ scenarios }) =>
-            `Export & CI found ${scenarios.length} approved, prepared scenarios in the current export.`,
-          (error: unknown) => {
-            if (!(error instanceof ServiceError) || error.code !== 'CONFLICT') throw error
-            return 'Standalone export is blocked for this project. Open Export & CI for the current preparation, approval, or framework requirement.'
-          },
-        )
-        return {
-          text: status,
-          records: [{ kind: 'EXPORT_CI', id: targetProjectId, destination: 'list', title: 'Review in Export & CI' }],
-        }
+        const { content, records } = await answerTestExport(targetProjectId, false)
+        return { text: content, records }
       },
     }),
     defineTool({

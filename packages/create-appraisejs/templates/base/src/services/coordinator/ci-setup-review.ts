@@ -33,7 +33,7 @@ function describe(files: ReadonlyMap<string, string>) {
   const manifest = JSON.parse(files.get(playwrightExportDirectory + '/appraise-project.json')!) as {
     engine: 'playwright'
     browser: 'chromium'
-    scenarios: { scenarioRevisionId: string; journeyId: string; testCaseId: string; approvedStepIds: string[] }[]
+    scenarios: { scenarioRevisionId: string; journeyId?: string; testCaseId: string; approvedStepIds: string[] }[]
     environmentVariables: string[]
     secretNames: string[]
   }

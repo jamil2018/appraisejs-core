@@ -15,10 +15,13 @@ export const playwrightWorkflowPath = '.github/workflows/appraise-playwright.yml
 export const playwrightWorkflowEvents = ['push', 'schedule', 'workflow_dispatch'] as const
 
 type ExportedCase = {
-  journeyId: string
+  /** The Journey that approved the test. A test made outside a Journey names its suite instead. */
+  journeyId?: string
+  suiteId?: string
   /** Stays the same when the test is revised, prepared again or exported again. */
   stableScenarioId: string
   scenarioRevisionId: string
+  /** What the test belongs to: its brief, or its suite when no Journey made it. */
   brief: string
   title: string
   /** The approved Gherkin line for each compiled step, in order. */
@@ -103,7 +106,7 @@ const oneLine = (text: string) => {
 
 /** These tags are how a CI result finds its way back to AppraiseJS, so their names must not change. */
 const exportTags = ({ journeyId, stableScenarioId, scenarioRevisionId }: ExportedCase) => [
-  '@appraise-brief:' + journeyId,
+  ...(journeyId ? ['@appraise-brief:' + journeyId] : []),
   '@appraise-test:' + stableScenarioId,
   '@appraise-revision:' + scenarioRevisionId,
 ]
@@ -179,9 +182,10 @@ export function playwrightProjectFiles(projectId: string, cases: ExportedCase[])
   const scenarios = ordered.map((item, index) => {
     const file = 'scenarios/' + String(index + 1).padStart(3, '0') + '.cjs'
     add(file, item.source)
-    const { journeyId, scenarioRevisionId, testCaseId, approvedStepIds, planHash, sourceHash } = item
+    const { journeyId, suiteId, scenarioRevisionId, testCaseId, approvedStepIds, planHash, sourceHash } = item
     return {
       journeyId,
+      suiteId,
       scenarioRevisionId,
       testCaseId,
       brief: oneLine(item.brief),
@@ -224,9 +228,10 @@ Run \`npm test\`. A failing assertion gives a nonzero exit code.
 The Cucumber JSON report is at \`${cucumberReportPath}\`. It names the step that failed, with the expected and
 observed values and a screenshot of the page at that moment. Every test carries these tags:
 
-- \`@appraise-brief:…\` is the brief in AppraiseJS that the test comes from.
+- \`@appraise-brief:…\` is the brief in AppraiseJS that the test comes from. Tests made outside a Journey have
+  no brief, so they don't carry it.
 - \`@appraise-test:…\` is the test. It stays the same when the test is revised or exported again.
-- \`@appraise-revision:…\` is the exact approved version that ran.
+- \`@appraise-revision:…\` is the exact version that ran.
 
 The GitHub Actions workflow runs the same command on every push, once a day and when you start it in GitHub. Set the
 repository variable \`${portableTargetVariable}\` first, under Settings > Secrets and variables > Actions > Variables.
@@ -237,13 +242,13 @@ Review the destination paths before copying the package and workflow into a repo
 review the conflict before replacing any files.
 
 The tests act as a visitor would. A test that submits a form or places an order sends that request to the site you
-chose, so point it at a test deployment. Tests use the example values you approved. If the site's data changes, prepare
-and export the test again.
+chose, so point it at a test deployment. Tests use the values saved in AppraiseJS. If the site's data changes, update
+the test there and export it again.
 ${
   changesData
     ? `
-Some tests change data on the site, such as adding an item to a cart. In AppraiseJS, Journey runs ask a person first. Nobody
-can be asked here, so these tests are skipped until you set \`${allowChangesVariable}\` to \`true\`. For GitHub Actions, set it as a
+Some tests change data on the site, such as adding an item to a cart, or click and press keys, which can change it. In
+AppraiseJS, Journey runs ask a person first. Nobody can be asked here, so these tests are skipped until you set \`${allowChangesVariable}\` to \`true\`. For GitHub Actions, set it as a
 repository variable. Do this only for a site where the change is safe.
 `
     : ''

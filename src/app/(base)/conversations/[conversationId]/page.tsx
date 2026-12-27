@@ -5,6 +5,7 @@ import { notFound, redirect } from 'next/navigation'
 import { z } from 'zod'
 
 import { requireActiveProject } from '@/lib/active-project'
+import { latestRerunReview } from '@/lib/conversation/rerun-review'
 import { runStopReviewSchema } from '@/lib/conversation/run-stop-review'
 import { parseWorkspaceRequest } from '@/lib/conversation/workspace-request'
 import type { RunPermissionReview } from '@/lib/conversation/workspace-request'
@@ -157,6 +158,7 @@ export default async function ConversationPage({
       analysisQuestion={journeyFocus?.analysisQuestion}
       runPermissionReview={runPermissionReview}
       runStopReview={runStopReview}
+      rerunReview={before ? undefined : latestRerunReview(messages)}
       allowProviderReply={!journeyId && !context && !collaborationReview}
       initialReplySelection={conversation.replySelection}
       journeyAutonomy={

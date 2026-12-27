@@ -65,7 +65,7 @@ export async function verifyHistoricalRunFromProjectChat(
     await show.click()
     const review = tab.getByRole('region', { name: 'Rerun approved check' })
     await expect(review).toContainText('Order number: LOCAL-123')
-    await expect(review.getByRole('button', { name: 'Review run permission' })).toBeVisible()
+    await expect(review.getByRole('button', { name: 'Allow and rerun' })).toBeVisible()
     await review.getByRole('button', { name: 'Close', exact: true }).click()
     expect(await lifecycleCounts()).toEqual(before)
     await test.info().attach('universal-chat-rerun', {

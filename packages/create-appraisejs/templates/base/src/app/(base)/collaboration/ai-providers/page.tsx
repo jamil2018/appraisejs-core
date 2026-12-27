@@ -70,8 +70,14 @@ function providerHref(path: string, projectId?: string, savedWork?: SavedWork, p
   return url.pathname + url.search
 }
 
-function ReturnToWork({ savedWork }: { savedWork: SavedWork }) {
-  if (!savedWork) return null
+function ReturnToWork({ savedWork, projectId }: { savedWork: SavedWork; projectId?: string }) {
+  // Without a project there is no work to return to yet, and Projects is the next step.
+  if (!savedWork)
+    return projectId ? null : (
+      <Link className={link} href="/projects">
+        Return to Projects
+      </Link>
+    )
   return (
     <Link className={link} href={savedWork.href}>
       {savedWork.kind === 'chat' ? 'Return to chat' : 'Return to Journey'}
@@ -107,7 +113,7 @@ export default async function AiProvidersPage({ searchParams }: { searchParams: 
   ))
   return (
     <div className="min-w-0 max-w-5xl space-y-4">
-      <ReturnToWork savedWork={savedWork} />
+      <ReturnToWork savedWork={savedWork} projectId={projectId} />
       <header className="space-y-1">
         <PageHeader>AI providers</PageHeader>
         <p className="text-sm text-muted-foreground">

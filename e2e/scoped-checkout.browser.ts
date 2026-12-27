@@ -210,8 +210,10 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
       await retry(page, cycles[0].id, targetProjectId, testRunId, steps.length)
       return
     }
-    if (mismatch)
+    if (mismatch) {
       await expect(page.getByRole('group', { name: 'What went wrong' }).first()).toContainText('Likely a bug')
+      await askInJourneyChat(page, confirmation)
+    }
     await runExportedCheckout(page, workspace, mismatch)
     await closeAndCheckDecision(page, mismatch)
     await readFromReports(page, targetProjectId, mismatch)
@@ -234,6 +236,17 @@ async function checkRunSteps(testRunId: string, targetProjectId: string, stepCou
     expect(results.filter(step => step.status === 'FAILED')).toMatchObject([
       { name: expect.stringContaining('assert element equals text') },
     ])
+}
+
+/** The Journey's own chat already knows which run just failed. */
+async function askInJourneyChat(page: Page, expected: string) {
+  const question = page.getByRole('textbox', { name: 'Message the assistant' })
+  await question.fill('Why did it fail?')
+  await question.press('Enter')
+  const answer = page.locator('li[data-role="APPRAISE"]').last()
+  await expect(answer).toContainText(expected)
+  await expect(answer).not.toContainText('Which run')
+  await expect(answer).toBeInViewport()
 }
 
 /** One approved step became several browser actions here. Its failure must stay explainable and rerunnable. */
@@ -262,14 +275,21 @@ async function rerunFromChat(page: Page, _source: string, targetProjectId: strin
   await reader.reload()
   await expect(await ask('Why did it fail?')).toContainText('Order number 1042')
   const review = await ask('Rerun that check')
-  await review.getByRole('button', { name: 'Rerun this approved check' }).click()
-  await review.getByRole('button', { name: 'Review run permission' }).click()
-  await review.getByRole('button', { name: 'Allow and rerun' }).click()
-  await review.getByRole('link', { name: 'Open Journey to start the rerun' }).click()
-  await reader.getByRole('button', { name: 'Allow discovery and run retry' }).click()
+  const chat = reader.url()
+  await expect(review.getByRole('region', { name: 'Rerun approved check' })).toContainText('Click “Place order”')
+  // General approval is an ordinary message for the AI, so it never starts the rerun.
+  await composer.fill('Looks good')
+  await composer.press('Enter')
+  await expect(reader.getByText(/Connect ChatGPT in Integrations/)).toBeVisible()
+  expect(await prisma.qualityJourneyExecutionConsent.count({ where: { targetProjectId } })).toBe(1)
+  await ask('Allow and rerun')
+  const rerun = reader.getByRole('region', { name: 'Rerun', exact: true }).last()
+  await expect(rerun.getByRole('region', { name: 'Run cockpit' })).toBeVisible()
   await expect
     .poll(() => prisma.testRun.findMany({ where: { targetProjectId, id: { not: testRunId } } }))
     .toMatchObject([{ status: 'COMPLETED', result: 'PASSED', evidenceHealth: 'valid' }])
+  await expect(rerun).toContainText('The rerun passed.')
+  expect(reader.url()).toBe(chat)
   await reader.close()
 }
 

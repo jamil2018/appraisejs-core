@@ -75,7 +75,7 @@ function element(scenario, result) {
   }
 }
 
-/** Writes one Cucumber JSON file. Each feature is one AppraiseJS brief, each scenario one approved test. */
+/** Writes one Cucumber JSON file. Each feature is one AppraiseJS brief, or the suite of tests made without one. */
 module.exports = class CucumberReporter {
   results = new Map()
 
@@ -88,18 +88,19 @@ module.exports = class CucumberReporter {
     for (const scenario of scenarios) {
       const result = this.results.get(scenario.scenarioRevisionId)
       if (!result) continue
-      if (!features.has(scenario.journeyId))
-        features.set(scenario.journeyId, {
-          id: scenario.journeyId,
-          uri: 'appraise://brief/' + scenario.journeyId,
+      const id = scenario.journeyId || scenario.suiteId
+      if (!features.has(id))
+        features.set(id, {
+          id,
+          uri: (scenario.journeyId ? 'appraise://brief/' : 'appraise://suite/') + id,
           keyword: 'Feature',
           name: scenario.brief,
           description: '',
           line: 1,
-          tags: [{ name: scenario.tags[0], line: 1 }],
+          tags: scenario.journeyId ? [{ name: scenario.tags[0], line: 1 }] : [],
           elements: [],
         })
-      features.get(scenario.journeyId).elements.push(element(scenario, result))
+      features.get(id).elements.push(element(scenario, result))
     }
     mkdirSync(dirname(output), { recursive: true })
     writeFileSync(output, JSON.stringify([...features.values()], null, 2) + '\\n')

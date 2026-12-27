@@ -4,9 +4,12 @@ import type { Metadata } from 'next'
 import PageHeader from '@/components/typography/page-header'
 import { readActiveProjectCookie } from '@/lib/active-project'
 import { projectSelectionReturnTo, withProjectScope } from '@/lib/project-scope'
+import { managedWorkerProviderLabels } from '@/lib/quality-journey/managed-worker-preferences'
 import { listTargetProjects, resolveActiveProject } from '@/services/target-project/target-project-service'
+import { readCurrentManagedJourneyProviderChoices } from '@/services/coordinator/app-managed-journey-provider-cache'
 import { listLatestAgentPreflightReceipts } from '@/services/agent-preflight/agent-preflight-service'
 
+import type { FirstJourneyProviders } from './first-journey-start'
 import ProjectManagement from './project-management'
 
 export const metadata: Metadata = { title: 'Projects' }
@@ -33,6 +36,13 @@ type ProjectSearchParams = {
   returnTo?: string
   preflight?: string
   configure?: string
+}
+
+async function readFirstJourneyProviders(): Promise<FirstJourneyProviders> {
+  // Connections belong to this computer, so they can be read before any project exists.
+  const { readiness, refreshing } = await readCurrentManagedJourneyProviderChoices({ targetProjectId: '' })
+  const connected = (['CHATGPT', 'CLAUDE_CODE', 'CURSOR'] as const).filter(provider => readiness[provider]?.ready)
+  return { connected: connected.map(provider => managedWorkerProviderLabels[provider]), checking: refreshing }
 }
 
 export default async function ProjectsPage({ searchParams }: { searchParams?: Promise<ProjectSearchParams> }) {
@@ -78,6 +88,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams?: Pr
         returnTo={returnTo}
         registrationReturnTo={registrationReturnTo}
         activeProjectId={activeProjectId}
+        providers={projects.length ? undefined : await readFirstJourneyProviders()}
         settingsProjectId={resolvedSearchParams?.configure === '1' ? resolvedSearchParams.project : undefined}
         projects={projects.map(
           ({

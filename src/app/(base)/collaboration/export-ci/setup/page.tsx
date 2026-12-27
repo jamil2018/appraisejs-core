@@ -202,7 +202,7 @@ export default async function SetupCiPage({
             <p role="alert">{preview.reason}</p>
           )}
 
-          <h2 className="text-lg font-semibold">Approved scenarios</h2>
+          <h2 className="text-lg font-semibold">Exported tests</h2>
           <p>
             Engine {preview.manifest.engine} · Browser {preview.manifest.browser}
           </p>
@@ -211,12 +211,17 @@ export default async function SetupCiPage({
               <li key={scenario.scenarioRevisionId}>
                 <Link
                   className="app-focus text-info underline"
-                  href={withProjectScope('/quality-journeys/' + encodeURIComponent(scenario.journeyId), project.id)}
+                  href={withProjectScope(
+                    scenario.journeyId
+                      ? '/quality-journeys/' + encodeURIComponent(scenario.journeyId)
+                      : '/test-cases/modify/' + encodeURIComponent(scenario.testCaseId),
+                    project.id,
+                  )}
                 >
                   {scenario.scenarioRevisionId}
                 </Link>
                 {' · '}
-                {scenario.approvedStepIds.length} approved steps
+                {scenario.approvedStepIds.length} steps
               </li>
             ))}
           </ul>

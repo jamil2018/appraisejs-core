@@ -25,6 +25,7 @@ import {
   type ChatReplyCatalog,
   type ChatReplySelection,
 } from '@/lib/conversation/reply-selection'
+import { isRerunApprovalRequest, type RerunReview } from '@/lib/conversation/rerun-review'
 import { isRunStopRequest, type RunStopReview } from '@/lib/conversation/run-stop-review'
 import {
   parseConversationCollaborationRequest,
@@ -66,6 +67,7 @@ type ReviewBinding = {
   collaborationReview?: ConversationCollaborationReview
   runPermissionReview?: RunPermissionReview
   runStopReview?: RunStopReview
+  rerunReview?: RerunReview
 }
 
 type JourneyComposer = {
@@ -135,6 +137,7 @@ export function ConversationComposer({
   collaborationReview,
   runPermissionReview,
   runStopReview,
+  rerunReview,
   journey,
   allowProviderReply = false,
   initialReplySelection,
@@ -210,6 +213,7 @@ export function ConversationComposer({
     collaborationReview,
     runPermissionReview,
     runStopReview,
+    rerunReview,
   }
   const { newerVersionAvailable } = useJourneyStatusFreshness()
   const visibleContent = pending && live?.turn && live.turn.status !== 'interrupted' ? '' : content
@@ -307,6 +311,7 @@ export function ConversationComposer({
         : undefined
     const permission = isRunPermissionApprovalRequest(submittedMessage) ? binding.runPermissionReview : undefined
     const stop = isRunStopRequest(submittedMessage) ? binding.runStopReview : undefined
+    const rerun = isRerunApprovalRequest(submittedMessage) ? binding.rerunReview : undefined
     if ((source === 'analysis' && !review && !question) || (source === 'collaboration' && !collaboration)) return
     if (!original && (review || question || scenarios || permission || stop) && newerVersionAvailable) {
       setError('The Journey changed. Load the latest question or review before sending this request.')
@@ -321,6 +326,7 @@ export function ConversationComposer({
       collaborationReview: collaboration,
       runPermissionReview: permission,
       runStopReview: stop,
+      rerunReview: rerun,
     }
     retry.current = attempt
     inFlight.current = true
@@ -336,6 +342,7 @@ export function ConversationComposer({
       !scenarios &&
       !permission &&
       !stop &&
+      !rerun &&
       !collaboration
     const stream = Boolean(setLiveTurn && ((!bareCommand && selected) || journeyDiscussion))
     const cancellation = stream ? new AbortController() : null
@@ -374,6 +381,7 @@ export function ConversationComposer({
           collaborationReview: attempt.collaborationReview,
           runPermissionReview: attempt.runPermissionReview,
           ...(attempt.runStopReview ? { runStopReview: attempt.runStopReview } : {}),
+          ...(attempt.rerunReview ? { rerunReview: attempt.rerunReview } : {}),
         }
         if (original?.receipt) {
           const { conversationId, messageId } = original.receipt
@@ -446,7 +454,8 @@ export function ConversationComposer({
               attempt.scenarioReview ||
               attempt.collaborationReview ||
               attempt.runPermissionReview ||
-              attempt.runStopReview)
+              attempt.runStopReview ||
+              attempt.rerunReview)
           ) {
             retry.current = null
             refresh()

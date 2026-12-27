@@ -89,9 +89,13 @@ it('keeps failure reads and requests for frozen scope review distinct from permi
   for (const [phrase, id, query, queryKind] of [
     ['Find recent failures in this project', 'RECENT_FAILURES', undefined],
     ['Why did that check fail?', 'EXPLAIN_FAILURE', ''],
+    ['Why did this fail?', 'EXPLAIN_FAILURE', ''],
     ['Why did run named “Guest checkout” fail?', 'EXPLAIN_FAILURE', 'Guest checkout', 'TEST_RUN'],
     ['Explain step abcd', 'EXPLAIN_FAILURE', 'abcd', 'REPORT_STEP'],
     ['Rerun that check', 'REVIEW_CHECK_RERUN', ''],
+    ['Rerun', 'REVIEW_CHECK_RERUN', ''],
+    ['Rerun it.', 'REVIEW_CHECK_RERUN', ''],
+    ['Run the test again', 'REVIEW_CHECK_RERUN', ''],
     ['Rerun failed check "Cart checkout"', 'REVIEW_CHECK_RERUN', 'Cart checkout'],
     ['What happened to the rerun of run abc?', 'RERUN_OUTCOME', 'abc', 'TEST_RUN'],
     ['How did the rerun go?', 'RERUN_OUTCOME', ''],

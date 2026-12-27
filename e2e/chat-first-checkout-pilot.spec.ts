@@ -981,28 +981,23 @@ test('a historical checkout retains its reviewed failure and rerun evidence', as
         await page.goto(statusChat)
         await composer.fill(`Rerun approved check named “${run.testRunId}”`)
         await composer.press('Enter')
-        const reviewButton = answer.getByRole('button', { name: 'Rerun this approved check' })
-        await expect(reviewButton).toBeEnabled()
-        await page.reload()
-        await reviewButton.click()
         const review = answer.getByRole('region', { name: 'Rerun approved check' })
         await expect(review).toContainText(savedHeading ? 'LOCAL-123' : 'Order number: LOCAL-123')
         await review.getByText('Original approval and execution', { exact: true }).click()
         for (const proof of [prepared.scenarioRevisionId, attempt.id, receipt.id])
           await expect(review).toContainText(proof)
-        await review.getByRole('button', { name: 'Review run permission' }).click()
         const allow = review.getByRole('button', { name: 'Allow and rerun' })
         await expect(allow).toBeEnabled()
-        const grant = await prisma.qualityJourneyExecutionConsent.findFirstOrThrow({
-          where: { journeyId, status: 'REQUESTED' },
-        })
-        expect(grant.id).not.toBe(requested!.id)
-        expect(JSON.parse(grant.scopeJson).nativeTarget).toBe(targetName)
+        expect(await prisma.qualityJourneyExecutionConsent.count({ where: { journeyId } })).toBe(1)
         expect(checkoutVisits).toBe(beforeReviewVisits)
         expect(await prisma.testRun.count({ where: { targetProjectId } })).toBe(1)
         await allow.click()
-        const successorPanel = answer.getByRole('region', { name: 'Successor rerun' })
+        const successorPanel = answer.getByRole('region', { name: 'Rerun', exact: true })
         await expect(successorPanel).toBeVisible()
+        const grant = await prisma.qualityJourneyExecutionConsent.findFirstOrThrow({
+          where: { journeyId, id: { not: requested!.id } },
+        })
+        expect(JSON.parse(grant.scopeJson).nativeTarget).toBe(targetName)
         const next = await prisma.qualityJourneyExecutionCycle.findFirstOrThrow({
           where: { journeyId, predecessorExecutionCycleId: cycle.id },
           include: { testRuns: true },

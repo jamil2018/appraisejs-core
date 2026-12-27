@@ -310,6 +310,11 @@ test('an approved search Journey exports tests that run without Appraise and cat
       'Test Blogen search at ' +
       site.origin +
       '/explore anonymously. Allow read-only header probe Plum, finding Apricot Jam by Apricot, opening /posts/apricot, checking Kumquat for No posts found and a blank query.'
+    // A first test made from a web address, before any Journey, is exported beside the approved ones.
+    await page.goto('/dashboard?project=' + id)
+    await page.getByRole('textbox', { name: 'Web address' }).fill(site.origin + '/explore')
+    await page.getByRole('button', { name: 'Create and run test' }).click()
+    await expect(page.getByRole('heading', { name: 'Run passed' })).toBeVisible({ timeout: 60_000 })
     const journeyId = await start(page, baseURL!, id, objective, true)
     await restoreApprovedSearch(page, journeyId, id)
     await prepare(page, journeyId, 4)
@@ -324,14 +329,14 @@ test('an approved search Journey exports tests that run without Appraise and cat
     const directory = await downloadTests(page, id, workspace)
     expect(await exportedResults(directory, site.origin)).toMatchObject({
       code: 0,
-      stats: { expected: 4, unexpected: 0 },
+      stats: { expected: 5, unexpected: 0 },
     })
     site.removeHeader()
     const broken = await exportedResults(directory, site.origin)
     expect(broken).toMatchObject({
       code: 1,
       output: expect.stringContaining('The element did not match the approved expectation.'),
-      stats: { expected: 3, unexpected: 1 },
+      stats: { expected: 4, unexpected: 1 },
       failedSteps: [{ tags: expect.arrayContaining(['@appraise-brief:' + journeyId]), image: 'image/png' }],
     })
     // The test tag leads back to the approved test in AppraiseJS.
@@ -937,6 +942,34 @@ test('a run pauses before each change, sends only what a person allows, and the 
     const directory = await downloadTests(page, id, workspace)
     expect(await exportedResults(directory, site.origin)).toMatchObject({ code: 0, stats: { expected: 0, skipped: 3 } })
     expect(site.changes).toEqual(allowed)
+
+    await test.step('a rerun allowed in chat stays there and still asks before it changes data', async () => {
+      await page.goto('/conversations/new?project=' + id)
+      const composer = page.getByRole('textbox', { name: 'Message the assistant' })
+      const messages = page.getByRole('list', { name: 'Messages' })
+      const say = async (text: string) => {
+        const replies = messages.locator('li[data-role="APPRAISE"]')
+        const count = await replies.count()
+        await composer.fill(text)
+        await composer.press('Enter')
+        await expect(replies).toHaveCount(count + 1)
+      }
+      await say('Show recent failed runs')
+      await say('Rerun that check')
+      await messages.getByRole('button', { name: 'Allow and rerun' }).scrollIntoViewIfNeeded()
+      await picture('4-rerun-review')
+      const chat = page.url()
+      await messages.getByRole('button', { name: 'Allow and rerun' }).click()
+      await expect(request).toContainText('POST /api/items')
+      expect(site.changes).toEqual(allowed)
+      await request.scrollIntoViewIfNeeded()
+      await picture('5-rerun-asks')
+      await request.getByRole('button', { name: 'Allow once' }).click()
+      await expect(messages).toContainText('The rerun passed.')
+      expect(site.changes).toEqual([...allowed, '/api/items /cake'])
+      expect(page.url()).toBe(chat)
+      await picture('6-rerun-passed')
+    })
   } finally {
     site.close()
     await rm(workspace, { recursive: true, force: true })

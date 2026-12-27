@@ -11,6 +11,12 @@ and a validated summary to the selected provider. See [command data boundaries](
 
 Select the project, then ask “Check the latest test results for password reset”. Use a saved module, suite or scenario name for the most precise match. Chat shows matching test counts separately from the whole run and links to available records. A newer pending run can appear before an older completed run. A title-only match cannot establish a feature pass. See [feature results](../chat-project-tools.md#feature-results).
 
+## Ask why a run failed
+
+Ask “Why did it fail?” in the Journey’s own chat. Appraise answers from that Journey’s latest finished run, so you do
+not need to attach anything. If you asked about an older run and a newer one has since finished, the answer is about
+the newer one. In a project chat, ask “Show recent failed runs” first, or attach the run.
+
 ## Connect a provider
 
 Provider workflows are previews. Live qualification is pending. Use authorized test data only.
@@ -57,6 +63,20 @@ ends and you need to connect again.
 Select the lookup provider in Chat. Try asking “How many active scenarios are in this project?”
 Check the answer against the local command. If no models appear, check the account and host prerequisites,
 then reopen provider setup. A successful lookup alone does not establish Journey readiness.
+
+## Run or export saved tests
+
+In an ordinary chat, ask “Run the Home smoke suite on Local”, “Run “Guest checkout”” or “Run my tests”.
+This works without an AI provider. If you have several environments and name none, Chat asks which one to use.
+
+- Tests that only open and read pages start right away.
+- If any test clicks, types or uses a custom step, Chat lists the tests, marks those that may change data and
+  waits for you to choose **Run**. The run doesn’t stop to ask again, so check the environment first.
+
+The reply follows the run and explains each failure. An assistant can offer a run, but only you can start it.
+
+Ask “Export my tests” to see what is ready and what is left out, then choose **Download tests**. The download
+always covers the whole project. See [running exported tests](running-tests.md#run-journey-tests-outside-appraisejs).
 
 ## Set autonomy for new Journeys
 
