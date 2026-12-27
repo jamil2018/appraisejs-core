@@ -10,7 +10,8 @@ import { createFirstTestAction } from '@/actions/first-test/first-test-actions'
 
 import ProjectManagement from './project-management'
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }))
+const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }))
+vi.mock('next/navigation', () => ({ useRouter: () => router }))
 vi.mock('@/actions/first-test/first-test-actions', () => ({ createFirstTestAction: vi.fn() }))
 vi.mock('@/actions/target-project/target-project-actions', () => ({
   deleteTargetProjectAction: vi.fn(),
@@ -65,6 +66,27 @@ const receipt: AgentPreflightReceiptSummary = {
 }
 
 describe('ProjectManagement registration', () => {
+  it('leads a new user from connecting a provider to registering a project', () => {
+    vi.useFakeTimers()
+    try {
+      const view = render(<ProjectManagement projects={[]} providers={{ connected: [], checking: true }} />)
+      expect(screen.getByRole('link', { name: 'Connect a provider' })).toHaveAttribute(
+        'href',
+        '/collaboration/ai-providers',
+      )
+      vi.advanceTimersByTime(2_000)
+      expect(router.refresh).toHaveBeenCalledOnce()
+
+      view.rerender(<ProjectManagement projects={[]} providers={{ connected: ['Grok Build'], checking: true }} />)
+      expect(screen.getByRole('heading', { name: 'AI provider connected' })).toBeVisible()
+      expect(screen.getByText('You can use Grok Build for your Journeys.')).toBeVisible()
+      vi.advanceTimersByTime(10_000)
+      expect(router.refresh).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('offers a first test before any project and explains a refused address', async () => {
     const user = userEvent.setup()
     vi.mocked(createFirstTestAction).mockResolvedValue({
@@ -72,6 +94,7 @@ describe('ProjectManagement registration', () => {
       error: 'example.com answered with error 404.',
     })
     render(<ProjectManagement projects={[]} />)
+    await user.click(screen.getByText('Or test one page without AI'))
     await user.type(screen.getByRole('textbox', { name: 'Web address' }), 'example.com')
     await user.click(screen.getByRole('button', { name: 'Create and run test' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('error 404')

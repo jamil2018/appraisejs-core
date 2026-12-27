@@ -158,7 +158,15 @@ export default function ProjectSelector({
           >
             <Plus aria-hidden="true" />
           </Button>
-          <RegisterProjectDialog open={registerOpen} onOpenChange={setRegisterOpen} hideTrigger />
+          <RegisterProjectDialog
+            open={registerOpen}
+            onOpenChange={setRegisterOpen}
+            hideTrigger
+            // The first project continues to a first Journey, as it does from Projects.
+            onRegistered={
+              projects.length ? undefined : projectId => push(withProjectScope('/quality-journeys/new', projectId))
+            }
+          />
         </>
       )}
     </div>
