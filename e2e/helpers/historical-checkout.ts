@@ -43,20 +43,14 @@ export async function verifyHistoricalCheckout(input: {
     return replies.nth(index)
   }
   const searchAnswer = await ask('Show recent failed runs')
-  await expect(searchAnswer.locator(`a[href="${runPath}"]`)).toContainText(run.name)
+  await expect(searchAnswer.locator(`a[href="${runPath}"]`)).not.toContainText(run.id)
   const savedFailureChat = failureChat.url()
   await failureChat.reload()
   const why = await ask('Why did it fail?')
-  for (const expected of [
-    'Order number: LOCAL-123',
-    'Observed: The page title was “Order confirmed” when the assertion ran.',
-    historical.scenarioRevisionId,
-    historical.decision.id,
-    originalAttempt.id,
-    input.receiptId,
-    'Next step',
-  ])
+  for (const expected of ['Order number: LOCAL-123', 'What happened: The page title was “Order confirmed”', 'Next: '])
     await expect(why).toContainText(expected)
+  for (const id of [historical.scenarioRevisionId, historical.decision.id, originalAttempt.id, input.receiptId])
+    await expect(why).not.toContainText(id)
   await expect(why).not.toContainText(input.revisedAssertion)
   const exactStep = why.getByRole('link', { name: /^Report Open failed step/i })
   await expect(exactStep).toHaveAttribute(
@@ -324,12 +318,12 @@ export async function verifyHistoricalCheckout(input: {
   expect(consumed).toMatchObject({ executionCycleId: next.id, status: 'CONSUMED', grantSource: 'UI' })
   await expect(successorPanel).toContainText('The rerun passed.')
   const outcome = await ask('What happened to the rerun?')
-  await expect(outcome).toContainText(`Original run ${testRunId} recorded failed`)
-  await expect(outcome).toContainText(`Successor rerun ${nextRunId}`)
+  await expect(outcome).toContainText('The original run recorded failed')
+  await expect(outcome).not.toContainText(nextRunId)
   await expect(outcome).toContainText('Recorded result: passed')
   await expect(outcome).toContainText('The current report bytes match the sealed run evidence.')
   await expect(outcome.getByRole('link', { name: /^Test run Open original run/i })).toHaveAttribute('href', runPath)
-  await expect(outcome.getByRole('link', { name: /^Test run Open successor run/i })).toHaveAttribute(
+  await expect(outcome.getByRole('link', { name: /^Test run Open rerun/i })).toHaveAttribute(
     'href',
     `/test-runs/${nextRunId}?project=${projectId}`,
   )
@@ -344,8 +338,8 @@ export async function verifyHistoricalCheckout(input: {
   await expect(outcome.locator('p').first()).toHaveText(savedObservation)
   await expect(why).toContainText('Order confirmed')
   const repeatedOutcome = await ask('What happened to the rerun?')
-  await expect(repeatedOutcome).toContainText(`Original run ${testRunId} recorded failed`)
-  await expect(repeatedOutcome).toContainText(`Successor rerun ${nextRunId}`)
+  await expect(repeatedOutcome).toContainText('The original run recorded failed')
+  await expect(repeatedOutcome).not.toContainText(nextRunId)
   await expect(repeatedOutcome).toContainText('Recorded result: passed')
   await expect(repeatedOutcome.getByRole('link', { name: /^Report Open report/i })).toHaveAttribute(
     'href',

@@ -157,7 +157,7 @@ describe('saved chat rerun review', () => {
     })
     const answer = await answerRerunOutcome('project', 'original', client)
     expect(f.status.mock.calls[0].slice(0, 3)).toEqual(['project', '', { kind: 'TEST_RUN', id: 'successor' }])
-    expect(answer.content).toContain('Original run original recorded failed. Successor rerun successor.')
+    expect(answer.content).toContain('The original run recorded failed. Its rerun:')
     expect(answer.records.map(r => [r.id, r.rerunRole])).toEqual([
       ['original', 'source'],
       ['successor', 'successor'],
@@ -170,7 +170,7 @@ describe('saved chat rerun review', () => {
     f.successor.mockResolvedValue(null)
     const pending = await answerRerunOutcome('project', 'original', client)
     expect(pending.records).toEqual([answer.records[0]])
-    expect(pending.content).toContain('no recorded successor')
+    expect(pending.content).toContain('no recorded rerun')
     f.source.mockResolvedValue(null)
     expect((await answerRerunOutcome('project', 'original', client)).records).toEqual([])
   })

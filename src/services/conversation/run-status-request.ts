@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient, TestRun, TestRunEvidenceHealth } from '@prisma/client'
 import prisma from '@/config/db-config'
 import type { ConversationRecord } from '@/lib/conversation/workspace-records'
+import { runName, runTitle, runTitleSelect } from './run-title'
 import { reportByteVerificationMessage } from '@/services/test-run/journey-report-seal'
 import { summarizeRunEvidence } from '@/services/test-run/run-evidence-summary-service'
 import { journeyRunBindingSelection, runAttemptSelection, withRunSummary } from '@/services/test-run/test-run-summary'
@@ -67,6 +68,8 @@ async function readExactStatus(
     where: { id: selected.id, runId: selected.runId, AND: [where] },
     include: {
       environment: true,
+      testCases: runTitleSelect.testCases,
+      _count: runTitleSelect._count,
       runtimeCapsuleExecutionAttempt: runAttemptSelection,
       qualityJourneyExecutionBinding: journeyRunBindingSelection,
       reports: {
@@ -88,7 +91,7 @@ async function readExactStatus(
       ? 'Execution evidence is not expected.'
       : await describeTerminalEvidence(row, client)
   const ownership = attempt
-    ? `Attempt ${attempt.id} was recorded as ${attempt.state.toLowerCase()}.`
+    ? `The execution attempt was recorded as ${attempt.state.toLowerCase()}.`
     : 'No execution attempt is recorded.'
   let start = 'Runner start is unconfirmed.'
   if (run.runSummary.neverStarted) start = 'The checks did not start.'
@@ -99,14 +102,15 @@ async function readExactStatus(
     ? ' Appraise cannot confirm whether the original run is still active.'
     : ''
   const state = `Run status: ${run.status.toLowerCase()}. Recorded result: ${run.result.toLowerCase()}. ${evidence} ${ownership} ${start}${liveStatus}`
-  const records: ConversationRecord[] = [runLink(run.id, `Open run · ${run.name}`)]
+  const name = runName(row)
+  const records: ConversationRecord[] = [runLink(run.id, `Open run · ${name}`)]
   for (const report of row.reports)
     records.push({
       kind: 'REPORT',
       id: report.id,
       title: row.reports.length === 1 ? 'Open report' : `Open report · ${report.name}`.slice(0, 512),
     })
-  return { content: `${run.name} (${run.runId}). ${state} Observed ${new Date().toISOString()}.`, records }
+  return { content: `${name}. ${state} Observed ${new Date().toISOString()}.`, records }
 }
 
 /** Observation only. Both the candidate lookup and the evidence read retain the active project. */
@@ -119,23 +123,23 @@ export async function answerRunStatus(
   const name = query.trim()
   const attachment = attachedScope(targetProjectId, context)
   if (!attachment || (!name && context?.kind !== 'TEST_RUN'))
-    return { content: 'Which run do you mean? Attach a run or give its exact name or run ID.', records: [] }
+    return { content: 'Which run do you mean? Attach a run or give its exact name.', records: [] }
   const where = { targetProjectId, ...attachment, ...(name && { OR: [{ id: name }, { runId: name }, { name }] }) }
   const candidates = await client.testRun.findMany({
     where,
     orderBy: { id: 'asc' },
     take: 9,
-    select: { id: true, runId: true, name: true },
+    select: { id: true, runId: true, ...runTitleSelect },
   })
   const missing = {
-    content: 'I couldn’t find that run in this project and context. Check the run ID or exact saved name.',
+    content: 'I couldn’t find that run in this project and context. Check its exact saved name.',
     records: [],
   }
   if (!candidates.length) return missing
   if (candidates.length > 1)
     return {
-      content: 'Several runs match. Open the run you want to inspect, or give its exact run ID.',
-      records: candidates.slice(0, 8).map(run => runLink(run.id, `${run.runId} · ${run.name}`)),
+      content: 'Several runs match. Open the run you want to inspect, or choose Attach next to it and ask again.',
+      records: candidates.slice(0, 8).map(run => runLink(run.id, runTitle(run))),
     }
   return (await readExactStatus(candidates[0]!, targetProjectId, where, client)) ?? missing
 }

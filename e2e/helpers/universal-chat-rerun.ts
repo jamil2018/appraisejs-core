@@ -32,7 +32,7 @@ export async function verifyHistoricalRunFromProjectChat(
       where: { testRunId: run.id },
     })
     expect(originalAttempt.startedAt).not.toBeNull()
-    await expect(statusAnswer).toContainText(`Attempt ${originalAttempt.id} was recorded as failed.`)
+    await expect(statusAnswer).toContainText('The execution attempt was recorded as failed.')
     await expect(statusAnswer).toContainText(
       `Runner start was recorded at ${originalAttempt.startedAt!.toISOString()}.`,
     )
