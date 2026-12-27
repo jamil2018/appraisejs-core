@@ -4,6 +4,7 @@ import type { ConversationRecord } from '@/lib/conversation/workspace-records'
 import { qualityJourneyIdentifierSchema } from '@/lib/quality-journey/contracts'
 import { journeyCommentaryPrefixes } from '@/services/conversation/journey-conversation-thread-storage'
 import { readHistoricalRerunSuccessor } from '@/services/test-run/historical-rerun-service'
+import { runTitle, runTitleSelect, stepName } from './run-title'
 import { RECENT_PERIOD_DAYS } from '@/services/shared/constants'
 import { buildTestRunsWhereClause } from '@/services/test-run/test-run-helpers'
 
@@ -11,7 +12,7 @@ type Reference = { kind: string; id: string; reportStepId?: string }
 type Selection = { reportId: string; reportStepId?: string }
 type Resolution =
   | { status: 'resolved'; runId: string; selected?: Selection }
-  | { status: 'clarify'; reply: { content: string; records: ConversationRecord[] } }
+  | { status: 'clarify'; reply: { content: string; records: ConversationRecord[] }; failedRunIds?: string[] }
 type Scope = {
   projectId: string
   conversationId?: string
@@ -21,15 +22,15 @@ type Scope = {
   rerunSource?: boolean
 }
 type Db = Prisma.TransactionClient
-const runFields = { id: true, name: true, runId: true } as const
+const runFields = { id: true, ...runTitleSelect } as const
 type Run = Prisma.TestRunGetPayload<{ select: typeof runFields }>
 type Match = { run: Run; selected?: Selection; link: ConversationRecord }
 
 function runMatch(run: Run): Match {
-  return { run, link: { kind: 'TEST_RUN', id: run.id, title: `${run.runId} · ${run.name}`.slice(0, 512) } }
+  return { run, link: { kind: 'TEST_RUN', id: run.id, title: runTitle(run) } }
 }
-function ask(content: string, records: ConversationRecord[] = []): Resolution {
-  return { status: 'clarify', reply: { content, records } }
+function ask(content: string, records: ConversationRecord[] = []) {
+  return { status: 'clarify' as const, reply: { content, records } }
 }
 
 export async function answerRecentFailures(projectId: string, client: PrismaClient = prisma) {
@@ -82,7 +83,7 @@ async function reportMatch(
     return {
       run: report.testRun,
       selected: { reportId: report.id, reportStepId: step.id },
-      link: { kind: 'REPORT', id: report.id, reportStepId: step.id, title: `${step.id} · ${step.name}`.slice(0, 512) },
+      link: { kind: 'REPORT', id: report.id, reportStepId: step.id, title: stepName(step.name).slice(0, 512) },
     }
   }
   if (!id) return undefined
@@ -94,7 +95,7 @@ async function reportMatch(
   return {
     run: report.testRun,
     selected: { reportId: report.id },
-    link: { kind: 'REPORT', id: report.id, title: `${report.id} · ${report.name}`.slice(0, 512) },
+    link: { kind: 'REPORT', id: report.id, title: report.name.slice(0, 512) },
   }
 }
 
@@ -135,7 +136,7 @@ async function newestFinishedRuns(db: Db, projectId: string, journeyId: string) 
       testRuns: {
         where: { testRun: { targetProjectId: projectId } },
         orderBy: { id: 'asc' },
-        select: { testRun: { select: { ...runFields, status: true, result: true, completedAt: true } } },
+        select: { testRun: { select: { ...runFields, status: true, result: true } } },
       },
     },
   })
@@ -150,6 +151,14 @@ async function newestJourneyFailure(
 ): Promise<Resolution> {
   if (runs.length) {
     const failed = runs.filter(run => run.result === 'FAILED')
+    if (failed.length > 1)
+      return {
+        ...ask(
+          'Several tests failed in this Journey’s latest run. Choose Attach next to the one you mean, then ask again.',
+          failed.slice(0, 8).map(run => runMatch(run).link),
+        ),
+        failedRunIds: failed.map(run => run.id),
+      }
     if (failed.length) return choose(failed.map(runMatch))
     return ask(
       'Nothing failed in this Journey’s latest finished run.',
@@ -209,13 +218,11 @@ async function rerunSourceReference(
 
 function choose(matches: Match[]): Resolution {
   if (!matches.length)
-    return ask(
-      'Which run do you mean? Attach a run and ask again, or ask “Why did run <id> fail?” with its exact run ID.',
-    )
+    return ask('Which run do you mean? Attach a run and ask again, or send “Show recent failed runs” to find it.')
   const runs = new Map(matches.map(match => [match.run.id, match.run]))
   if (runs.size > 1)
     return ask(
-      'Several runs match. Ask “Why did run <id> fail?” with the run ID you want.',
+      'Several runs match. Choose Attach next to the one you mean, then ask again.',
       [...runs.values()].slice(0, 8).map(run => runMatch(run).link),
     )
   const reports = matches.filter(match => match.selected)
@@ -228,7 +235,7 @@ function choose(matches: Match[]): Resolution {
   const unique = new Map(precise.map(match => [JSON.stringify(match.selected), match]))
   if (unique.size > 1)
     return ask(
-      'Several report records match. Attach one and ask again, or send “Explain step <id>” with the failed step ID.',
+      'Several failed steps match. Choose Attach next to the one you mean, then ask again.',
       [...unique.values()].slice(0, 8).map(match => match.link),
     )
   const selected = unique.values().next().value?.selected
@@ -265,8 +272,8 @@ async function fromReferences(db: Db, projectId: string, refs: Reference[], jour
     ? choose(matches)
     : ask(
         journeyId
-          ? 'The saved reference does not identify a run in the attached Journey. Attach the run you mean, or send “Explain step <id>” with the failed step ID.'
-          : 'A referenced run or report is unavailable in this project. Attach a current run and ask again, or send “Explain step <id>” with a failed step ID.',
+          ? 'The saved reference does not identify a run in the attached Journey. Attach the run you mean and ask again.'
+          : 'A referenced run or report is unavailable in this project. Attach a current run and ask again.',
       )
 }
 

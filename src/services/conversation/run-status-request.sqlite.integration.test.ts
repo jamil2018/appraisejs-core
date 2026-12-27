@@ -96,7 +96,7 @@ describe('current run status from project chat', () => {
     ],
     [
       'run-claimed',
-      'Run status: running. Recorded result: pending. Evidence is pending. Attempt attempt was recorded as starting. The runner has been claimed. Runner start is unconfirmed. Browser start has not been observed.',
+      'Run status: running. Recorded result: pending. Evidence is pending. The execution attempt was recorded as starting. The runner has been claimed. Runner start is unconfirmed. Browser start has not been observed.',
       'claimed',
     ],
     ['Missing evidence', 'Recorded result: failed. Report evidence is unavailable.', 'missing'],
@@ -171,7 +171,7 @@ describe('current run status from project chat', () => {
     try {
       const answer = await read('run-claimed')
       expect(answer.content).toContain(
-        'Attempt attempt was recorded as running. Runner start was recorded at 2026-01-02T04:10:00.000Z.',
+        'The execution attempt was recorded as running. Runner start was recorded at 2026-01-02T04:10:00.000Z.',
       )
       expect(answer.content).not.toContain('Browser')
     } finally {
@@ -187,6 +187,7 @@ describe('current run status from project chat', () => {
     const matches = await read('Check cart')
     expect(matches.content).toContain('Several runs match')
     expect(matches.records.map(record => record.id).sort()).toEqual(['claimed', 'queued'])
+    expect(matches.records.map(record => record.title)).toEqual(Array(2).fill('Check cart · not finished'))
     for (const [query, context] of [
       ['', undefined],
       ['Out of scope', undefined],

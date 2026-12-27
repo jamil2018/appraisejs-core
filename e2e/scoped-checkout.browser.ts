@@ -246,6 +246,8 @@ async function askInJourneyChat(page: Page, expected: string) {
   const answer = page.locator('li[data-role="APPRAISE"]').last()
   await expect(answer).toContainText(expected)
   await expect(answer).not.toContainText('Which run')
+  await expect(answer).toContainText('failed. Likely a bug.')
+  await expect(answer).not.toContainText(/sha256|scenario-|qj[a-z]+_/)
   await expect(answer).toBeInViewport()
 }
 

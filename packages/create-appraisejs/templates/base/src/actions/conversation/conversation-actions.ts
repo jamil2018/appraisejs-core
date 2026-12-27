@@ -56,7 +56,7 @@ import {
 import { workspaceRecordLabel, workspaceRecordPlural } from '@/lib/conversation/workspace-records'
 import { answerEntityLookup } from '@/services/workspace-search/workspace-record-search'
 import { recognizeWorkspaceAction, unsupportedWorkspaceCommand } from '@/lib/conversation/workspace-action-catalog'
-import { answerRunFailure } from '@/services/conversation/run-failure-explanation'
+import { answerRunFailure, answerRunFailures } from '@/services/conversation/run-failure-explanation'
 import { answerRecentFailures, resolveFailureReference } from '@/services/conversation/failure-chat-references'
 import {
   answerChatRerun,
@@ -358,7 +358,10 @@ async function answerLocalWorkspaceRequest(
         context,
         rerunSource: action.id === 'RERUN_OUTCOME',
       })
-      if (reference.status === 'clarify') return reference.reply
+      if (reference.status === 'clarify')
+        return action.id === 'EXPLAIN_FAILURE' && reference.failedRunIds
+          ? answerRunFailures(targetProjectId, reference.failedRunIds)
+          : reference.reply
       if (action.id === 'RERUN_OUTCOME') return answerRerunOutcome(targetProjectId, reference.runId)
       if (action.id === 'REVIEW_CHECK_RERUN')
         return answerChatRerun(targetProjectId, reference.runId, reference.selected)

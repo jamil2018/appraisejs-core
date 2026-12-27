@@ -15,7 +15,9 @@ Select the project, then ask “Check the latest test results for password reset
 
 Ask “Why did it fail?” in the Journey’s own chat. Appraise answers from that Journey’s latest finished run, so you do
 not need to attach anything. If you asked about an older run and a newer one has since finished, the answer is about
-the newer one. In a project chat, ask “Show recent failed runs” first, or attach the run.
+the newer one. The answer names the failed test, what it expected, what happened, the likely kind of problem and what
+to do next. If several tests failed, it explains up to five. Tests you wrote yourself get the same kind of answer.
+Open the failed step to see the full evidence, including the approval and report records. In a project chat, ask “Show recent failed runs” first, or attach the run.
 
 ## Connect a provider
 
