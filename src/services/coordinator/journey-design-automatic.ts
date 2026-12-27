@@ -233,6 +233,29 @@ export function automaticChecks(
     }
 }
 
+// A page reset keeps a search live when the approved action is still only typing.
+function liveSearchTyping(behavior: string) {
+  return /^(?:From the original page,\s*)?Type /i.test(behavior) && !/press Enter/i.test(behavior)
+}
+
+// A specific example must be confirmed in the public-data form. Never send
+// text extracted from an instruction as an automatically generated query.
+function fixedNoMatchInput(behavior: string, field: string) {
+  const input = /^(?:From the original page,\s*)?(?:type|enter) (.+?) (?:in|into) [“"]([^"“”]+)["”]/i.exec(behavior)
+  if (!input || input[2] !== field) return
+  const value = input[1].trim()
+  const quoted = /^["“]([^"“”]+)["”]$/.exec(value)
+  if (quoted) return quoted[1]
+  if (
+    /^(?:a|an|any) (?:non-?existent|non-?matching|absent|missing|unlisted) (?:product|item|post|record)(?: name| title)?$/i.test(
+      value,
+    )
+  )
+    return
+  if (/["“”]|\b(?:term|query|word|text|phrase|string|value|input|characters?)\b/i.test(value)) return
+  return value
+}
+
 // A quoted control label isn't a query. A named title can only select an
 // existing public example, never introduce a new input from agent prose.
 function approvedSearchData(
@@ -246,7 +269,15 @@ function approvedSearchData(
   const quoted = /"[^"“”]+"|“[^"“”]+”/g
   const values = (text: string) => (text.match(quoted) ?? []).map(s => s.slice(1, -1)).filter(s => s !== field)
   const names = new Set(values(instructions))
-  const unquoted = instructions.replace(quoted, ' ')
+  // An explicit live timing instruction does not constrain which record to use.
+  const unquoted = matches
+    .map(c => {
+      const action = c.behavior.replace(quoted, ' ')
+      return c.searchCase && liveSearchTyping(c.behavior)
+        ? action.replace(/\s+without pressing (?:the )?Enter[.]?$/i, '')
+        : action
+    })
+    .join(' ')
   for (const { outcome } of matches) {
     const result = /^["“]([^"“”]+)["”] (?:appears|is shown|is displayed|is visible)\b/i.exec(outcome)
     if (result && result[1] !== field) names.add(result[1])
@@ -254,6 +285,7 @@ function approvedSearchData(
   const title = names.size === 1 ? examples.find(e => e.role !== 'option' && names.has(e.title))?.title : undefined
   const noMatch = criteria.find(c => c.searchCase === 'NO_MATCH')?.behavior ?? ''
   const terms = values(noMatch)
+  const fixedInput = fixedNoMatchInput(noMatch, field)
   const doubled =
     title && terms.length === 1 && terms[0] === title && /\btwice without (?:a )?separator\b/i.test(noMatch)
   const emptyQuery = doubled ? title + title : undefined
@@ -267,10 +299,11 @@ function approvedSearchData(
     )
   const unresolved =
     (names.size > 0 && !title) ||
+    !!fixedInput ||
     (terms.length > 0 && !doubled) ||
     /["“”]|\b(?:never|not|avoid|without)\b/i.test(unquoted) ||
     (!title && /\b(?:exactly|literal|fixed|specific)\b/i.test(unquoted))
-  return { title, unresolved, emptyQuery, repeatLong, first: /\bfirst\b/i.test(unquoted), instructions }
+  return { title, unresolved, emptyQuery, fixedInput, repeatLong, first: /\bfirst\b/i.test(unquoted), instructions }
 }
 
 // Recompute the field, route, environment and requirement links from the approved server-side snapshot.
@@ -358,7 +391,12 @@ export function searchDesign(
   )
   const messageFor = (index: number) => {
     const outcome = criteria.find(c => c.criterionIndex === index)?.outcome ?? ''
-    const exact = /["“]([^"“”]+)["”] (?:appears|is shown|is displayed|is visible)\.?$/i.exec(outcome)
+    // An explicit no-match condition may follow the quoted message.
+    const signal = outcome.replace(
+      /(?: immediately)? when (?:the )?(?:typed )?(?:term|query|search) (?:matches|finds|returns) no [\p{L} -]+\.?$/iu,
+      '',
+    )
+    const exact = /["“]([^"“”]+)["”] (?:appears|is shown|is displayed|is visible)\.?$/i.exec(signal)
     return exact && designerCommandSchema.safeParse({ type: 'discoverExamples', emptyMessage: exact[1] }).success
       ? exact[1]
       : undefined
@@ -372,9 +410,7 @@ export function searchDesign(
   const knownMessages = emptyCriteria.map(c => messageFor(c.criterionIndex)).filter((x): x is string => !!x)
   const emptyMessage = knownMessages.length === emptyCriteria.length ? knownMessages[0] : undefined
   const unknown = emptyCriteria.filter(c => !messageFor(c.criterionIndex))
-  const liveUnknown = unknown.filter(
-    c => c.searchCase && /^Type /i.test(c.behavior) && !/press Enter/i.test(c.behavior),
-  )
+  const liveUnknown = unknown.filter(c => c.searchCase && liveSearchTyping(c.behavior))
   const mixedUnknown = liveUnknown.length > 0 && liveUnknown.length < unknown.length
   const needsEmptyMessage = request.empty && unknown.length > 0
   const extras = criteria.filter(
@@ -413,6 +449,7 @@ export function searchDesign(
     submittedMessage?: string,
   ): Extract<DesignerCommand, { type: 'authorize' }> | undefined {
     if (request.match !== !!answer.match || request.empty !== !!answer.empty) return
+    if (data.fixedInput && answer.empty?.query !== data.fixedInput) return
     if (
       answer.match &&
       answer.empty &&
@@ -458,8 +495,7 @@ export function searchDesign(
               (assigned.some(c => /press Enter/i.test(c.behavior)) ? submittedMessage : undefined) ??
               example.expected,
           }),
-        ...(variant &&
-          assigned.some(c => /^Type /i.test(c.behavior) && !/press Enter/i.test(c.behavior)) && { live: true }),
+        ...(variant && assigned.some(c => liveSearchTyping(c.behavior)) && { live: true }),
         query,
         requirementIds: linked.map(r => r.id),
         ...((variant ? assigned.some(c => /press Enter/i.test(c.behavior)) : linked.some(r => r.needs?.enter)) && {

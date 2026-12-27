@@ -123,6 +123,127 @@ it('binds matching and no-match outcomes to the approved search, never Explore o
   expect(coverageGaps({ analysis: { content }, scenarios: dynamic })).toEqual([])
 })
 
+it('treats an original-page reset followed by typing as a live search', () => {
+  const shop = {
+    ...preview,
+    pages: [
+      {
+        path: '/',
+        observed: true,
+        controls: [{ role: 'searchbox', region: 'main', enabled: true, name: 'Search products' }],
+        examples: [{ role: 'heading' as const, title: 'Cedar pencil' }],
+      },
+    ],
+  }
+  const check = (negative: string, signal: string) =>
+    searchDesign(shop, ['/'], env, {
+      requirements: [{ requirementId: 'a', statement: 'Search the public product catalog.' }],
+      obligations: [
+        {
+          requirementId: 'a',
+          caseType: 'CORE',
+          searchCase: 'MATCH',
+          statement: 'Type the first visible product name into “Search products” in the main area.',
+          acceptanceSignals: ['The product with the captured name remains visible under “Products”.'],
+        },
+        {
+          requirementId: 'a',
+          caseType: 'NEGATIVE',
+          searchCase: 'NO_MATCH',
+          statement: negative,
+          acceptanceSignals: [signal],
+        },
+      ],
+    })!
+  const negative = 'From the original page, type a nonmatching term into “Search products” in the main area.'
+  for (const [input, query] of [
+    ['ZZZ-404', 'ZZZ-404'],
+    ['ZZZ 404', 'ZZZ 404'],
+    ['“missing pencil”', 'missing pencil'],
+  ]) {
+    const fixed = check(
+      'From the original page, type ' + input + ' into “Search products” in the main area.',
+      '“No matching products” appears.',
+    )
+    expect(fixed.source).toBeUndefined()
+    expect(fixed.fromContentExamples(shop.pages[0].examples, undefined, undefined, 'unrelated')).toBeUndefined()
+    const confirm = (term: string) =>
+      fixed.authorize({
+        type: 'searchExamples',
+        match: { query: 'Cedar pencil', expected: 'Cedar pencil' },
+        empty: { query: term, expected: 'No matching products' },
+      })
+    expect(confirm('different input')).toBeUndefined()
+    expect(confirm(query)?.probes[1]).toMatchObject({ query, live: true })
+  }
+  const generic = check('Type a nonexistent product into “Search products”.', '“No matching products” appears.')
+  expect(generic.source?.needsAbsent).toBe(true)
+  const known = check(negative, '“No matching products” appears.')
+  const plan = known.fromContentExamples(shop.pages[0].examples, undefined, undefined, 'ybiprnxeacighnzx')!
+  expect(plan.probes.find(probe => probe.kind === 'empty')).toMatchObject({ live: true })
+  expect(plan.probes.find(probe => probe.kind === 'empty')?.pressEnter).toBeUndefined()
+
+  const unknown = check(negative, 'The empty result notice appears.')
+  expect(unknown.emptyProbe(shop.pages[0].examples, 'ybiprnxeacighnzx')).toMatchObject({ live: true })
+  const submitted = check(negative.slice(0, -1) + ', then press Enter.', '“No matching products” appears.')
+  const submittedPlan = submitted.fromContentExamples(shop.pages[0].examples, undefined, undefined, 'ybiprnxeacighnzx')!
+  expect(submittedPlan.probes.find(probe => probe.kind === 'empty')).toMatchObject({ pressEnter: true })
+  expect(submittedPlan.probes.find(probe => probe.kind === 'empty')?.live).toBeUndefined()
+})
+
+it('keeps dynamic product data when the approved action says without pressing Enter', () => {
+  const products = [{ role: 'item' as const, title: 'Cedar pencil' }]
+  const catalog = {
+    ...preview,
+    pages: [
+      {
+        path: '/',
+        observed: true,
+        controls: [{ role: 'searchbox', region: 'main', enabled: true, name: 'Search products' }],
+        examples: products,
+      },
+    ],
+  }
+  const design = searchDesign(catalog, ['/'], env, {
+    requirements: [
+      { requirementId: 'a', statement: 'A signed-out visitor can find a listed product as they type its full name.' },
+      {
+        requirementId: 'b',
+        statement: 'A signed-out visitor can tell immediately when their search matches no product names.',
+      },
+    ],
+    obligations: [
+      {
+        requirementId: 'a',
+        caseType: 'CORE',
+        searchCase: 'MATCH',
+        statement:
+          'Type the first product name visible at run time into “Search products” in the main area without pressing Enter.',
+        acceptanceSignals: [
+          'The product with the captured name remains visible under “Products” as the list filters immediately while typing.',
+        ],
+      },
+      {
+        requirementId: 'b',
+        caseType: 'NEGATIVE',
+        searchCase: 'NO_MATCH',
+        statement:
+          'Type a generated term absent from all current product names into “Search products” in the main area without pressing Enter.',
+        acceptanceSignals: [
+          '“No matching products” appears immediately when the typed term matches no current product name.',
+        ],
+      },
+    ],
+  })!
+  expect(design.source).toMatchObject({ first: true, needsMessage: false, needsAbsent: true })
+  const plan = design.fromContentExamples(products, undefined, undefined, 'unlisted')!
+  expect(plan.probes.map(p => [p.live, p.pressEnter, p.dataRule?.variant])).toEqual([
+    [true, undefined, 'MATCH'],
+    [true, undefined, 'NO_MATCH'],
+  ])
+  expect(plan.probes[1].expected).toBe('No matching products')
+})
+
 it('keeps live and submitted search observations separate across all approved cases', () => {
   const behaviors = [
     [

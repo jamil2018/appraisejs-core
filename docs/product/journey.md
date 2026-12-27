@@ -25,7 +25,9 @@ unsubmitted edits. Choose an active environment on an owned, disposable site whe
    For a changing catalog, specify how to pick a record and what should match it. For example, search for
    the first visible product name and verify the same product appears. Supported searches and text filters
    with this rule read the current page on each run. Missing records block the check. Older preparations
-   with literal examples keep those values.
+   with literal examples keep those values. For live filtering, say that results change while typing
+   without pressing Enter. For an empty result, ask for a term absent from current records. If you name
+   a specific search term, Appraise may ask you to confirm public examples before it checks the page.
 4. After preparation, open **Review run permission**. Verify the environment, effects and prepared tests.
    If a binding changed, request a fresh review. Consent only to the reviewed selection.
    Ordinary steps run on their own. When a test is about to change data, the run pauses and shows the exact
