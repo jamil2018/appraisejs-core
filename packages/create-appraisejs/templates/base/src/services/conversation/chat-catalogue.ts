@@ -32,6 +32,7 @@ const categories = {
     'read_saved_run_status',
     'read_saved_run_evidence',
     'review_approved_rerun',
+    'offer_saved_test_run',
   ],
   reports: [
     'review_feature_history',
@@ -62,10 +63,10 @@ const descriptions = {
   authoring: 'suites, modules, locators and reusable steps',
   workspace:
     'list or find saved test cases, suites, runs and reports by name, navigate, open editors, environments, settings',
-  execution: 'test runs, results, evidence and rerun review',
+  execution: 'run saved tests or suites, results, evidence and rerun review',
   reports: 'feature results, saved reports, steps and assertions',
   journeys: 'Journey progress, Studio, stages and templates',
-  changes: 'collaboration, export and CI review',
+  changes: 'collaboration, test export and CI review',
 }
 type Category = keyof typeof categories
 const keys = Object.keys(categories) as Category[]

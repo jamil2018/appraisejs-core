@@ -12,6 +12,7 @@ import {
   parseWorkspaceRequest,
   suiteRequestClarification,
 } from './workspace-request'
+import { parseSavedTestRun, parseTestExport, savedTestRunParameters } from './saved-test-request'
 import { workspaceRecordKinds, workspaceRecordPlural } from './workspace-records'
 
 // These commands are recognized locally. The conversation action supplies the active project;
@@ -76,6 +77,18 @@ export const workspaceActionCatalog = {
     scope: 'active-project',
     permission: 'read',
     parameters: z.object({ environmentName: z.string().min(1).max(160), status: z.boolean() }).strict(),
+  },
+  RUN_SAVED_TESTS: {
+    example: 'Run the “Checkout smoke” suite on “Staging”',
+    scope: 'active-project',
+    permission: 'native-scope-and-consent',
+    parameters: savedTestRunParameters,
+  },
+  EXPORT_TESTS: {
+    example: 'Export my tests',
+    scope: 'active-project',
+    permission: 'read',
+    parameters: z.object({ partial: z.boolean() }).strict(),
   },
   COUNT_SCENARIOS: {
     example: 'How many test scenarios do we have?',
@@ -209,7 +222,7 @@ export function recognizeWorkspaceAction(
   )
     return action('RECENT_FAILURES', {})
   if (
-    /^(?:why did (?:it|(?:this|that|the) (?:run|check|test)) fail|explain (?:this|that|the) failure|what failed)$/i.test(
+    /^(?:why did (?:it|this|that|(?:this|that|the) (?:run|check|test|journey)) fail|explain (?:this|that|the) failure|what failed)$/i.test(
       text,
     )
   )
@@ -292,6 +305,10 @@ export function recognizeWorkspaceAction(
     const query = (match[1] ?? match[2] ?? match[3]).trim()
     return query && query.length <= 160 ? action('HISTORICAL_RERUN', { query }) : runPrompt
   }
+  const savedTests = parseSavedTestRun(body)
+  if (savedTests) return action('RUN_SAVED_TESTS', savedTests)
+  const testExport = parseTestExport(body)
+  if (testExport) return action('EXPORT_TESTS', testExport)
   const entity = parseEntityCommand(text)
   if (entity && (entity.id !== 'LOOK_UP_ENTITY' || entity.parameters.match !== 'contains')) return entity
   const records = parseWorkspaceRequest(body)

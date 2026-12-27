@@ -5,7 +5,13 @@ import { useEffect } from 'react'
 
 const POLL_INTERVAL_MS = 10_000
 
-export function ChatRunActivityRefresh({ active }: { active: boolean }) {
+export function ChatRunActivityRefresh({
+  active,
+  intervalMs = POLL_INTERVAL_MS,
+}: {
+  active: boolean
+  intervalMs?: number
+}) {
   const { refresh } = useRouter()
 
   useEffect(() => {
@@ -13,7 +19,7 @@ export function ChatRunActivityRefresh({ active }: { active: boolean }) {
     const refreshWhenVisible = () => {
       if (document.visibilityState === 'visible') refresh()
     }
-    const timer = window.setInterval(refreshWhenVisible, POLL_INTERVAL_MS)
+    const timer = window.setInterval(refreshWhenVisible, intervalMs)
     document.addEventListener('visibilitychange', refreshWhenVisible)
     window.addEventListener('online', refreshWhenVisible)
     return () => {
@@ -21,7 +27,7 @@ export function ChatRunActivityRefresh({ active }: { active: boolean }) {
       document.removeEventListener('visibilitychange', refreshWhenVisible)
       window.removeEventListener('online', refreshWhenVisible)
     }
-  }, [active, refresh])
+  }, [active, intervalMs, refresh])
 
   return null
 }
