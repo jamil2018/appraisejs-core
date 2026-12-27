@@ -11,7 +11,11 @@ import { playwrightProjectFiles } from '@/lib/project-export/playwright-project'
 import { qualityJourneyRequirementSummary } from '@/lib/quality-journey/presentation'
 import { stepInvocationSchema } from '../../../packages/cucumber-runtime/src/step-definitions/contracts'
 import { ServiceError } from '@/services/shared/errors'
-import { preparedExportJourneyStates, readApprovedPreparedNativeSource } from './prepared-native-export'
+import {
+  preparedExportJourneyStates,
+  preparationCycleId,
+  readApprovedPreparedNativeSource,
+} from './prepared-native-export'
 
 const maxScenarios = 50
 
@@ -187,6 +191,7 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
       })
       continue
     }
+    const cycleId = await preparationCycleId(tx, journey.id, journey.activeCycleId)
     for (const { stableScenarioId, scenarioRevisionId, behavioralIntentJson } of portfolio.scenarios) {
       const issue = {
         scenarioId: scenarioRevisionId,
@@ -197,7 +202,7 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
         where: {
           targetProjectId: projectId,
           journeyId: journey.id,
-          cycleId: journey.activeCycleId,
+          cycleId,
           status: 'PREPARED',
           materialization: { scenarioRevisionId },
         },
