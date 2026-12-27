@@ -12,7 +12,7 @@ import {
   TestRunTestCaseResult,
 } from '@prisma/client'
 import { ColumnDef } from '@tanstack/react-table'
-import { Badge } from '@/components/ui/badge'
+import { TagBadgesCell } from '@/components/table/table-cells'
 import { ViewLogsButton } from './view-logs-button'
 import { CheckCircle, XCircle, Clock } from 'lucide-react'
 import { StatusBadge } from '@/components/ui/status-badge'
@@ -102,7 +102,7 @@ export const reportViewTableCols: ColumnDef<ReportTestCaseWithRelations>[] = [
       const durationMs = getValue<number | undefined>()
       if (durationMs === undefined) return <span className="text-muted-foreground">Unavailable</span>
       const duration = durationMs < 1000 ? `${Number(durationMs.toFixed(2))} ms` : `${(durationMs / 1000).toFixed(2)} s`
-      return <span className="tabular-nums">{duration}</span>
+      return <span className="whitespace-nowrap tabular-nums">{duration}</span>
     },
   },
   {
@@ -114,11 +114,7 @@ export const reportViewTableCols: ColumnDef<ReportTestCaseWithRelations>[] = [
     header: ({ column }) => <DataTableColumnHeader column={column} title="Tags" />,
     cell: ({ row }) => {
       const tags = row.original.testRunTestCase.testCase.tags || []
-      return (
-        <div className="flex flex-wrap gap-1">
-          {tags.length > 0 ? tags.map(tag => <Badge key={tag.id}>{tag.name}</Badge>) : '-'}
-        </div>
-      )
+      return <TagBadgesCell tags={tags} />
     },
   },
   {

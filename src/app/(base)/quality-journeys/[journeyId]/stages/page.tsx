@@ -1,5 +1,6 @@
-import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { BackLink } from '@/components/navigation/back-link'
+import PageHeader from '@/components/typography/page-header'
 import prisma from '@/config/db-config'
 import { requireActiveProject } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
@@ -33,13 +34,10 @@ export default async function JourneyStagesPage({
   ])
   return (
     <div className="max-w-3xl space-y-5">
-      <Link
-        href={withProjectScope(`/quality-journeys/${encodeURIComponent(journeyId)}`, project.id)}
-        className="app-focus text-sm underline"
-      >
+      <BackLink href={withProjectScope(`/quality-journeys/${encodeURIComponent(journeyId)}`, project.id)}>
         Back to Journey
-      </Link>
-      <h1 className="text-xl font-semibold">Journey stages</h1>
+      </BackLink>
+      <PageHeader>Journey stages</PageHeader>
       {journey.templateSelection && (
         <p className="text-sm text-muted-foreground">
           Template · {journey.templateSelection.templateVersion.name} v

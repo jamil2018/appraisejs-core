@@ -1,12 +1,11 @@
+import { BackLink } from '@/components/navigation/back-link'
 import { getAllEnvironmentsAction } from '@/actions/environments/environment-actions'
 import { getAllLocatorGroupsAction } from '@/actions/locator-groups/locator-group-actions'
 import { getLocatorByIdAction } from '@/actions/locator/locator-actions'
 import { getAllModulesAction } from '@/actions/modules/module-actions'
 import PageHeader from '@/components/typography/page-header'
 import HeaderSubtitle from '@/components/typography/page-header-subtitle'
-import Link from 'next/link'
 import { authoringReturnTo } from '@/lib/authoring-location'
-import { Crosshair } from 'lucide-react'
 import React from 'react'
 import { Metadata } from 'next'
 import {
@@ -64,18 +63,9 @@ const ModifyLocator = async ({
 
   return (
     <div className="min-w-0 space-y-4">
-      {back && (
-        <Link href={back} className="app-focus text-sm text-info underline">
-          Back to module locators
-        </Link>
-      )}
+      {back && <BackLink href={back}>Back to module locators</BackLink>}
       <div className="min-w-0">
-        <PageHeader>
-          <span className="flex items-center gap-2">
-            <Crosshair className="size-7 shrink-0 sm:size-8" />
-            Modify Locator
-          </span>
-        </PageHeader>
+        <PageHeader>Modify Locator</PageHeader>
         <HeaderSubtitle>
           Reuse the Chromium picker workspace to repick the selector, change the locator group, or move this locator
           into a newly created group.

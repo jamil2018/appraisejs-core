@@ -129,6 +129,36 @@
     }
   }
 
+  /* One disclosure marker for every <summary>; those that draw their own icon opt out with list-none. */
+  summary:not(.list-none) {
+    list-style: none;
+  }
+
+  summary:not(.list-none)::-webkit-details-marker {
+    display: none;
+  }
+
+  summary:not(.list-none)::before {
+    content: '';
+    display: inline-block;
+    flex-shrink: 0;
+    width: 0.4em;
+    height: 0.4em;
+    margin: 0 0.6em 0.15em 0.15em;
+    border: solid var(--muted-foreground);
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg);
+    transition: transform 150ms ease-out;
+  }
+
+  details[open] > summary:not(.list-none)::before {
+    transform: rotate(45deg);
+  }
+
+  input:is([type='checkbox'], [type='radio']) {
+    accent-color: rgb(var(--action-rgb));
+  }
+
   ::selection {
     @apply bg-selection text-primary-foreground;
   }
@@ -205,6 +235,36 @@
 
   .app-nav-item[aria-current='page'] {
     @apply bg-accent text-foreground;
+  }
+
+  /* Row actions stay in reach while a wide table scrolls behind them. */
+  .app-pinned-cell {
+    --cell: rgb(var(--subtle-surface-rgb));
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background-color: var(--cell);
+  }
+
+  .app-pinned-cell::before {
+    content: '';
+    position: absolute;
+    inset: 0 100% 0 auto;
+    width: 1rem;
+    background: linear-gradient(to right, transparent, var(--cell));
+    pointer-events: none;
+  }
+
+  thead .app-pinned-cell {
+    --cell: color-mix(in srgb, rgb(var(--subtle-surface-rgb)), rgb(var(--muted-rgb)) 60%);
+  }
+
+  tbody tr:hover > .app-pinned-cell {
+    --cell: color-mix(in srgb, rgb(var(--subtle-surface-rgb)), rgb(var(--accent-rgb)) 40%);
+  }
+
+  tbody tr[data-state='selected'] > .app-pinned-cell {
+    --cell: rgb(var(--accent-rgb));
   }
 
   .journey-composer {
@@ -361,6 +421,33 @@
       forced-color-adjust: none;
     }
   }
+}
+
+/* Graphs follow the theme tokens, in dark and light. */
+.react-flow {
+  --xy-node-color: var(--foreground);
+  --xy-node-background-color: var(--card);
+  --xy-node-border: 1px solid var(--input);
+  --xy-node-border-radius: 0.625rem;
+  --xy-edge-stroke: rgb(var(--muted-foreground-rgb) / 0.7);
+  --xy-background-pattern-color: rgb(var(--muted-foreground-rgb) / 0.35);
+  --xy-controls-button-background-color: var(--card);
+  --xy-controls-button-background-color-hover: rgb(var(--muted-rgb));
+  --xy-controls-button-border-color: var(--border);
+  --xy-controls-button-color: var(--foreground);
+  --xy-controls-button-color-hover: var(--foreground);
+  --xy-controls-box-shadow: none;
+}
+
+.react-flow__controls {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.react-flow__controls-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }
 
 .journey-chat-surface {

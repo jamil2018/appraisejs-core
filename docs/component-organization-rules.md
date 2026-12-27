@@ -86,7 +86,12 @@ warnings and failures. Use distinct chart colors with readable data labels or su
   as needed while containing horizontal overflow in the table. Make an active search easy to clear. In the compact
   toolbars, show selection actions for selected rows that match the current search. Pass the collection and actual
   loaded project identity to `viewKey` for in-tab view restoration. Include normalized URL filters when they change
-  the table’s record universe. Keep table state within its qualified collection and project.
+  the table’s record universe. Keep table state within its qualified collection and project. Use `NameCell`,
+  `DateTimeCell`, and `TagBadgesCell` for those columns. The actions column stays pinned while a wide table scrolls.
+- Lead every page with one `PageHeader` title without an icon. Use `BackLink` above it to return to a parent page, and
+  `EntityHeader` when the page also has context or actions.
+- `summary` elements get one shared chevron from `globals.css`. Add `list-none` only when the row draws its own icon. Use
+  `NativeSelect` where a native menu is needed. React Flow takes its colors from the shared tokens in both themes.
 - Keep picker search and footer actions reachable in short viewports. Let the results area scroll within the overlay
   so users can reach pagination while keeping the commit and cancel controls in view.
 - Compose forms as responsive content-and-guidance grids. Use full-width primary cards with a deliberate max-width or

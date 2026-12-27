@@ -101,7 +101,7 @@ export function ConversationViewport({
       data-conversation-column=""
       data-chat-empty={empty}
     >
-      <div className="shrink-0 px-4 pt-4 sm:px-6">
+      <div className="mx-auto w-full max-w-[53rem] shrink-0 px-4 pt-4 sm:px-6">
         {header}
         {journeyArtifacts && (
           <div className="pb-2 xl:hidden">
@@ -110,6 +110,10 @@ export function ConversationViewport({
         )}
       </div>
       <div className={cn('relative min-h-0 flex-1', showLatest && 'has-[details[open]]:pb-12')} hidden={empty}>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 z-10 h-6 bg-gradient-to-b from-background to-transparent"
+        />
         <div
           aria-label={label}
           className="app-focus h-full overflow-y-auto overscroll-contain px-4 [scrollbar-color:rgb(var(--input-rgb)/0.38)_transparent] [scrollbar-width:thin] focus-visible:outline-offset-[-2px] sm:px-6"
@@ -143,7 +147,7 @@ export function ConversationViewport({
           role="region"
           tabIndex={0}
         >
-          <div className="w-full max-w-[50rem] space-y-5 pb-10 pt-6" ref={content}>
+          <div className="mx-auto w-full max-w-[50rem] space-y-5 pb-10 pt-6" ref={content}>
             {children}
             <ChatLiveTurn savedPromptIds={savedPromptIds} />
           </div>
@@ -181,7 +185,7 @@ export function ConversationViewport({
               : 'shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 sm:px-6'
           }
         >
-          <div className="w-full min-w-0 max-w-[50rem]">{composer}</div>
+          <div className="mx-auto w-full min-w-0 max-w-[50rem]">{composer}</div>
         </div>
       )}
     </div>

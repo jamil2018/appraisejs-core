@@ -191,15 +191,19 @@ function ProjectRow({
   return (
     <TableRow role="row" className="grid gap-2 px-1 py-3 hover:bg-transparent lg:table-row lg:hover:bg-accent/40">
       <TableCell role="cell" className="min-w-0 p-0 lg:min-w-48 lg:px-3 lg:py-2">
-        <p className="break-words font-medium">
+        <div className="break-words font-medium">
           {project.displayName}
-          {active && <span className="ml-2 text-xs text-muted-foreground">Active</span>}
-        </p>
+          {active && (
+            <Badge variant="outline" className="ml-2 border-success-border bg-success-surface py-0.5 text-success">
+              Active
+            </Badge>
+          )}
+        </div>
         {project.description ? (
           <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{project.description}</p>
         ) : null}
       </TableCell>
-      <TableCell role="cell" className="min-w-0 max-w-md p-0 lg:px-3 lg:py-2">
+      <TableCell role="cell" className="min-w-0 max-w-md p-0 lg:min-w-56 lg:px-3 lg:py-2">
         <span aria-hidden="true" className="mb-0.5 block text-xs text-muted-foreground lg:hidden">
           Target identity
         </span>
@@ -247,6 +251,7 @@ function ProjectRow({
               })
             }
             size="sm"
+            variant="outline"
             className="min-h-9 px-2.5"
             title="Select project"
           >
@@ -399,9 +404,9 @@ function DeleteProjectDialog({ project }: { project: Project }) {
           <Button
             aria-label={`Remove ${project.displayName}`}
             size="sm"
-            className="min-h-9 px-2.5"
+            className="min-h-9 px-2.5 hover:bg-danger-surface hover:text-danger"
             title="Remove project"
-            variant="destructive"
+            variant="ghost"
           />
         }
       >

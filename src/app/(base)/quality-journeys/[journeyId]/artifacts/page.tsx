@@ -1,8 +1,9 @@
 import type { Metadata } from 'next'
 import { artifactParameters } from './artifact-parameters'
 import Link from 'next/link'
-import { Archive, Download, ExternalLink } from 'lucide-react'
+import { Download, ExternalLink } from 'lucide-react'
 
+import { BackLink } from '@/components/navigation/back-link'
 import HeaderSubtitle from '@/components/typography/page-header-subtitle'
 import PageHeader from '@/components/typography/page-header'
 import { Badge } from '@/components/ui/badge'
@@ -56,26 +57,12 @@ export default async function QualityJourneyArtifactLibraryPage({ params, search
   return (
     <div className="space-y-4">
       <header className="space-y-3">
-        <Button
-          size="sm"
-          variant="ghost"
-          nativeButton={false}
-          render={
-            <Link
-              href={`/quality-journeys/${encodeURIComponent(journeyId)}?project=${encodeURIComponent(project.id)}`}
-            />
-          }
-        >
+        <BackLink href={`/quality-journeys/${encodeURIComponent(journeyId)}?project=${encodeURIComponent(project.id)}`}>
           Back to journey
-        </Button>
+        </BackLink>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-2">
-            <PageHeader>
-              <span className="flex items-center gap-3">
-                <Archive aria-hidden="true" className="size-7 text-primary sm:size-8" />
-                Artifact library
-              </span>
-            </PageHeader>
+            <PageHeader>Artifact library</PageHeader>
             <HeaderSubtitle>
               Durable authored history for this journey. Historical artifacts remain readable after closure.
             </HeaderSubtitle>

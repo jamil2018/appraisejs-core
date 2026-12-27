@@ -105,7 +105,6 @@ const TestRunTable = ({ initialData, filter = 'all', moduleId, q, cursor, search
         filterColumn="name"
         filterPlaceholder="Search test runs"
         searchToolbar={searchToolbar}
-        pinRowActions
         deleteAction={deleteTestRunAction}
         density="compact"
         initialColumnVisibility={{

@@ -1,6 +1,7 @@
 import { ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 
+import { BackLink } from '@/components/navigation/back-link'
 import PageHeader from '@/components/typography/page-header'
 import { withProjectScope } from '@/lib/project-scope'
 import {
@@ -45,13 +46,9 @@ export function SavedReviewList({ entries }: { entries: readonly [SavedReview, .
   const project = entries[0].payload.scope.projectId
   return (
     <div className="min-w-0 max-w-3xl space-y-3">
-      <Link
-        className="app-focus inline-flex min-h-11 items-center rounded text-sm text-primary underline-offset-4 hover:underline"
-        href={withProjectScope('/collaboration/changes', project)}
-        prefetch={false}
-      >
+      <BackLink href={withProjectScope('/collaboration/changes', project)} prefetch={false}>
         Back to Changes
-      </Link>
+      </BackLink>
       <PageHeader>Return to review</PageHeader>
       <ul aria-label="Saved reviews" className="app-surface min-w-0 divide-y overflow-hidden rounded-lg border">
         {entries.map(entry => (

@@ -25,7 +25,7 @@ export function ReviewNoteComposer({
   return (
     <form action={submit} className="space-y-3">
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
-      <label className="block space-y-1 text-sm">
+      <label className="grid gap-1.5 text-sm">
         <span>Message</span>
         <textarea
           name="content"

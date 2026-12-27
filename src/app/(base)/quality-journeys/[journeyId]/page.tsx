@@ -470,12 +470,14 @@ function JourneyHistory({ detail, projectId, closed }: { detail: Detail; project
             </details>
           ))}
         <Timeline unifiedDesign={Boolean(detail.designer)} events={journey.events} />
-        <Link
-          className="text-sm underline"
-          href={`/quality-journeys/${journeyId}/artifacts?project=${encodeURIComponent(projectId)}`}
+        <Button
+          variant="outline"
+          size="sm"
+          nativeButton={false}
+          render={<Link href={`/quality-journeys/${journeyId}/artifacts?project=${encodeURIComponent(projectId)}`} />}
         >
           Browse files and evidence
-        </Link>
+        </Button>
         <LinkedFollowUpAction journeyId={journeyId} projectId={projectId} visible={closed} />
       </div>
     </details>
@@ -681,13 +683,16 @@ function JourneyCurrentWork({
         <>
           {
             <section id="automation" tabIndex={-1} className="space-y-3">
-              <AutomationMaterializationStatus
-                context={automation}
-                failure={readPreparationFailure(preparationAttempt?.failureJson ?? null)}
-                liveFailure
-                projectId={projectId}
-                journeyId={journeyId}
-              />
+              {/* A ready run card already opens with this status. */}
+              {!(runCard && presentation.allPrepared && !automation?.remediation?.verifiedExploreRepair) && (
+                <AutomationMaterializationStatus
+                  context={automation}
+                  failure={readPreparationFailure(preparationAttempt?.failureJson ?? null)}
+                  liveFailure
+                  projectId={projectId}
+                  journeyId={journeyId}
+                />
+              )}
               {detail.manualPreparation?.recovery || detail.manualPreparation?.issued ? (
                 <ManualAutomationControl
                   journeyId={journeyId}
@@ -1330,12 +1335,18 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
                       View run results
                     </Button>
                   )}
-                  <Link
-                    className="app-focus rounded-sm text-sm underline underline-offset-4"
-                    href={withProjectScope(`/quality-journeys/${encodeURIComponent(journeyId)}/stages`, project.id)}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    nativeButton={false}
+                    render={
+                      <Link
+                        href={withProjectScope(`/quality-journeys/${encodeURIComponent(journeyId)}/stages`, project.id)}
+                      />
+                    }
                   >
                     Journey stages
-                  </Link>
+                  </Button>
                   <JourneyRecoveryPanel
                     journeyId={journeyId}
                     preparationStopped={initialSnapshot?.activity?.preparationFailure?.stepIssue}

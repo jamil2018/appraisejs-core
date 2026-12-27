@@ -14,7 +14,6 @@ import DataCard from '../../(dashboard-components)/data-card'
 import OngoingTestRunsCard from '../../(dashboard-components)/ongoing-test-runs-card'
 import { DataCardGrid } from '../../(dashboard-components)/data-card-grid'
 import { ExecutionHealthPanel } from '../../(dashboard-components)/execution-health-panel'
-import { LayoutDashboard } from 'lucide-react'
 import { requireActiveProject } from '@/lib/active-project'
 import { DashboardStartPanel } from '../../(dashboard-components)/dashboard-start-panel'
 import { withProjectScope } from '@/lib/project-scope'
@@ -50,12 +49,7 @@ const Dashboard = async ({ searchParams }: { searchParams: Promise<{ project?: s
   return (
     <div className="space-y-5">
       <div className="space-y-1">
-        <PageHeader>
-          <span className="flex items-center gap-3">
-            <LayoutDashboard aria-hidden="true" className="size-7 text-primary" strokeWidth={2.2} />
-            Dashboard
-          </span>
-        </PageHeader>
+        <PageHeader>Dashboard</PageHeader>
         <HeaderSubtitle>Review recent execution and quality work for {activeProject.displayName}.</HeaderSubtitle>
       </div>
 

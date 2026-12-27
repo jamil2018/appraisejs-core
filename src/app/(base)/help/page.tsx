@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { ArrowRight, CircleHelp, KeyRound, Route, Wrench } from 'lucide-react'
+import { ArrowRight, KeyRound, Route, Wrench } from 'lucide-react'
 
 import PageHeader from '@/components/typography/page-header'
 import HeaderSubtitle from '@/components/typography/page-header-subtitle'
@@ -22,11 +22,7 @@ export default async function HelpPage({ searchParams }: { searchParams?: Promis
   return (
     <div className="min-w-0 space-y-4">
       <div>
-        <PageHeader>
-          <span className="flex items-center gap-2">
-            <CircleHelp aria-hidden="true" className="size-8" /> Help
-          </span>
-        </PageHeader>
+        <PageHeader>Help</PageHeader>
         <HeaderSubtitle>Get started with Journeys, manual authoring, and agent setup.</HeaderSubtitle>
       </div>
 

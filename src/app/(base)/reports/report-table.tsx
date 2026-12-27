@@ -24,7 +24,6 @@ const ReportTable = ({ reports, moduleId, q, searchToolbar }: ReportTableProps) 
         filterColumn="testRunName"
         filterPlaceholder="Search reports"
         searchToolbar={searchToolbar}
-        pinRowActions
         showSelectedRows={false}
         density="compact"
         initialColumnVisibility={{ tags: false, totalTestCases: false }}
