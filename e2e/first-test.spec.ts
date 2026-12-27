@@ -18,10 +18,18 @@ test.use({ storageState: { cookies: [], origins: [] } })
 
 const sites: Server[] = []
 let lateHeading = 'Your orders'
+let placedOrders = 0
 async function serveSite() {
   const site = createServer((request, response) => {
     response.setHeader('content-type', 'text/html; charset=utf-8')
-    if (request.url === '/late')
+    if (request.url === '/orders') {
+      placedOrders += 1
+      response.end()
+    } else if (request.url === '/shop')
+      response.end(
+        '<h1>Shop</h1><button>Order</button><p></p><script>document.querySelector("button").onclick = async () => { await fetch("/orders", { method: "POST" }); document.querySelector("p").textContent = "Thank you" }</script>',
+      )
+    else if (request.url === '/late')
       response.end(
         `<main><h1>Loading…</h1></main><script>setTimeout(() => (document.querySelector("main").innerHTML = "<h1>${lateHeading}</h1>"), 500)</script>`,
       )
@@ -53,36 +61,41 @@ function runOutside(file: string, args: string[], cwd: string, env: Record<strin
   )
 }
 
-/** Saves a test with a step that has no exported equivalent. */
-async function saveHoverTest(targetProjectId: string) {
-  const suite = await prisma.testSuite.findFirstOrThrow({ where: { targetProjectId } })
-  const locator = await prisma.locator.findFirstOrThrow({ where: { targetProjectId } })
-  const steps = [
-    ['browser.navigation.goto', { url: '/late' }],
-    ['browser.hover.hover', { elementName: locator.id }],
-  ] as const
+type StepInputs = Record<string, unknown>
+
+async function saveTest(targetProjectId: string, title: string, suiteId: string, steps: [string, StepInputs][]) {
   await prisma.testCase.create({
     data: {
-      title: 'Hover over the heading',
+      title,
       description: '',
       targetProjectId,
-      TestSuite: { connect: { id: suite.id } },
+      TestSuite: { connect: { id: suiteId } },
       steps: {
         create: steps.map(([id, inputs], index) => {
           const definition = builtInStepDefinitions.find(item => item.identity.id === id)!
           const step = { id, version: '1', definitionHash: computeStepReferenceHash(definition) }
-          const label = definition.intent.title
+          const label = `${definition.intent.title} ${Object.values(inputs).at(-1)}`
           return {
             order: index + 1,
             label,
-            gherkinStep: label,
-            icon: 'MOUSE',
+            gherkinStep: `${index ? 'Then' : 'Given'} ${label}`,
+            icon: 'MOUSE' as const,
             invocationJson: JSON.stringify({ step, inputs }),
           }
         }),
       },
     },
   })
+}
+
+/** Saves a test with a step that has no exported equivalent. */
+async function saveHoverTest(targetProjectId: string) {
+  const suite = await prisma.testSuite.findFirstOrThrow({ where: { targetProjectId } })
+  const locator = await prisma.locator.findFirstOrThrow({ where: { targetProjectId } })
+  await saveTest(targetProjectId, 'Hover over the heading', suite.id, [
+    ['browser.navigation.goto', { url: '/late' }],
+    ['browser.hover.hover', { elementName: locator.id }],
+  ])
 }
 
 test('a pasted address becomes a saved, passing test before any setup', async ({ page }) => {
@@ -163,4 +176,84 @@ test('a registered project gets its first test from the dashboard, after a slow 
   } finally {
     await rm(workspace, { recursive: true, force: true })
   }
+})
+
+test('Chat runs and exports tests that are already saved, without a provider', async ({ page }) => {
+  test.setTimeout(150_000)
+  const host = await serveSite()
+  await page.goto('/projects')
+  await page.getByRole('button', { name: 'Register project', exact: true }).click()
+  const register = page.getByRole('dialog', { name: 'Register project' })
+  await register.getByLabel('Project name', { exact: true }).fill('Shop')
+  await register.getByLabel('Local app URL (optional)').fill(`http://${host}`)
+  await register.getByRole('button', { name: 'Register project', exact: true }).click()
+  await expect(register).toBeHidden()
+  const project = await prisma.targetProject.findFirstOrThrow({ where: { displayName: 'Shop' } })
+  await prisma.environment.updateMany({ where: { targetProjectId: project.id }, data: { name: 'Staging' } })
+  const targetProjectId = project.id
+  const owner = await prisma.module.create({ data: { name: 'Shop', targetProjectId } })
+  const suite = (name: string) => prisma.testSuite.create({ data: { name, targetProjectId, moduleId: owner.id } })
+  const group = await prisma.locatorGroup.create({
+    data: { name: 'Shop page', route: '/shop', moduleId: owner.id, targetProjectId },
+  })
+  const locate = async (name: string, value: string) =>
+    (await prisma.locator.create({ data: { name, value, locatorGroupId: group.id, targetProjectId } })).id
+  const heading = await locate('Heading', 'h1')
+  const reading = await suite('Browsing')
+  await saveTest(targetProjectId, 'The shop opens', reading.id, [
+    ['browser.navigation.goto', { url: '/shop' }],
+    ['browser.assertions.text', { target: heading, text: 'Shop' }],
+  ])
+  await saveTest(targetProjectId, 'The shop is on sale', reading.id, [
+    ['browser.navigation.goto', { url: '/shop' }],
+    ['browser.assertions.text', { target: heading, text: 'Sale' }],
+  ])
+  await saveTest(targetProjectId, 'An order goes through', (await suite('Checkout smoke')).id, [
+    ['browser.navigation.goto', { url: '/shop' }],
+    ['browser.mouse.click', { target: await locate('Order', 'button') }],
+    ['browser.assertions.text', { target: await locate('Receipt', 'p'), text: 'Thank you' }],
+  ])
+
+  await page.goto(`/conversations/new?project=${targetProjectId}`)
+  const composer = page.getByRole('textbox', { name: 'Message the assistant' })
+  const reply = page.getByRole('list', { name: 'Messages' }).locator('li[data-role="APPRAISE"]').last()
+  const send = async (text: string) => {
+    await composer.fill(text)
+    await composer.press('Enter')
+    await expect(page.getByRole('list', { name: 'Messages' }).locator('li[data-role="USER"]').last()).toContainText(
+      text,
+    )
+  }
+
+  // Tests that only open and read pages start from the message alone. The chat follows them and says what failed.
+  await send('Run the browsing suite')
+  await expect(reply.getByRole('status')).toHaveText('1 passed, 1 failed on Staging', { timeout: 60_000 })
+  await expect(reply.getByRole('group', { name: 'What went wrong' })).toContainText('Sale')
+
+  // A test that clicks waits for the person, and nothing reaches the site before that.
+  await send('Run “Checkout smoke” on Staging')
+  await expect(reply).toContainText('May change data')
+  await page.waitForTimeout(2_000)
+  expect(await prisma.testRun.count({ where: { targetProjectId } })).toBe(1)
+  expect(placedOrders).toBe(0)
+  await reply.getByRole('button', { name: 'Run test' }).click()
+  await expect(reply.getByRole('status')).toHaveText('1 passed on Staging', { timeout: 60_000 })
+  expect(placedOrders).toBe(1)
+  await page.reload()
+  await expect(reply.getByRole('status')).toHaveText('1 passed on Staging')
+
+  await send('Export my tests')
+  await expect(reply).toContainText('3 tests ready to download')
+  await expect(reply).toContainText('1 test may change data on your site')
+  const downloading = page.waitForEvent('download')
+  await reply.getByRole('button', { name: 'Download tests' }).click()
+  expect((await downloading).suggestedFilename()).toBe('appraise-playwright-project.zip')
+
+  // The download is the export this reply described, never a different one.
+  await prisma.testCase.updateMany({
+    where: { targetProjectId, title: 'The shop opens' },
+    data: { title: 'Shop opens' },
+  })
+  await reply.getByRole('button', { name: 'Download tests' }).click()
+  await expect(reply.getByRole('alert')).toContainText('Your tests changed')
 })

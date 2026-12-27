@@ -4,6 +4,7 @@ import { chatNextStep } from '@/lib/conversation/chat-next-step'
 import { reserveChat, reconcileChat } from './chat-journal'
 import { z } from 'zod'
 import { editorPrefill, editorRecordKinds } from './editor-handoff'
+import { savedRunSchema } from '@/lib/conversation/saved-test-request'
 import { suitePrefillSchema } from './suite-prefill'
 import { journeyConversationPrefix } from '@/lib/conversation/journey-thread'
 import { createHash, randomUUID } from 'node:crypto'
@@ -317,7 +318,20 @@ const replyRecords = (
       (record.kind !== 'TEST_RUN' || record.destination || !['source', 'successor'].includes(record.rerunRole))
     )
       return bad('Rerun role needs a source or successor run.')
+    if (
+      record.savedRun !== undefined &&
+      ((record.kind !== 'TEST_SUITE' && record.kind !== 'TEST_CASE') ||
+        !savedRunSchema.safeParse(record.savedRun).success)
+    )
+      return bad('Saved test run reference is invalid.')
+    if (
+      record.exportReview !== undefined &&
+      (record.kind !== 'EXPORT_CI' || !/^[a-f0-9]{64}$/.test(record.exportReview))
+    )
+      return bad('Export reference is invalid.')
     const result: ConversationRecord = {
+      ...(record.savedRun === undefined ? {} : { savedRun: { ...record.savedRun } }),
+      ...(record.exportReview === undefined ? {} : { exportReview: record.exportReview }),
       ...(record.rerunRole === undefined ? {} : { rerunRole: record.rerunRole }),
       ...(record.historicalRerun === undefined ? {} : { historicalRerun: record.historicalRerun }),
       kind: record.kind,

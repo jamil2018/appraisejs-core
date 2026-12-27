@@ -252,12 +252,19 @@ describe('historical rerun lookup in project chat', () => {
     expect(empty.content).toContain('has no saved scenarios')
     expect(empty.records).toEqual([{ kind: 'TEST_SUITE', id: suite.id, title: 'Open suite to add scenarios' }])
     await client.testSuite.update({ where: { id: suite.id }, data: { testCases: { connect: { id: testCaseId } } } })
-    expect((await request()).records).toContainEqual({
-      kind: 'QUALITY_JOURNEY',
-      id: targetProjectId,
-      destination: 'list',
-      title: 'Open Journeys',
-    })
+    const steps = {
+      create: {
+        order: 1,
+        label: 'Open the shop',
+        gherkinStep: 'Given the shop is open',
+        icon: 'NAVIGATION' as const,
+        invocationJson: '{}',
+      },
+    }
+    await client.testCase.update({ where: { id: testCaseId }, data: { steps } })
+    expect((await request()).records).toEqual([
+      { kind: 'TEST_SUITE', id: suite.id, title: suite.name, savedRun: { environmentId: environment.id } },
+    ])
     review.mockResolvedValue({
       status: 'ready',
       scenarioTitle: 'Guest checkout',
