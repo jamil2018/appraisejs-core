@@ -55,19 +55,19 @@
     "bump:patch": "npm version patch"
   },
   "dependencies": {
-    "@inquirer/prompts": "^8.5.2",
+    "@inquirer/prompts": "^8.8.2",
     "cli-progress": "^3.12.0",
     "cross-spawn": "^7.1.2",
-    "fs-extra": "^11.3.6"
+    "fs-extra": "^11.4.1"
   },
   "devDependencies": {
     "@types/cli-progress": "^3.11.6",
     "@types/cross-spawn": "^6.0.6",
     "@types/fs-extra": "^11.0.4",
     "@types/node": "^25.9.5",
-    "tsx": "^4.23.1",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.12"
   },
   "engines": {
     "node": ">=20.19"
