@@ -94,10 +94,15 @@ Stop the server and workers before making a backup. Keep the entire original ins
 SQLite, configuration, local state, custom files and report artifacts. Verify that the backup is readable.
 Never run the scaffolder over that folder or replace your database with a seed.
 
-**Published 0.4.0 installations need a separate data conversion.** Some early migrations discard authored
-steps and cannot safely assign old runs to projects. If the database predates the Journey ownership
-migration (`20260906090000_quality_journey_authority`), keep using its matching application. You can
-install 1.0 in a separate empty folder with its own database. It will not import the old tests or reports.
+**Published 0.4.0 has no supported in-place upgrade to 1.0.** Keep the matching application and its
+backup together if the database predates `20260906090000_quality_journey_authority`. Restore a copy
+in a separate directory and check that an old report opens with the original application. Preserve
+the original even if the copy works.
+
+To start using 1.0, install it in an empty folder with a separate database. Recreate and review the
+cases and environments you need under the correct project, then run them again. Keep the old reports
+with 0.4.0. Installing intermediate versions cannot establish the
+[missing ownership and revision history](../quality-journey-compatibility.md#published-040-workspaces).
 
 For a compatible newer installation, rehearse the upgrade on an offline copy. Update application files
 from the matching release, preserving local data and customizations. Verify that `.env` and any shell

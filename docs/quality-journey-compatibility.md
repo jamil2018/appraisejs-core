@@ -48,6 +48,38 @@ ownership still require the existing Journey recovery/reconciliation paths. Exis
 retain their principal, generation, lease and input revisions; upgrade does not renew or take them over. Expired
 assignments require authoritative reread and separately authorized replacement, retaining predecessor lineage.
 
+### Published 0.4.0 workspaces
+
+The published Starter stores a link from a report to its run, environment and cases. A case can
+change after execution. The old records lack the target project identity and the immutable Step
+Definition ID, version and definition hash required by the
+[1.0 invocation contract](../packages/cucumber-runtime/src/step-definitions/invocation-contracts.ts).
+A URL identifies where a test ran. It cannot establish which project owned the case or which
+implementation was running at the time.
+
+The migration sequence cannot recover those facts. The
+[ownership staging migration](../prisma/migrations/20260713200000_stage_complete_project_ownership/migration.sql)
+creates a common placeholder. The
+[step cutover](../prisma/migrations/20260725194500_cut_over_authored_steps_to_step_invocations/migration.sql)
+drops the old authored steps and parameters. The
+[Journey migration](../prisma/migrations/20260906090000_quality_journey_authority/migration.sql)
+requires project ownership on resources, runs and reports. The [host session migration](quality-journey-host-sessions.md)
+applies to existing Journeys and cannot supply missing project history for these rows.
+
+**Compatibility check.** A synthetic Starter created by the published `create-appraisejs@0.4.0`
+(archive SHA-256 `60b210efd3804cb212fff7a6ac0f2b66bb1d9b61395e8ccec2aa701ec7a19974`)
+had 21 completed migrations whose SQL checksums matched both versions. Its application services
+ran a two-step Chromium test against loopback.
+After editing the case, the report still recorded the passing assertion for `/` and the current
+case expected `/next`. The report retained step text and source locations. Neither the report nor
+the generated feature metadata tied the run to a versioned definition or a target project.
+
+On an offline copy, both `npm run start` and `npm run migrate-db` from the packed 1.0 Starter at
+`4f00a527986f8aac561459ca511f35218df305c8` refused before applying migrations. The original, the
+refused copy and a separate backup restore had identical database and report bytes. The 0.4.0 report
+service read the restored result with its original run, environment, case and suite links. Follow the
+[side-by-side installation procedure](product/installation.md#upgrading-an-existing-installation).
+
 ## Disconnect, uninstall and reconnect
 
 Use `appraisejs agent disconnect --cwd <hub> --json` to revoke access to that hub, or
