@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
 
+import { readRegistrationMarker } from '@/lib/target-project-marker'
 import { canonicalJson, collaborationHash } from './canonical'
 import type { CollaborationRecord } from './contracts'
 import { runGit } from './git-runner'
@@ -39,6 +40,10 @@ const landObservation = z
     base: revision,
     headRef: z.string().min(1),
     baseRef: z.string().min(1),
+    markerDigest: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
     branchReview: z.string().regex(/^[0-9a-f]{64}$/),
   })
   .strict()
@@ -86,7 +91,8 @@ function parseEntries(lines: string, tree: boolean) {
     const match = (
       tree ? /^(100644|100755) blob ([0-9a-f]{40})\t(.+)$/ : /^(100644|100755) ([0-9a-f]{40}) 0\t(.+)$/
     ).exec(line)
-    if (!match || !pathOK(match[3]) || names.has(match[3].toLowerCase()) || entries.size >= fileLimit)
+    if (entries.size >= fileLimit) block('Conflict review supports up to 96 tracked files per revision.')
+    if (!match || !pathOK(match[3]) || names.has(match[3].toLowerCase()))
       block('The Git tree or index has unsupported paths, links, or entries.')
     entries.set(match[3], { mode: match[1], object: match[2] })
     names.add(match[3].toLowerCase())
@@ -101,7 +107,7 @@ async function entriesAt(path: string, commit: string) {
 }
 
 /** Verify bytes directly. Git status and checkout filters are unnecessary for this review. */
-export async function verifyLandCheckout(path: string, head: string) {
+async function verifyCheckoutHead(path: string, head: string) {
   if ((await realpath(path)) !== path || !(await lstat(join(path, '.git'))).isDirectory())
     block('Land review requires an ordinary registered checkout without links.')
   const gitRoot = join(path, '.git')
@@ -128,6 +134,24 @@ export async function verifyLandCheckout(path: string, head: string) {
     if (!(await absent(join(path, '.git', name))))
       block('Git history or an in-progress operation prevents an exact review.')
   }
+}
+async function verifyTrackedFile(path: string, expected: { mode: string; object: string }) {
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try {
+    const stat = await handle.stat()
+    if (stat.size > byteLimit) block('Conflict review supports tracked files up to 128 KiB each.')
+    if (
+      !stat.isFile() ||
+      ((stat.mode & 0o100) !== 0) !== (expected.mode === '100755') ||
+      treeHash(await handle.readFile()) !== expected.object
+    )
+      block('The primary checkout has uncommitted changes.')
+  } finally {
+    await handle.close()
+  }
+}
+async function verifyLandCheckout(path: string, head: string, markerDigest?: string) {
+  await verifyCheckoutHead(path, head)
   const tree = await entriesAt(path, head)
   const index = parseEntries((await runGit(path, { kind: 'ci-review-index' })).stdout, false)
   if (!same([...tree].sort(), [...index].sort())) block('The Git index has staged or unresolved changes.')
@@ -135,31 +159,24 @@ export async function verifyLandCheckout(path: string, head: string) {
   for (const file of tree.keys()) {
     for (let parent = dirname(file); parent !== '.'; parent = dirname(parent)) expectedDirs.add(parent)
   }
+  const routingOnly = markerDigest && !expectedDirs.has('.appraisejs') && !tree.has('.appraisejs')
+  if (routingOnly && (await readRegistrationMarker(path))?.digest !== markerDigest)
+    block('Project registration changed. Recheck the registered checkout.')
   let seen = 0
   async function walk(relative: string) {
     for (const entry of await readdir(join(path, relative), { withFileTypes: true })) {
       if (!relative && entry.name === '.git') continue
+      if (routingOnly && !relative && entry.name === '.appraisejs' && entry.isDirectory()) continue
       const name = relative ? relative + '/' + entry.name : entry.name
       if (entry.isDirectory() && expectedDirs.has(name)) {
         await walk(name)
         continue
       }
       const expected = tree.get(name)
-      if (!entry.isFile() || !expected) block('Untracked, ignored, or linked files prevent an exact review.')
-      const handle = await open(join(path, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-      try {
-        const stat = await handle.stat()
-        if (
-          !stat.isFile() ||
-          stat.size > byteLimit ||
-          ((stat.mode & 0o100) !== 0) !== (expected.mode === '100755') ||
-          treeHash(await handle.readFile()) !== expected.object
-        )
-          block('The primary checkout has uncommitted changes.')
-        seen++
-      } finally {
-        await handle.close()
-      }
+      if (!entry.isFile() || !expected)
+        block('Conflict review needs a clean checkout without extra files, ignored build output, or linked files.')
+      await verifyTrackedFile(join(path, name), expected)
+      seen++
     }
   }
   await walk('')
@@ -209,15 +226,10 @@ function protectedIntent(record: CollaborationRecord) {
   return block('Only scenario titles and locator names can be proposed.')
 }
 
-export async function proposeLandReview(
-  path: string,
-  observation: LandObservation,
-  revisionRequest?: { previous: string; choice: 'feature' },
-  selection: 'base' | 'feature' = 'base',
-): Promise<LandProposal> {
+async function reviewedTrees(path: string, observation: LandObservation) {
   const identity = landObservation.parse(observation)
   if (identity.headRef === identity.baseRef) block('The pull request does not have distinct feature and base branches.')
-  const featureTree = await verifyLandCheckout(path, identity.head)
+  const featureTree = await verifyLandCheckout(path, identity.head, identity.markerDigest)
   const baseTree = await entriesAt(path, identity.base)
   const mergeBase = (
     await runGit(path, { kind: 'ci-review-merge-bases', head: identity.head, base: identity.base })
@@ -235,7 +247,16 @@ export async function proposeLandReview(
     block('A changed path is outside the scenario and locator review scope.')
   const records = changed.filter(file => file !== root + 'manifest.json')
   if (records.length !== 1) block('This rehearsal needs exactly one disputed scenario or locator record.')
-  const pathName = records[0].slice(root.length)
+  return { identity, featureTree, baseTree, ancestorTree, mergeBase, pathName: records[0].slice(root.length) }
+}
+
+async function deriveLandReview(
+  path: string,
+  observation: LandObservation,
+  revisionRequest?: { previous: string; choice: 'feature' },
+  selection: 'base' | 'feature' = 'base',
+): Promise<{ proposal: LandProposal; files: Map<string, string> }> {
+  const { identity, featureTree, baseTree, ancestorTree, mergeBase, pathName } = await reviewedTrees(path, observation)
   const scratch = await mkdtemp(join(tmpdir(), 'appraise-land-data-'))
   try {
     const read = (tree: Entries, side: string) => snapshot(path, tree, join(scratch, side), identity.portableProjectId)
@@ -270,7 +291,7 @@ export async function proposeLandReview(
       ancestorSnapshot: ancestor.snapshotHash,
     }
     const intent = collaborationHash(protectedIntent(original))
-    async function proposal(selected: 'base' | 'feature', previous: string | null): Promise<LandProposal> {
+    async function proposal(selected: 'base' | 'feature', previous: string | null) {
       const winner = selected === 'base' ? left : right
       const candidate = { ...winner, version: Math.max(original.version, left.version, right.version) + 1 }
       const collection = feature.records.map(record =>
@@ -294,23 +315,57 @@ export async function proposeLandReview(
       if (winner.kind !== 'test-case' && winner.kind !== 'locator') return block('Unsupported record kind.')
       const validation = { snapshot: proposed.snapshotHash, intent, changedPaths: diff, tests: 'not-run' as const }
       return {
-        revision: collaborationHash({ evidence, selected, previous, validation }),
-        previous,
-        selected,
-        kind: winner.kind,
-        label: label(winner),
-        featureLabel,
-        baseLabel,
-        validation,
-        evidence,
+        proposal: {
+          revision: collaborationHash({ evidence, selected, previous, validation }),
+          previous,
+          selected,
+          kind: winner.kind,
+          label: label(winner),
+          featureLabel,
+          baseLabel,
+          validation,
+          evidence,
+        } satisfies LandProposal,
+        files: proposed.files,
       }
     }
     if (!revisionRequest) return await proposal(selection, null)
     const first = await proposal('base', null)
-    if (revisionRequest.choice !== 'feature' || revisionRequest.previous !== first.revision)
+    if (revisionRequest.choice !== 'feature' || revisionRequest.previous !== first.proposal.revision)
       block('This proposal is stale. Review the current conflict again.')
-    return await proposal('feature', first.revision)
+    return await proposal('feature', first.proposal.revision)
   } finally {
     await rm(scratch, { recursive: true, force: true })
   }
+}
+
+export async function proposeLandReview(
+  path: string,
+  observation: LandObservation,
+  revisionRequest?: { previous: string; choice: 'feature' },
+  selection: 'base' | 'feature' = 'base',
+): Promise<LandProposal> {
+  return (await deriveLandReview(path, observation, revisionRequest, selection)).proposal
+}
+
+/** Recompute the reviewed snapshot from Git objects before a local resolution is written. */
+export async function prepareLandResolution(
+  path: string,
+  observation: LandObservation,
+  selected: 'base' | 'feature',
+  expected: Pick<LandProposal, 'revision' | 'previous' | 'validation'>,
+) {
+  const { proposal, files } = await deriveLandReview(path, observation, undefined, selected)
+  if (
+    proposal.validation.snapshot !== expected.validation.snapshot ||
+    proposal.validation.intent !== expected.validation.intent ||
+    !same(proposal.validation.changedPaths, expected.validation.changedPaths) ||
+    proposal.evidence.head !== observation.head ||
+    proposal.evidence.base !== observation.base
+  )
+    block('The reviewed resolution no longer matches the current pull request.')
+  // Revisions after the initial proposal are lineage receipts. The materialized
+  // bytes and choice are independently recomputed above; the service verifies
+  // the exact durable receipt before invoking this function.
+  return { proposal, files }
 }

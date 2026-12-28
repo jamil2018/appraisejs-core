@@ -5,13 +5,12 @@ import Link from 'next/link'
 import PageHeader from '@/components/typography/page-header'
 import { requireActiveProject, requireActiveProjectForMutation } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
-import { verifyLandCheckout } from '@/lib/repository-collaboration/land-review'
 import {
   confirmBranchChange,
   reviewBranchChanges,
   type BranchActionResult,
 } from '@/services/github-setup/branch-changes'
-import { landRehearsalEnabled, reviewLandRehearsal } from '@/services/github-setup/land-rehearsal'
+import { reviewLandRehearsal } from '@/services/github-setup/land-rehearsal'
 import { readGithubSetupPreference } from '@/services/github-setup/preferences'
 import { readPullReviewScope } from '@/services/github-setup/pull-code-review'
 import { readCollaborationExchangeReview } from '@/services/repository-collaboration/exchange-review-service'
@@ -60,14 +59,7 @@ async function pullReviewLink(project: ActiveProjectContext, number: number, rep
 
 async function GitHubBranchReview({ project }: { project: ActiveProjectContext }) {
   const [{ card: branch, fingerprint }, land] = await Promise.all([
-    reviewBranchChanges(
-      project,
-      landRehearsalEnabled()
-        ? async (path, head) => {
-            await verifyLandCheckout(path, head)
-          }
-        : undefined,
-    ),
+    reviewBranchChanges(project),
     reviewLandRehearsal(project),
   ])
   const pullLink = await branchPullLink(project, branch)

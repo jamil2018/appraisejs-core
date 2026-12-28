@@ -71,6 +71,39 @@ either side changed and whether it passed since. Two tests can expect different 
 **Local code review** shows changed files in your checkout, including new files that Git does not track yet. It names
 conflicted files, and files it cannot show, such as large or binary ones. Files that may hold secrets are only counted.
 
+## Push a GitHub branch and open a draft pull request
+
+The host needs GitHub CLI read access (`APPRAISE_GITHUB_CLI_ENABLED=1`). To enable branch actions, also set
+`APPRAISE_GITHUB_BRANCH_WRITE_ENABLED=1` and restart AppraiseJS. Git needs push access to the same origin.
+In **Repository**, verify GitHub read access and choose the base branch.
+
+In **Changes**, choose **Review GitHub branch**. Check the repository and branch names and expand
+**Reviewed commits**. With a clean feature branch ahead of the base, confirm **Push branch**. Once the GitHub
+tip matches your local commit, confirm **Open pull request** separately. This creates a draft. If AppraiseJS
+cannot verify the outcome, check the remote branch and open PRs on GitHub before taking any further action.
+
+Leave the local registration file `.appraisejs/project.json` in place and uncommitted. AppraiseJS checks
+it against the registered project and hub. Keep other local files out of that directory.
+
+## Resolve a competing label on a pull request
+
+Connect the collaboration agent to the PR base on `origin`. Receive the shared tests first. With the feature
+branch checked out, fetch the latest base in Git. Open **Changes → Review GitHub branch**. The open PR and
+the checkout must point to the same commit. **Conflict review** supports one scenario title or locator name
+changed differently on both branches, with the rest of the test behavior unchanged.
+
+Use a clean, dedicated checkout for conflict review. Each reviewed revision can have up to 96 tracked
+files. The checkout must contain only regular tracked files up to 128 KiB each and the local registration
+file. Ignored build output and links also prevent an exact review. If the PR still shows an earlier base,
+AppraiseJS checks GitHub's conflict status and the common history against the current branch tips.
+If GitHub is still calculating the conflict, refresh the review after it finishes.
+
+Review the labels and choose the version to keep. You can revise the choice and inspect the proposal history.
+Choose **Review local resolution**, then confirm creation of the local branch. This uses the same host write
+opt-in. AppraiseJS creates a two-parent commit on a separate `appraise/land-resolution/…` branch. Your
+checkout, index, remote branches and open PR stay as they were. Review and test the resolution before
+publishing it through your usual Git workflow.
+
 ## Recovery steps
 
 - **A publish stopped after the commit:** the review says which step stopped and why. Fix the cause, then press
