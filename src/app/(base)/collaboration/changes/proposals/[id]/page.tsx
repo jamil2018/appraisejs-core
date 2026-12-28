@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { z } from 'zod'
 
+import { BackLink } from '@/components/navigation/back-link'
 import PageHeader from '@/components/typography/page-header'
 import { requireActiveProject } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
@@ -39,13 +40,12 @@ function Unavailable({ project }: { project?: string }) {
         This saved proposal or feedback is unavailable for this project. Proposals from earlier previews can be
         recreated in Changes.
       </p>
-      <Link
-        className={link + ' inline-flex min-h-11 items-center text-sm'}
+      <BackLink
         href={project ? withProjectScope('/collaboration/changes', project) : '/collaboration/changes'}
         prefetch={false}
       >
         Back to Changes
-      </Link>
+      </BackLink>
     </div>
   )
 }
@@ -289,9 +289,9 @@ export default async function SavedProposalPage({
 
   return (
     <div className="min-w-0 max-w-5xl space-y-4" data-saved-proposal={saved.id}>
-      <Link className={link + ' inline-flex min-h-11 items-center text-sm'} href={resume} prefetch={false}>
+      <BackLink href={resume} prefetch={false}>
         Back to saved reviews
-      </Link>
+      </BackLink>
       <PageHeader className="[overflow-wrap:anywhere]">{payload.title}</PageHeader>
       <p className="text-sm text-muted-foreground">Saved proposal · Not applied · No verified run linked</p>
       <nav aria-label="Review view" className="flex min-w-0 flex-wrap gap-2">

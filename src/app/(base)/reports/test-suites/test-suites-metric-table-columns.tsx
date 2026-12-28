@@ -4,7 +4,7 @@ import { DataTableColumnHeader } from '@/components/ui/data-table-column-header'
 import { ColumnDef } from '@tanstack/react-table'
 import TableActions from '@/components/table/table-actions'
 import { Tag, TestCase, TestSuite, TestSuiteMetrics } from '@prisma/client'
-import { formatDateTime } from '@/lib/utils'
+import { DateTimeCell, NameCell } from '@/components/table/table-cells'
 import { createDataTableSelectionColumn } from '@/components/ui/data-table-selection-column'
 import { deleteTestSuiteAction } from '@/actions/test-suite/test-suite-actions'
 import { withProjectScope } from '@/lib/project-scope'
@@ -21,7 +21,7 @@ export const testSuitesMetricTableCols: ColumnDef<
     header: ({ column }) => <DataTableColumnHeader column={column} title="Test Suite Name" />,
     cell: ({ row }) => {
       const testSuite = row.original.testSuite
-      return <div>{testSuite.name}</div>
+      return <NameCell>{testSuite.name}</NameCell>
     },
   },
   {
@@ -45,7 +45,7 @@ export const testSuitesMetricTableCols: ColumnDef<
     header: ({ column }) => <DataTableColumnHeader column={column} title="Last Executed At" />,
     cell: ({ row }) => {
       const testSuiteMetrics = row.original
-      return <div>{formatDateTime(testSuiteMetrics.lastExecutedAt)}</div>
+      return <DateTimeCell value={testSuiteMetrics.lastExecutedAt} />
     },
   },
   {

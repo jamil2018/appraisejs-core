@@ -36,7 +36,7 @@ function SelectTrigger({
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
       className={cn(
-        'group flex h-9 w-full items-center justify-between gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted-foreground [&>span]:line-clamp-1',
+        'group flex h-9 w-full items-center justify-between gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted-foreground [&>span:first-child]:min-w-0 [&>span:first-child]:truncate',
         variant === 'field'
           ? 'app-field app-focus border'
           : 'border border-transparent bg-transparent text-foreground outline-none transition-colors hover:bg-accent focus-visible:border-transparent focus-visible:bg-selection-surface focus-visible:outline-none forced-colors:focus-visible:outline forced-colors:focus-visible:outline-2',
@@ -45,7 +45,7 @@ function SelectTrigger({
       {...props}
     >
       {children}
-      <SelectPrimitive.Icon>
+      <SelectPrimitive.Icon className="shrink-0">
         <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[popup-open]:rotate-180 motion-reduce:transition-none" />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>

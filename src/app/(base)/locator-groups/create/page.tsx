@@ -1,7 +1,6 @@
 import { createLocatorGroupAction } from '@/actions/locator-groups/locator-group-actions'
 import PageHeader from '@/components/typography/page-header'
 import HeaderSubtitle from '@/components/typography/page-header-subtitle'
-import { Group } from 'lucide-react'
 import React from 'react'
 import LocatorGroupForm from '../locator-group-form'
 import { getAllModulesAction } from '@/actions/modules/module-actions'
@@ -25,12 +24,7 @@ const CreateLocatorGroup = async ({ searchParams }: { searchParams?: Promise<{ p
   return (
     <div className="min-w-0 space-y-4">
       <div className="min-w-0">
-        <PageHeader>
-          <span className="flex items-center gap-2">
-            <Group className="size-7 shrink-0 sm:size-8" />
-            Create Locator Group
-          </span>
-        </PageHeader>
+        <PageHeader>Create Locator Group</PageHeader>
         <HeaderSubtitle>Create a new locator group.</HeaderSubtitle>
       </div>
       <LocatorGroupForm

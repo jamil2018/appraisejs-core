@@ -1,5 +1,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { BackLink } from '@/components/navigation/back-link'
+import PageHeader from '@/components/typography/page-header'
 import { requireActiveProject } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
 import { reportStepEvidenceHref } from '@/lib/report-step-evidence'
@@ -25,10 +27,8 @@ export default async function ReleaseReviewPage({
   const back = withProjectScope(`/quality-journeys/${encodeURIComponent(journeyId)}`, project.id)
   return (
     <div className="mx-auto max-w-2xl space-y-5 p-4">
-      <Link className="app-focus text-sm underline" href={back + '#run-results'}>
-        Back to Journey results
-      </Link>
-      <h1 className="text-xl font-semibold">Release sign-off preview</h1>
+      <BackLink href={back + '#run-results'}>Back to Journey results</BackLink>
+      <PageHeader>Release sign-off preview</PageHeader>
       <section className="space-y-2 rounded-xl border p-4">
         <h2 className="font-semibold">Test result</h2>
         {verified ? (

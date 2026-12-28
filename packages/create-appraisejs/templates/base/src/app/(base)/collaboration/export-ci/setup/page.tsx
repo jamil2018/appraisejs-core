@@ -1,5 +1,6 @@
 import Link from 'next/link'
 
+import { BackLink } from '@/components/navigation/back-link'
 import PageHeader from '@/components/typography/page-header'
 import { Button } from '@/components/ui/button'
 import { requireActiveProject, requireActiveProjectForMutation } from '@/lib/active-project'
@@ -109,9 +110,7 @@ export default async function SetupCiPage({
 
   return (
     <section className="space-y-4">
-      <Link className="app-focus text-sm text-info underline" href={back}>
-        Back to Playwright export
-      </Link>
+      <BackLink href={back}>Back to Playwright export</BackLink>
       <PageHeader>Set up CI</PageHeader>
       <p className="text-sm text-muted-foreground">
         Review GitHub Actions setup against your local checkout. This review is read-only.

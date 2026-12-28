@@ -13,7 +13,7 @@ export const moduleTableCols = namedResourceColumns<ModuleTableRow>('/modules', 
     header: ({ column }) => <DataTableColumnHeader column={column} title="Parent" />,
     cell: ({ row }) => {
       const parent = row.original.parent
-      return <div>{parent?.name ?? '< root >'}</div>
+      return parent?.name ?? <span className="text-muted-foreground">Top level</span>
     },
   },
   {
@@ -21,7 +21,7 @@ export const moduleTableCols = namedResourceColumns<ModuleTableRow>('/modules', 
     header: ({ column }) => <DataTableColumnHeader column={column} title="Path" />,
     cell: ({ row, table }) => {
       const path = buildModulePath(table.options.data, row.original)
-      return <div className="font-mono text-sm">{path}</div>
+      return <div className="font-mono text-xs [overflow-wrap:anywhere]">{path}</div>
     },
   },
 ])

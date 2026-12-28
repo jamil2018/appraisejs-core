@@ -418,7 +418,7 @@ function PopulatedFlowCanvas({
       nodeTypes={nodeTypes}
       className="[--xy-connectionline-stroke-width:2] [--xy-connectionline-stroke:rgb(var(--selection-rgb))] [--xy-edge-stroke-selected:rgb(var(--selection-rgb))] [--xy-edge-stroke-width:2] [--xy-edge-stroke:rgb(var(--info-rgb))]"
       fitView
-      colorMode="dark"
+      fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
       onConnect={onConnect}
       onReconnect={onReconnect}
       onNodesChange={onNodesChange}

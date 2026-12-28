@@ -91,14 +91,17 @@ export default function ProjectSelector({
               variant={composer ? 'ghost' : 'outline'}
               size="sm"
               disabled={isPending}
-              className={cn('h-full min-w-0 flex-1', composer ? 'justify-start px-2 text-xs' : 'justify-between')}
+              className={cn(
+                'h-full min-w-0 flex-1',
+                composer ? 'justify-start px-2 text-xs' : 'justify-between gap-1.5 px-2',
+              )}
               aria-label={
                 composer ? `Switch project (current: ${activeProject?.displayName ?? 'none'})` : 'Active project'
               }
             />
           }
         >
-          <Folder className={cn('shrink-0', composer && 'text-primary')} aria-hidden="true" />
+          {composer && <Folder className="shrink-0 text-primary" aria-hidden="true" />}
           <span title={activeProject?.displayName} className={cn('min-w-0 truncate text-left', !composer && 'flex-1')}>
             {activeProject?.displayName ?? 'Select project'}
           </span>
@@ -138,7 +141,7 @@ export default function ProjectSelector({
           variant="ghost"
           size="icon"
           nativeButton={false}
-          className="size-8 shrink-0"
+          className="size-7 shrink-0"
           aria-label="Project settings"
           title="Project settings"
           render={<Link onNavigate={onNavigate} href={withProjectScope('/projects?configure=1', activeProject.id)} />}
@@ -151,7 +154,7 @@ export default function ProjectSelector({
           <Button
             variant="ghost"
             size="icon"
-            className="size-8 shrink-0"
+            className="size-7 shrink-0"
             onClick={() => setRegisterOpen(true)}
             aria-label="New project"
             title="New project"

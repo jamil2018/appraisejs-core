@@ -218,7 +218,7 @@ export function JourneyComposerSettings({
             <SelectTrigger
               aria-label="Provider"
               variant="quiet"
-              className="h-auto min-h-7 min-w-0 whitespace-normal px-1.5 py-1 text-left text-xs [&>span]:line-clamp-none [&_svg]:size-3"
+              className="h-auto min-h-7 min-w-0 whitespace-normal px-1.5 py-1 text-left text-xs [&>span:first-child]:whitespace-normal [&_svg]:size-3"
             >
               <SelectValue />
             </SelectTrigger>

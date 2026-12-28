@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { FailureSummary } from '@/components/test-run/failure-summary'
 import { StatusBadge } from '@/components/ui/status-badge'
+import { NativeSelect } from '@/components/ui/native-select'
 import { selectEvidenceStep } from '@/lib/conversation/journey-evidence'
 import { withProjectScope } from '@/lib/project-scope'
 import type {
@@ -327,8 +328,8 @@ export function JourneyResultsReport({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">What was tested</h3>
           {runs.length > 1 && (
-            <select
-              className="app-focus rounded-md border border-border bg-background px-2 py-1 text-xs"
+            <NativeSelect
+              className="h-8 text-xs"
               aria-label="Filter tests by outcome"
               value={filter}
               onChange={e => setFilter(e.target.value)}
@@ -342,7 +343,7 @@ export function JourneyResultsReport({
                     </option>
                   ),
               )}
-            </select>
+            </NativeSelect>
           )}
         </div>
         <div aria-live="polite" className="sr-only">

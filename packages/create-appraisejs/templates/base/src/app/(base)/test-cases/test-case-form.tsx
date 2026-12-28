@@ -525,7 +525,7 @@ function TemplatePreviewSteps({
 
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-xs font-medium uppercase tracking-wide text-foreground/80">Flow Preview</span>
+      <span className="text-sm font-medium text-foreground">Flow preview</span>
       <div className="flex flex-wrap gap-2">
         {selectedTemplatePreviewSteps.map(stepLabel => (
           <span key={stepLabel} className="rounded-full bg-muted px-3 py-1 text-xs text-foreground">

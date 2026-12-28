@@ -278,7 +278,7 @@ export async function readJourneyChatFocus({
     return {
       observation,
       card: (
-        <>
+        <div className="space-y-3">
           <AutomationMaterializationStatus
             context={
               scenarioRevisionIds.length
@@ -298,7 +298,7 @@ export async function readJourneyChatFocus({
           ) : (
             <JourneyFocusCard focus={focus} href={href} />
           )}
-        </>
+        </div>
       ),
     }
   }

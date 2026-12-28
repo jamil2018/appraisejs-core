@@ -49,7 +49,7 @@ export const metadata = { title: 'Authoring' }
 const linkClass = 'app-focus rounded-sm font-medium text-info underline underline-offset-4'
 const rowLinkClass =
   'app-focus rounded-sm font-medium text-foreground hover:text-primary hover:underline underline-offset-4'
-const queryPanelClass = 'min-w-0 overflow-hidden rounded-xl border border-border bg-card/40'
+const queryPanelClass = 'app-subtle-surface min-w-0 overflow-hidden'
 const formats = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 function normalize(params: Record<string, string | string[] | undefined>): AuthoringLocation {
@@ -381,7 +381,7 @@ function ScenarioFilters({
           </SelectContent>
         </Select>
       </div>
-      <div className="min-w-28 flex-1 sm:max-w-36">
+      <div className="min-w-36 flex-1 sm:max-w-40">
         <label className="sr-only" htmlFor="authoring-outcome-filter">
           Last result
         </label>
@@ -459,13 +459,13 @@ function ScenarioTable({
               className="scroll-mt-16"
               data-active={selection.preview === row.id}
             >
-              <TableCell>
+              <TableCell className="min-w-48 [overflow-wrap:anywhere]">
                 <Link className={rowLinkClass} href={recordHref('/test-cases', row.id, projectId, back)}>
                   {row.title}
                 </Link>
                 {!row._count.steps && <p className="text-xs text-muted-foreground">No steps yet</p>}
               </TableCell>
-              <TableCell>
+              <TableCell className="min-w-48">
                 {row.TestSuite.length ? (
                   <ul>
                     {row.TestSuite.map(suite => (
@@ -478,10 +478,10 @@ function ScenarioTable({
                   'Unassigned'
                 )}
               </TableCell>
-              <TableCell>
+              <TableCell className="whitespace-nowrap">
                 <LastRun row={row} projectId={projectId} back={back} />
               </TableCell>
-              <TableCell>
+              <TableCell className="app-pinned-cell">
                 <Button
                   variant="ghost"
                   size="sm"
