@@ -1,4 +1,5 @@
 import path from 'node:path'
+import packageManifest from '../../../package.json'
 import type { Readable, Writable } from 'node:stream'
 import { StringDecoder } from 'node:string_decoder'
 
@@ -285,7 +286,7 @@ function initializeRequest() {
     id: 0,
     method: 'initialize',
     params: {
-      clientInfo: { name: 'AppraiseJS', title: 'AppraiseJS', version: '0.4.0' },
+      clientInfo: { name: 'AppraiseJS', title: 'AppraiseJS', version: packageManifest.version },
       capabilities: { experimentalApi: true },
     },
   }

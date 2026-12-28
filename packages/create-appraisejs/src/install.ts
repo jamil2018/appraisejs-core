@@ -39,11 +39,17 @@ export async function patchPackageJsonScripts(targetDir: string, pm: PackageMana
 }
 
 function spawnOptions(targetDir: string) {
+  // Fresh setup owns only the new folder. A shell override from another app
+  // must not redirect migration or seed writes, including on Windows.
+  const env = { ...process.env }
+  for (const key of Object.keys(env)) {
+    if (key.toUpperCase() === 'DATABASE_URL') delete env[key]
+  }
   return {
     cwd: path.resolve(targetDir),
     stdio: ['ignore', 'inherit', 'inherit'] as ['ignore', 'inherit', 'inherit'],
     env: {
-      ...process.env,
+      ...env,
       ADBLOCK: '1',
       DISABLE_OPENCOLLECTIVE: '1',
     },
