@@ -39,6 +39,47 @@ For a **generated project**, use the README bundled with that project. The
 which includes a build. Running an unpinned `npx create-appraisejs` selects the registry default.
 Verify the package revision before using these guides.
 
+## Open from a shortcut
+
+After production setup, opt in to a project shortcut in the Windows **Start menu** or the Mac's
+**Applications** folder under your home directory. Search for **AppraiseJS** and your folder name.
+Keep Node and npm installed. The shortcut uses the Node installation that created it.
+
+From the installed app folder you can also run these commands.
+
+```sh
+npm run launcher -- install  # create or repair the shortcut
+npm run launcher -- open     # open directly, also available on Linux
+npm run launcher -- stop     # request shutdown of this launcher-started server
+npm run launcher -- remove   # remove the shortcut only
+```
+
+Opening starts the local production server if needed. Another click reuses the server and opens
+the workspace in your default browser. Select an existing target under **Projects** if prompted.
+Closing a tab leaves the server running. Finish active work before stopping. For a manual
+`npm run start`, use Ctrl+C in its terminal. No login item or machine startup service is installed.
+
+The launcher checks this installation and its SQLite file on `127.0.0.1:3000`. It uses the project's
+`.env` database setting. For a custom port or shell-only database setting, keep using manual startup.
+If another app owns the port, check it and close it yourself when safe. The launcher won't switch projects.
+If startup fails, check `.appraisejs/launcher.log` and try `npm run start` for diagnostics. After a crash,
+only when the server and startup have both ended, remove the stale `.appraisejs/launcher.lock` directory.
+
+### Move or rename a project
+
+Before moving the folder, stop the server and run `npm run launcher -- remove` in the original folder.
+After the move, verify the folder and database, run `npm run launcher -- install` there and check that
+you can open a saved report. The launcher opens the app's start page. It does not restore the last tab.
+
+If you already renamed the folder, installing or removing the new shortcut leaves the old name in place.
+Find the old entry in your user Applications folder or Start menu. Check both the old folder name and
+the eight characters in parentheses against the first eight characters of `.appraisejs/launcher.id` in
+the moved folder. Delete only that obsolete shortcut. If unsure which one it is, leave it and use
+`npm run launcher -- open` from the verified folder.
+
+Never scaffold a replacement over existing data. For older installations without the launcher command,
+keep using `npm run start` until you back up your data and upgrade the application.
+
 ## Checkpoint
 
 Open [the local app](http://127.0.0.1:3000/) at the default port. Add or select a project and check

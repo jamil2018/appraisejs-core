@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
 import path from 'path'
+import { spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { Command } from 'commander'
 import { expectedAgentCapabilities } from './agent-setup-capabilities.js'
@@ -42,6 +44,24 @@ const toolsNotVisibleRecovery = [
 ]
 
 program.name('appraisejs').description('AppraiseJS command line tools').showHelpAfterError()
+
+program
+  .command('launcher [action]')
+  .description('Open this local app or manage its shortcut (open, install, remove, stop)')
+  .option('--cwd <path>', 'Installed AppraiseJS directory', process.cwd())
+  .action(async (action = 'open', options: { cwd: string }) => {
+    const cwd = path.resolve(options.cwd)
+    const script = path.join(cwd, 'scripts', 'launcher.mjs')
+    const manifest = await readFile(path.join(cwd, 'package.json'), 'utf8').catch(() => null)
+    if (!manifest || JSON.parse(manifest).scripts?.launcher !== 'node scripts/launcher.mjs' || !existsSync(script)) {
+      throw new Error(
+        'Check --cwd. This folder lacks launcher support. In an older AppraiseJS installation use npm run start or back up your data and upgrade the app.',
+      )
+    }
+    const result = spawnSync(process.execPath, [script, action], { cwd, stdio: 'inherit' })
+    if (result.error) throw result.error
+    process.exitCode = result.status ?? 1
+  })
 
 type OnlineOptions = {
   cwd: string

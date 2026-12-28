@@ -38,6 +38,7 @@
     "build:locator-picker-companion": "tsc -p packages/locator-picker-companion/tsconfig.json",
     "build": "npm run build:local",
     "start": "node scripts/start-local.mjs start",
+    "launcher": "node scripts/launcher.mjs",
     "lint": "eslint .",
     "lint:step-definitions": "eslint automation/steps --max-warnings 0",
     "install-playwright": "npx playwright install",
