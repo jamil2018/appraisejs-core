@@ -35,6 +35,7 @@ export function ManagedTriageControl({
   return (
     <div className="space-y-2">
       <Button
+        className="h-auto min-h-9 max-w-full whitespace-normal text-left"
         disabled={(!enabled && !recovery) || pending || submitted}
         onClick={() => {
           if (consumed.current) return

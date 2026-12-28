@@ -1,5 +1,6 @@
 import AuthoringLoadError from '@/components/data-state/authoring-load-error'
 import PageHeader from '@/components/typography/page-header'
+import { Button } from '@/components/ui/button'
 import React from 'react'
 import Link from 'next/link'
 import { scenarioDraftHref } from '@/lib/authoring-location'
@@ -42,11 +43,11 @@ const CreateTestCase = async () => {
 
   return (
     <div>
-      <div className="mb-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <PageHeader>Create New Test Case</PageHeader>
-        <Link className="app-focus text-sm text-info underline" href={scenarioDraftHref(project.id, 'new')}>
+        <Button variant="outline" nativeButton={false} render={<Link href={scenarioDraftHref(project.id, 'new')} />}>
           New guided draft
-        </Link>
+        </Button>
       </div>
       <TestCaseForm
         defaultNodesOrder={{}}

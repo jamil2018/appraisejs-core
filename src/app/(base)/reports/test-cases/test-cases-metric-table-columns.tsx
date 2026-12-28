@@ -5,7 +5,7 @@ import { ColumnDef } from '@tanstack/react-table'
 import TableActions from '@/components/table/table-actions'
 import { Tag, TestCase, TestCaseMetrics } from '@prisma/client'
 import { deleteTestCaseAction } from '@/actions/test-case/test-case-actions'
-import { formatDateTime } from '@/lib/utils'
+import { DateTimeCell, NameCell } from '@/components/table/table-cells'
 import { createDataTableSelectionColumn } from '@/components/ui/data-table-selection-column'
 import { withProjectScope } from '@/lib/project-scope'
 
@@ -17,7 +17,7 @@ export const testCasesMetricTableCols: ColumnDef<TestCaseMetrics & { testCase: T
     header: ({ column }) => <DataTableColumnHeader column={column} title="Test Case Title" />,
     cell: ({ row }) => {
       const testCase = row.original.testCase
-      return <div>{testCase.title}</div>
+      return <NameCell>{testCase.title}</NameCell>
     },
   },
   {
@@ -61,7 +61,7 @@ export const testCasesMetricTableCols: ColumnDef<TestCaseMetrics & { testCase: T
     header: ({ column }) => <DataTableColumnHeader column={column} title="Last Executed At" />,
     cell: ({ row }) => {
       const testCaseMetrics = row.original
-      return <div>{testCaseMetrics.lastExecutedAt ? formatDateTime(testCaseMetrics.lastExecutedAt) : '-'}</div>
+      return <DateTimeCell value={testCaseMetrics.lastExecutedAt} />
     },
   },
   {
@@ -69,7 +69,7 @@ export const testCasesMetricTableCols: ColumnDef<TestCaseMetrics & { testCase: T
     header: ({ column }) => <DataTableColumnHeader column={column} title="Last Failed At" />,
     cell: ({ row }) => {
       const testCaseMetrics = row.original
-      return <div>{testCaseMetrics.lastFailedAt ? formatDateTime(testCaseMetrics.lastFailedAt) : '-'}</div>
+      return <DateTimeCell value={testCaseMetrics.lastFailedAt} />
     },
   },
   {
@@ -77,7 +77,7 @@ export const testCasesMetricTableCols: ColumnDef<TestCaseMetrics & { testCase: T
     header: ({ column }) => <DataTableColumnHeader column={column} title="Last Passed At" />,
     cell: ({ row }) => {
       const testCaseMetrics = row.original
-      return <div>{testCaseMetrics.lastPassedAt ? formatDateTime(testCaseMetrics.lastPassedAt) : '-'}</div>
+      return <DateTimeCell value={testCaseMetrics.lastPassedAt} />
     },
   },
   {

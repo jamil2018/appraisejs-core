@@ -6,7 +6,7 @@ import { createDataTableSelectionColumn } from '@/components/ui/data-table-selec
 import TableActions from '@/components/table/table-actions'
 import { BrowserEngine, Tag, TagType, TestRun, TestRunStatus } from '@prisma/client'
 import { cancelTestRunAction, deleteTestRunAction } from '@/actions/test-run/test-run-actions'
-import { formatDateTime } from '@/lib/utils'
+import { DateTimeCell, TagBadgesCell } from '@/components/table/table-cells'
 import { Badge } from '@/components/ui/badge'
 import { Compass, Flame } from 'lucide-react'
 import { TestRunResultBadge, TestRunStatusBadge } from '@/components/test-run/test-run-report-badges'
@@ -57,8 +57,8 @@ export const testRunTableCols = (
     accessorKey: 'name',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Name" />,
     cell: ({ row }) => (
-      <div className="min-w-28 sm:min-w-36">
-        <div className="font-medium">{row.original.name}</div>
+      <div className="min-w-36 sm:min-w-48">
+        <div className="font-medium [overflow-wrap:anywhere]">{row.original.name}</div>
         <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {row.original.runSummary?.attempt ? `Attempt ${row.original.runSummary.attempt.id}` : 'No recorded attempt'}
         </div>
@@ -131,6 +131,7 @@ export const testRunTableCols = (
     id: 'environment_name',
     accessorFn: run => run.runSummary?.target ?? run.environment.name,
     header: ({ column }) => <DataTableColumnHeader column={column} title="Target" />,
+    cell: ({ getValue }) => <div className="min-w-36">{getValue<string>()}</div>,
   },
   {
     accessorKey: 'tags',
@@ -138,25 +139,21 @@ export const testRunTableCols = (
     cell: ({ row }) => {
       const tags = row.original.tags
       const filterTags = tags.filter(tag => tag.type === TagType.FILTER)
-      return (
-        <div className="flex flex-wrap gap-1">
-          {filterTags.length > 0 ? filterTags.map(tag => <Badge key={tag.id}>{tag.name}</Badge>) : '-'}
-        </div>
-      )
+      return <TagBadgesCell tags={filterTags} />
     },
   },
   {
     accessorKey: 'startedAt',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Started At" />,
     cell: ({ row }) => {
-      return formatDateTime(row.original.startedAt)
+      return <DateTimeCell value={row.original.startedAt} />
     },
   },
   {
     accessorKey: 'completedAt',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Completed At" />,
     cell: ({ row }) => {
-      return formatDateTime(row.original.completedAt)
+      return <DateTimeCell value={row.original.completedAt} />
     },
   },
   {

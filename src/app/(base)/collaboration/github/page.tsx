@@ -1,5 +1,4 @@
-import Link from 'next/link'
-
+import { BackLink } from '@/components/navigation/back-link'
 import PageHeader from '@/components/typography/page-header'
 import { requireActiveProject } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
@@ -17,12 +16,7 @@ export default async function GithubSetupPage({ searchParams }: { searchParams: 
 
   return (
     <section className="min-w-0 space-y-4">
-      <Link
-        className="app-focus text-sm text-primary underline"
-        href={withProjectScope('/collaboration/repository', project.id)}
-      >
-        Back to Repository
-      </Link>
+      <BackLink href={withProjectScope('/collaboration/repository', project.id)}>Back to Repository</BackLink>
       <PageHeader>GitHub setup</PageHeader>
       <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{project.displayName}</p>
       <GithubConnection project={project} checkout={checkout} legacy />

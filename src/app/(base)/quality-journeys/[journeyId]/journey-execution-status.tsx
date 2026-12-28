@@ -127,7 +127,7 @@ export function JourneyExecutionStatus({
             </div>
             <p className="text-xs text-muted-foreground">
               {environments.find(environment => environment.id === cycle.environmentId)?.name ?? 'Selected environment'}{' '}
-              · {cycle.browserEngine}
+              · {readable(cycle.browserEngine)}
             </p>
             <CycleSummary cycle={cycle} />
             <CycleRunList cycle={cycle} targetProjectId={targetProjectId} scenarioTitles={scenarioTitles} />
@@ -208,7 +208,7 @@ export function JourneyExecutionConsentControls({
               <dt className="font-medium">Prepared scenarios</dt>
               <dd>{consent.scope.preparedRuntimeCapsuleIds.length}</dd>
               <dt className="font-medium">Effects</dt>
-              <dd>{consent.scope.actions.map(readable).join(', ')}</dd>
+              <dd className="[overflow-wrap:anywhere]">{consent.scope.actions.map(readable).join(', ')}</dd>
             </dl>
             <details>
               <summary className="cursor-pointer text-xs">Permission details</summary>

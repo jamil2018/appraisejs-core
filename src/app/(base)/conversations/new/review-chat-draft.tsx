@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 
-import Link from 'next/link'
 import { z } from 'zod'
 
+import { BackLink } from '@/components/navigation/back-link'
+import PageHeader from '@/components/typography/page-header'
 import { requireActiveProject } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
 import { reviewLineAnchor, reviewLineLabel } from '@/lib/repository-collaboration/review-lines'
@@ -66,10 +67,8 @@ export async function ReviewChatDraft({ query }: { query: Query }) {
   const changes = withProjectScope('/collaboration/changes?view=' + (review?.selection.mode ?? 'working'), project.id)
   return (
     <section className="mx-auto max-w-3xl space-y-4">
-      <Link className="app-focus text-sm text-primary underline" href={changes}>
-        Back to Changes
-      </Link>
-      <h1 className="text-2xl font-semibold">Save a review note in Chat</h1>
+      <BackLink href={changes}>Back to Changes</BackLink>
+      <PageHeader>Save a review note in Chat</PageHeader>
       {review ? (
         <>
           <p className="break-words text-sm">

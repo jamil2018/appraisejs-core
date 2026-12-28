@@ -501,6 +501,7 @@ function PendingScenarioDecisionControls({
           onClick={() => onDecidePending('REJECTED')}
           size="sm"
           variant="outline"
+          className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-left"
         >
           Reject pending scenarios with feedback
         </Button>
@@ -519,8 +520,8 @@ function ScenarioCommentControls({
   review: ScenarioReviewState
 }) {
   return (
-    <>
-      <label className="text-sm font-medium" htmlFor="scenario-review-comment">
+    <div className="mt-2 space-y-3 border-t border-border/70 pt-4">
+      <label className="block text-sm font-medium" htmlFor="scenario-review-comment">
         Comment
       </label>
       <Textarea
@@ -566,7 +567,7 @@ function ScenarioCommentControls({
           {review.error}
         </p>
       ) : null}
-    </>
+    </div>
   )
 }
 
@@ -831,12 +832,14 @@ function ScenarioPortfolioReviewContent({
           </p>
         </details>
         <details onToggle={event => setDependenciesOpen(event.currentTarget.open)}>
-          <summary className="cursor-pointer text-sm">Scenario dependencies and shared setup</summary>
+          <summary className="app-focus w-fit cursor-pointer rounded text-sm">
+            Scenario dependencies and shared setup
+          </summary>
           {dependenciesOpen && (
             <div
               aria-describedby="scenario-linear-dependency-view"
               aria-label="Visual scenario dependency graph. A keyboard-equivalent linear dependency view follows."
-              className="h-64 min-w-0 overflow-hidden rounded-lg border"
+              className="mt-3 h-64 min-w-0 overflow-hidden rounded-lg border bg-background"
               data-testid="scenario-readonly-flow"
               role="region"
               tabIndex={0}

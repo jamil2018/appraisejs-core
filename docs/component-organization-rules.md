@@ -49,10 +49,11 @@ on the Modules list and preserve the return destination.
 
 ## Visual Language Contract
 
-AppraiseJS defaults to a dark graphite palette and offers Light appearance from the desktop rail and Settings. The
+AppraiseJS defaults to a dark graphite palette, tinted toward the navy in the logo, and offers Light appearance from the desktop rail and Settings. The
 approved Journey walkthrough, a populated Test Cases table, and a Run Report are the reference screens for chat,
 form, table, and report density. Use shared semantic tokens for solid canvas, panels, fields, borders, text, focus,
-and interaction states. Keep dark foreground text at the softer graphite level used in the approved Journey. Use the shared primary button variant for the main action. Measure label contrast on its rendered fill when
+and interaction states. Keep dark foreground text soft rather than white. `app-surface` panels carry a faint top highlight and a short shadow
+that separate them from the canvas. Use the shared primary button variant for the main action. Measure label contrast on its rendered fill when
 changing the colors. Use blue markers for keyboard focus, active decisions, and
 informational states. Keep selected navigation rows neutral. Use vivid emerald for confirmed success, amber for
 attention or decisions, and coral red for failures and destructive actions. Use solid tinted fills on actionable
@@ -86,7 +87,12 @@ warnings and failures. Use distinct chart colors with readable data labels or su
   as needed while containing horizontal overflow in the table. Make an active search easy to clear. In the compact
   toolbars, show selection actions for selected rows that match the current search. Pass the collection and actual
   loaded project identity to `viewKey` for in-tab view restoration. Include normalized URL filters when they change
-  the table’s record universe. Keep table state within its qualified collection and project.
+  the table’s record universe. Keep table state within its qualified collection and project. Use `NameCell`,
+  `DateTimeCell`, and `TagBadgesCell` for those columns. The actions column stays pinned while a wide table scrolls.
+- Lead every page with one `PageHeader` title without an icon. Use `BackLink` above it to return to a parent page, and
+  `EntityHeader` when the page also has context or actions.
+- `summary` elements get one shared chevron from `globals.css`. Add `list-none` only when the row draws its own icon. Use
+  `NativeSelect` where a native menu is needed. React Flow takes its colors from the shared tokens in both themes.
 - Keep picker search and footer actions reachable in short viewports. Let the results area scroll within the overlay
   so users can reach pagination while keeping the commit and cancel controls in view.
 - Compose forms as responsive content-and-guidance grids. Use full-width primary cards with a deliberate max-width or

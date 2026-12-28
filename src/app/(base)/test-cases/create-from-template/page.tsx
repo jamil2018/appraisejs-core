@@ -1,3 +1,4 @@
+import { BackLink } from '@/components/navigation/back-link'
 import { CollectionEmpty } from '@/components/data-state/collection-layout'
 import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/typography/page-header'
@@ -62,11 +63,7 @@ const CreateTestCaseFromTemplate = async ({
   return (
     <div>
       <div className="mb-3">
-        {back && (
-          <Link href={back} className="app-focus text-sm text-info underline">
-            Back to Authoring
-          </Link>
-        )}
+        {back && <BackLink href={back}>Back to Authoring</BackLink>}
         <PageHeader>Create Test Case From Template</PageHeader>
       </div>
       {templateTestCases.length === 0 ? (

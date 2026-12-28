@@ -1,6 +1,7 @@
 'use client'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { NativeSelect } from '@/components/ui/native-select'
 import { reviewProjectExport } from './project-export-action'
 import { Counts, ExportDiff } from './export-diff'
 
@@ -72,10 +73,9 @@ export function ProjectExportControl({ selection }: { selection: Selection }) {
       <p className="text-xs text-muted-foreground">
         Write one approved file in the selected local project. This does not run the test or commit to Git.
       </p>
-      <label className="grid gap-1">
+      <label className="grid gap-1.5">
         Project destination
-        <select
-          className="app-field app-focus min-w-0 rounded border p-2"
+        <NativeSelect
           disabled={busy}
           value={slot}
           onChange={event => {
@@ -88,7 +88,7 @@ export function ProjectExportControl({ selection }: { selection: Selection }) {
               appraise-tests/case-{n}.{selection.target}.cjs
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </label>
       <Button type="button" variant="outline" size="sm" onClick={() => submit(false)} disabled={busy}>
         {busy ? 'Checking…' : 'Preview project changes'}

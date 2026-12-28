@@ -160,7 +160,9 @@ export default function EnvironmentRegistry({ environments, projectId, createHre
                     render={<a href={environment.baseUrl} target="_blank" rel="noreferrer" />}
                     aria-label={`Open ${environment.name} base URL`}
                   >
-                    <span className="truncate font-mono">{environment.baseUrl}</span>
+                    <span className="truncate font-mono" title={environment.baseUrl}>
+                      {environment.baseUrl}
+                    </span>
                     <ExternalLink aria-hidden="true" />
                   </Button>
                 </div>
