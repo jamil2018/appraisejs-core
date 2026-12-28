@@ -35,6 +35,9 @@ export function getSuccessMessageLines(
     '  Next steps:\n',
   ]
 
+  if (process.env.DATABASE_URL !== undefined) {
+    lines.push('  Clear DATABASE_URL in your shell before running project commands to use this project’s database.\n')
+  }
   const pm = packageManager as 'npm' | 'pnpm' | 'yarn' | 'bun'
   if (!didInstall) {
     const { command, args } = getInstallCommand(pm)

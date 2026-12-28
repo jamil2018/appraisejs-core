@@ -37,7 +37,8 @@ and Graphify, prepares SQLite and installs browsers. The package installs and pr
 For a **generated project**, use the README bundled with that project. The
 [scaffolder instructions](../../packages/create-appraisejs/README.md) describe the packaged setup,
 which includes a build. Running an unpinned `npx create-appraisejs` selects the registry default.
-Verify the package revision before using these guides.
+Verify the package revision before using these guides. Clear any inherited `DATABASE_URL` before
+scaffolding or running a generated project manually. Automatic setup uses the new project's local database.
 
 ## Open from a shortcut
 
@@ -100,8 +101,9 @@ install 1.0 in a separate empty folder with its own database. It will not import
 
 For a compatible newer installation, rehearse the upgrade on an offline copy. Update application files
 from the matching release, preserving local data and customizations. Verify that `.env` and any shell
-`DATABASE_URL` point to the copy. Run `npm run setup`, then `npm run start`. Check the original projects,
-cases and reports before switching over. On failure, stop the copy and return to the untouched application
+`DATABASE_URL` point to the copy. For a generated app, run `npm run setup`, then `npm run start`.
+For a core checkout, follow the [checkout procedure](#step-by-step-procedure), including `npm run build`
+before startup. Check the original projects, cases and reports before switching over. On failure, stop the copy and return to the untouched application
 and database together. Do not open upgraded storage with older binaries or edit migration history.
 
 ### Browser and storage checks
