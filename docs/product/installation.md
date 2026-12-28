@@ -64,10 +64,21 @@ The launcher checks this installation and its SQLite file on `127.0.0.1:3000`. I
 If another app owns the port, check it and close it yourself when safe. The launcher won't switch projects.
 If startup fails, check `.appraisejs/launcher.log` and try `npm run start` for diagnostics. After a crash,
 only when the server and startup have both ended, remove the stale `.appraisejs/launcher.lock` directory.
-If the app moved, locate the original folder and database, verify the configuration and run
-`npm run launcher -- install` there. Delete any obsolete shortcut from the OS menu. Never scaffold
-a replacement over existing data. For older installations without the launcher command, keep using
-`npm run start` until you back up your data and upgrade the application.
+
+### Move or rename a project
+
+Before moving the folder, stop the server and run `npm run launcher -- remove` in the original folder.
+After the move, verify the folder and database, run `npm run launcher -- install` there and check that
+you can open a saved report. The launcher opens the app's start page. It does not restore the last tab.
+
+If you already renamed the folder, installing or removing the new shortcut leaves the old name in place.
+Find the old entry in your user Applications folder or Start menu. Check both the old folder name and
+the eight characters in parentheses against the first eight characters of `.appraisejs/launcher.id` in
+the moved folder. Delete only that obsolete shortcut. If unsure which one it is, leave it and use
+`npm run launcher -- open` from the verified folder.
+
+Never scaffold a replacement over existing data. For older installations without the launcher command,
+keep using `npm run start` until you back up your data and upgrade the application.
 
 ## Checkpoint
 
