@@ -1,5 +1,6 @@
 import { ArrowUpRight, ChevronRight, CircleCheck, CircleAlert, ListChecks, FileText, FlaskConical } from 'lucide-react'
 import Link from 'next/link'
+import { TemplateProvenance } from '@/components/quality-journey/template-provenance'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { withProjectScope } from '@/lib/project-scope'
 import { readJourneyFinalReport } from '@/services/coordinator/journey-final-report'
@@ -372,6 +373,7 @@ export async function JourneyFinalReport({ journeyId, projectId }: { journeyId: 
       ) : (
         <>
           <Verdict data={data} />
+          <TemplateProvenance projectId={projectId} journeyId={journeyId} />
           <div className="grid items-start gap-4 min-[1150px]:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
             <section
               aria-label="Requirements and tests"

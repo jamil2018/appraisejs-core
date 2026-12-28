@@ -93,6 +93,30 @@ describe('locator graph discovery', () => {
     ).rejects.toThrow()
   })
 
+  it('continues only the same traversal and rejects stale page references', async () => {
+    const graph = await buildLocatorGraph(scopedClient, 'target-one')
+    const query = { journeyId: 'journey-one', fromId: graph.nodes[0].id, depth: 2, limit: 1 }
+    const read = (params: object, db = scopedClient) => queryLocatorGraph({ ...query, ...params }, db, 'target-one')
+    const first = await read({})
+    const cursor = first.nextCursor!
+    const second = await read({ cursor })
+    const third = await read({ cursor: second.nextCursor })
+    expect([...first.nodes, ...second.nodes, ...third.nodes]).toEqual(graph.nodes)
+    expect(third.nextCursor).toBeNull()
+    for (const change of [
+      { fromId: graph.nodes[1].id },
+      { depth: 1 },
+      { relation: 'contains' },
+      { toType: 'locator' },
+    ]) {
+      await expect(read({ cursor, ...change })).rejects.toMatchObject({ code: 'VALIDATION' })
+    }
+    const empty = { ...scopedClient, locatorGroup: { findMany: async () => [] } } as unknown as PrismaClient
+    await expect(read({ cursor }, empty)).rejects.toMatchObject({ code: 'VALIDATION' })
+    await expect(read({ cursor: '1' })).rejects.toThrow()
+    expect(await read({})).toEqual(first)
+  })
+
   it('keeps directly project-scoped locators visible while ownership receipts are absent', async () => {
     const graph = await buildLocatorGraph(scopedClient, 'target-one')
 

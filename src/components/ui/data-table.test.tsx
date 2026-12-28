@@ -3,7 +3,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ColumnDef } from '@tanstack/react-table'
-import type { ReactNode } from 'react'
+import { Profiler, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { Checkbox } from '@/components/ui/checkbox'
@@ -50,6 +50,35 @@ const columns: ColumnDef<TableRow>[] = [
 ]
 
 describe('DataTable', () => {
+  it('keeps pagination responsive after server search results refresh', async () => {
+    const user = userEvent.setup()
+    const data = Array.from({ length: 11 }, (_, index) => ({ id: String(index), name: 'Run ' + index }))
+    // Bound the regression: a render/reset loop otherwise starves the test timer.
+    let renders = 0
+    const view = (rows: TableRow[]) => (
+      <Profiler
+        id="results"
+        onRender={() => {
+          if (++renders > 50) throw new Error('Server search table did not settle')
+        }}
+      >
+        <DataTable
+          columns={columns}
+          data={rows}
+          filterColumn="name"
+          filterPlaceholder="Search runs"
+          tableLabel="Test runs"
+          searchToolbar={<input aria-label="Server search" />}
+        />
+      </Profiler>
+    )
+    const { rerender } = render(view(data))
+    rerender(view([...data]))
+    await user.click(screen.getByRole('button', { name: 'Go to next page' }))
+    expect(screen.getByText('Run 10')).toBeVisible()
+    expect(screen.getByText('Page 2 of 2')).toBeVisible()
+  })
+
   it('enables row actions from a single selected row and deletes the selected id', async () => {
     const user = userEvent.setup()
     const deleteAction = vi.fn().mockResolvedValue({

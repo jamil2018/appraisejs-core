@@ -194,3 +194,41 @@ it('accepts only a settled Journey finding', async () => {
   seal('another-test')
   expect((await run('journey', { error: wrongText, journey: true })).kind).toBe('UNCLEAR')
 })
+
+it.each(['BEFORE', 'AFTER'] as const)('distinguishes a failed %s hook from a failed test step', async keyword => {
+  const caseId = 'hook-' + keyword
+  await createCase(caseId)
+  await run(caseId)
+  const { reportId } = await run(caseId, { error: 'Check failed' })
+  const scenario = await client.reportTestCase.findFirstOrThrow({ where: { reportId } })
+  const reportScenarioId = scenario.reportScenarioId!
+  await client.reportStep.updateMany({
+    where: { reportScenarioId },
+    data: { status: keyword === 'BEFORE' ? 'SKIPPED' : 'PASSED', errorMessage: null },
+  })
+  await client.reportHook.create({
+    data: {
+      reportScenarioId,
+      keyword,
+      status: 'FAILED',
+      duration: '1',
+      errorMessage: keyword === 'BEFORE' ? 'strict mode violation' : wrongText,
+    },
+  })
+  const [recorded] = await readSortedFailures({ targetProjectId, reportId }, client)
+  expect(recorded.reportStepId).toBeUndefined()
+  expect(recorded.failure.kind).toBe('UNCLEAR')
+  expect(recorded.failure.why).toContain('No test step failed')
+  expect(recorded.failure.happened).toContain(keyword === 'BEFORE' ? 'setup hook' : 'cleanup hook')
+  expect(recorded.failure.next).toContain('run logs')
+})
+
+it('does not assume a screenshot was recorded for the failed step', async () => {
+  await createCase('no-image')
+  const { reportId } = await run('no-image', { error: 'Could not check result' })
+  const [recorded] = await readSortedFailures({ targetProjectId, reportId }, client)
+  expect(recorded.failure.next).toContain('failed step')
+  expect(recorded.failure.next).toContain('compare')
+  expect(recorded.failure.next).toContain('page')
+  expect(recorded.failure.next).not.toContain('screenshot')
+})

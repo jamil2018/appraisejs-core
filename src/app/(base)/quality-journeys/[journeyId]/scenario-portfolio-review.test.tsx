@@ -32,7 +32,7 @@ const actions = vi.hoisted(() => ({
       controls: [{ role: 'searchbox', name: 'Search', region: 'header', enabled: true }],
     }),
   ),
-  comment: vi.fn(() => ({ success: true })),
+  comment: vi.fn<(input: { idempotencyKey: string }) => { success: boolean }>(() => ({ success: true })),
   decide: vi.fn(() => ({ success: true })),
   dispose: vi.fn(() => ({ success: true })),
   revision: vi.fn(() => ({ success: true })),
@@ -415,6 +415,27 @@ describe('ScenarioPortfolioReview', () => {
       expect(actions.decide).toHaveBeenCalledTimes(3)
       expect(actions.comment).toHaveBeenCalledTimes(1)
     })
+    expect(actions.comment.mock.calls[0][0]).toHaveProperty('scenarioRevisionId', 'scenario-r1')
+    const focusedKey = actions.comment.mock.calls[0][0].idempotencyKey
+    expect(focusedKey).toMatch(/^[A-Za-z0-9._:-]{1,200}$/)
+    const note = 'Check “Help” · café / FAQ? '.repeat(12).trim()
+    const post = async (count: number) => {
+      fireEvent.change(screen.getByLabelText('Comment'), { target: { value: note } })
+      const button = screen.getByRole('button', { name: 'Add portfolio comment' })
+      await waitFor(() => expect(button).toBeEnabled())
+      fireEvent.click(button)
+      await waitFor(() => expect(actions.comment).toHaveBeenCalledTimes(count))
+      return actions.comment.mock.calls[count - 1][0].idempotencyKey
+    }
+    actions.comment.mockReturnValueOnce({ success: false })
+    const portfolioKey = await post(2)
+    expect(portfolioKey).toMatch(/^[A-Za-z0-9._:-]{1,200}$/)
+    expect(portfolioKey).not.toEqual(focusedKey)
+    expect(actions.comment.mock.calls[1][0]).not.toHaveProperty('scenarioRevisionId')
+    expect(actions.comment).toHaveBeenLastCalledWith(expect.objectContaining({ comment: note, blocking: false }))
+    expect(await post(3)).toBe(portfolioKey)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Blocking comment' }))
+    expect(await post(4)).not.toBe(portfolioKey)
   })
 
   it('targets only pending scenarios in a mixed carried-and-pending review', async () => {

@@ -87,7 +87,7 @@ export function TestCaseLogsModal({ open, onOpenChange, reportScenario, targetPr
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="flex max-h-[90vh] max-w-4xl flex-col p-0">
-          <DialogHeader className="flex-shrink-0 px-6 pt-6">
+          <DialogHeader className="max-h-[35vh] shrink-0 overflow-y-auto pl-6 pr-14 pt-6 [overflow-wrap:anywhere]">
             <DialogTitle className="text-xl font-semibold">{reportScenario.name}</DialogTitle>
             {reportScenario.description && (
               <DialogDescription className="text-sm text-muted-foreground">
@@ -261,7 +261,7 @@ export function TestCaseLogsModal({ open, onOpenChange, reportScenario, targetPr
 
       <Dialog open={!!expandedScreenshot} onOpenChange={nextOpen => !nextOpen && setExpandedScreenshot(null)}>
         <DialogContent className="max-w-5xl p-4">
-          <DialogHeader>
+          <DialogHeader className="pr-10 [overflow-wrap:anywhere]">
             <DialogTitle>{expandedScreenshot?.stepName ?? 'Failure Screenshot'}</DialogTitle>
             <DialogDescription>Captured from the failed scenario step.</DialogDescription>
           </DialogHeader>

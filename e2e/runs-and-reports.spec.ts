@@ -60,6 +60,26 @@ test.describe('Runs and reports @runs', () => {
     await expect(result.getByRole('cell', { name: '1 ms', exact: true })).toBeVisible()
   })
 
+  test('keeps the log heading clear of Close on narrow screens', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await page.goto(`/reports/${seededIds.report}?project=${seededIds.targetProject}`)
+    const trigger = page.getByRole('button', { name: 'View Logs', exact: true })
+    await trigger.click()
+    const dialog = page.getByRole('dialog')
+    const title = dialog.getByRole('heading', { name: /E2E seeded login works/ })
+    const close = dialog.getByRole('button', { name: 'Close', exact: true })
+    await expect(title).toBeVisible()
+    await expect(close).toBeInViewport()
+    await expect
+      .poll(async () => {
+        const [heading, button] = await Promise.all([title.boundingBox(), close.boundingBox()])
+        return heading && button ? button.x - (heading.x + heading.width) : -1
+      })
+      .toBeGreaterThanOrEqual(4)
+    await close.click()
+    await expect(trigger).toBeFocused()
+  })
+
   test('create test run form loads selections without starting execution', async ({ page }) => {
     await page.goto('/test-runs/create')
     await expectPageHeading(page, 'Create run')
@@ -116,6 +136,29 @@ test.describe('Runs and reports @runs', () => {
       await expect(checkbox).toHaveCount(0)
     })
   }
+
+  test('a stale bulk selection leaves the other environment intact after reload', async ({ page, context }) => {
+    const targetProjectId = seededIds.targetProject
+    const destination = '/settings/environments?project=' + targetProjectId
+    for (const name of ['Alpine', 'Coast']) {
+      await prisma.environment.create({ data: { targetProjectId, name, baseUrl: 'http://127.0.0.1:44670' } })
+    }
+    const second = await context.newPage()
+    await page.goto(destination)
+    await page.getByRole('checkbox', { name: 'Select Alpine', exact: true }).check()
+    await page.getByRole('checkbox', { name: 'Select Coast', exact: true }).check()
+    await page.getByRole('button', { name: 'Delete selected environments' }).click()
+    await second.goto(destination)
+    await second.getByRole('checkbox', { name: 'Select Coast', exact: true }).check()
+    await second.getByRole('button', { name: 'Delete selected environments' }).click()
+    await second.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect(second.getByRole('checkbox', { name: 'Select Coast', exact: true })).toHaveCount(0)
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect(page.getByText(/The environment selection has changed/).first()).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('checkbox', { name: 'Select Alpine', exact: true })).toBeVisible()
+    await expect(page.getByRole('checkbox', { name: 'Select Coast', exact: true })).toHaveCount(0)
+  })
 
   test('interrupted logs show reconnecting and resume after reopening', async ({ page }) => {
     const runId = seededIds.runningTestRunRunId

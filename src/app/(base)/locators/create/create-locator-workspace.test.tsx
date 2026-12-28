@@ -53,6 +53,25 @@ describe('CreateLocatorWorkspace', () => {
     savePickedLocatorAction.mockReset()
   })
 
+  it('explains why an empty direct URL prevents launch and clears the hint when corrected', async () => {
+    const user = userEvent.setup()
+    render(<CreateLocatorWorkspace environments={[]} locatorGroups={[]} modules={[]} />)
+
+    const launch = screen.getByRole('button', { name: 'Launch Chromium' })
+    const url = screen.getByRole('textbox', { name: 'URL' })
+    const hint = 'Enter a URL to enable Launch Chromium.'
+    expect(launch).toBeDisabled()
+    expect(url).toHaveAccessibleDescription(hint)
+    await user.type(url, 'https://example.com')
+    expect(launch).toBeEnabled()
+    expect(screen.queryByText(hint)).not.toBeInTheDocument()
+    await user.clear(url)
+    await user.type(url, '  ')
+    expect(launch).toBeDisabled()
+    expect(url).toHaveAccessibleDescription(hint)
+    expect(startLocatorPickerSessionAction).not.toHaveBeenCalled()
+  })
+
   it('launches chromium from an environment', async () => {
     const user = userEvent.setup()
 

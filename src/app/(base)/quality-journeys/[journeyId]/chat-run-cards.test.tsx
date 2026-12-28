@@ -79,6 +79,43 @@ describe('saved chat run cards', () => {
     )
   })
 
+  it.each([
+    ['READY', 'Permission needed'],
+    ['RUNNING', 'Checking pages'],
+    ['PAUSED', 'Discovery stopped'],
+    ['UNKNOWN', 'Discovery outcome unknown'],
+  ])('shows %s discovery instead of a pending runner on a reserved retry', (retryDiscovery, label) => {
+    render(
+      <ChatRunActivityCard
+        projectId={projectId}
+        journeyId={journeyId}
+        cycle={{
+          id: 'retry',
+          status: 'RESERVED',
+          retryDiscovery,
+          environmentId: 'staging',
+          browserEngine: 'CHROMIUM',
+          testRuns: [
+            {
+              testRunId: 'retry-test',
+              runId: 'retry-process',
+              status: 'QUEUED',
+              bindingStatus: 'RESERVED',
+              result: 'PENDING',
+              scenarioRevisionId: 'scenario-checkout',
+            },
+          ],
+          evidence: [],
+        }}
+      />,
+    )
+    const card = within(screen.getByRole('article', { name: 'Activity' }))
+    expect(card.getByText(label)).toBeVisible()
+    expect(card.queryByText(/the run is reserved|waiting for the runner/i)).toBeNull()
+    expect(card.getByRole('link', { name: 'View test run' })).toBeVisible()
+    expect(card.getByText('Queued')).toBeVisible()
+  })
+
   it('shows the recorded attempt and warns when ownership is unknown', () => {
     render(
       <ChatRunActivityCard

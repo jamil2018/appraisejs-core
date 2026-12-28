@@ -121,6 +121,30 @@ describe('Create Test Case From Template page', () => {
                 },
               ],
             },
+            {
+              id: 'step-row-1b',
+              order: 2,
+              label: 'Fill confirmation',
+              gherkinStep: 'fill confirmation',
+              icon: 'INPUT',
+              invocationJson: JSON.stringify({
+                step: {
+                  id: 'browser.forms.fill',
+                  version: '1',
+                  definitionHash: `sha256:${'a'.repeat(64)}`,
+                },
+                inputs: { email: 'confirmation@appraise.dev' },
+                presentation: { keyword: 'When', description: 'fill confirmation' },
+              }),
+              parameters: [],
+            },
+          ],
+          flowBlocks: [
+            {
+              id: 'block-1',
+              name: 'Account details',
+              nodes: [{ flowNodeId: 'node-0' }, { flowNodeId: 'node-1' }],
+            },
           ],
         },
         {
@@ -231,7 +255,9 @@ describe('Create Test Case From Template page', () => {
               step: expect.objectContaining({ id: 'browser.forms.fill', version: '1' }),
             }),
           }),
+          'node-1': expect.objectContaining({ label: 'Fill confirmation' }),
         },
+        defaultFlowBlocks: [{ id: expect.any(String), name: 'Account details', nodeIds: ['node-0', 'node-1'] }],
         onSubmitAction: createTestCaseAction,
         onCreateTestSuiteAction: createTestSuiteAction,
         onCreateTagAction: createTagAction,

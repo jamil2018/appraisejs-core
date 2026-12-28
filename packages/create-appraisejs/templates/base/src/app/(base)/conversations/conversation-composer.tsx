@@ -2,7 +2,7 @@
 
 import { Paperclip, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useEffect, useRef, useState, useTransition, type FormEvent } from 'react'
+import { useEffect, useRef, useState, useTransition, type FormEvent, type KeyboardEvent } from 'react'
 
 import { prepareChatReplySelection, readChatReplyCatalog } from '@/actions/conversation/chat-reply-catalog-actions'
 import { recoverSavedChat, submitConversationMessage } from '@/actions/conversation/conversation-actions'
@@ -232,9 +232,18 @@ export function ConversationComposer({
   }, [canSendPlainReply, projectId, replySelection])
   const command = parseChatCommand(content)
   const commandPrefix = canSendPlainReply && /^\/[^\s]*$/.test(content) ? content.toLowerCase() : ''
-  const suggestedCommands = commandPrefix
-    ? chatCommandSuggestions.filter(item => item.command.startsWith(commandPrefix))
-    : []
+  const [commandsDismissed, setCommandsDismissed] = useState(false)
+  const suggestedCommands =
+    !commandsDismissed && commandPrefix
+      ? chatCommandSuggestions.filter(item => item.command.startsWith(commandPrefix))
+      : []
+  function dismissCommands(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || event.nativeEvent.isComposing || !suggestedCommands.length) return
+    event.preventDefault()
+    event.stopPropagation()
+    setCommandsDismissed(true)
+    messageRef.current?.focus()
+  }
   const chatPath = withProjectScope(
     conversationId ? `/conversations/${conversationId}` : '/conversations/new',
     projectId,
@@ -565,7 +574,12 @@ export function ConversationComposer({
         />
       )}
       {suggestedCommands.length > 0 && (
-        <div aria-label="Chat commands" className="rounded-xl border border-border bg-card p-1.5">
+        <div
+          role="group"
+          onKeyDown={dismissCommands}
+          aria-label="Chat commands"
+          className="rounded-xl border border-border bg-card p-1.5"
+        >
           {suggestedCommands.map(item => (
             <div key={item.command} className="flex items-center justify-between gap-2">
               <button
@@ -650,9 +664,11 @@ export function ConversationComposer({
           onChange={event => {
             const text = event.target.value
             draft.current = text.trim() ? (draft.current ?? currentReview) : null
+            setCommandsDismissed(false)
             setContent(text)
           }}
           onKeyDown={event => {
+            if (event.key === 'Escape') return dismissCommands(event)
             if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
             event.preventDefault()
             event.currentTarget.form?.requestSubmit()

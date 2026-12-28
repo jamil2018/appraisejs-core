@@ -106,4 +106,39 @@ describe('create-from-template helpers', () => {
     expect(conversion.convertedData).toBeNull()
     expect(conversion.error).toBe('At least one step is required')
   })
+
+  it('gives each generated copy fresh flow block IDs without changing its nodes', () => {
+    const invocation = JSON.stringify({
+      step: { id: 'browser.navigation.goto', version: '1', definitionHash: `sha256:${'a'.repeat(64)}` },
+      inputs: { url: '/' },
+      presentation: { keyword: 'When', description: 'navigate' },
+    })
+    const template = getTemplateTestCaseWithSteps({
+      id: 'template-grouped',
+      name: 'Grouped navigation',
+      steps: ['first', 'second'].map((name, order) => ({
+        id: name,
+        flowNodeId: name,
+        order,
+        label: name,
+        gherkinStep: 'navigate',
+        icon: StepIcon.INPUT,
+        invocationJson: invocation,
+        parameters: [],
+      })),
+      flowBlocks: [
+        {
+          id: 'persistent-template-block',
+          name: 'Setup',
+          nodes: [{ flowNodeId: 'first' }, { flowNodeId: 'second' }],
+        },
+      ],
+    })!
+    const first = getConvertedTemplateTestCaseData(template).convertedData!
+    const second = getConvertedTemplateTestCaseData(template).convertedData!
+    expect(first.flowBlocks[0]).toMatchObject({ name: 'Setup', nodeIds: ['first', 'second'] })
+    expect(second.flowBlocks[0]).toMatchObject({ name: 'Setup', nodeIds: ['first', 'second'] })
+    expect(first.flowBlocks[0].id).not.toBe('persistent-template-block')
+    expect(second.flowBlocks[0].id).not.toBe(first.flowBlocks[0].id)
+  })
 })

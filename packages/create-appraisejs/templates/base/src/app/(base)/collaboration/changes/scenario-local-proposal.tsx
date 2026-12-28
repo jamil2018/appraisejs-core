@@ -207,9 +207,9 @@ function VerifiedPreview({
         {pending && <p role="status">Compiling a local preview…</p>}
         {result?.status === 'compiled' && submitted && (
           <>
-            <ProposalDiff key={submitted.attempt} proposal={result.proposal} />
+            <ProposalDiff key={'diff:' + submitted.attempt} proposal={result.proposal} />
             <SaveScenarioProposal
-              key={submitted.attempt}
+              key={'save:' + submitted.attempt}
               project={project}
               body={submitted.body}
               notes={notes}

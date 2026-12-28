@@ -69,6 +69,9 @@ export function useLogViewer({ testRunId, targetProjectId, status }: UseLogViewe
       return
     }
 
+    // Each connection replays stdout and stderr separately, then continues with live output.
+    const lastPosition = { stdout: -1, stderr: -1 }
+    let announced = false
     let pending: LogMessage[] = []
     let frame: number | undefined
     const flush = () => {
@@ -143,6 +146,8 @@ export function useLogViewer({ testRunId, targetProjectId, status }: UseLogViewe
         }
 
         const data = JSON.parse(event.data)
+        if (announced) return
+        announced = true
         append(createLogMessage('status', data.message || 'Connected to log stream'))
       } catch (error) {
         console.error('[LogViewer] Error parsing connected event:', error, 'event.data:', event.data)
@@ -157,6 +162,11 @@ export function useLogViewer({ testRunId, targetProjectId, status }: UseLogViewe
 
         const data = JSON.parse(event.data)
 
+        const type = data.type === 'stderr' ? 'stderr' : 'stdout'
+        if (Number.isSafeInteger(data.position)) {
+          if (data.position <= lastPosition[type]) return
+          lastPosition[type] = data.position
+        }
         append(createLogMessage(data.type || 'stdout', data.message || ''))
       } catch (error) {
         console.error('[LogViewer] Error parsing log event:', error, 'event.data:', event.data)

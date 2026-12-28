@@ -157,6 +157,20 @@ describe('QualityJourneyCreateForm', () => {
     expect(screen.getByRole('button', { name: 'Start journey' })).toBeEnabled()
   })
 
+  it('explains the selected environment fallback for a path-only brief', () => {
+    render(
+      <QualityJourneyCreateForm
+        projectId="project-1"
+        initialProviderChoices={{ readiness: {}, availableModels: {}, refreshing: true }}
+      />,
+    )
+    const objective = screen.getByLabelText('What do you want to validate?')
+    fireEvent.change(objective, { target: { value: 'Check the heading on /document.' } })
+    expect(screen.getByText(/include its full URL/)).toBeVisible()
+    fireEvent.change(objective, { target: { value: 'Check http://127.0.0.1:43827/document and /help.' } })
+    expect(screen.queryByText(/include its full URL/)).not.toBeInTheDocument()
+  })
+
   it('keeps the brief and provider selection while background choices arrive', async () => {
     const user = userEvent.setup()
     const initialProviderChoices = { readiness: {}, availableModels: {}, refreshing: true }
