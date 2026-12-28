@@ -120,7 +120,8 @@ export async function ChatHistoricalRerunCard({
           </Link>
         ))}
       </p>
-      <ChatRunActivityRefresh active={live} />
+      {/* The page check can return to waiting before the runner takes the queued test. */}
+      <ChatRunActivityRefresh active={live || progress.stage === 'waiting'} />
     </section>
   )
 }

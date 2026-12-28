@@ -70,8 +70,9 @@ scenarios. The new cycle records its own checks and must match the reviewed acti
 
 You can also rerun a failed check without leaving Chat. Ask about the failure, then type **Rerun that check**. Appraise
 shows the approved steps, the environment and what happens next. Choose or type **Allow and rerun**. That one decision
-covers the page check and one run, and the result appears in the same chat. A general reply such as “Looks good” does
-not start it. A test that is about to change data still stops and asks, unless the Journey uses
+covers the page check and one run. Keep the chat open to see the result update automatically. Choose **Open report**
+to review the evidence. A general reply such as “Looks good” does not start the rerun.
+A test that is about to change data still stops and asks, unless the Journey uses
 [full autonomy](journey.md#choose-how-much-appraise-does-on-its-own). The failed run's page offers the same rerun under **Rerun this
 approved check**.
 
