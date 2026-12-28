@@ -13,6 +13,11 @@ The [host-neutral session migration](quality-journey-host-sessions.md) preserves
 
 ## Storage upgrades and refusal
 
+Existing databases must already include `20260906090000_quality_journey_authority`. Earlier history,
+including published 0.4.0, requires a separate conversion. The guarded commands refuse before deploying
+any SQL because legacy step tables would be dropped and some runs and resources have no project owner.
+See [upgrade and recovery](product/installation.md#upgrading-an-existing-installation).
+
 Use `npm run migrate-db` to initialize storage. The installer removes the temporary ownership placeholder
 only for a new database. Upgrades keep existing projects, including legacy ownership records. The original
 ownership migration and its checksum remain unchanged so existing installations can apply the December migrations.
@@ -63,7 +68,7 @@ Unknown owned processes remain blocked; never signal a persisted PID. Same-user 
 is outside this boundary. The three earlier C3.1 lost-ownership fixtures remain unresolved; complete host cleanup is
 not claimed.
 
-The packaged guidance revision is `0.4.0+codex.c12-20261003`; the prior c11 revision is an explicit upgrade candidate.
+The packaged guidance revision is `1.0.0+codex.c13-20261119`. Earlier 0.4.0 guidance requires explicit upgrade.
 Plugin version checks detect old guidance without changing assignment or MCP authority.
 
 ## Client and host matrix

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createRequire } from 'node:module'
 import path from 'path'
 import { spawnSync } from 'node:child_process'
 import { confirm } from '@inquirer/prompts'
@@ -66,6 +67,16 @@ function printSuccessMessage(
 }
 
 async function main(): Promise<void> {
+  if (process.argv.includes('--version') || process.argv.includes('-V')) {
+    const { version } = createRequire(import.meta.url)('../package.json') as { version: string }
+    console.log(version)
+    return
+  }
+  if (process.argv.includes('--help') || process.argv.includes('-h')) {
+    console.log('Usage: create-appraisejs [--template starter|blank] [--version]')
+    return
+  }
+
   console.log('\n  Create Appraise\n')
   const cwd = process.cwd()
 

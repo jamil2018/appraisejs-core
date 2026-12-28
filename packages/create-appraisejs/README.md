@@ -4,14 +4,24 @@ Scaffold a new [AppraiseJS](https://github.com/jamil2018/appraisejs-core) projec
 
 ## Quick Start
 
+Use a new or empty folder. To try the 1.0 candidate before publication, run these commands in the
+folder containing the verified tarball. The first command should print `1.0.0`.
+
 ```bash
-npx create-appraisejs@latest
+npm exec --package=./create-appraisejs-1.0.0.tgz -- create-appraisejs --version
+npm exec --package=./create-appraisejs-1.0.0.tgz -- create-appraisejs --template starter
+```
+
+After the 1.0 release is available on npm, you can use the exact version.
+
+```bash
+npx create-appraisejs@1.0.0
 ```
 
 To select the blank template:
 
 ```bash
-npx create-appraisejs@latest --template blank
+npx create-appraisejs@1.0.0 --template blank
 ```
 
 The CLI will ask for:
@@ -26,6 +36,12 @@ After successful setup on Windows or macOS, choose whether to add a shortcut to 
 user Applications folder. This defaults to no. Run `npm run launcher -- install` in the generated folder
 to add or repair it later, or `npm run launcher -- remove` to remove just the shortcut.
 See [opening and stopping a project](../../docs/product/installation.md#open-from-a-shortcut).
+
+## Existing projects
+
+The installer creates a new project. Installing a different CLI does not upgrade an existing app or
+migrate its database. Published 0.4.0 data needs separate conversion. Keep that installation intact.
+See the [upgrade procedure](../../docs/product/installation.md#upgrading-an-existing-installation).
 
 ## What The Scaffolder Does
 
@@ -43,7 +59,7 @@ During scaffolding it:
 2. Renames the packaged `gitignore` file back to `.gitignore`.
 3. Rewrites `package.json` scripts so they use your chosen package manager.
 4. Preserves the seeded local SQLite database at `prisma/dev.db`.
-5. Starts you with a clean automation workspace: `automation/config/environments/environments.json` is reset to `{}`, `automation/mapping/locator-map.json` is reset to `[]`, starter features, locators, and reports are not bundled into the generated app, and reusable step definitions are included only for the `starter` template.
+5. Starts you with a clean automation workspace: `automation/config/environments/environments.json` is reset to `{}`, `automation/mapping/locator-map.json` is reset to `[]`, starter features, locators, and reports are not bundled into the generated app, and only `starter` includes the generated step wrappers. Both databases include the built-in definitions.
 6. Optionally runs the project's `setup` script and then installs any Playwright browsers you selected.
 
 If you skip setup, the CLI still prints the exact next commands to run.

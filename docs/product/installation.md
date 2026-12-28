@@ -87,6 +87,25 @@ that you can open **Workspace**. A project can start empty.
 
 ## Recovery steps
 
+### Upgrading an existing installation
+
+Stop the server and workers before making a backup. Keep the entire original installation, including
+SQLite, configuration, local state, custom files and report artifacts. Verify that the backup is readable.
+Never run the scaffolder over that folder or replace your database with a seed.
+
+**Published 0.4.0 installations need a separate data conversion.** Some early migrations discard authored
+steps and cannot safely assign old runs to projects. If the database predates the Journey ownership
+migration (`20260906090000_quality_journey_authority`), keep using its matching application. You can
+install 1.0 in a separate empty folder with its own database. It will not import the old tests or reports.
+
+For a compatible newer installation, rehearse the upgrade on an offline copy. Update application files
+from the matching release, preserving local data and customizations. Verify that `.env` and any shell
+`DATABASE_URL` point to the copy. Run `npm run setup`, then `npm run start`. Check the original projects,
+cases and reports before switching over. On failure, stop the copy and return to the untouched application
+and database together. Do not open upgraded storage with older binaries or edit migration history.
+
+### Browser and storage checks
+
 If the browser is missing, run `npm run install-playwright -- chromium` in the project.
 For an existing database, back it up before applying a known upgrade with `npm run migrate-db`.
 If startup refuses the database, preserve it and check [storage compatibility](../quality-journey-compatibility.md#storage-upgrades-and-refusal)
