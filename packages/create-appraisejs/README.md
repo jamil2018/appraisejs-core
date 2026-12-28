@@ -68,7 +68,9 @@ During scaffolding it:
 5. Starts you with a clean automation workspace: `automation/config/environments/environments.json` is reset to `{}`, `automation/mapping/locator-map.json` is reset to `[]`, starter features, locators, and reports are not bundled into the generated app, and only `starter` includes the generated step wrappers. Both databases include the built-in definitions.
 6. Optionally runs the project's `setup` script and then installs any Playwright browsers you selected.
 
-Automatic setup uses the new project's database and ignores an inherited `DATABASE_URL`.
+Leave the installer tarball in the directory where you started `npm exec`. Automatic setup runs
+the new project's tools without passing the installer's `--package` option to them.
+It uses the new project's database and ignores an inherited `DATABASE_URL`.
 Clear any shell override before running project commands manually, including when you skip setup.
 The CLI prints the exact next commands to run.
 
