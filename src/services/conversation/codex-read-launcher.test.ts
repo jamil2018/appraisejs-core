@@ -179,7 +179,7 @@ int main(int argc, char **argv) {
               id: 0,
               method: 'initialize',
               params: {
-                clientInfo: { name: 'AppraiseJS', title: 'AppraiseJS', version: '0.4.0' },
+                clientInfo: { name: 'AppraiseJS', title: 'AppraiseJS', version: '1.0.0' },
                 capabilities: { experimentalApi: true },
               },
             }) + '\n',

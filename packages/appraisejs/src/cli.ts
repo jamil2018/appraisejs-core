@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createRequire } from 'node:module'
 
 import path from 'path'
 import { spawnSync } from 'node:child_process'
@@ -43,7 +44,8 @@ const toolsNotVisibleRecovery = [
   'If native tools still are not visible, stop and ask the user to reconnect or restart the client.',
 ]
 
-program.name('appraisejs').description('AppraiseJS command line tools').showHelpAfterError()
+const { version } = createRequire(import.meta.url)('../package.json') as { version: string }
+program.name('appraisejs').version(version).description('AppraiseJS command line tools').showHelpAfterError()
 
 program
   .command('launcher [action]')

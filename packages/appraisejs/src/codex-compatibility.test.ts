@@ -18,6 +18,16 @@ import {
   uninstallAppraisePlugin,
 } from './codex-compatibility.js'
 
+it('ships the plugin revision advertised by this CLI', async () => {
+  const manifest = path.join(
+    appraisePluginMarketplaceRoot(),
+    'plugins',
+    APPRAISE_PLUGIN_NAME,
+    '.codex-plugin/plugin.json',
+  )
+  expect(JSON.parse(await fs.readFile(manifest, 'utf8')).version).toBe(APPRAISE_PLUGIN_VERSION)
+})
+
 const ok = (value: unknown) => ({ status: 0, stdout: JSON.stringify(value), stderr: '' })
 const version = () => ({ status: 0, stdout: 'codex-cli 0.159.0-alpha.12.1\n', stderr: '' })
 const workspaces: string[] = []
@@ -256,7 +266,11 @@ describe('Codex plugin actions', () => {
   })
 
   it('refuses to remove a newer or unknown plugin to install this package version', () => {
-    for (const observed of ['9.0.0+codex.c99-20990101', '0.4.0+codex.c99-20990101', 'unexpected']) {
+    for (const observed of [
+      '9.0.0+codex.c99-20990101',
+      `${APPRAISE_PLUGIN_VERSION.split('+')[0]}+codex.c99-20990101`,
+      'unexpected',
+    ]) {
       const calls: string[][] = []
       const result = installAppraisePlugin(args => {
         calls.push(args)

@@ -2,9 +2,17 @@
 
 This generated app stores authored tests and Quality Journeys locally in SQLite. Node.js 20.19 or later is required.
 
-Run `npm run setup` for first setup: install dependencies, create local configuration, generate the Prisma client,
-apply guarded migrations, seed canonical Step Definitions, build the app and protect seeded files. Then run
-`npm run start`. Use `npm run dev` for local development. Setup upgrades storage; it does not reset user data.
+**Installing 1.0 after 0.4.0? Use a new folder and a separate database.** There is no supported
+in-place upgrade from published 0.4.0. Stop the old app and its workers, then back up the whole
+installation. Keep the original app, SQLite database, configuration, custom files and report artifacts
+together. Clear any inherited `DATABASE_URL`. Never point 1.0 at the old database or a copy of it.
+
+## First setup
+
+Check that any existing `.env` in this new folder points to this app’s own SQLite database.
+If you skipped automatic setup, run `npm run setup` here. It installs dependencies, creates local
+configuration, prepares SQLite, seeds Step Definitions, builds the app and protects seeded files.
+Run `npm run start` to open the production app. Use `npm run dev` for local development.
 Install desired browsers with `npm run install-playwright -- chromium` before browser execution.
 
 ## Open from a shortcut
@@ -32,10 +40,21 @@ The launcher checks this installation and its SQLite file on `127.0.0.1:3000`. I
 If another app owns the port, check it and close it yourself when safe. The launcher won't switch projects.
 If startup fails, check `.appraisejs/launcher.log` and try `npm run start` for diagnostics. After a crash,
 only when the server and startup have both ended, remove the stale `.appraisejs/launcher.lock` directory.
-If the app moved, locate the original folder and database, verify the configuration and run
-`npm run launcher -- install` there. Delete any obsolete shortcut from the OS menu. Never scaffold
-a replacement over existing data. For older installations without the launcher command, keep using
-`npm run start` until you back up your data and upgrade the application.
+
+### Move or rename a project
+
+Before moving the folder, stop the server and run `npm run launcher -- remove` in the original folder.
+After the move, verify the folder and database, run `npm run launcher -- install` there and check that
+you can open a saved report. The launcher opens the app's start page. It does not restore the last tab.
+
+If you already renamed the folder, installing or removing the new shortcut leaves the old name in place.
+Find the old entry in your user Applications folder or Start menu. Check both the old folder name and
+the eight characters in parentheses against the first eight characters of `.appraisejs/launcher.id` in
+the moved folder. Delete only that obsolete shortcut. If unsure which one it is, leave it and use
+`npm run launcher -- open` from the verified folder.
+
+Never scaffold a replacement over existing data. For older installations without the launcher command,
+keep using `npm run start` until you back up your data and upgrade the application.
 
 ## MCP and agent setup
 
@@ -73,6 +92,25 @@ and human sign-in/MFA. Credentials never go into prompts or artifacts. Execution
 capsule and sealed evidence; independent TestRuns and agent prose cannot satisfy Journey gates.
 
 ## Recovery and upgrades
+
+### Upgrading an existing installation
+
+Stop the server and workers before making a backup. Keep the entire original installation, including
+SQLite, configuration, local state, custom files and report artifacts. Verify that the backup is readable.
+Never run the scaffolder over that folder or replace your database with a seed.
+
+If the database predates `20260906090000_quality_journey_authority`, keep it with the matching
+older application. To check the backup, restore it to a separate folder and open an old report
+with that same application. Keep the original intact. In 1.0, recreate and review the cases and
+environments you need under the correct project and run them again. Old reports stay with 0.4.0.
+
+For a compatible newer installation, rehearse the upgrade on an offline copy. Update application files
+from the matching release, preserving local data and customizations. Verify that `.env` and any shell
+`DATABASE_URL` point to the copy. Run `npm run setup`, then `npm run start`. Check the original projects,
+cases and reports before switching over. On failure, stop the copy and return to the untouched application
+and database together. Do not open upgraded storage with older binaries or edit migration history.
+
+### Compatibility checks
 
 Back up SQLite before upgrades. `npm run migrate-db` validates migration inventory and stored migration history
 before deploying the matching application. Missing/changed migration files, future history or ambiguous migration
