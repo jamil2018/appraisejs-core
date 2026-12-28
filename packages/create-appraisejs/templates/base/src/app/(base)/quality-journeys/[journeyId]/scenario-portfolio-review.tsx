@@ -19,6 +19,7 @@ import type { DesignerView } from '@/lib/quality-journey/designer'
 import { designPinSchema } from '@/lib/quality-journey/designer-pin'
 import { AsksDuringRun, EvidenceLinks } from './designer-evidence'
 import { coverageSections, scenarioGaps, unresolvedStep } from '@/lib/quality-journey/scenario-clarification'
+import { useJourneyStatusFreshness } from './journey-status-observation'
 import { ScenarioClarification } from './scenario-clarification'
 import { ScenarioCoverage, type CoverageScope } from './scenario-coverage'
 import { ScenarioFlow, type ScenarioFlowStep } from './scenario-flow'
@@ -623,7 +624,8 @@ function ScenarioPortfolioReviewContent({
   const [dependenciesOpen, setDependenciesOpen] = useState(false)
   const hydrated = useHydrated()
   const [transitionPending, startTransition] = useTransition()
-  const isPending = !hydrated || transitionPending
+  const { newerVersionAvailable } = useJourneyStatusFreshness()
+  const isPending = !hydrated || transitionPending || newerVersionAvailable
   const actionIds = useRef<Record<string, { commandId: string; idempotencyKey: string }>>({})
   const commentKeys = useRef(new Map<string, string>())
   const canReview = stage === 'SCENARIO_REVIEW' && Boolean(portfolio.reviewHash)

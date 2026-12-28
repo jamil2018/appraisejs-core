@@ -4,7 +4,7 @@ import { ScenarioCoverage } from './scenario-coverage'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { renderToString } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./scenario-flow-canvas', () => ({
   ScenarioFlowCanvas: ({ items, onSelect }: { items: Array<{ title: string }>; onSelect: (index: number) => void }) =>
@@ -20,6 +20,8 @@ vi.mock('@xyflow/react', () => ({
   ReactFlow: ({ children }: { children: ReactNode }) => <div data-testid="flow">{children}</div>,
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
+const freshness = vi.hoisted(() => vi.fn(() => ({ newerVersionAvailable: false })))
+vi.mock('./journey-status-observation', () => ({ useJourneyStatusFreshness: freshness }))
 const actions = vi.hoisted(() => ({
   check: vi.fn(
     async (): Promise<{
@@ -47,6 +49,10 @@ vi.mock('../quality-journey-actions', () => ({
 import { ScenarioPortfolioReview } from './scenario-portfolio-review'
 
 describe('ScenarioPortfolioReview', () => {
+  afterEach(() => {
+    freshness.mockReset()
+  })
+
   it('uses only linked goals and flagged actions when a saved rationale is full of internal references', async () => {
     const rationale = 'Covers req-store-1 with ACTIVE access (app-scout-0000) and frozen locator IDs.'
     render(
@@ -438,7 +444,8 @@ describe('ScenarioPortfolioReview', () => {
     expect(await post(4)).not.toBe(portfolioKey)
   })
 
-  it('targets only pending scenarios in a mixed carried-and-pending review', async () => {
+  it.each([false, true])('keeps mixed review decisions in sync with the newer version notice (%s)', async newer => {
+    freshness.mockReturnValue({ newerVersionAvailable: newer })
     render(
       <ScenarioPortfolioReview
         journeyId="journey-1"
@@ -487,6 +494,19 @@ describe('ScenarioPortfolioReview', () => {
     fireEvent.click(next)
     expect(screen.getByText('Scenario 2 of 2')).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: 'Approve exact scenario' })).toHaveLength(1)
+    if (newer) {
+      fireEvent.change(screen.getByLabelText('Review feedback'), {
+        target: { value: 'Please revise the cart example.' },
+      })
+      for (const name of [
+        'Approve exact scenario',
+        'Approve pending scenarios',
+        'Reject with feedback',
+        'Request changes',
+      ])
+        expect(screen.getByRole('button', { name })).toBeDisabled()
+      return
+    }
     fireEvent.click(screen.getByRole('button', { name: 'Approve pending scenarios' }))
     await waitFor(() =>
       expect(actions.decide).toHaveBeenLastCalledWith(
