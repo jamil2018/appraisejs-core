@@ -1,17 +1,38 @@
 version: 2
 updates:
   - package-ecosystem: npm
-    directory: "/"
+    directory: '/'
+    target-branch: appraise-1.0
     schedule:
       interval: weekly
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 4
+    groups:
+      app-minor-and-patch:
+        update-types: ['minor', 'patch']
   - package-ecosystem: npm
-    directory: "/packages/create-appraisejs"
+    directory: '/packages/appraisejs'
+    target-branch: appraise-1.0
     schedule:
       interval: weekly
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 4
+    groups:
+      cli-minor-and-patch:
+        update-types: ['minor', 'patch']
+  - package-ecosystem: npm
+    directory: '/packages/create-appraisejs'
+    target-branch: appraise-1.0
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 4
+    groups:
+      scaffold-minor-and-patch:
+        update-types: ['minor', 'patch']
   - package-ecosystem: github-actions
-    directory: "/"
+    directory: '/'
+    target-branch: appraise-1.0
     schedule:
       interval: weekly
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 4
+    groups:
+      actions-minor-and-patch:
+        update-types: ['minor', 'patch']
