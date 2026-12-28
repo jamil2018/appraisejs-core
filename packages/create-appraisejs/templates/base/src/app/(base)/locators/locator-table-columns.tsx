@@ -10,6 +10,9 @@ export const locatorTableCols = namedResourceColumns<LocatorTableRow>('/locators
   {
     accessorKey: 'value',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Value" />,
+    cell: ({ row }) => (
+      <code className="block min-w-48 max-w-md font-mono text-xs [overflow-wrap:anywhere]">{row.original.value}</code>
+    ),
   },
   {
     accessorKey: 'locatorGroup.name',

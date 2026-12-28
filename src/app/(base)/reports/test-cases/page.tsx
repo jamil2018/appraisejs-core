@@ -1,8 +1,7 @@
-import Link from 'next/link'
+import { BackLink } from '@/components/navigation/back-link'
 import { withProjectScope } from '@/lib/project-scope'
 import PageHeader from '@/components/typography/page-header'
 import HeaderSubtitle from '@/components/typography/page-header-subtitle'
-import { Code } from 'lucide-react'
 import { Suspense } from 'react'
 import DataTableSkeleton from '@/components/loading-skeleton/data-table/data-table-skeleton'
 import type { Metadata } from 'next'
@@ -25,18 +24,8 @@ const TestCasesMetricsReport = async ({ searchParams }: ReportProps) => {
   return (
     <>
       <div className="mb-4">
-        <Link
-          href={withProjectScope('/dashboard', project.id)}
-          className="app-focus mb-2 inline-block rounded-sm text-sm text-muted-foreground hover:text-foreground"
-        >
-          Back to dashboard
-        </Link>
-        <PageHeader>
-          <span className="flex items-center">
-            <Code className="mr-2 size-8 shrink-0" />
-            {reportTitle(filter)}
-          </span>
-        </PageHeader>
+        <BackLink href={withProjectScope('/dashboard', project.id)}>Back to dashboard</BackLink>
+        <PageHeader>{reportTitle(filter)}</PageHeader>
         <HeaderSubtitle>
           {filter === 'flaky'
             ? 'Cases that failed, passed and failed again in the last 7 days. A case that broke and stayed broken is not listed.'

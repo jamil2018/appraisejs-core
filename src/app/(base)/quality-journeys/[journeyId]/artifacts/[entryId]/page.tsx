@@ -1,12 +1,11 @@
 export const metadata = { title: 'Journey Artifact' }
 
 import { artifactParameters } from '../artifact-parameters'
-import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import { BackLink } from '@/components/navigation/back-link'
 import PageHeader from '@/components/typography/page-header'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { requireActiveProject } from '@/lib/active-project'
 import { journeyArtifactView } from '@/lib/quality-journey/artifact-viewer'
 import { getQualityJourneyLibraryArtifact } from '@/services/coordinator/quality-journey-artifact-library-service'
@@ -47,18 +46,11 @@ export default async function QualityJourneyArtifactDetailPage({ params, searchP
   return (
     <div className="min-w-0 space-y-4 overflow-x-clip [overflow-wrap:anywhere]">
       {query?.view !== journeyArtifactView && (
-        <Button
-          size="sm"
-          variant="ghost"
-          nativeButton={false}
-          render={
-            <Link
-              href={`/quality-journeys/${encodeURIComponent(journeyId)}/artifacts?${artifactParameters(project.id, query)}`}
-            />
-          }
+        <BackLink
+          href={`/quality-journeys/${encodeURIComponent(journeyId)}/artifacts?${artifactParameters(project.id, query)}`}
         >
           Back to artifact library
-        </Button>
+        </BackLink>
       )}
       {(!embedded || artifact.entry.kind !== 'REQUIREMENT_REVISION') && (
         <header className="space-y-2">

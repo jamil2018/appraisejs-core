@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import { BackLink } from '@/components/navigation/back-link'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { requireActiveProject } from '@/lib/active-project'
@@ -80,9 +81,7 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
 
   return (
     <div className="mx-auto flex min-w-0 max-w-2xl flex-col gap-4">
-      <Link className="app-focus w-fit text-sm text-muted-foreground underline" href={backHref}>
-        Return to {destination}
-      </Link>
+      <BackLink href={backHref}>Return to {destination}</BackLink>
       <Card className="min-w-0">
         <CardHeader className="p-4 pb-3">
           <CardTitle>Set up {name}</CardTitle>

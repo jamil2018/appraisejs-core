@@ -1,3 +1,4 @@
+import { BackLink } from '@/components/navigation/back-link'
 import prisma from '@/config/db-config'
 import { hasTestCaseEditCoverage } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { DiscussRecordLink } from '@/components/navigation/discuss-record-link'
@@ -106,12 +107,9 @@ const ModifyTestCase = async ({
             scenario.
           </AlertDescription>
         </Alert>
-        <Link
-          className="app-focus inline-block text-sm text-info underline"
-          href={withProjectScope(`/test-cases/${encodeURIComponent(id)}`, testCase.targetProjectId)}
-        >
+        <BackLink href={withProjectScope(`/test-cases/${encodeURIComponent(id)}`, testCase.targetProjectId)}>
           Back to test case
-        </Link>
+        </BackLink>
       </div>
     )
   }
@@ -142,11 +140,7 @@ const ModifyTestCase = async ({
 
   return (
     <>
-      {back && (
-        <Link href={back} className="app-focus mb-2 inline-block text-sm text-info underline">
-          Back to Authoring
-        </Link>
-      )}
+      {back && <BackLink href={back}>Back to Authoring</BackLink>}
       <TestCaseEditorHeader testCase={testCase} />
       <TestCaseForm
         onSubmitAction={updateTestCaseAction}

@@ -54,7 +54,7 @@ function StageSelect<T extends string>({
     return label ? [{ value: key, label }] : []
   })
   return (
-    <div className="space-y-1 text-sm">
+    <div className="space-y-1.5 text-sm">
       <span>{label}</span>
       <Select
         items={items}
@@ -67,7 +67,7 @@ function StageSelect<T extends string>({
       >
         <SelectTrigger
           aria-label={label}
-          className="h-auto min-h-9 w-full whitespace-normal text-left [&>span]:line-clamp-none"
+          className="h-auto min-h-9 w-full whitespace-normal text-left [&>span:first-child]:whitespace-normal"
         >
           <SelectValue />
         </SelectTrigger>
@@ -153,7 +153,7 @@ export function StageEditor({
         <section className="space-y-3">
           <h2 className="font-semibold">Behavior</h2>
           {base > 0 && <p className="text-sm text-muted-foreground">Editing from published version {base}.</p>}
-          <label className="block space-y-1 text-sm">
+          <label className="grid gap-1.5 text-sm">
             Stage key
             <Input
               value={key}
@@ -166,7 +166,7 @@ export function StageEditor({
               }}
             />
           </label>
-          <label className="block space-y-1 text-sm">
+          <label className="grid gap-1.5 text-sm">
             Stage name
             <Input
               value={definition.title}
@@ -213,7 +213,7 @@ export function StageEditor({
               ? 'The finding uses the approved test preparation.'
               : 'The finding uses the verified run result.'}
           </p>
-          <label className="block space-y-1 text-sm">
+          <label className="grid gap-1.5 text-sm">
             Agent instructions (optional)
             <Textarea
               maxLength={1500}
@@ -230,7 +230,7 @@ export function StageEditor({
             <p className="text-sm text-muted-foreground">
               Share only the purpose below and the selected insertion point with connected ChatGPT.
             </p>
-            <label className="block space-y-1 text-sm">
+            <label className="grid gap-1.5 text-sm">
               Stage purpose
               <Textarea
                 maxLength={400}

@@ -4,7 +4,7 @@ import { DataTableColumnHeader } from '@/components/ui/data-table-column-header'
 import { TagType } from '@prisma/client'
 import { ColumnDef } from '@tanstack/react-table'
 
-import { Badge } from '@/components/ui/badge'
+import { NameCell, TagBadgesCell } from '@/components/table/table-cells'
 import { Button } from '@/components/ui/button'
 import { Eye } from 'lucide-react'
 import Link from 'next/link'
@@ -19,7 +19,7 @@ export const reportTableCols = (moduleId?: string, q?: string): ColumnDef<Report
     accessorFn: row => row.testRun.name || '',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Run" />,
     cell: ({ row }) => {
-      return <div className="min-w-28 font-medium sm:min-w-36">{row.original.testRun.name}</div>
+      return <NameCell>{row.original.testRun.name}</NameCell>
     },
   },
   {
@@ -47,11 +47,7 @@ export const reportTableCols = (moduleId?: string, q?: string): ColumnDef<Report
     header: ({ column }) => <DataTableColumnHeader column={column} title="Tags" />,
     cell: ({ row }) => {
       const tags = row.original.testRun.tags.filter(tag => tag.type === TagType.FILTER) || []
-      return (
-        <div className="flex flex-wrap gap-1">
-          {tags.length > 0 ? tags.map(tag => <Badge key={tag.id}>{tag.name}</Badge>) : '-'}
-        </div>
-      )
+      return <TagBadgesCell tags={tags} />
     },
   },
   {
@@ -72,7 +68,9 @@ export const reportTableCols = (moduleId?: string, q?: string): ColumnDef<Report
     header: ({ column }) => <DataTableColumnHeader column={column} title="Duration" />,
     cell: ({ row }) => {
       const testRun = row.original.testRun
-      return <div>{formatDuration(testRun.startedAt, testRun.completedAt)}</div>
+      return (
+        <span className="whitespace-nowrap tabular-nums">{formatDuration(testRun.startedAt, testRun.completedAt)}</span>
+      )
     },
   },
   {

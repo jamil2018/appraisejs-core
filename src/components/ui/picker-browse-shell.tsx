@@ -30,7 +30,7 @@ export function PickerBrowseTriggerButton({
       <span className={selected ? 'text-foreground' : 'text-muted-foreground'}>
         {selected ? summaryWhenSelected : placeholder}
       </span>
-      <span className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Browse</span>
+      <span className="text-xs font-medium text-muted-foreground">Browse</span>
     </Button>
   )
 }

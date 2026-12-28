@@ -5,6 +5,7 @@ import { Network } from 'lucide-react'
 import { useState } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { NativeSelect } from '@/components/ui/native-select'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
 import type { JourneyExportCompatibility } from '@/lib/runtime-capsule/journey-export-plan'
@@ -93,19 +94,15 @@ function FrameworkSelect({
   onChange: (target: string) => void
 }) {
   return (
-    <label className="grid gap-1">
+    <label className="grid gap-1.5">
       Export framework
-      <select
-        className="app-field app-focus rounded border px-2 py-1"
-        value={target}
-        onChange={event => onChange(event.target.value)}
-      >
+      <NativeSelect value={target} onChange={event => onChange(event.target.value)}>
         <option value="">Choose framework</option>
         <option value="playwright">Playwright</option>
         <option value="selenium" disabled={!selenium}>
           Selenium{!selenium && ' (not available for this test’s elements)'}
         </option>
-      </select>
+      </NativeSelect>
     </label>
   )
 }
@@ -123,20 +120,16 @@ function PreparedSourceExport({ scope, scenario }: { scope: ExportScope; scenari
     <section aria-label="Prepared source export" className="mt-3 space-y-2">
       <h4 className="font-medium">Export prepared source</h4>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="grid gap-1">
+        <label className="grid gap-1.5">
           Export environment
-          <select
-            className="app-field app-focus rounded border px-2 py-1"
-            value={environmentId}
-            onChange={event => setEnvironment(event.target.value)}
-          >
+          <NativeSelect value={environmentId} onChange={event => setEnvironment(event.target.value)}>
             <option value="">Choose environment</option>
             {scope.environments.map(e => (
               <option key={e.id} value={e.id}>
                 {e.name} · {e.baseUrl}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </label>
         <FrameworkSelect selenium={selenium} target={target} onChange={setTarget} />
         {href && (

@@ -128,7 +128,7 @@ export function formatDuration(startDate: Date, endDate: Date | null) {
   const minutes = Math.floor((totalSeconds % 3600) / 60)
   const seconds = totalSeconds % 60
 
-  return `${String(hours).padStart(2, '0')}h ${String(minutes).padStart(2, '0')}m ${String(seconds).padStart(2, '0')}s`
+  return [hours && `${hours}h`, (hours || minutes) && `${minutes}m`, `${seconds}s`].filter(Boolean).join(' ')
 }
 
 export function getReportMetrics(report: ReportDetailWithRelations) {

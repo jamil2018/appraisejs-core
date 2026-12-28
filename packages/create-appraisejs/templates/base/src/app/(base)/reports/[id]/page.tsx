@@ -1,3 +1,4 @@
+import { BackLink } from '@/components/navigation/back-link'
 import { TemplateProvenance } from '@/components/quality-journey/template-provenance'
 import { entityQuery } from '@/lib/entity-search'
 import AuthoringLoadError from '@/components/data-state/authoring-load-error'
@@ -210,13 +211,9 @@ const ViewReport = async ({
           className="app-focus scroll-mt-20 space-y-3 rounded-xl border border-border bg-card p-4"
           tabIndex={-1}
         >
-          <Link
-            href={`${reportHref}#${returnAnchor}`}
-            prefetch={false}
-            className="app-focus block w-fit rounded-sm text-sm text-info underline underline-offset-4"
-          >
+          <BackLink href={`${reportHref}#${returnAnchor}`} prefetch={false}>
             Back to report
-          </Link>
+          </BackLink>
           <div className="space-y-1">
             <h2 id="step-evidence-heading" className="text-base font-semibold">
               Step evidence

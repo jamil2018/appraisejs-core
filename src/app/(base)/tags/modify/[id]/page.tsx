@@ -3,7 +3,6 @@ import HeaderSubtitle from '@/components/typography/page-header-subtitle'
 import React from 'react'
 import TagForm from '../../tag-form'
 import { getTagByIdAction, updateTagAction } from '@/actions/tags/tag-actions'
-import { Tag } from 'lucide-react'
 import { Tag as TagType } from '@prisma/client'
 import { Metadata } from 'next'
 import { withProjectScope } from '@/lib/project-scope'
@@ -26,12 +25,7 @@ const ModifyTag = async ({ params }: { params: Promise<{ id: string }> }) => {
   return (
     <div className="min-w-0 space-y-4">
       <div className="min-w-0">
-        <PageHeader>
-          <span className="flex items-center gap-2">
-            <Tag className="size-7 shrink-0 sm:size-8" />
-            Modify Tag
-          </span>
-        </PageHeader>
+        <PageHeader>Modify Tag</PageHeader>
         <HeaderSubtitle>Modify a tag.</HeaderSubtitle>
       </div>
       <TagForm

@@ -154,7 +154,6 @@ export function ScenarioFlowCanvas({ items, label, selectedIndex, onSelect }: Ca
       >
         <ReactFlow
           aria-label={label}
-          className="[--xy-controls-box-shadow:none] [--xy-controls-button-background-color-hover:rgb(var(--muted-rgb))] [--xy-controls-button-background-color:rgb(var(--card-rgb))] [--xy-controls-button-border-color:rgb(var(--border-rgb))] [--xy-controls-button-color:rgb(var(--foreground-rgb))] [&_.react-flow__controls]:overflow-hidden [&_.react-flow__controls]:rounded-md [&_.react-flow__controls]:border [&_.react-flow__controls_button:focus-visible]:outline-2 [&_.react-flow__controls_button:focus-visible]:-outline-offset-2 [&_.react-flow__controls_button:focus-visible]:outline-ring"
           defaultViewport={{ x: canvasInset, y: canvasInset, zoom: initialZoom }}
           edges={edges}
           edgesFocusable={false}

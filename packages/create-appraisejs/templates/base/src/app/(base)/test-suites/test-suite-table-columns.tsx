@@ -39,7 +39,7 @@ export const testSuiteTableCols = namedResourceColumns<
       const tags = getFilterTags(testSuite.tags ?? [])
       const identifierMissing = !getIdentifierTagByPrefix(testSuite.tags ?? [], 'ts_')
       return (
-        <div className="flex flex-wrap gap-1">
+        <div className="flex min-w-44 max-w-72 flex-wrap gap-1">
           {identifierMissing && <Badge variant="outline">Suite identifier missing</Badge>}
           {tags.map(tag => (
             <Badge key={tag.id}>{tag.name}</Badge>

@@ -14,6 +14,7 @@ export default function ReadonlyFlow({ edges, nodes }: { edges: Edge[]; nodes: N
       nodes={nodes}
       nodesConnectable={false}
       nodesDraggable={false}
+      proOptions={{ hideAttribution: true }}
     >
       <Background />
       <Controls showInteractive={false} />
