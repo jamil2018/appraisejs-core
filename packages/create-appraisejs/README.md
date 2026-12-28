@@ -4,6 +4,11 @@ Scaffold a new [AppraiseJS](https://github.com/jamil2018/appraisejs-core) projec
 
 ## Quick Start
 
+**Installing 1.0 after 0.4.0? Use a new folder and a separate database.** There is no supported
+in-place upgrade from published 0.4.0. Stop the old app and its workers, then back up the whole
+installation. Keep the original app, SQLite database, configuration, custom files and report artifacts
+together. Clear any inherited `DATABASE_URL`. Never point 1.0 at the old database or a copy of it.
+
 Use a new or empty folder. To try the 1.0 candidate before publication, run these commands in the
 folder containing the verified tarball. The first command should print `1.0.0`.
 
@@ -40,7 +45,8 @@ See [opening and stopping a project](../../docs/product/installation.md#open-fro
 ## Existing projects
 
 The installer creates a new project. Installing a different CLI does not upgrade an existing app or
-migrate its database. Published 0.4.0 data needs separate conversion. Keep that installation intact.
+migrate its database. Keep 0.4.0 reports with the original app. Recreate and review any cases you
+need under the correct 1.0 project and run them again.
 See the [upgrade procedure](../../docs/product/installation.md#upgrading-an-existing-installation).
 
 ## What The Scaffolder Does

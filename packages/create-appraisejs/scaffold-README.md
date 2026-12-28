@@ -2,9 +2,17 @@
 
 This generated app stores authored tests and Quality Journeys locally in SQLite. Node.js 20.19 or later is required.
 
-Run `npm run setup` for first setup: install dependencies, create local configuration, generate the Prisma client,
-apply guarded migrations, seed canonical Step Definitions, build the app and protect seeded files. Then run
-`npm run start`. Use `npm run dev` for local development. Setup upgrades storage; it does not reset user data.
+**Installing 1.0 after 0.4.0? Use a new folder and a separate database.** There is no supported
+in-place upgrade from published 0.4.0. Stop the old app and its workers, then back up the whole
+installation. Keep the original app, SQLite database, configuration, custom files and report artifacts
+together. Clear any inherited `DATABASE_URL`. Never point 1.0 at the old database or a copy of it.
+
+## First setup
+
+Check that any existing `.env` in this new folder points to this app’s own SQLite database.
+If you skipped automatic setup, run `npm run setup` here. It installs dependencies, creates local
+configuration, prepares SQLite, seeds Step Definitions, builds the app and protects seeded files.
+Run `npm run start` to open the production app. Use `npm run dev` for local development.
 Install desired browsers with `npm run install-playwright -- chromium` before browser execution.
 
 ## Open from a shortcut
@@ -91,10 +99,10 @@ Stop the server and workers before making a backup. Keep the entire original ins
 SQLite, configuration, local state, custom files and report artifacts. Verify that the backup is readable.
 Never run the scaffolder over that folder or replace your database with a seed.
 
-**Published 0.4.0 installations need a separate data conversion.** Some early migrations discard authored
-steps and cannot safely assign old runs to projects. If the database predates the Journey ownership
-migration (`20260906090000_quality_journey_authority`), keep using its matching application. You can
-install 1.0 in a separate empty folder with its own database. It will not import the old tests or reports.
+If the database predates `20260906090000_quality_journey_authority`, keep it with the matching
+older application. To check the backup, restore it to a separate folder and open an old report
+with that same application. Keep the original intact. In 1.0, recreate and review the cases and
+environments you need under the correct project and run them again. Old reports stay with 0.4.0.
 
 For a compatible newer installation, rehearse the upgrade on an offline copy. Update application files
 from the matching release, preserving local data and customizations. Verify that `.env` and any shell

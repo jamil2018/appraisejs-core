@@ -2,19 +2,25 @@
 
 ## Before you begin
 
+**Installing 1.0 after 0.4.0? Use a new folder and a separate database.** There is no supported
+in-place upgrade from published 0.4.0. Stop the old app and its workers, then back up the whole
+installation. Keep the original app, SQLite database, configuration, custom files and report artifacts
+together. Clear any inherited `DATABASE_URL`. Never point 1.0 at the old database or a copy of it.
+
 Use Node.js 22 (package minimum 20.19), npm and Git. Work on a single-user machine.
 Keep Appraise on loopback. Linux browser installation can require permission to install system packages.
 
 ## Step-by-step procedure
 
-For a **fresh core checkout**, open the repository root at your chosen release revision. Check that
-`DATABASE_URL` does not point at another project. Run these commands in order, stopping on any error.
+For a **fresh core checkout**, open the new checkout at your chosen release revision. After creating
+`.env`, check that its SQLite path belongs to this checkout before continuing. Stop on any error.
 
 ```sh
 npm ci
 npm --prefix packages/appraisejs ci
 npm --prefix packages/create-appraisejs ci
 npm run setup-env
+# Check that DATABASE_URL in .env points to this new checkout.
 npm run generate-db-client
 npm run migrate-db
 npm run sync-step-definitions
