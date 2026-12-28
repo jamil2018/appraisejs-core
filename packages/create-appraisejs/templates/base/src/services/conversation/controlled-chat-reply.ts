@@ -1,4 +1,4 @@
-import { historyScope, recentChatContext } from './chat-history'
+import { captureScope, historyScope, recentChatContext } from './chat-history'
 import { chatTurnPolicy, replyPrefix } from './chat-turn-policy'
 import { createHash } from 'node:crypto'
 import prisma from '@/config/db-config'
@@ -7,7 +7,7 @@ import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
 import { runChatTurn } from '../provider-connection/chat-control'
 import { asChatGptRequestError, chatGptRequestError } from '../provider-connection/chatgpt-request-error'
 import { ChatLeases, type TextAgent } from '../provider-connection/chat-leases'
-import { chatJournal } from './chat-journal'
+import { chatJournal, type CaptureCommit } from './chat-journal'
 import { chatReplyCancellation, chatReplyProgress, markChat } from './chat-reply-progress'
 
 const leases = new ChatLeases()
@@ -25,12 +25,29 @@ type Reply =
       records?: readonly ConversationRecord[]
       analysis?: boolean
       localOutput?: boolean
+      commitCapture?: CaptureCommit
     }
-  | { status: keyof typeof rejectedReplies | 'connect' | 'unconfirmed' }
+  | {
+      status: keyof typeof rejectedReplies | 'connect' | 'unconfirmed'
+      captureIssue?: 'capture-envelope' | 'mixed-actions'
+    }
 type Bound = ((content: string, signal: AbortSignal, onDelta: (text: string) => void) => Promise<Reply>) & {
   identity: { accountFingerprint: string } & (
     { bundleSha256: string } | { executableSha256: string } | { protocol: 'chatgpt-plan-responses/v1' }
   )
+}
+
+function rejection(result: Exclude<Reply, { text: string }>, name: string) {
+  if (result.status === 'connect')
+    return name + ' disconnected. Reconnect in Integrations → AI providers and send a new message.'
+  if (result.status === 'unconfirmed') return
+  const message = rejectedReplies[result.status]
+  if (result.status !== 'invalid_tool' || !result.captureIssue) return message
+  const reason =
+    result.captureIssue === 'mixed-actions'
+      ? ' Capture cannot run with other actions (mixed-actions).'
+      : ' The capture call failed protocol checks (capture-envelope).'
+  return message + reason + ' Review any correction in Project memory.'
 }
 
 function oneShot(ask: Bound, receive: (result: Reply) => void, refuse: (error: unknown) => void): TextAgent {
@@ -82,6 +99,7 @@ export async function controlledChatReply(
     journeyId ? JSON.stringify([identity.accountFingerprint, journeyId]) : identity.accountFingerprint,
   )
   let reusable = false
+  let commitCapture: CaptureCommit | undefined
   let records: readonly ConversationRecord[] = []
   let grounded = false
   let local = false
@@ -102,7 +120,12 @@ export async function controlledChatReply(
       policy: 'project-catalogue-v1',
     },
     generation: owner.generation,
-    journal: chatJournal(prisma, owner, () => (reusable ? scope : 'excluded')),
+    journal: chatJournal(
+      prisma,
+      owner,
+      () => (commitCapture ? captureScope(scope) : reusable ? scope : 'excluded'),
+      () => commitCapture,
+    ),
     prompt,
     get prefix() {
       return local ? '' : replyPrefix(name)
@@ -148,6 +171,7 @@ export async function controlledChatReply(
       const receive = (result: Reply) => {
         if ('text' in result) {
           records = result.records ?? []
+          commitCapture = result.commitCapture
           reusable =
             result.status === 'completed' &&
             !result.localOutput &&
@@ -155,9 +179,7 @@ export async function controlledChatReply(
             !prompt.trimStart().startsWith('/')
           grounded = result.status === 'grounded'
           local = grounded && !result.analysis
-        } else if (result.status === 'connect') {
-          failure = name + ' disconnected. Reconnect in Integrations → AI providers and send a new message.'
-        } else if (result.status !== 'unconfirmed') failure = rejectedReplies[result.status]
+        } else if (result.status !== 'unconfirmed') failure = rejection(result, name)
       }
       return oneShot(ask, receive, error => {
         const reason = chatGpt && asChatGptRequestError(error)

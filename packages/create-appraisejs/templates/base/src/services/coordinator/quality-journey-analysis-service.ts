@@ -1,3 +1,4 @@
+import { memoryRef } from '@/lib/quality-journey/memory-scope'
 import { regressionRef } from '@/lib/quality-journey/regression-scope'
 import { readAppManagedAnalysisCorrectionIssuanceInTransaction } from './app-managed-analysis-correction'
 import { parseAnalysisCriteriaFeedback } from '@/lib/quality-journey/analysis-feedback'
@@ -41,6 +42,7 @@ import {
 import { ServiceError } from '@/services/shared/errors'
 import {
   assertCoordinatorMutationSession,
+  trustedHumanCoordinatorSession,
   type CoordinatorSessionCredentials,
 } from './quality-journey-coordinator-session'
 import {
@@ -315,10 +317,11 @@ export function assertStructuredRequirementTraceability(requirementInput: unknow
     'risks',
     'desiredEvidenceSignals',
   ].filter(field => requirement[field as keyof typeof requirement] !== undefined)
-  const selected = new Set(requirement.includedScope?.map(regressionRef).filter((ref): ref is string => !!ref))
+  const refsForLine = (line: string) => regressionRef(line) ?? memoryRef(line)
+  const selected = new Set(requirement.includedScope?.map(refsForLine).filter((ref): ref is string => !!ref))
   const seen = new Set<string>()
   for (const item of charter.requirements) {
-    const refs = item.sourceRefs.filter(ref => /^regression\.[a-f0-9]{24}$/.test(ref))
+    const refs = item.sourceRefs.filter(ref => /^(?:regression\.[a-f0-9]{24}$|memory\.)/.test(ref))
     if (!refs.length) continue
     const ref = refs[0]
     if (
@@ -329,10 +332,11 @@ export function assertStructuredRequirementTraceability(requirementInput: unknow
       item.sourceRefs.includes('intake.objective') ||
       !charter.obligations.some(row => row.requirementId === item.requirementId)
     )
-      throw new ServiceError('Each selected regression needs its own requirement and check.', 'CONFLICT')
+      throw new ServiceError('Each selected regression or memory item needs its own requirement and check.', 'CONFLICT')
     seen.add(ref)
   }
-  if (seen.size !== selected.size) throw new ServiceError('Analysis omitted a selected regression check.', 'CONFLICT')
+  if (seen.size !== selected.size)
+    throw new ServiceError('Analysis omitted a selected regression check or memory item.', 'CONFLICT')
   const isStructured = requirement.schemaVersion !== undefined || suppliedFields.length > 0
   if (!isStructured) return
   const sourceRefs = new Set(charter.requirements.flatMap(item => item.sourceRefs))
@@ -1439,9 +1443,14 @@ function analysisApprovalPayload(
   }
 }
 
+// Server-owned provenance only. It neither authorizes a decision nor changes a
+// canonical artifact or command digest. Replays keep the original mode.
+type ApprovalMode = 'DIRECT' | 'DELEGATED' | 'UNKNOWN'
+
 async function ensureAnalysisDecision(
   input: {
     command: DecideAnalysisCommand
+    approvalMode: ApprovalMode
     journey: Awaited<ReturnType<typeof journeyOrThrow>>
     revision: { id: string; contentHash: string }
     reviewHash: string
@@ -1482,6 +1491,7 @@ async function ensureAnalysisDecision(
         reviewHash: input.reviewHash,
         decision: 'APPROVED',
         actor: 'USER',
+        approvalMode: input.approvalMode,
       },
     })
   if (
@@ -1501,6 +1511,7 @@ async function decideQualityJourneyAnalysisInTransaction(
   command: DecideAnalysisCommand,
   tx: Prisma.TransactionClient,
   beforeWrite: BeforeJourneyBusinessWrite,
+  approvalMode: ApprovalMode,
   coordinatorSession?: CoordinatorSessionCredentials,
 ) {
   const journey = await journeyOrThrow(command.journeyId, command.targetProjectId, tx)
@@ -1533,7 +1544,7 @@ async function decideQualityJourneyAnalysisInTransaction(
     const discoveryTarget = priorArtifact
       ? readAnalysisDiscoveryTarget(priorArtifact.artifactJson)
       : await prepareManagedAnalysisDiscoveryTarget(journey, command.payload.discoveryTargetUrl, tx, pages)
-    await ensureAnalysisDecision({ command, journey, revision, reviewHash, discoveryTarget }, tx)
+    await ensureAnalysisDecision({ command, approvalMode, journey, revision, reviewHash, discoveryTarget }, tx)
     await ensureQualityJourneyDiscoveryForApprovedAnalysis(
       { journeyId: journey.id, targetProjectId: journey.targetProjectId },
       tx,
@@ -1548,20 +1559,24 @@ export async function decideQualityJourneyAnalysis(
   client: PrismaClient = prisma,
   coordinatorSession?: CoordinatorSessionCredentials,
 ) {
-  return client.$transaction(tx => submitQualityJourneyAnalysisDecisionInTransaction(value, tx, coordinatorSession))
+  return client.$transaction(tx =>
+    submitQualityJourneyAnalysisDecisionInTransaction(value, tx, coordinatorSession, 'DIRECT'),
+  )
 }
 
 export async function submitQualityJourneyAnalysisDecisionInTransaction(
   value: unknown,
   tx: Prisma.TransactionClient,
   coordinatorSession?: CoordinatorSessionCredentials,
+  review: ApprovalMode = 'UNKNOWN',
 ) {
+  const approvalMode = coordinatorSession === trustedHumanCoordinatorSession ? review : 'UNKNOWN'
   const command = journeyCommandSchema.parse(value)
   if (command.command !== 'DECIDE_ANALYSIS' || command.actor !== 'USER')
     throw new ServiceError('Only a user may approve an Analysis Charter.', 'UNAUTHORIZED')
   await assertCoordinatorMutationSession(coordinatorSession, command, tx)
   return withJourneyBusinessWriteJoinInTransaction(tx, command, coordinatorSession, beforeWrite =>
-    decideQualityJourneyAnalysisInTransaction(command, tx, beforeWrite, coordinatorSession),
+    decideQualityJourneyAnalysisInTransaction(command, tx, beforeWrite, approvalMode, coordinatorSession),
   )
 }
 

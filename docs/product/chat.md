@@ -19,6 +19,90 @@ the newer one. The answer names the failed test, what it expected, what happened
 to do next. If several tests failed, it explains up to five. Tests you wrote yourself get the same kind of answer.
 Open the failed step to see the full evidence, including the approval and report records. In a project chat, ask “Show recent failed runs” first, or attach the run.
 
+## Project memory
+
+In a normal ChatGPT conversation, a reply can save short product details from your latest
+message as provisional facts. There's no extra extraction request. Choose **Review captured
+facts** below the reply to see what was recorded. You can forget an entry or confirm an
+assertion. A model's inference always needs verification. Keep secrets and personal data out
+of your messages. Captured exchanges stay out of automatic Chat history sent to the provider.
+
+When you correct or narrow a rule, Appraise can flag a possible change to a confirmed Chat
+assertion. While disputed, the original is withheld from evidence sharing. The new claim is
+unconfirmed. In **Review captured facts** or **Project memory**, compare both sources. Choose
+**Confirm replacement** only if the proposed wording covers the whole rule. If several changes
+are listed, dismiss unrelated links first. **Keep original assertion** rejects a proposed change
+to the same field. A differently labeled claim stays provisional. Forgetting a proposal alone
+does not restore trust in the original.
+
+If a reply reports skipped input, Appraise kept only the proposals it could validate. A possible
+change can still put an earlier assertion on hold, even if the reply has no capture call.
+**Review captured facts** can show a sentence from your own message for recovery. Confirm only
+if the sentence is accurate, complete and certain. Unverified inferences require separate
+verification. Use **Keep original assertion** for a false alarm.
+
+Capture and matching can miss changes. If the expected review is missing, check **Project memory**
+and use **Record** with **Corrects** to link the exact assertion and the new source. Check the
+route and account before relying on a rule. A confirmed Chat assertion never approves a Journey criterion.
+
+Browse can find related terms, initials and labels from a confirmed correction. Chat and Journey
+rank the available evidence as you type. You choose what to share. Changed observations move to
+history when newer, comparable evidence disagrees. Recheck the behavior before acting.
+
+Appraise can hold 400 assertions and inferences across this project and your connected account.
+At the limit, new claims pause. You can still confirm or replace an existing claim. Check the
+whole proposed correction before confirming. Stale claims count until superseded or forgotten.
+In **Browse**, open **History** and choose **Older claims** to page through superseded revisions.
+The filter searches the displayed page. **Provenance** shows which entry replaced an earlier
+revision. Forget permanently removes the selected entry and leaves its predecessor retired.
+
+To use earlier evidence, type your question and choose **Use project evidence** in the composer.
+Check the account and model, select the fields to send, then choose **Authorize once** and
+**Send** in the evidence section. The answer appears there. Ordinary Send does not share
+your selection. Close the section or edit the question to discard the authorization.
+
+For a new ChatGPT Journey, choose **Ask at each step** and include a single full page URL from
+the selected environment in the objective. The planning question shows the path without the
+site origin. Select a directly approved criterion for that page. If the provider suggests checks,
+compare them with **View approved source**, then choose **Add checks to brief**. You can remove
+them before starting. Starting saves the checks and citation IDs as Journey input for later
+stages. The normal criteria review still applies. Start within five minutes or review again.
+Reopened drafts need a fresh selection.
+
+Open **Project memory** in a Chat, Journey or test case. **Browse** and **Record** work locally.
+Expand **Provenance** for the source, revision and evidence group. Matching groups share an origin.
+A saved case describes test intent. A browser observation describes what happened on a particular
+page. Either can prompt investigation. Neither defines the expected outcome.
+
+A saved test result describes a past execution. For a Journey with verified execution records,
+**Provenance** shows the **Run snapshot** hash. Editing the case later leaves that reference
+unchanged. Check the current behavior before drawing conclusions from any earlier result.
+
+1. In **Record**, enter a subject, property and value. Choose a source and the narrowest applicable
+   environment and route. Use **Save provisional** when uncertain. **Confirm assertion** records your
+   decision locally. Journey approval and execution still require their normal steps.
+2. To correct an assertion, choose it under **Corrects**. Keep the same subject, property and scope.
+   For a Chat assertion, select a new eligible message using the same account. History preserves
+   the predecessor. **Forget** under Provenance removes that saved entry. The original Chat,
+   Journey, case or run has its own retention rules.
+3. In Chat or Journey, choose **Ask** to use the connected ChatGPT account shown in the dialog.
+   Write a question or select one of your eligible messages. Check the displayed question, page and
+   environment. Select up to six entries. Their previews show the fields available to the provider.
+   Saved case titles stay local. Never include secrets or personal information.
+4. Choose **Authorize once**, then **Send**. Edits cancel the grant. Use **Revoke** before sending
+   to prevent dispatch. During a request cancellation is best effort. Already transmitted data
+   cannot be recalled. Another question needs a new decision.
+5. Review any proposal in this dialog before saving it. To include checks in a new Journey,
+   use the Journey composer described above. Observations,
+   inferences and delegated decisions require verification. Resolve disputed values before reuse.
+
+For example, select the approved shipping criterion and recent quotes and ask which carts to
+check. If the observed discount starts early, preserve the criterion and investigate the difference.
+A design suggestion never produces an execution verdict.
+
+The [tool contract and limits](../chat-project-tools.md#project-memory-requests) describe supported
+providers and the bounded source window. Live-provider qualification is pending.
+
 ## Connect a provider
 
 Provider workflows are previews. Live qualification is pending. Use authorized test data only.

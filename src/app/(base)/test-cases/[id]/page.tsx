@@ -1,3 +1,4 @@
+import { ProjectMemory } from '@/components/project-memory/project-memory'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
@@ -75,6 +76,7 @@ function TestCaseDetails({
               }
         }
       >
+        {!embedded && <ProjectMemory context={{ projectId }} localOnly />}
         {!embedded && canEdit && (
           <div className="flex flex-wrap gap-2">
             <Button

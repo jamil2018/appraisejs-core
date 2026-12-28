@@ -1,3 +1,4 @@
+import { ProjectMemory } from '@/components/project-memory/project-memory'
 import prisma from '@/config/db-config'
 import { hasTestCaseEditCoverage } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { DiscussRecordLink } from '@/components/navigation/discuss-record-link'
@@ -46,6 +47,7 @@ function TestCaseEditorHeader({
       </div>
       {testCase.targetProjectId && (
         <div className="flex flex-wrap items-center gap-2">
+          <ProjectMemory context={{ projectId: testCase.targetProjectId }} localOnly />
           <Button
             variant="outline"
             size="sm"

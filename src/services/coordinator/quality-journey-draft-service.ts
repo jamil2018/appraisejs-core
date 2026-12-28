@@ -1,3 +1,4 @@
+import { verifyMemoryStart } from '@/services/project-memory/planning'
 import { currentRegressionScope } from '@/services/reconciliation/journey-regressions'
 import type { AnalysisBrowserGrant } from '@/lib/quality-journey/analysis-browser'
 import { bindJourneyTemplate } from './journey-template-service'
@@ -493,11 +494,12 @@ export async function confirmQualityJourneyDraft(
     hostingMode?: 'EXTERNAL_LEGACY' | 'APP_SERVER_LOCAL_V1'
     managedChatGptAccountKey?: string
     autonomy?: JourneyAutonomy
+    memoryToken?: string
   },
   client: PrismaClient = prisma,
 ) {
   const confirmationKey = `draft-confirm:${input.draftId}`
-  const { hostingMode: requestedHostingMode, managedChatGptAccountKey, ...legacyInput } = input
+  const { hostingMode: requestedHostingMode, managedChatGptAccountKey, memoryToken, ...legacyInput } = input
   if (requestedHostingMode !== undefined && !['EXTERNAL_LEGACY', 'APP_SERVER_LOCAL_V1'].includes(requestedHostingMode))
     throw new ServiceError('Quality Journey hosting mode is invalid.', 'VALIDATION')
   const requestHash = hash({
@@ -550,6 +552,7 @@ export async function confirmQualityJourneyDraft(
     const normalizedRequirementHash = hashQualityJourneyRequirement(requirement)
     if (normalizedRequirementHash !== input.requirementHash)
       throw new ServiceError('The saved brief changed. Reload the review before confirming.', 'CONFLICT')
+    await verifyMemoryStart(tx, { ...legacyInput, managedChatGptAccountKey, memoryToken }, draft, requirement)
     const journeyId = await createAndSubmitDraftJourney(
       draft,
       input,

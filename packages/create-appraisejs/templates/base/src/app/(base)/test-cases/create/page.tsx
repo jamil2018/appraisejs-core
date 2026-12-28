@@ -1,3 +1,4 @@
+import { ProjectMemory } from '@/components/project-memory/project-memory'
 import AuthoringLoadError from '@/components/data-state/authoring-load-error'
 import PageHeader from '@/components/typography/page-header'
 import React from 'react'
@@ -43,7 +44,10 @@ const CreateTestCase = async () => {
   return (
     <div>
       <div className="mb-3">
-        <PageHeader>Create New Test Case</PageHeader>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <PageHeader>Create New Test Case</PageHeader>
+          <ProjectMemory context={{ projectId: project.id }} localOnly />
+        </div>
         <Link className="app-focus text-sm text-info underline" href={scenarioDraftHref(project.id, 'new')}>
           New guided draft
         </Link>

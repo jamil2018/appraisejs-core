@@ -1,3 +1,4 @@
+import { ProjectMemory } from '@/components/project-memory/project-memory'
 import { getAllTestCasesAction } from '@/actions/test-case/test-case-actions'
 import { CollectionEmpty, CollectionHeader } from '@/components/data-state/collection-layout'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -22,7 +23,10 @@ export default async function TestCases() {
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <CollectionHeader title="Test scenarios">
-        <NewTestCaseMenu projectId={project.id} />
+        <div className="flex flex-wrap items-center gap-2">
+          <ProjectMemory context={{ projectId: project.id }} localOnly />
+          <NewTestCaseMenu projectId={project.id} />
+        </div>
       </CollectionHeader>
       <TestCaseResults rows={rows} error={success ? undefined : error || message || 'Try refreshing this page.'} />
     </div>

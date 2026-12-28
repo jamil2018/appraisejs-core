@@ -1,0 +1,286 @@
+{
+  "project": "0e0e35d1-b604-4e67-8f68-b9233b47ec77",
+  "other": "67b530ea-dc99-4795-b074-abe67ad21d91",
+  "ledger": [
+    {
+      "id": "ebdaacded29a289e6410033a8e8d9662a7999e2e577a4a790e838b9bc43b9d11",
+      "kind": "TEST",
+      "sourceId": "5d0f3467-bb37-41a5-b621-a6815856e38c",
+      "revision": "90e647a8d2b5ad8fcab76c04c683013e09e40f2e15ca072ef0f4f225fd4b5e11",
+      "sourceGroup": "5d0f3467-bb37-41a5-b621-a6815856e38c",
+      "environmentId": "",
+      "route": "/organizations",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": null,
+      "property": null,
+      "value": null
+    },
+    {
+      "id": "06fcce1f5849f74906170404e70f048472eece44d617f3cd9bf0689217f6a898",
+      "kind": "INFERENCE",
+      "sourceId": "ebdaacded29a289e6410033a8e8d9662a7999e2e577a4a790e838b9bc43b9d11",
+      "revision": "90e647a8d2b5ad8fcab76c04c683013e09e40f2e15ca072ef0f4f225fd4b5e11",
+      "sourceGroup": "5d0f3467-bb37-41a5-b621-a6815856e38c",
+      "environmentId": "",
+      "route": "/organizations",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": "Authentication",
+      "property": "Access review",
+      "value": "Invitation might be required"
+    },
+    {
+      "id": "2f618f5e5a69222421dad47822ccbb16f98e6f8b2ccec452912ee8b038305afc",
+      "kind": "TEST",
+      "sourceId": "5d0f3467-bb37-41a5-b621-a6815856e38c",
+      "revision": "cd6ba39b6a8fece30d21cdd217d58c38a19ddbb71d0df60e2229efd943e4d249",
+      "sourceGroup": "5d0f3467-bb37-41a5-b621-a6815856e38c",
+      "environmentId": "",
+      "route": "/organizations",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": null,
+      "property": null,
+      "value": null
+    },
+    {
+      "id": "dd0c678544dd8f598ab0f76ff4f2bc7a8648761915b3950fc06fd06101beaf8c",
+      "kind": "ASSERTION",
+      "sourceId": "5cd2a072-47a6-479f-a9ee-5e84c1c13284",
+      "revision": "c16d34dfc38a76145dfa619aaff119292c6f7b0187f7b548cc2134ed3c89b6bd",
+      "sourceGroup": "5cd2a072-47a6-479f-a9ee-5e84c1c13284",
+      "environmentId": "",
+      "route": "/organizations",
+      "authority": "DIRECT",
+      "predecessor": null,
+      "subject": "Authentication",
+      "property": "SSO eligibility",
+      "value": "Organization-approved users only"
+    },
+    {
+      "id": "dc784b3c98f253bf1bab4684a2abf2d4246a51495a0b6d5c9a6ae7b2faa218ef",
+      "kind": "RETIREMENT",
+      "sourceId": "dd0c678544dd8f598ab0f76ff4f2bc7a8648761915b3950fc06fd06101beaf8c",
+      "revision": "2336a6d997da5161a5ae242059ef242c9a4b801e9baac5bc30248669b2b6520f",
+      "sourceGroup": "dd0c678544dd8f598ab0f76ff4f2bc7a8648761915b3950fc06fd06101beaf8c",
+      "environmentId": "",
+      "route": "",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": null,
+      "property": null,
+      "value": null
+    },
+    {
+      "id": "2336a6d997da5161a5ae242059ef242c9a4b801e9baac5bc30248669b2b6520f",
+      "kind": "ASSERTION",
+      "sourceId": "e23ec5ef-811c-4e17-b720-4f2e847ed979",
+      "revision": "9e4eb2cba0a112bd75f3cd945f8f67535d50fada2549f969343447815b8fb888",
+      "sourceGroup": "e23ec5ef-811c-4e17-b720-4f2e847ed979",
+      "environmentId": "",
+      "route": "/organizations",
+      "authority": "DIRECT",
+      "predecessor": "dd0c678544dd8f598ab0f76ff4f2bc7a8648761915b3950fc06fd06101beaf8c",
+      "subject": "Authentication",
+      "property": "SSO eligibility",
+      "value": "Organization administrators only"
+    },
+    {
+      "id": "8432b589faffe7dc0993650485937266f68adec91ee995295097d23d57684190",
+      "kind": "RETIREMENT",
+      "sourceId": "2336a6d997da5161a5ae242059ef242c9a4b801e9baac5bc30248669b2b6520f",
+      "revision": "62301727f50df1c017b6e35a9c83d0a279749fe3d3d56985c34259529d186c61",
+      "sourceGroup": "2336a6d997da5161a5ae242059ef242c9a4b801e9baac5bc30248669b2b6520f",
+      "environmentId": "",
+      "route": "",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": null,
+      "property": null,
+      "value": null
+    },
+    {
+      "id": "62301727f50df1c017b6e35a9c83d0a279749fe3d3d56985c34259529d186c61",
+      "kind": "ASSERTION",
+      "sourceId": "2b31a727-998d-4735-b6bb-f3f62568ba38",
+      "revision": "074a450d27713e465c1913a8067922459b2ec29188fee21e03500d1113761138",
+      "sourceGroup": "2b31a727-998d-4735-b6bb-f3f62568ba38",
+      "environmentId": "",
+      "route": "/organizations",
+      "authority": "DIRECT",
+      "predecessor": "2336a6d997da5161a5ae242059ef242c9a4b801e9baac5bc30248669b2b6520f",
+      "subject": "Authentication",
+      "property": "SSO eligibility",
+      "value": "Organization-approved users only"
+    },
+    {
+      "id": "f0a9e8fdea94629109c5d20ee02b9634e1cdd795ed3260fbc612f316a675a782",
+      "kind": "ASSERTION",
+      "sourceId": "f0a9e8fdea94629109c5d20ee02b9634e1cdd795ed3260fbc612f316a675a782",
+      "revision": "f0a9e8fdea94629109c5d20ee02b9634e1cdd795ed3260fbc612f316a675a782",
+      "sourceGroup": "f0a9e8fdea94629109c5d20ee02b9634e1cdd795ed3260fbc612f316a675a782",
+      "environmentId": "",
+      "route": "/personal",
+      "authority": "DIRECT",
+      "predecessor": null,
+      "subject": "Authentication",
+      "property": "SSO eligibility",
+      "value": "SSO unavailable for personal accounts"
+    }
+  ],
+  "foreignLedger": [],
+  "proposeChatPlanPersonal": [
+    {
+      "question": "Topology supports email and password and OAuth. SSO is for organization-approved users only.",
+      "available": [
+        "read_project_memory",
+        "propose_project_memory",
+        "draft_memory_checks"
+      ],
+      "entries": [],
+      "next": {
+        "type": "function_call",
+        "name": "propose_project_memory",
+        "arguments": "{\"kind\":\"ASSERTION\",\"subject\":\"Authentication\",\"property\":\"SSO eligibility\",\"value\":\"Organization-approved users only\",\"sourceId\":\"\",\"predecessor\":\"\"}",
+        "call_id": "propose_project_memory"
+      }
+    },
+    {
+      "question": "Who can use single sign-on here?",
+      "available": [
+        "read_project_memory",
+        "propose_project_memory",
+        "draft_memory_checks"
+      ],
+      "entries": [
+        {
+          "id": "62301727f50df1c017b6e35a9c83d0a279749fe3d3d56985c34259529d186c61",
+          "group": "2b31a727-998d-4735-b6bb-f3f62568ba38",
+          "subject": "Authentication",
+          "property": "SSO eligibility",
+          "value": "Organization-approved users only",
+          "route": "/organizations",
+          "kind": "ASSERTION",
+          "status": "ESTABLISHED",
+          "mode": "DIRECT"
+        },
+        {
+          "id": "2f618f5e5a69222421dad47822ccbb16f98e6f8b2ccec452912ee8b038305afc",
+          "group": "5d0f3467-bb37-41a5-b621-a6815856e38c",
+          "subject": "Authentication",
+          "property": "Test intent",
+          "value": "Authored case",
+          "route": "/organizations",
+          "kind": "TEST",
+          "status": "PROVISIONAL",
+          "mode": "UNKNOWN"
+        }
+      ],
+      "next": {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Ask for a reviewed expectation."
+          }
+        ]
+      }
+    },
+    {
+      "question": "Who can use single sign-on here?",
+      "available": [
+        "read_project_memory",
+        "propose_project_memory",
+        "draft_memory_checks"
+      ],
+      "entries": [
+        {
+          "id": "62301727f50df1c017b6e35a9c83d0a279749fe3d3d56985c34259529d186c61",
+          "group": "2b31a727-998d-4735-b6bb-f3f62568ba38",
+          "subject": "Authentication",
+          "property": "SSO eligibility",
+          "value": "Organization-approved users only",
+          "route": "/organizations",
+          "kind": "ASSERTION",
+          "status": "ESTABLISHED",
+          "mode": "DIRECT"
+        },
+        {
+          "id": "2f618f5e5a69222421dad47822ccbb16f98e6f8b2ccec452912ee8b038305afc",
+          "group": "5d0f3467-bb37-41a5-b621-a6815856e38c",
+          "subject": "Authentication",
+          "property": "Test intent",
+          "value": "Authored case",
+          "route": "/organizations",
+          "kind": "TEST",
+          "status": "PROVISIONAL",
+          "mode": "UNKNOWN"
+        }
+      ],
+      "next": {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Ask for a reviewed expectation."
+          }
+        ]
+      }
+    },
+    {
+      "question": "Who can use single sign-on here?",
+      "available": [
+        "read_project_memory",
+        "propose_project_memory",
+        "draft_memory_checks"
+      ],
+      "entries": [
+        {
+          "id": "f0a9e8fdea94629109c5d20ee02b9634e1cdd795ed3260fbc612f316a675a782",
+          "group": "f0a9e8fdea94629109c5d20ee02b9634e1cdd795ed3260fbc612f316a675a782",
+          "subject": "Authentication",
+          "property": "SSO eligibility",
+          "value": "SSO unavailable for personal accounts",
+          "route": "/personal",
+          "kind": "ASSERTION",
+          "status": "ESTABLISHED",
+          "mode": "DIRECT"
+        }
+      ],
+      "next": {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Ask for a reviewed expectation."
+          }
+        ]
+      }
+    }
+  ],
+  "foreignRequest": [
+    {
+      "question": "Who can use single sign-on here?",
+      "available": [
+        "read_project_memory",
+        "propose_project_memory",
+        "draft_memory_checks"
+      ],
+      "entries": [],
+      "next": {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Ask for a reviewed expectation."
+          }
+        ]
+      }
+    }
+  ]
+}

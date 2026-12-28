@@ -154,3 +154,111 @@ All three provider selections share the local pruning request handler and the sc
 The comparison considers up to 2,000 active cases in one project. It skips ambiguous module membership, compares inside a module, and presents up to 12 suggestions at once. A review digest binds the project, both definitions, source evidence, guard epochs, run activity and repository revision. Confirmation repeats the comparison and the relevant ownership checks in an Appraise transaction. Coverage-only retirement keeps the authored case active. A later historical results lookup recommends the confirmed successor only while its reviewed version is current. Guarded archive updates the archive timestamp and version. Neither operation deletes tests or rewrites run evidence. Project and test deletion owners may clean up dismissals only as part of an otherwise authorized deletion. Confirmed replacements are retained history.
 
 The reports and execution catalogues expose `review_feature_history` for provider-selected questions about changes since testing. The result opens a local panel. Git paths, subjects, source and extracted symbols stay outside the provider tool projection. A feature of `*` requests all active modules. Appraise groups identical baselines and queries the committed range through a pinned local HEAD. A single comparison supports 1,024 commits and 8,192 file changes, subject to Git output and runtime limits. Oversized ranges are reported as unavailable. Hidden, generated, dependency and unsupported paths are counted as exclusions. The panel separates code-based retest suggestions from path and subject clues. Appraise reads regular Git blobs by full object ID, checks content hashes, filters sensitive paths and text, and parses supported JS/TS sources locally. Each commit is compared to its first parent, replaying branch-specific file inventories in topological order. Line changes and enclosing declarations supply direct matches. Reverse imports on both sides include re-exports, CommonJS, literal dynamic imports and supported aliases from the nearest tsconfig.json or jsconfig.json. Directly imported JSON, CSS, SCSS and Less files can also lead back to JS/TS consumers. Stylesheet-internal dependencies, inherited config and dynamic runtime resolution may be missed. Matching uses case, module, suite, step and locator labels. No raw diffs or source-derived identifiers are saved in Chat. The review reports partial analysis for exclusions and limits. Each range supports up to 5,000 blob versions, 192 KiB per blob, 16 MiB of source and 32 starting trees. The import traversal visits up to 1,000 consumers and 32 files per chain. Unresolved runtime dependencies and additional languages may need manual review. Decisions recheck the local head before the transaction and the run baselines inside it.
+
+## Project memory requests
+
+An eligible plain ChatGPT reply may use the terminal tool `capture_chat_facts` as its only
+action before or after names-only discovery while a tool slot remains. Discovery in the fourth
+slot closes with prose only. Project operations (including a failed follow-up) and mixed action batches
+exclude capture. It takes a reply and up to six assertion or inference proposals with short
+labels, a value excerpt, a route, a relation and an optional quoted anchor. The local validator requires
+a single-line message of at most 800 characters, an unambiguous path, bounded word matches
+and sensitive-data filters. It cannot establish the truth of labels, interpretations or excerpts.
+Only the winning completed journal transition can persist provisional claims, scoped to the
+source message, account and project. Captured pairs are excluded from automatic history.
+Capture grants the provider no ledger access and schedules no extra model call.
+
+The single offered capture call uses a dedicated 8,192-character JSON envelope. Other tools
+keep their existing limits. A valid short reply and each of one to six proposals are checked
+independently. A bad proposal cannot authorize an action or suppress its valid siblings.
+Diagnostics use only fixed validation categories and counts. Unknown envelopes, oversized data
+and malformed JSON yield zero proposals. Invalid call wrappers, replay, mixed actions or
+attempts after a project operation still fail closed.
+
+The provider classifies a current claim as NEW, COMPLEMENT, CORRECTION or EXCEPTION.
+The latter two on an assertion request typed reconciliation. For cross-label matches
+the short anchor must occur in the same sentence as the excerpt. The local resolver checks
+direct Chat assertions in the same account, project, exact route and environment scope.
+It prefers an exact key, then a specific multiword anchor with a matching property, then
+other matches to that anchor. It can check words immediately before a previously clipped
+value in its unchanged linked message. Matching is conservative and can miss synonyms or
+flag independent rules. No prior ID or content returns through ordinary Chat.
+
+For eligible ordinary replies with omitted, rejected or differently classified proposals, a
+local comparison can also hold an earlier direct Chat assertion. It looks for three distinct
+shared words of four or more characters including an adjacent pair in one changed declarative
+sentence. An unchanged short excerpt can be expanded from its unique source sentence.
+This cannot establish semantic equivalence, detect intent reliably or prove a contradiction.
+The local review can recover a bounded sentence from the current, still-authorized message.
+No message content is copied to the hold. A matching inference or exhausted capture budget
+allows no direct replacement from that hold. Reviews can outlive the recent message picker.
+
+A pending link stores opaque revision IDs. The earlier assertion becomes disputed and
+unshareable, including under an older authorization. Alternative claims remain unconfirmed.
+The local user can keep the original or confirm a replacement with both sources still valid.
+Declining a same-key alternative retires that value. Other dismissed links leave independent
+claims intact. Replacing retains the original identity and links the new value to its own
+source. Forgetting a candidate leaves an opaque hold until review. Journey requirements
+and observation records are outside this process. Existing records without typed links
+are not retroactively classified.
+
+The [composers and memory dialog](product/chat.md#project-memory) offer an isolated request on Chat and
+Journey pages. Ordinary Send, background Journey workers, title generation and native CLI calls have no
+new data grant. The ChatGPT integration uses the signed-in Responses transport, workspace discovery and
+the existing four-call budget. Existing Journey discussion and Chat context remain separate. Memory
+requests run without prior history, resumable provider sessions, secondary workers or ordinary tools.
+Requests produce local advice and optional drafts. They never advance a stage.
+
+A one-use authorization expires after two minutes. The process retains a fingerprint rather than
+question text. The active project, page context, ChatGPT profile, applicable model, source versions,
+selected fields, question and environment scope must still match. The provider receives the question
+and tool definitions. A valid `read_project_memory` call may then retrieve the selected subject,
+property, preview, route, kind, status, approval mode, citation and group. IDs are for correlation.
+Project and account IDs, unrelated turns, raw reports, selectors and private browser sessions are
+excluded. `propose_project_memory` and `draft_memory_checks` return local suggestions. Only the user
+can save a proposal from the dialog. Composer requests use the selected model. Existing discussions
+require a compatible bound ChatGPT model. Native tool-result transfer requires separate review.
+
+A Journey with one explicit environment page and interactive approval can adopt typed checks
+citing a single direct, fresh, established Journey requirement on that page. The user reviews
+the displayed lines separately from the one-use lookup. Starting the Journey persists those
+checks with versioned source references as part of its normal immutable brief. This is durable
+input for later stages. Raw lookup results and the authorization are excluded. Confirmation
+rechecks the account, model, objective, page, environment version, current source set, approval,
+and exact lines in the draft transaction. A five-minute in-process receipt binds one draft and
+cannot dispatch a request. Editing or reopening requires fresh review. The analyzer must cite
+each selected line with a separate requirement and obligation. Reusing a check does not create
+independent confirmation. The usual approval and execution gates still apply.
+
+SQLite stores explicit claims and pointers to derived evidence. Commands that delete source messages
+or cases cascade to their linked entries. Manual case saves and managed design inspections
+index eligible evidence locally after commit. Local reads reconcile missed updates. Each view reads
+up to 40 completed eligible message pairs, 60 active case candidates, 20 healthy completed run links,
+12 public Journey candidates, 96 Journey fields and 100 older evidence pointers per view. Linked
+Chat sources are revalidated separately from the picker. A single typed navigation can bind test
+intent to a page. Ambiguous cases are excluded from page-specific advice. When Journey coverage
+is incomplete, requirement sharing is withheld. Optional evidence limits leave decisions available.
+The local and selected account partitions share a limit of 400 unretired assertions and inferences,
+including stale entries. At capacity only replacements and confirmations of existing entries can
+be saved. If an account change or older database exposes more than 400, sharing and new decisions
+pause to avoid hidden conflicts. Superseded revisions stay local in pages of 40 with opaque cursors.
+Forgetting a successor leaves its retirement links intact. Existing approvals with unknown
+provenance remain unverified. A change to a case, active discovery, module, grant, account or
+environment can retire its supporting evidence. Source pointers enable citation without storing a
+second copy of a title, transcript or browser capture. A historical pointer cannot recreate deleted
+content.
+
+For sealed Journey results the local view can show the hash of the frozen inputs. The provider
+receives no snapshot or receipt. Comparison requires the same retained scenario revision, frozen
+selection, execution resources and environment. Independent and unverified results provide only
+historical context. See [run attribution and the paging checks](../e2e/memory-history.md).
+
+### Local search and correction labels
+
+Browse and the Chat and Journey selectors rank scoped entries using the current query. The
+selectors leave all eligible choices available. Ranking never sends or selects an entry.
+A human-confirmed replacement can associate the proposed label with its immediate successor
+while both source references validate. A later typed correction can request review using that
+label. The authorized lookup tool tries an exact subject first and can match related terms only
+within the checked fields. Local aliases and case titles stay out of this lookup. See the
+[retrieval measurements](../e2e/memory-retrieval.md).

@@ -1,3 +1,4 @@
+import { ProjectMemory } from '@/components/project-memory/project-memory'
 import { ProjectCoverage } from '@/components/quality-journey/project-coverage'
 import { ProviderIcon } from '@/components/quality-journey/provider-icon'
 import { journeyConversationWhere } from '@/services/conversation/journey-conversation-thread-storage'
@@ -1324,6 +1325,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
                   <TemplateProvenance projectId={project.id} journeyId={journeyId} />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  <ProjectMemory context={{ projectId: project.id, journeyId }} />
                   {recordedResults.length > 0 && (
                     <Button nativeButton={false} size="sm" variant="outline" render={<a href="#run-results" />}>
                       <ListChecks aria-hidden="true" />

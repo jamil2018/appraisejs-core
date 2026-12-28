@@ -1,0 +1,153 @@
+{
+  "test": "runs a bounded real Journey capsule through launch and terminal reconciliation",
+  "commandFilter": "bounded real Journey capsule",
+  "finalCode": "d8886ee40842412330a7780223571989257f9785",
+  "finalAttempt": 4,
+  "samples": [
+    {
+      "attempt": 1,
+      "testRunId": "f4878ef7-2d7d-417f-b90e-d43111c37f25",
+      "events": [],
+      "testSummary": "Tests  1 failed | 30 skipped (31)",
+      "failure": "Chromium headless shell absent from isolated runtime default browser cache. No scenario executed."
+    },
+    {
+      "attempt": 2,
+      "testRunId": "9dfcbbba-3ae9-4351-a6f6-4ddc386b88fc",
+      "events": [
+        {
+          "event": "appraise.runtime.step/v1",
+          "data": {
+            "caseId": "case-execution",
+            "suiteId": "suite-execution",
+            "attemptId": "44698f10-d30d-43b9-88c9-24603d7e7e9a",
+            "index": 0,
+            "total": 1,
+            "label": "the user navigates to the base url of the selected environment",
+            "title": "case",
+            "status": "RUNNING"
+          }
+        },
+        {
+          "event": "appraise.runtime.step/v1",
+          "data": {
+            "caseId": "case-execution",
+            "suiteId": "suite-execution",
+            "attemptId": "44698f10-d30d-43b9-88c9-24603d7e7e9a",
+            "index": 0,
+            "total": 1,
+            "label": "the user navigates to the base url of the selected environment",
+            "title": "case",
+            "status": "PASSED"
+          }
+        },
+        {
+          "event": "scenario::end",
+          "data": {
+            "featureName": "suite",
+            "scenarioName": "case",
+            "scenarioTags": [
+              "@appraise_validation_authored_ccacca1eed5ea7e773b3ffbe8f80346f0d8f271140d3649167201d000db062f0",
+              "@ts_suite-execution",
+              "@tc_case-execution"
+            ],
+            "status": "passed"
+          }
+        }
+      ],
+      "testSummary": "Tests  1 passed | 30 skipped (31)"
+    },
+    {
+      "attempt": 3,
+      "testRunId": "1a20e2fc-3747-4545-812f-0d6ff270673d",
+      "events": [
+        {
+          "event": "appraise.runtime.step/v1",
+          "data": {
+            "caseId": "case-execution",
+            "suiteId": "suite-execution",
+            "attemptId": "5723ddea-c954-48aa-a202-2685c5ec76f1",
+            "index": 0,
+            "total": 1,
+            "label": "the user navigates to the base url of the selected environment",
+            "title": "case",
+            "status": "RUNNING"
+          }
+        },
+        {
+          "event": "appraise.runtime.step/v1",
+          "data": {
+            "caseId": "case-execution",
+            "suiteId": "suite-execution",
+            "attemptId": "5723ddea-c954-48aa-a202-2685c5ec76f1",
+            "index": 0,
+            "total": 1,
+            "label": "the user navigates to the base url of the selected environment",
+            "title": "case",
+            "status": "PASSED"
+          }
+        },
+        {
+          "event": "scenario::end",
+          "data": {
+            "featureName": "suite",
+            "scenarioName": "case",
+            "scenarioTags": [
+              "@appraise_validation_authored_894dacc0c3d8aa861d07a6ad94aa7131a07ed2367ef9d4bd1947565c602d4b55",
+              "@ts_suite-execution",
+              "@tc_case-execution"
+            ],
+            "status": "passed"
+          }
+        }
+      ],
+      "testSummary": "Tests  1 passed | 30 skipped (31)"
+    },
+    {
+      "attempt": 4,
+      "testRunId": "65a698b3-800f-4f1e-badb-a8a2090ee85f",
+      "events": [
+        {
+          "event": "appraise.runtime.step/v1",
+          "data": {
+            "caseId": "case-execution",
+            "suiteId": "suite-execution",
+            "attemptId": "8e8a1192-db09-426c-acb2-3d3390083d8d",
+            "index": 0,
+            "total": 1,
+            "label": "the user navigates to the base url of the selected environment",
+            "title": "case",
+            "status": "RUNNING"
+          }
+        },
+        {
+          "event": "appraise.runtime.step/v1",
+          "data": {
+            "caseId": "case-execution",
+            "suiteId": "suite-execution",
+            "attemptId": "8e8a1192-db09-426c-acb2-3d3390083d8d",
+            "index": 0,
+            "total": 1,
+            "label": "the user navigates to the base url of the selected environment",
+            "title": "case",
+            "status": "PASSED"
+          }
+        },
+        {
+          "event": "scenario::end",
+          "data": {
+            "featureName": "suite",
+            "scenarioName": "case",
+            "scenarioTags": [
+              "@appraise_validation_authored_18f36145cf0bd7eb0406df30f7cc43d2432da380951388c55f5827f76fead56c",
+              "@ts_suite-execution",
+              "@tc_case-execution"
+            ],
+            "status": "passed"
+          }
+        }
+      ],
+      "testSummary": "Tests  1 passed | 30 skipped (31)"
+    }
+  ]
+}

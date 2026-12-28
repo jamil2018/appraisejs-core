@@ -66,9 +66,11 @@ it('keeps objective-only harness intake compatible with existing charters', () =
   ).not.toThrow()
 })
 
-it('requires a separate obligation for each selected regression and rejects invented references', () => {
-  const ref = 'regression.' + '1'.repeat(24)
-  const brief = { objective: 'Check Search', includedScope: ['Regression [' + ref + '] ["Checkout","Apply coupon"]'] }
+it.each([
+  ['Regression', 'regression.' + '1'.repeat(24)],
+  ['Memory', 'memory.' + '1'.repeat(64) + '.0'],
+])('requires a separate obligation for each selected %s item and rejects invented references', (label, ref) => {
+  const brief = { objective: 'Check Search', includedScope: [label + ' [' + ref + '] ["Checkout","Apply coupon"]'] }
   const plan = charter(['intake.objective'])
   expect(() => assertStructuredRequirementTraceability(brief, plan)).toThrow('omitted')
   plan.requirements.push({

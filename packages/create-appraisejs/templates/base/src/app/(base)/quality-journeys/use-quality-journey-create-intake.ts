@@ -144,6 +144,7 @@ export function useQualityJourneyCreateIntake({
   >(undefined)
   const [isPending, startTransition] = useTransition()
   const requirement = buildBriefRequirement(state, draft?.requirement, recordContext)
+  const reviewArgs: [string?] = state.memoryPlan ? [state.memoryPlan.token] : []
   const snapshot = {
     requirement,
     currentStep: state.currentStep,
@@ -155,7 +156,7 @@ export function useQualityJourneyCreateIntake({
   latest.current = snapshot
   const update = (patch: Partial<IntakeState>) => {
     editRevision.current += 1
-    dispatch(patch)
+    dispatch({ memoryPlan: undefined, ...patch })
   }
 
   const updateView = (patch: Partial<IntakeState>) => {
@@ -308,7 +309,7 @@ export function useQualityJourneyCreateIntake({
           // Retain the exact request if the response is lost after confirmation commits.
           confirmationRef.current = confirmation
         }
-        const response = await confirmQualityJourneyDraftAction(confirmation.input, projectId)
+        const response = await confirmQualityJourneyDraftAction(confirmation.input, projectId, ...reviewArgs)
         const journeyId = journeyIdFrom(response)
         if (!journeyId) {
           const message = response.error ?? 'Unable to start this Quality Journey.'

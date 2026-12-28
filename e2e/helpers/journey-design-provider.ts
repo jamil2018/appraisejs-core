@@ -20,7 +20,9 @@ export async function readChatGptJourneyModelOptions() {
 
 const analysis = z.object({
   submissionIdempotencyKey: z.string(),
-  immutableRequirement: z.object({ data: z.object({ objective: z.string() }).passthrough() }),
+  immutableRequirement: z.object({
+    data: z.object({ objective: z.string(), includedScope: z.array(z.string()).optional() }).passthrough(),
+  }),
   cycleId: z.string(),
   requirementRevisionId: z.string(),
   followup: z.object({ predecessorAnalysisRevisionId: z.string() }).optional(),
@@ -124,12 +126,47 @@ function fixturePlan(objective: string, followup: boolean) {
   }
 }
 
+function shippingPlan(objective: string) {
+  const label = 'The Explore heading is visible to visitors.'
+  const brief = objective.split('. ')[0]
+  // An example pair is a different property from the shipping policy.
+  // Reusing the policy ID would manufacture a disputed requirement.
+  const property = brief.startsWith('Expect ') ? 'examples' : 'minimum'
+  const criteria = brief.includes('$') ? [[property, brief + '. ' + label, label]] : [['heading', label]]
+  return {
+    ask: false,
+    dynamic: false,
+    criteria,
+    included: ['/shipping'],
+    constraints: ['Anonymous read-only inspection only.'],
+  }
+}
+
 function planFor(objective: string, followup: boolean) {
+  if (objective.includes('/shipping')) return shippingPlan(objective)
   if (objective.startsWith('Check the cart')) return cartPlan(followup)
   if (objective.startsWith('Check adding to the cart')) return shoppingPlan
   return objective.startsWith('Check shopping') ? shopPlan : fixturePlan(objective, followup)
 }
 
+function traceChecks(task: z.infer<typeof analysis>, criteria: string[][]) {
+  const sourceRefs = Object.keys(task.immutableRequirement.data).map(field => 'intake.' + field)
+  const checks = (task.immutableRequirement.data.includedScope ?? []).flatMap(line => {
+    const match = /^Memory \[(memory\.[a-f0-9]{64}\.\d)\] (.+)$/.exec(line)
+    return match ? [{ ref: match[1], statement: match[2] }] : []
+  })
+  const requirements = criteria.map(([requirementId, statement]) => ({
+    requirementId,
+    statement,
+    sourceRefs: sourceRefs.filter(ref => !checks.length || ref !== 'intake.includedScope'),
+  }))
+  for (const [index, { ref, statement }] of checks.entries()) {
+    const requirementId = 'boundary-' + index
+    requirements.push({ requirementId, statement, sourceRefs: ['intake.includedScope', ref] })
+    criteria.push([requirementId, statement])
+  }
+  return requirements
+}
 function charter(task: z.infer<typeof analysis>) {
   const objective = task.immutableRequirement.data.objective
   const followup = Boolean(task.followup)
@@ -137,8 +174,7 @@ function charter(task: z.infer<typeof analysis>) {
   const plan = planFor(objective, followup)
   const { ask, dynamic, criteria, included, constraints } = plan
   const excluded = 'excluded' in plan ? plan.excluded : ['Sign-in']
-  const sourceRefs = Object.keys(task.immutableRequirement.data).map(field => 'intake.' + field)
-  const requirements = criteria.map(([requirementId, statement]) => ({ requirementId, statement, sourceRefs }))
+  const requirements = traceChecks(task, criteria)
   return {
     toolName: 'quality_journey_analysis_submit',
     arguments: {

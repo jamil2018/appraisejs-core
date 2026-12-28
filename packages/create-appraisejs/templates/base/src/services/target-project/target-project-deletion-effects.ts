@@ -81,6 +81,14 @@ export async function collectTargetProjectDeletionEffects(tx: Tx, targetProjectI
     caseIds = ids(cases), templateIds = ids(templates), environmentIds = ids(environments), tagIds = ids(tags)
   const moduleSet = new Set(moduleIds), groupSet = new Set(groupIds), locatorSet = new Set(locatorIds),
     suiteSet = new Set(suiteIds), caseSet = new Set(caseIds), tagSet = new Set(tagIds)
+  const memory = scoped(await tx.projectMemoryRevision.findMany({
+    where: { OR: [{ targetProjectId }, { caseId: { in: caseIds } }, { messageId: { in: ids(conversationMessages) } }] },
+    select: { ...rootSelect, caseId: true, messageId: true }, orderBy: { id: 'asc' }, take: take(),
+  }))
+  for (const row of memory) {
+    endpoint(row.caseId, caseSet, true)
+    endpoint(row.messageId, conversationMessageSet, true)
+  }
   const roots: SharedResourceMutationKey[] = [
     ...moduleIds.map(resourceId => ({ kind: 'MODULE' as const, resourceId })),
     ...groupIds.map(resourceId => ({ kind: 'LOCATOR_GROUP' as const, resourceId })),
@@ -320,6 +328,7 @@ export async function collectTargetProjectDeletionEffects(tx: Tx, targetProjectI
     blocks: Object.freeze(blockIds), templateBlocks: Object.freeze(templateBlockIds), conflicts: Object.freeze(ids(conflicts)),
     caseMetrics: Object.freeze(ids(caseMetrics)), suiteMetrics: Object.freeze(ids(suiteMetrics)), dashboardMetrics: Object.freeze(ids(dashboardMetrics)),
     imports: Object.freeze(ids(imports)), ownerships: Object.freeze(ownershipIds),
+    memory: Object.freeze(ids(memory)),
     conversations: Object.freeze(conversationIds), conversationMessages: Object.freeze(ids(conversationMessages)),
     conversationReads: Object.freeze(ids(conversationReads)),
   })

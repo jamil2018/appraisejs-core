@@ -1,0 +1,294 @@
+{
+  "ordinary": {
+    "input": [
+      {
+        "role": "user",
+        "content": "Atlas supports email and password, OAuth and SSO for organization-approved users only. Invitations may expire."
+      }
+    ],
+    "output": [
+      {
+        "type": "function_call",
+        "name": "capture_chat_facts",
+        "arguments": "{\"reply\":\"Atlas sign-in details received.\",\"facts\":[{\"kind\":\"ASSERTION\",\"subject\":\"Authentication\",\"property\":\"Local sign-in\",\"value\":\"email and password\",\"route\":\"\"},{\"kind\":\"ASSERTION\",\"subject\":\"Authentication\",\"property\":\"Federation\",\"value\":\"OAuth\",\"route\":\"\"},{\"kind\":\"ASSERTION\",\"subject\":\"Authentication\",\"property\":\"SSO eligibility\",\"value\":\"organization-approved users only\",\"route\":\"\"},{\"kind\":\"INFERENCE\",\"subject\":\"Authentication\",\"property\":\"Invitation\",\"value\":\"Invitations may expire\",\"route\":\"\"}]}",
+        "call_id": "capture_chat_facts"
+      }
+    ]
+  },
+  "ordinaryAfterRevocation": {
+    "input": [
+      {
+        "role": "user",
+        "content": "Give me a general testing tip."
+      }
+    ],
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Message received."
+          }
+        ]
+      }
+    ]
+  },
+  "runs": [
+    {
+      "project": "2dafa72c-8690-41a2-a7d6-6288ad7926cf",
+      "selectedId": "84d0d78f95992ae7eb390246fea74cb9f7acf30867389c7e206cd81282b5f6f0",
+      "receivedByDouble": {
+        "question": "How should we check authentication at /login",
+        "available": [
+          "read_project_memory",
+          "propose_project_memory",
+          "draft_memory_checks"
+        ],
+        "entries": [
+          {
+            "id": "84d0d78f95992ae7eb390246fea74cb9f7acf30867389c7e206cd81282b5f6f0",
+            "group": "dafe052e-0a04-4d1c-86f2-ab7ab6db07b2",
+            "subject": "Authentication",
+            "property": "SSO eligibility",
+            "value": "organization-approved users only",
+            "route": "",
+            "kind": "ASSERTION",
+            "status": "PROVISIONAL",
+            "mode": "UNKNOWN"
+          }
+        ],
+        "next": {
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "Ask for a reviewed expectation."
+            }
+          ]
+        }
+      },
+      "savedAfterRun": [
+        {
+          "id": "083b852fd196ccf2b03683be0dd0bcfa172f204706683129c3dd8c656c008236",
+          "kind": "ASSERTION",
+          "sourceId": "dafe052e-0a04-4d1c-86f2-ab7ab6db07b2",
+          "revision": "1b698c54c9471cdc83d8616ad82bbc2e1f504341f31fd4647de4a6e399870ecd",
+          "sourceGroup": "dafe052e-0a04-4d1c-86f2-ab7ab6db07b2",
+          "environmentId": "",
+          "route": "",
+          "authority": "UNKNOWN",
+          "predecessor": null,
+          "subject": "Authentication",
+          "property": "Local sign-in",
+          "value": "email and password"
+        },
+        {
+          "id": "2998ce97cddba2eb79b3c386cb1bdf47eb96a7d1b5e9420746e040de74a7bc9f",
+          "kind": "ASSERTION",
+          "sourceId": "dafe052e-0a04-4d1c-86f2-ab7ab6db07b2",
+          "revision": "1b698c54c9471cdc83d8616ad82bbc2e1f504341f31fd4647de4a6e399870ecd",
+          "sourceGroup": "dafe052e-0a04-4d1c-86f2-ab7ab6db07b2",
+          "environmentId": "",
+          "route": "",
+          "authority": "UNKNOWN",
+          "predecessor": null,
+          "subject": "Authentication",
+          "property": "Federation",
+          "value": "OAuth"
+        },
+        {
+          "id": "84d0d78f95992ae7eb390246fea74cb9f7acf30867389c7e206cd81282b5f6f0",
+          "kind": "ASSERTION",
+          "sourceId": "dafe052e-0a04-4d1c-86f2-ab7ab6db07b2",
+          "revision": "1b698c54c9471cdc83d8616ad82bbc2e1f504341f31fd4647de4a6e399870ecd",
+          "sourceGroup": "dafe052e-0a04-4d1c-86f2-ab7ab6db07b2",
+          "environmentId": "",
+          "route": "",
+          "authority": "UNKNOWN",
+          "predecessor": null,
+          "subject": "Authentication",
+          "property": "SSO eligibility",
+          "value": "organization-approved users only"
+        },
+        {
+          "id": "339c55954c7cf6cc6ff19c7d746aa9f803398661795b5b8652dbccffaa27b7f6",
+          "kind": "INFERENCE",
+          "sourceId": "dafe052e-0a04-4d1c-86f2-ab7ab6db07b2",
+          "revision": "1b698c54c9471cdc83d8616ad82bbc2e1f504341f31fd4647de4a6e399870ecd",
+          "sourceGroup": "dafe052e-0a04-4d1c-86f2-ab7ab6db07b2",
+          "environmentId": "",
+          "route": "",
+          "authority": "UNKNOWN",
+          "predecessor": null,
+          "subject": "Authentication",
+          "property": "Invitation",
+          "value": "Invitations may expire"
+        }
+      ],
+      "forgetCheck": false
+    },
+    {
+      "project": "45f3c402-00bd-48af-b807-9b875d15f273",
+      "selectedId": "b2ed0582b22d9f12890c05a00fb774341b8889242430519555a590f058eff7d7",
+      "receivedByDouble": {
+        "question": "How should we check authentication at /login",
+        "available": [
+          "read_project_memory",
+          "propose_project_memory",
+          "draft_memory_checks"
+        ],
+        "entries": [
+          {
+            "id": "b2ed0582b22d9f12890c05a00fb774341b8889242430519555a590f058eff7d7",
+            "group": "4979a331-49ff-45ab-997a-c369cfde7236",
+            "subject": "Authentication",
+            "property": "SSO eligibility",
+            "value": "organization-approved users only",
+            "route": "",
+            "kind": "ASSERTION",
+            "status": "PROVISIONAL",
+            "mode": "UNKNOWN"
+          }
+        ],
+        "next": {
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "Ask for a reviewed expectation."
+            }
+          ]
+        }
+      },
+      "savedAfterRun": [
+        {
+          "id": "5cfd90dcf9daa68dfdbff1cfde6b7f6051473418325d9256aeddc63c98567976",
+          "kind": "ASSERTION",
+          "sourceId": "4979a331-49ff-45ab-997a-c369cfde7236",
+          "revision": "1b698c54c9471cdc83d8616ad82bbc2e1f504341f31fd4647de4a6e399870ecd",
+          "sourceGroup": "4979a331-49ff-45ab-997a-c369cfde7236",
+          "environmentId": "",
+          "route": "",
+          "authority": "UNKNOWN",
+          "predecessor": null,
+          "subject": "Authentication",
+          "property": "Local sign-in",
+          "value": "email and password"
+        },
+        {
+          "id": "4d7ddda0e4e1cbd99f439dd2c6ccf34776b1bb0427837b664bd0647eeed1024b",
+          "kind": "ASSERTION",
+          "sourceId": "4979a331-49ff-45ab-997a-c369cfde7236",
+          "revision": "1b698c54c9471cdc83d8616ad82bbc2e1f504341f31fd4647de4a6e399870ecd",
+          "sourceGroup": "4979a331-49ff-45ab-997a-c369cfde7236",
+          "environmentId": "",
+          "route": "",
+          "authority": "UNKNOWN",
+          "predecessor": null,
+          "subject": "Authentication",
+          "property": "Federation",
+          "value": "OAuth"
+        },
+        {
+          "id": "8c415038c3775dda7e476fe59f9abe59095da9161312fc3fc12f25c573629e50",
+          "kind": "INFERENCE",
+          "sourceId": "4979a331-49ff-45ab-997a-c369cfde7236",
+          "revision": "1b698c54c9471cdc83d8616ad82bbc2e1f504341f31fd4647de4a6e399870ecd",
+          "sourceGroup": "4979a331-49ff-45ab-997a-c369cfde7236",
+          "environmentId": "",
+          "route": "",
+          "authority": "UNKNOWN",
+          "predecessor": null,
+          "subject": "Authentication",
+          "property": "Invitation",
+          "value": "Invitations may expire"
+        }
+      ],
+      "forgetCheck": true
+    },
+    {
+      "project": "32928497-9e46-4256-9b58-ad15b5185538",
+      "selectedId": "b7653a264aa93c46b311dd64df15a46cbf9cfd542324009abf4cbfaacc0ef0c2",
+      "receivedByDouble": {
+        "question": "How should we check authentication at /login",
+        "available": [
+          "read_project_memory",
+          "propose_project_memory",
+          "draft_memory_checks"
+        ],
+        "entries": [
+          {
+            "id": "b7653a264aa93c46b311dd64df15a46cbf9cfd542324009abf4cbfaacc0ef0c2",
+            "group": "f7b5a632-5270-4d03-8e45-6ca082660324",
+            "subject": "Authentication",
+            "property": "SSO eligibility",
+            "value": "organization-approved users only",
+            "route": "",
+            "kind": "ASSERTION",
+            "status": "PROVISIONAL",
+            "mode": "UNKNOWN"
+          }
+        ],
+        "next": {
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "Ask for a reviewed expectation."
+            }
+          ]
+        }
+      },
+      "savedAfterRun": [
+        {
+          "id": "48201f20a865bc27f9ed205c7b52703c0975c825ca20ceedacfad2a0934c57ad",
+          "kind": "ASSERTION",
+          "sourceId": "f7b5a632-5270-4d03-8e45-6ca082660324",
+          "revision": "1b698c54c9471cdc83d8616ad82bbc2e1f504341f31fd4647de4a6e399870ecd",
+          "sourceGroup": "f7b5a632-5270-4d03-8e45-6ca082660324",
+          "environmentId": "",
+          "route": "",
+          "authority": "UNKNOWN",
+          "predecessor": null,
+          "subject": "Authentication",
+          "property": "Local sign-in",
+          "value": "email and password"
+        },
+        {
+          "id": "5bd209213d68d5b6daf4afc755d83ea1f1f56279e42d212aa54c11d83ae91e01",
+          "kind": "ASSERTION",
+          "sourceId": "f7b5a632-5270-4d03-8e45-6ca082660324",
+          "revision": "1b698c54c9471cdc83d8616ad82bbc2e1f504341f31fd4647de4a6e399870ecd",
+          "sourceGroup": "f7b5a632-5270-4d03-8e45-6ca082660324",
+          "environmentId": "",
+          "route": "",
+          "authority": "UNKNOWN",
+          "predecessor": null,
+          "subject": "Authentication",
+          "property": "Federation",
+          "value": "OAuth"
+        },
+        {
+          "id": "a45baa25651d8a2e93f6840b7b27f3afc42cf58c2361c95bd2e64a0ad5941c83",
+          "kind": "INFERENCE",
+          "sourceId": "f7b5a632-5270-4d03-8e45-6ca082660324",
+          "revision": "1b698c54c9471cdc83d8616ad82bbc2e1f504341f31fd4647de4a6e399870ecd",
+          "sourceGroup": "f7b5a632-5270-4d03-8e45-6ca082660324",
+          "environmentId": "",
+          "route": "",
+          "authority": "UNKNOWN",
+          "predecessor": null,
+          "subject": "Authentication",
+          "property": "Invitation",
+          "value": "Invitations may expire"
+        }
+      ],
+      "forgetCheck": true
+    }
+  ]
+}

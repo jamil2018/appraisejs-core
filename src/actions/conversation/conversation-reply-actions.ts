@@ -1,3 +1,7 @@
+import { chatCaptureMarker } from '@/lib/conversation/chat-capture-marker'
+import { mayNeedReview } from '@/services/project-memory/reconciliation'
+import { commitChatCapture } from '@/services/project-memory/ledger'
+import { chatCaptureTools } from '@/services/project-memory/chat-capture'
 import { after } from 'next/server'
 import prisma from '@/config/db-config'
 import { workspaceTitle, titleInstruction, suggestedTitle } from '@/lib/conversation/workspace-title'
@@ -79,7 +83,12 @@ async function sendPlainReply(
         if (!reply) throw new ServiceError('The saved reply slot could not be confirmed.', 'CONFLICT')
 
         return chatTurnPolicy.run(
-          { project: input.targetProjectId, conversation: turn.conversation.id, selection: selected },
+          {
+            project: input.targetProjectId,
+            conversation: turn.conversation.id,
+            selection: selected,
+            userMessageId: turn.messages.find(message => message.role === 'USER')?.id,
+          },
           async () => {
             let answered = false
             if (!turn.replayed) {
@@ -202,9 +211,26 @@ async function bindChatGptReply(model: string, targetProjectId: string, onAccoun
         records: [...evidence.records],
       }
     }
-    return bound.send(content, signal, onDelta, projectTools, text =>
+    const capture = chatCaptureTools(projectTools, content, chatTurnPolicy.getStore()?.userMessageId, profile.key)
+    const response = await bound.send(content, signal, onDelta, capture.registry, text =>
       chatReplyProgress.getStore()?.({ kind: 'tool_result', text }),
     )
+    if (
+      'captureOmitted' in response &&
+      capture.empty &&
+      (await mayNeedReview(prisma, targetProjectId, capture.empty, content))
+    ) {
+      return {
+        ...response,
+        text: response.text + '\n\nProject memory · No capture call. Review a possible change locally.',
+        records: [chatCaptureMarker(capture.empty.sourceId)],
+        commitCapture: commitChatCapture(targetProjectId, capture.empty),
+      }
+    }
+    const proposal = capture.proposal()
+    return proposal && response.status === 'completed'
+      ? { ...response, commitCapture: commitChatCapture(targetProjectId, proposal) }
+      : response
   }
   return Object.assign(ask, {
     title: (prompt: string, signal: AbortSignal) => bound.send(prompt, signal),

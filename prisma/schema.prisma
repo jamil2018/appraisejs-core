@@ -287,6 +287,7 @@ model ScenarioDraftPublicationReceiptV2 {
 }
 
 model TestCase {
+  memoryRevisions ProjectMemoryRevision[]
   id                   String              @id @default(uuid())
   title                String
   description          String
@@ -569,6 +570,7 @@ enum ProjectAutomationFramework {
 }
 
 model TargetProject {
+  memoryRevisions ProjectMemoryRevision[]
   scenarioHelperReviewDecisions ScenarioHelperReviewDecision[]
 
   savedScenarioProposals                SavedScenarioProposal[]
@@ -676,6 +678,7 @@ model ProjectConversation {
 }
 
 model ProjectConversationMessage {
+  memoryRevisions ProjectMemoryRevision[]
   id             String                  @id @default(uuid())
   conversationId String
   conversation   ProjectConversation     @relation(fields: [conversationId], references: [id], onDelete: Restrict)
@@ -1169,6 +1172,7 @@ model QualityJourneyAnalysisPublication {
 }
 
 model QualityJourneyAnalysisDecision {
+  approvalMode       String                            @default("UNKNOWN")
   id                 String                            @id
   journeyId          String
   analysisRevisionId String                            @unique
@@ -3874,4 +3878,50 @@ model JourneyProjectExport {
 
   @@unique([requestId, phase])
   @@index([journeyId, targetProjectId, createdAt])
+}
+
+/// Derived evidence stores a pointer and digest only. Editable values require an explicit local decision.
+model ProjectMemoryRevision {
+  claim           ProjectMemoryClaim?
+  id              String @id
+  targetProjectId String
+  project         TargetProject @relation(fields: [targetProjectId], references: [id], onDelete: Cascade)
+  entitlement     String
+  kind            String
+  sourceId        String
+  revision        String
+  sourceGroup     String
+  messageId       String?
+  message         ProjectConversationMessage? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  caseId          String?
+  testCase        TestCase? @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  environmentId   String
+  scopeVersion    Int
+  route           String
+  identity        String
+  subject         String?
+  property        String?
+  value           String?
+  authority       String
+  predecessor     String?
+  recordedAt      DateTime @default(now())
+
+  @@index([targetProjectId, entitlement, recordedAt])
+  @@index([targetProjectId, entitlement, kind, recordedAt], map: "memory_scope_kind_time")
+  @@index([targetProjectId, identity])
+  @@index([caseId])
+  @@index([messageId])
+}
+
+/// Scoped cursor index. Revision content and retirement witnesses stay in the ledger.
+model ProjectMemoryClaim {
+  sequence        Int @id @default(autoincrement())
+  revisionId      String @unique
+  revision        ProjectMemoryRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  targetProjectId String
+  entitlement     String
+  retired         Boolean @default(false)
+  aliasId         String?
+
+  @@index([targetProjectId, entitlement, retired, sequence], map: "memory_claim_window")
 }

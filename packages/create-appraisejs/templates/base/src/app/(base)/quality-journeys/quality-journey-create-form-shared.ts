@@ -1,3 +1,4 @@
+import { memoryRef, type ReviewedPlan } from '@/lib/quality-journey/memory-scope'
 import type { JourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import type { QualityJourneyRequirement } from '@/lib/quality-journey/requirement-values'
 import type {
@@ -14,6 +15,7 @@ import {
 } from '@/lib/quality-journey/record-context'
 
 export type IntakeState = {
+  memoryPlan?: ReviewedPlan
   environmentId?: string
   routedHref?: string
   objective: string
@@ -53,6 +55,13 @@ export function buildBriefRequirement(
   const context = withBriefFileContext(withoutBriefFileContext(sourceContext), values.attachedFile)
   const savedWithoutContext = { ...saved }
   delete savedWithoutContext.context
+  // A reopened draft must not silently carry a prior evidence selection into a different account.
+  if (values.memoryPlan || saved?.includedScope?.some(memoryRef)) {
+    const ordinary = saved?.includedScope?.filter(line => !memoryRef(line)) ?? []
+    const lines = [...ordinary, ...(values.memoryPlan?.scope ?? [])]
+    if (lines.length) savedWithoutContext.includedScope = lines
+    else delete savedWithoutContext.includedScope
+  }
   return {
     ...savedWithoutContext,
     ...(values.environmentId ? { environmentIds: [values.environmentId] } : {}),

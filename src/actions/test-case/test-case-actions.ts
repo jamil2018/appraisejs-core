@@ -1,4 +1,6 @@
 'use server'
+import prisma from '@/config/db-config'
+import { indexSavedEvidence } from '@/services/project-memory/ledger'
 
 import { ActionResponse } from '@/types/form/actionHandler'
 import { revalidatePath } from 'next/cache'
@@ -36,6 +38,7 @@ export async function createTestCaseAction(value: z.infer<typeof testCaseSchema>
     testCaseSchema.parse(value)
     const project = await requireActiveProjectForMutation()
     const newTestCase = await createTestCaseFromInput(value, project.id)
+    await indexSavedEvidence(prisma, project.id, { caseId: newTestCase.id })
     revalidatePath('/test-cases')
     return { message: 'Test case created successfully', data: newTestCase }
   })
@@ -64,6 +67,7 @@ export async function updateTestCaseAction(
     testCaseSchema.parse(value)
     const project = await requireActiveProjectForMutation()
     const testCase = await updateTestCaseFromInput(value, id, project.id, expectedUpdatedAt)
+    await indexSavedEvidence(prisma, project.id, { caseId: id })
     revalidatePath('/test-cases')
     return { message: 'Test case updated successfully', data: testCase }
   })

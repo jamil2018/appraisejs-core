@@ -1,4 +1,5 @@
 'use client'
+import { ComposerEvidence } from '@/components/project-memory/composer-evidence'
 
 import { Paperclip, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
@@ -611,6 +612,12 @@ export function ConversationComposer({
           </Button>
         </div>
       )}
+      <ComposerEvidence
+        context={{ projectId, conversationId }}
+        question={visibleContent}
+        model={replySelection.model}
+        disabled={!canSendPlainReply || !!attachedFile || pending || replySelection.provider !== 'CHATGPT'}
+      />
       <form
         id={chatComposerFormId}
         onSubmit={send}
@@ -797,7 +804,7 @@ export function ConversationComposer({
                 ? `${chatReplyProviderNames[replySelection.provider]} receives your question and a limited summary of this lookup.`
                 : 'Appraise runs this lookup locally. Add a question to share a limited summary with your selected agent.'
               : replySelection.provider === 'CHATGPT'
-                ? 'ChatGPT receives this message, recent ChatGPT turns in this chat and limited project tool results.'
+                ? 'ChatGPT receives this message, recent eligible turns and limited project tool results. Appraise may save provisional facts locally for review.'
                 : `${chatReplyProviderNames[replySelection.provider]} receives this message and recent turns with this provider in this chat.`}{' '}
             Workspace changes and approvals are handled in Appraise.
             {showProviderSetup && (

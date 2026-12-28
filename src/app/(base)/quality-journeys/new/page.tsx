@@ -1,3 +1,4 @@
+import { ProjectMemory } from '@/components/project-memory/project-memory'
 import { listJourneyEnvironments } from '@/services/environment/environment-service'
 import { listJourneyTemplates } from '@/services/coordinator/journey-template-service'
 import type { Metadata } from 'next'
@@ -74,7 +75,12 @@ export default async function NewQualityJourneyPage({ searchParams }: { searchPa
       initialProviderChoices={initialProviderChoices}
       providerScope={providerScope}
       recordContext={context}
-      headerAction={context ? undefined : <BriefAttention projectId={project.id} />}
+      headerAction={
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <ProjectMemory context={{ projectId: project.id }} compact />
+          {!context && <BriefAttention projectId={project.id} />}
+        </div>
+      }
     />
   )
 }

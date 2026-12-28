@@ -1,0 +1,108 @@
+{
+  "sqlite": {
+    "version": "3.54.1"
+  },
+  "baseline": {
+    "indexed": false,
+    "stages": [
+      {
+        "count": 1000,
+        "addedMs": 29.03,
+        "bytes": 4005888,
+        "readMs": {
+          "median": 47.44,
+          "max": 76.93
+        },
+        "replaceMs": {
+          "median": 49.42,
+          "max": 62.64
+        }
+      },
+      {
+        "count": 10000,
+        "addedMs": 284.31,
+        "bytes": 8626176,
+        "readMs": {
+          "median": 55.08,
+          "max": 209.65
+        },
+        "replaceMs": {
+          "median": 77.12,
+          "max": 128.78
+        }
+      },
+      {
+        "count": 100000,
+        "addedMs": 4913.38,
+        "bytes": 55164928,
+        "readMs": {
+          "median": 136.06,
+          "max": 172.74
+        },
+        "replaceMs": {
+          "median": 139.87,
+          "max": 210.25
+        }
+      }
+    ],
+    "plans": [
+      "SEARCH main.ProjectMemoryRevision USING INDEX ProjectMemoryRevision_targetProjectId_entitlement_recordedAt_idx (targetProjectId=? AND entitlement=?) / USE TEMP B-TREE FOR ORDER BY",
+      "SEARCH main.ProjectMemoryRevision USING INDEX ProjectMemoryRevision_targetProjectId_entitlement_recordedAt_idx (targetProjectId=? AND entitlement=?) / USE TEMP B-TREE FOR LAST TERM OF ORDER BY",
+      "SEARCH main.ProjectMemoryRevision USING INDEX ProjectMemoryRevision_targetProjectId_entitlement_recordedAt_idx (targetProjectId=? AND entitlement=?)"
+    ],
+    "indexBytes": 0,
+    "bytesBeforeDrop": 55164928
+  },
+  "comparison": {
+    "indexed": true,
+    "stages": [
+      {
+        "count": 1000,
+        "addedMs": 17.63,
+        "bytes": 4063232,
+        "readMs": {
+          "median": 30.72,
+          "max": 41.44
+        },
+        "replaceMs": {
+          "median": 41.73,
+          "max": 47.77
+        }
+      },
+      {
+        "count": 10000,
+        "addedMs": 205.83,
+        "bytes": 9056256,
+        "readMs": {
+          "median": 37.54,
+          "max": 53.75
+        },
+        "replaceMs": {
+          "median": 46.59,
+          "max": 70.56
+        }
+      },
+      {
+        "count": 100000,
+        "addedMs": 4001.39,
+        "bytes": 59457536,
+        "readMs": {
+          "median": 43.13,
+          "max": 546.07
+        },
+        "replaceMs": {
+          "median": 45.38,
+          "max": 61.02
+        }
+      }
+    ],
+    "plans": [
+      "SEARCH main.ProjectMemoryRevision USING INDEX memory_scope_kind_time (targetProjectId=? AND entitlement=? AND kind=?) / USE TEMP B-TREE FOR ORDER BY",
+      "SEARCH main.ProjectMemoryRevision USING INDEX ProjectMemoryRevision_targetProjectId_entitlement_recordedAt_idx (targetProjectId=? AND entitlement=?) / USE TEMP B-TREE FOR ORDER BY",
+      "SEARCH main.ProjectMemoryRevision USING INDEX ProjectMemoryRevision_targetProjectId_entitlement_recordedAt_idx (targetProjectId=? AND entitlement=?) / USE TEMP B-TREE FOR LAST TERM OF ORDER BY",
+      "SEARCH main.ProjectMemoryRevision USING INDEX memory_scope_kind_time (targetProjectId=? AND entitlement=? AND kind=?)"
+    ],
+    "indexBytes": 4292608,
+    "bytesBeforeDrop": 59457536
+  }
+}

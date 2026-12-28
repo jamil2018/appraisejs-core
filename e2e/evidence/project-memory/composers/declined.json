@@ -1,0 +1,155 @@
+{
+  "project": "46e06149-94fd-427e-aba9-10e29ba0be8d",
+  "reviewDecisions": [
+    {
+      "journeyId": "qjy_19f36c73-2913-4ce4-844f-35a0ebe66b8e",
+      "analysisRevisionId": "a25c1cd0-9547-4f26-b90b-69d8cc076edc",
+      "artifactRecordId": "qja_ba5162dd9f7653cbab9129fb",
+      "contentHash": "sha256:c23e090877d93964af2f85238700b22fbcc26b2b3c6721fed3e2713ac3435a6c",
+      "decision": "APPROVED",
+      "actor": "USER",
+      "approvalMode": "DIRECT"
+    },
+    {
+      "journeyId": "qjy_0e7957ca-c09c-4b09-9979-08e7b8bd48b4",
+      "analysisRevisionId": "62276ebe-0e37-4deb-bb85-f09d0e0059b8",
+      "artifactRecordId": "qja_4ecdae92eb56d1005d24d9bb",
+      "contentHash": "sha256:6eed0e9448dcfd506acb9a3f20d7d3d81d21d8359d0854194ded2a5e98174216",
+      "decision": "APPROVED",
+      "actor": "USER",
+      "approvalMode": "DIRECT"
+    }
+  ],
+  "ledger": [
+    {
+      "id": "136d18f88ebe114bff65e306c940dd7923bedad74fec0afc837263cf0034285f",
+      "kind": "OBSERVATION",
+      "sourceId": "qjb_0d301d5e-4554-4c3d-a346-5b56aef767ed:0:0",
+      "revision": "sha256:cc531e0bd487fedb6467dc90963bc0a1dab787e431ef06340f7073f0fd5a593f",
+      "sourceGroup": "qjb_0d301d5e-4554-4c3d-a346-5b56aef767ed",
+      "environmentId": "3f39bd62-3a7f-44a0-8c6a-3fdc5501b12f",
+      "route": "/shipping",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": null,
+      "property": null,
+      "value": null
+    },
+    {
+      "id": "d20a6fd1cff1b85e767d8da304cfcaf7b47603e3c9418376ed649f5e3371b707",
+      "kind": "OBSERVATION",
+      "sourceId": "qjb_0d301d5e-4554-4c3d-a346-5b56aef767ed:0:1",
+      "revision": "sha256:cc531e0bd487fedb6467dc90963bc0a1dab787e431ef06340f7073f0fd5a593f",
+      "sourceGroup": "qjb_0d301d5e-4554-4c3d-a346-5b56aef767ed",
+      "environmentId": "3f39bd62-3a7f-44a0-8c6a-3fdc5501b12f",
+      "route": "/shipping",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": null,
+      "property": null,
+      "value": null
+    },
+    {
+      "id": "fd6c011ad01e8aa79e63ffb235e230299108728844e624a5b1513fb0ca485eb0",
+      "kind": "OBSERVATION",
+      "sourceId": "qjb_0d301d5e-4554-4c3d-a346-5b56aef767ed:0:2",
+      "revision": "sha256:cc531e0bd487fedb6467dc90963bc0a1dab787e431ef06340f7073f0fd5a593f",
+      "sourceGroup": "qjb_0d301d5e-4554-4c3d-a346-5b56aef767ed",
+      "environmentId": "3f39bd62-3a7f-44a0-8c6a-3fdc5501b12f",
+      "route": "/shipping",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": null,
+      "property": null,
+      "value": null
+    },
+    {
+      "id": "3962f8dc7e18c3682d4805198d9a771f860af67afd8fbfaa07e864b040feef0f",
+      "kind": "REQUIREMENT",
+      "sourceId": "requirement:qjy_19f36c73-2913-4ce4-844f-35a0ebe66b8e:heading",
+      "revision": "sha256:177975b3dd6338b78c45a97a68e5ce04fe13fa2a374a23b5a498653bd0c3aabd",
+      "sourceGroup": "qja_ba5162dd9f7653cbab9129fb",
+      "environmentId": "3f39bd62-3a7f-44a0-8c6a-3fdc5501b12f",
+      "route": "/shipping",
+      "authority": "DIRECT",
+      "predecessor": null,
+      "subject": null,
+      "property": null,
+      "value": null
+    },
+    {
+      "id": "fc2e11c662bdc31adcb88180d4e8edd9827a2fed3550de3c333665d2a52eeffa",
+      "kind": "OBSERVATION",
+      "sourceId": "qjb_c0990e95-777c-43ee-890f-4d5034c9073c:0:0",
+      "revision": "sha256:4d4e6bac6f020071bbd58e2e6168c86cfe3789403b9ca60d54ee6d1aad67bdb3",
+      "sourceGroup": "qjb_c0990e95-777c-43ee-890f-4d5034c9073c",
+      "environmentId": "3f39bd62-3a7f-44a0-8c6a-3fdc5501b12f",
+      "route": "/shipping",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": null,
+      "property": null,
+      "value": null
+    },
+    {
+      "id": "0e9c52d0c7df95c5486cfbddc6a50c2bbff99022b74a5540554653a1ef3548c6",
+      "kind": "REQUIREMENT",
+      "sourceId": "requirement:qjy_0e7957ca-c09c-4b09-9979-08e7b8bd48b4:minimum",
+      "revision": "sha256:e34380362a8a45f708250cfc13b1caf14f41b3bfeced53bc65f23cb18129bc86",
+      "sourceGroup": "qja_4ecdae92eb56d1005d24d9bb",
+      "environmentId": "3f39bd62-3a7f-44a0-8c6a-3fdc5501b12f",
+      "route": "/shipping",
+      "authority": "DIRECT",
+      "predecessor": null,
+      "subject": null,
+      "property": null,
+      "value": null
+    }
+  ],
+  "receivedByDouble": [
+    {
+      "question": "Which boundary checks should we design for delivery?",
+      "available": [
+        "read_project_memory",
+        "propose_project_memory",
+        "draft_memory_checks"
+      ],
+      "entries": [
+        {
+          "id": "d20a6fd1cff1b85e767d8da304cfcaf7b47603e3c9418376ed649f5e3371b707",
+          "group": "qjb_0d301d5e-4554-4c3d-a346-5b56aef767ed",
+          "subject": "Cart 59 USD shipping paid",
+          "property": "main button",
+          "value": "Visible and enabled",
+          "route": "/shipping",
+          "kind": "OBSERVATION",
+          "status": "PROVISIONAL",
+          "mode": "UNKNOWN"
+        },
+        {
+          "id": "fd6c011ad01e8aa79e63ffb235e230299108728844e624a5b1513fb0ca485eb0",
+          "group": "qjb_0d301d5e-4554-4c3d-a346-5b56aef767ed",
+          "subject": "Cart 60 USD shipping free",
+          "property": "main button",
+          "value": "Visible and enabled",
+          "route": "/shipping",
+          "kind": "OBSERVATION",
+          "status": "PROVISIONAL",
+          "mode": "UNKNOWN"
+        }
+      ],
+      "next": {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Ask for a reviewed expectation."
+          }
+        ]
+      }
+    }
+  ],
+  "uiError": "Request unavailable. Check this project, account and sources, then refresh.",
+  "stage": "Approved selection in ordinary Chat after second source Journey, before creating the third Journey."
+}

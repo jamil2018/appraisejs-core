@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import { chatCaptureTools } from '../project-memory/chat-capture'
 
 import { bindChatGptPlainReply, createChatGptReplyProvider } from './chatgpt-reply-provider'
 
@@ -218,6 +219,139 @@ it('only offers requested groups after validated discovery and never carries gra
   // Mixed calls in one response are refused, so ask the provider for a single call.
   const bodies = transport.mock.calls.slice(1).map(([, init]) => JSON.parse(String(init?.body)))
   expect(bodies.map(body => body.parallel_tool_calls)).toEqual([false, false, false])
+})
+
+it('accepts a single local capture through names-only discovery, never after a project read', async () => {
+  const content = 'On /library, archived collections are now visible only to curators.'
+  const fact = {
+    subject: 'Collections',
+    property: 'Visibility',
+    value: 'visible only to curators',
+    route: '/library',
+    kind: 'ASSERTION',
+    relation: 'EXCEPTION',
+    anchor: 'archived collections',
+  }
+  const call = (name: string, args: object) => ({
+    type: 'function_call',
+    call_id: name,
+    name,
+    arguments: JSON.stringify(args),
+  })
+  const discover = call('discover_tools', { categories: ['workspace'] })
+  const read = call('find_saved_workspace_records', {})
+  const capture = call('capture_chat_facts', { reply: 'Check both roles.', facts: [fact] })
+  const found = {
+    status: 'ok',
+    projection: { status: 'ok', data: { count: 2 } },
+    result: { text: 'Found two.', records: [] },
+  }
+  const execute = vi.fn().mockResolvedValue(found)
+  const run = async (...outputs: unknown[][]) => {
+    const local = chatCaptureTools(
+      {
+        capabilities: [{ name: read.name, kind: 'read', output: 'minimal eligible' }],
+        definitions: [{ type: 'function', name: read.name, description: 'Find records', strict: true, parameters: {} }],
+        execute,
+      },
+      content,
+      'private-source',
+      'private-account',
+    )
+    const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(catalog())
+    for (const output of outputs) transport.mockResolvedValueOnce(terminal(output))
+    const signal = new AbortController().signal
+    const bound = await bindChatGptPlainReply(async () => 'fixture', signal, 'gpt-6.2-sol', transport)
+    if (bound.status !== 'ready') throw Error('missing binding')
+    const delta = vi.fn()
+    const result = await bound.send(content, signal, delta, local.registry)
+    const requests = transport.mock.calls.slice(1).map(([, init]) => JSON.parse(String(init?.body)))
+    expect(requests).toHaveLength(outputs.length)
+    expect(JSON.stringify(requests)).not.toMatch(/private-source|private-account|Fixture answer/)
+    for (const body of requests) expect(body.parallel_tool_calls).toBe(false)
+    if (result.status === 'completed' && !result.records) expect(delta).toHaveBeenCalledWith(result.text)
+    else expect(delta).not.toHaveBeenCalled()
+    return { requests, result, proposal: local.proposal() }
+  }
+  for (const outputs of [[[reply, capture]], [[discover], [reply, capture]]]) {
+    const { requests, result, proposal } = await run(...outputs)
+    for (const body of requests) {
+      expect(body.instructions).toContain(capture.name)
+      expect(body.tools[0].tools).toContainEqual(expect.objectContaining({ name: capture.name }))
+    }
+    expect(result).toMatchObject({ status: 'completed', text: 'Check both roles.', records: [{ kind: 'KNOWLEDGE' }] })
+    expect(proposal).toMatchObject({ sourceId: 'private-source', facts: [fact] })
+  }
+  // Local validation is independent of the ordinary project call decoder.
+  const badQuote = { ...fact, value: 'Never leak this invented value' }
+  const partial = call(capture.name, {
+    reply: 'Both roles.',
+    facts: [fact, badQuote, { ...fact, route: '/elsewhere' }, { ...fact, kind: 'REQUIREMENT' }],
+  })
+  const recovered = await run([partial])
+  expect(recovered.proposal?.facts).toEqual([fact])
+  expect(recovered.result).toMatchObject({ status: 'completed', text: expect.stringContaining('Both roles.') })
+  expect(JSON.stringify(recovered.result)).not.toContain(badQuote.value)
+  const larger = call(capture.name, { reply: 'Both roles.', facts: [fact] })
+  expect((await run([{ ...larger, arguments: larger.arguments.padEnd(2400) }])).proposal?.facts).toEqual([fact])
+  for (const [raw, reason] of [
+    ['{', 'json'],
+    ['x'.repeat(8200), 'size'],
+    ['{}', 'count'],
+    ['{"other":true}', 'envelope'],
+  ]) {
+    const attempt = await run([{ ...capture, arguments: raw }])
+    expect(attempt.result).toMatchObject({ status: 'completed', text: expect.stringContaining(reason) })
+    expect(attempt.proposal?.facts).toEqual([])
+  }
+  expect(await run([{ ...capture, namespace: 'other' }])).toMatchObject({
+    result: { status: 'invalid_tool', captureIssue: 'capture-envelope' },
+    proposal: undefined,
+  })
+  expect(await run([discover, capture])).toMatchObject({
+    result: { status: 'invalid_tool', captureIssue: 'mixed-actions' },
+    proposal: undefined,
+  })
+  expect(execute).not.toHaveBeenCalled()
+  const discoveries = ['reports', 'changes', 'journeys'].map(group => [
+    { ...call('discover_tools', { categories: ['workspace', group] }), call_id: group },
+  ])
+  const closing = await run([discover], ...discoveries, [reply])
+  expect(closing.requests.at(-1).tool_choice).toBe('none')
+  expect(JSON.stringify(closing.requests.at(-1))).not.toContain(capture.name)
+  expect(closing.result).toEqual({ status: 'completed', text: 'Fixture answer.' })
+  expect(closing.proposal).toBeUndefined()
+  expect((await run([discover], ...discoveries, [capture])).proposal).toBeUndefined()
+  const late = await run([discover], [read], [capture])
+  expect(JSON.stringify(late.requests.at(-1))).not.toContain(capture.name)
+  expect(late.result).toMatchObject({ status: 'grounded', text: expect.stringContaining('Found two.') })
+  expect(late.proposal).toBeUndefined()
+  expect(execute).toHaveBeenCalledOnce()
+  const invalid = { ...call(read.name, { query: '' }), call_id: 'invalid' }
+  execute.mockResolvedValueOnce({ status: 'invalid' })
+  expect(await run([discover], [invalid])).toMatchObject({ result: { status: 'invalid_tool' }, proposal: undefined })
+  for (const next of [reply, capture, { ...call(read.name, { query: 'revised' }), call_id: 'retry' }]) {
+    execute.mockResolvedValueOnce(found).mockResolvedValueOnce({ status: 'invalid' })
+    const retry = 'call_id' in next && next.call_id === 'retry'
+    if (retry) execute.mockResolvedValueOnce({ ...found, result: { text: 'Revised match.', records: [] } })
+    const followup = await run([discover], [read], [invalid], [next], ...(retry ? [[reply]] : []))
+    const request = followup.requests[3]
+    expect(request.input).toContainEqual({
+      type: 'function_call_output',
+      call_id: read.call_id,
+      output: JSON.stringify(found.projection),
+    })
+    expect(request.input.at(-1)).toEqual({
+      type: 'function_call_output',
+      call_id: 'invalid',
+      output: '{"status":"invalid"}',
+    })
+    expect(request.tool_choice).toBe('auto')
+    expect(JSON.stringify(request)).not.toContain(capture.name)
+    expect(followup.result).toMatchObject({ status: 'grounded', text: expect.stringContaining('Found two.') })
+    if (retry) expect(followup.result).toMatchObject({ text: 'Found two.\n\nRevised match.' })
+    expect(followup.proposal).toBeUndefined()
+  }
 })
 
 it('delegates once to a listed model with no tools and synthesizes on the primary', async () => {

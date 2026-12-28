@@ -1,3 +1,4 @@
+import { indexSavedEvidence } from '@/services/project-memory/ledger'
 import type { PrismaClient } from '@prisma/client'
 import { logManagedJourney } from './app-managed-journey-log'
 import { after } from 'next/server'
@@ -260,6 +261,7 @@ async function dispatchNext(
     case 'DESIGN_INSPECTION':
       if (next.version === undefined) return false
       await saveJourneyDesigner({ ...next, version: next.version, command: { type: 'automatic' } }, client)
+      await indexSavedEvidence(client, next.targetProjectId, { journeyId: next.journeyId })
       return true
     case 'DISCOVERY_CAPTURE':
       await captureAppManagedAnonymousDiscovery(next, client)

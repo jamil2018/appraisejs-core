@@ -480,6 +480,11 @@ export async function deleteTargetProject(
     // Every deletion below is a precomputed finite effect in this exact owner.
     // Retained runtime/history/lineage, coverage, guards, Uses and Claims have no
     // deletion or reset path here. Preparation tombstones each actual root once.
+    if (plan.memory.length)
+      assertTargetDeletionCount(
+        await tx.projectMemoryRevision.deleteMany({ where: { targetProjectId: id, id: { in: [...plan.memory] } } }),
+        plan.memory.length,
+      )
     if (plan.imports.length)
       assertTargetDeletionCount(
         await tx.projectResourceImport.deleteMany({

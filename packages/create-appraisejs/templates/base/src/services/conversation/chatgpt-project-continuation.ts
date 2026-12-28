@@ -11,6 +11,7 @@ import type { ProjectChatTools } from './project-chat-tools'
 
 export const projectChatToolLimit = 4
 export const projectChatDeadlineMs = 45_000
+export const localCaptureName = 'capture_chat_facts'
 const maxRecords = 8
 const maxObservationLength = 1_800
 
@@ -66,15 +67,38 @@ function recordKey(record: ConversationRecord) {
   return JSON.stringify([record.kind, record.id, record.destination, record.reportStepId, record.stepReference])
 }
 
+// Only the offered, local, terminal capture has its own bounded argument
+// decoder. Other calls must still pass the shared 2048-character validator.
+const namedCapture = z.object({ type: z.literal('function_call'), name: z.literal(localCaptureName) })
+function blockedCapture(actions: unknown[]) {
+  const captureIssue = actions.length === 1 ? ('capture-envelope' as const) : ('mixed-actions' as const)
+  return { status: 'invalid_tool' as const, captureIssue }
+}
+const captureCall = chatGptFunctionCall.extend({ name: z.literal(localCaptureName), arguments: z.string() })
+async function completeCapture(
+  call: z.output<typeof captureCall>,
+  tools: ProjectChatTools,
+  current: () => Promise<boolean>,
+  signal: AbortSignal,
+) {
+  if (!(await untilAborted(signal, current))) return { status: 'connect' as const }
+  const result = await untilAborted(signal, () => tools.execute(call.name, call.arguments))
+  signal.throwIfAborted()
+  if (result.status !== 'ok' || !result.requiresReview || result.projection.status !== 'local_only')
+    return { status: 'invalid_tool' as const }
+  return { status: 'completed' as const, text: result.result.text, records: result.result.records }
+}
+
 export async function settleProjectChat(
   firstOutput: unknown[],
   input: Array<{ role: string; content: string }>,
   projectTools: ProjectChatTools,
   accountIsCurrent: () => Promise<boolean>,
   signal: AbortSignal,
-  requestContinuation: (input: unknown[], allowTools: boolean) => Promise<unknown[] | undefined>,
+  requestContinuation: (input: unknown[], allowTools: boolean, offerCapture: boolean) => Promise<unknown[] | undefined>,
   onObserved?: (text: string) => void,
   catalogue?: ReturnType<typeof createChatCatalogue>,
+  captureEnabled = false,
 ) {
   const history: unknown[] = [...input]
   const observations: string[] = []
@@ -94,6 +118,7 @@ export async function settleProjectChat(
 
   type ToolExecution = Awaited<ReturnType<ProjectChatTools['execute']>>
   let output: unknown[] | undefined = firstOutput
+  let offerCapture = captureEnabled
   try {
     for (;;) {
       signal.throwIfAborted()
@@ -107,10 +132,21 @@ export async function settleProjectChat(
       if (!actions.length) {
         if (observations.length) return settle()
         const text = replyText(output).slice(0, 7900)
-        return text ? ({ status: 'completed', text } as const) : ({ status: 'unconfirmed' } as const)
+        return text
+          ? ({
+              status: 'completed',
+              text,
+              records: undefined,
+              ...(offerCapture ? { captureOmitted: true as const } : {}),
+            } as const)
+          : ({ status: 'unconfirmed' } as const)
       }
       if (calls.size === projectChatToolLimit)
         return settle('The per-message tool limit was reached. Send a follow-up to continue.')
+      const capture = offerCapture && actions.length === 1 && captureCall.safeParse(actions[0]).data
+      if (capture && !calls.has(capture.call_id))
+        return await completeCapture(capture, projectTools, accountIsCurrent, signal)
+      if (offerCapture && actions.some(item => namedCapture.safeParse(item).success)) return blockedCapture(actions)
       const batch = z
         .array(chatGptFunctionCall)
         .max(projectChatToolLimit - calls.size)
@@ -143,6 +179,8 @@ export async function settleProjectChat(
           ? settle('The ChatGPT connection changed. Send a new message after reconnecting.')
           : { status: 'connect' as const }
 
+      // Never accept capture in a mixed batch, on replay or after a project operation.
+      if (batch.data.some(call => call.name === localCaptureName)) return invalid()
       const discovery = batch.data.find(call => call.name === 'discover_tools')
       if (discovery) {
         if (!catalogue || parallel) return invalid()
@@ -163,10 +201,12 @@ export async function settleProjectChat(
         })
         // A discovery that uses the last call unlocks nothing more, so ask for the closing reply.
         const allowTools = calls.size < projectChatToolLimit
-        output = await untilAborted(signal, () => requestContinuation(history.slice(), allowTools))
+        offerCapture = offerCapture && allowTools
+        output = await untilAborted(signal, () => requestContinuation(history.slice(), allowTools, offerCapture))
         continue
       }
       if (catalogue && batch.data.some(call => !catalogue.allowed(call.name))) return invalid()
+      offerCapture = false
       const executions = await untilAborted<ToolExecution[]>(signal, () =>
         Promise.all(batch.data.map(call => projectTools.execute(call.name, call.arguments))),
       )
@@ -213,7 +253,9 @@ export async function settleProjectChat(
       }
       const available = executions.every(execution => execution.status !== 'unavailable')
       const allowTools: boolean = available && calls.size < projectChatToolLimit
-      output = await untilAborted<unknown[] | undefined>(signal, () => requestContinuation(history.slice(), allowTools))
+      output = await untilAborted<unknown[] | undefined>(signal, () =>
+        requestContinuation(history.slice(), allowTools, false),
+      )
       if (!available) return settle()
     }
   } catch (error) {

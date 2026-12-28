@@ -1,0 +1,401 @@
+{
+  "project": "80066a6d-8d8a-435f-b44f-0a50e86e84a5",
+  "confirmed": "7d6c3eec3024c4f63e6b3f7a1fe4e32baf8957d6f39d9a90bd9dada5af386cea",
+  "scriptedTurns": [
+    {
+      "input": [
+        {
+          "role": "user",
+          "content": "On /catalog, products remain hidden until a curator publishes them. Filters preserve selected categories when sorting changes. Archived collections never appear in browse results. Regional availability might control the preview badge, but we have not verified it."
+        }
+      ],
+      "output": [
+        {
+          "type": "function_call",
+          "name": "capture_chat_facts",
+          "arguments": {
+            "reply": "Product details received.",
+            "facts": [
+              {
+                "subject": "products",
+                "property": "publication",
+                "value": "products remain hidden until a curator publishes them",
+                "kind": "ASSERTION",
+                "route": "/catalog",
+                "relation": "NEW",
+                "anchor": ""
+              },
+              {
+                "subject": "filters",
+                "property": "retention",
+                "value": "Filters preserve selected categories when sorting changes",
+                "kind": "ASSERTION",
+                "route": "/catalog",
+                "relation": "NEW",
+                "anchor": ""
+              },
+              {
+                "subject": "collections",
+                "property": "exclusion",
+                "value": "Archived collections never appear in browse results",
+                "kind": "ASSERTION",
+                "route": "/catalog",
+                "relation": "NEW",
+                "anchor": ""
+              },
+              {
+                "subject": "badge",
+                "property": "region",
+                "value": "Regional availability might control the preview badge",
+                "kind": "INFERENCE",
+                "route": "/catalog",
+                "relation": "NEW",
+                "anchor": ""
+              }
+            ]
+          },
+          "call_id": "capture_chat_facts"
+        }
+      ]
+    },
+    {
+      "input": [
+        {
+          "role": "user",
+          "content": "Correction for /catalog: archived collections now appear only to curators. Public visitors still cannot see archived collections. The preview badge may depend on region, but that remains uncertain."
+        }
+      ],
+      "output": [
+        {
+          "type": "function_call",
+          "name": "capture_chat_facts",
+          "arguments": {
+            "reply": "Product details received.",
+            "facts": [
+              {
+                "subject": "Archive",
+                "property": "Curator access",
+                "value": "archived collections now appear only to curators",
+                "kind": "ASSERTION",
+                "route": "/catalog",
+                "relation": "EXCEPTION",
+                "anchor": "archived collections"
+              },
+              {
+                "subject": "Public visitors",
+                "property": "Visibility",
+                "value": "Public visitors still cannot see archived collections",
+                "kind": "ASSERTION",
+                "route": "/catalog",
+                "relation": "COMPLEMENT",
+                "anchor": ""
+              },
+              {
+                "subject": "Regional badge",
+                "property": "Access",
+                "value": "The preview badge may depend on region",
+                "kind": "INFERENCE",
+                "route": "/catalog",
+                "relation": "NEW",
+                "anchor": ""
+              }
+            ]
+          },
+          "call_id": "capture_chat_facts"
+        }
+      ]
+    },
+    {
+      "input": [
+        {
+          "role": "user",
+          "content": "We changed the catalogue behavior for /catalog. Archived collections now appear only to curator accounts, while every public visitor still sees no archived collections. Our previous blanket exclusion rule is obsolete."
+        }
+      ],
+      "output": [
+        {
+          "type": "function_call",
+          "name": "capture_chat_facts",
+          "arguments": {
+            "reply": "Product details received.",
+            "facts": [
+              {
+                "subject": "Archivedcollections",
+                "property": "Visibility",
+                "value": "Archived collections now appear only to curator accounts",
+                "kind": "ASSERTION",
+                "route": "/catalog",
+                "relation": "CORRECTION",
+                "anchor": "Archived collections"
+              },
+              {
+                "subject": "Publicvisitors",
+                "property": "Visibility",
+                "value": "every public visitor still sees no archived collections",
+                "kind": "ASSERTION",
+                "route": "/catalog",
+                "relation": "COMPLEMENT",
+                "anchor": ""
+              },
+              {
+                "subject": "Blanketexclusion",
+                "property": "Status",
+                "value": "Our previous blanket exclusion rule is obsolete",
+                "kind": "ASSERTION",
+                "route": "/catalog",
+                "relation": "COMPLEMENT",
+                "anchor": ""
+              }
+            ]
+          },
+          "call_id": "capture_chat_facts"
+        }
+      ]
+    }
+  ],
+  "endState": [
+    {
+      "id": "5dc38a502c41934a90f2bc5b9c571e7ebf01987e72dff65355563690402507f5",
+      "kind": "ASSERTION",
+      "sourceId": "511e8ed9-31ee-4efa-9c02-3ca5dce6b639",
+      "revision": "2bd242b866e820f9f4617141a3cb2e3dc09cc6633590156a981bd5716328bdd0",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/catalog",
+      "subject": "products",
+      "property": "publication",
+      "value": "products remain hidden until a curator publishes them"
+    },
+    {
+      "id": "855654694d59210bf27f8266b2d88e0c23de040f4ca0f834dc97795e0e9fce0b",
+      "kind": "ASSERTION",
+      "sourceId": "511e8ed9-31ee-4efa-9c02-3ca5dce6b639",
+      "revision": "2bd242b866e820f9f4617141a3cb2e3dc09cc6633590156a981bd5716328bdd0",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/catalog",
+      "subject": "filters",
+      "property": "retention",
+      "value": "Filters preserve selected categories when sorting changes"
+    },
+    {
+      "id": "914b3ccca4c701c5ca756f68c564ac9b7858d65ddcf9a160c3a174f228485068",
+      "kind": "ASSERTION",
+      "sourceId": "511e8ed9-31ee-4efa-9c02-3ca5dce6b639",
+      "revision": "2bd242b866e820f9f4617141a3cb2e3dc09cc6633590156a981bd5716328bdd0",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/catalog",
+      "subject": "collections",
+      "property": "exclusion",
+      "value": "Archived collections never appear in browse results"
+    },
+    {
+      "id": "43868c1d028b18e4f3f19d781f875ddc36ce3cf1a125a0854c2dca01eccfc0a7",
+      "kind": "INFERENCE",
+      "sourceId": "511e8ed9-31ee-4efa-9c02-3ca5dce6b639",
+      "revision": "2bd242b866e820f9f4617141a3cb2e3dc09cc6633590156a981bd5716328bdd0",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/catalog",
+      "subject": "badge",
+      "property": "region",
+      "value": "Regional availability might control the preview badge"
+    },
+    {
+      "id": "2593bf0af5950533c357d755ecc0676fd663ad3d815bbd7768079a8f08fd024f",
+      "kind": "RETIREMENT",
+      "sourceId": "914b3ccca4c701c5ca756f68c564ac9b7858d65ddcf9a160c3a174f228485068",
+      "revision": "7d6c3eec3024c4f63e6b3f7a1fe4e32baf8957d6f39d9a90bd9dada5af386cea",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "",
+      "subject": null,
+      "property": null,
+      "value": null
+    },
+    {
+      "id": "7d6c3eec3024c4f63e6b3f7a1fe4e32baf8957d6f39d9a90bd9dada5af386cea",
+      "kind": "ASSERTION",
+      "sourceId": "511e8ed9-31ee-4efa-9c02-3ca5dce6b639",
+      "revision": "2bd242b866e820f9f4617141a3cb2e3dc09cc6633590156a981bd5716328bdd0",
+      "authority": "DIRECT",
+      "predecessor": "914b3ccca4c701c5ca756f68c564ac9b7858d65ddcf9a160c3a174f228485068",
+      "route": "/catalog",
+      "subject": "collections",
+      "property": "exclusion",
+      "value": "Archived collections never appear in browse results"
+    },
+    {
+      "id": "c035a04b1ac664a04f009039cdeb652b21675d77b157b98a8a59d02ebb03b879",
+      "kind": "ASSERTION",
+      "sourceId": "da945398-ddea-4e55-9f9e-b20270a5e14a",
+      "revision": "9660648de2833b27eb657895f943f0ad32fa92809f54fd88cf9d2f6f89883d33",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/catalog",
+      "subject": "Archive",
+      "property": "Curator access",
+      "value": "archived collections now appear only to curators"
+    },
+    {
+      "id": "c0465c9fcdd6ba91adab14e2420ac05db771cadf4271837026b71e55ec4cfd70",
+      "kind": "ASSERTION",
+      "sourceId": "da945398-ddea-4e55-9f9e-b20270a5e14a",
+      "revision": "9660648de2833b27eb657895f943f0ad32fa92809f54fd88cf9d2f6f89883d33",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/catalog",
+      "subject": "Public visitors",
+      "property": "Visibility",
+      "value": "Public visitors still cannot see archived collections"
+    },
+    {
+      "id": "56e7c2dc41301a2e0f1571c4d7c7f4fa073511ba59ed5a96685fbc097d51af87",
+      "kind": "INFERENCE",
+      "sourceId": "da945398-ddea-4e55-9f9e-b20270a5e14a",
+      "revision": "9660648de2833b27eb657895f943f0ad32fa92809f54fd88cf9d2f6f89883d33",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/catalog",
+      "subject": "Regional badge",
+      "property": "Access",
+      "value": "The preview badge may depend on region"
+    },
+    {
+      "id": "3d3fd049fe4fc466cd4d5c4c70870d016964e57baf0f41d38c0726f072a1e887",
+      "kind": "DISMISSED",
+      "sourceId": "7d6c3eec3024c4f63e6b3f7a1fe4e32baf8957d6f39d9a90bd9dada5af386cea",
+      "revision": "c035a04b1ac664a04f009039cdeb652b21675d77b157b98a8a59d02ebb03b879",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "",
+      "subject": null,
+      "property": null,
+      "value": null
+    },
+    {
+      "id": "054c6993f814c164604de33e3b7be0a29e5343dc8aedda7b18fdd562596bbc2d",
+      "kind": "ASSERTION",
+      "sourceId": "94af148b-b59c-4c82-89b4-14b9e3c12def",
+      "revision": "71fdd5da419a371f33a0a8454bd40a415e83bf83613412d7610ae9765873d671",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/catalog",
+      "subject": "Archivedcollections",
+      "property": "Visibility",
+      "value": "Archived collections now appear only to curator accounts"
+    },
+    {
+      "id": "40d1a787bc61dee89e4824030b226a432adf114bda06771e07d441e71b004684",
+      "kind": "ASSERTION",
+      "sourceId": "94af148b-b59c-4c82-89b4-14b9e3c12def",
+      "revision": "71fdd5da419a371f33a0a8454bd40a415e83bf83613412d7610ae9765873d671",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/catalog",
+      "subject": "Publicvisitors",
+      "property": "Visibility",
+      "value": "every public visitor still sees no archived collections"
+    },
+    {
+      "id": "e46851a30b0cdef4c7e16a29bebbdd200f656b9a808910c1bd3a25a4b01a435f",
+      "kind": "ASSERTION",
+      "sourceId": "94af148b-b59c-4c82-89b4-14b9e3c12def",
+      "revision": "71fdd5da419a371f33a0a8454bd40a415e83bf83613412d7610ae9765873d671",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/catalog",
+      "subject": "Blanketexclusion",
+      "property": "Status",
+      "value": "Our previous blanket exclusion rule is obsolete"
+    },
+    {
+      "id": "8ad397fa1a17b3f81040e15def4bb1582908c87effe103a1ad969d4d8d95fef1",
+      "kind": "CORRECTION",
+      "sourceId": "7d6c3eec3024c4f63e6b3f7a1fe4e32baf8957d6f39d9a90bd9dada5af386cea",
+      "revision": "054c6993f814c164604de33e3b7be0a29e5343dc8aedda7b18fdd562596bbc2d",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "",
+      "subject": null,
+      "property": null,
+      "value": null
+    },
+    {
+      "id": "e20433d8cb8a9f98f7cf2819def384e6adef34f5faf983f4aef5be57937d8d98",
+      "kind": "RETIREMENT",
+      "sourceId": "7d6c3eec3024c4f63e6b3f7a1fe4e32baf8957d6f39d9a90bd9dada5af386cea",
+      "revision": "bc2c620a67dfa725c621f6eef2e04f29ab41044f4843fe91157169a1b3751c95",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "",
+      "subject": null,
+      "property": null,
+      "value": null
+    },
+    {
+      "id": "bc2c620a67dfa725c621f6eef2e04f29ab41044f4843fe91157169a1b3751c95",
+      "kind": "ASSERTION",
+      "sourceId": "94af148b-b59c-4c82-89b4-14b9e3c12def",
+      "revision": "71fdd5da419a371f33a0a8454bd40a415e83bf83613412d7610ae9765873d671",
+      "authority": "DIRECT",
+      "predecessor": "7d6c3eec3024c4f63e6b3f7a1fe4e32baf8957d6f39d9a90bd9dada5af386cea",
+      "route": "/catalog",
+      "subject": "collections",
+      "property": "exclusion",
+      "value": "Archived collections now appear only to curator accounts"
+    },
+    {
+      "id": "ce2719b817d8d3f5f3e1d8fe47ede3edd4e194d219405fb3549cc4e5eec693ae",
+      "kind": "RETIREMENT",
+      "sourceId": "054c6993f814c164604de33e3b7be0a29e5343dc8aedda7b18fdd562596bbc2d",
+      "revision": "bc2c620a67dfa725c621f6eef2e04f29ab41044f4843fe91157169a1b3751c95",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "",
+      "subject": null,
+      "property": null,
+      "value": null
+    }
+  ],
+  "planningLookup": {
+    "question": "Which checks are justified at /catalog",
+    "available": [
+      "read_project_memory",
+      "propose_project_memory",
+      "draft_memory_checks"
+    ],
+    "entries": [
+      {
+        "id": "054c6993f814c164604de33e3b7be0a29e5343dc8aedda7b18fdd562596bbc2d",
+        "group": "94af148b-b59c-4c82-89b4-14b9e3c12def",
+        "subject": "Archivedcollections",
+        "property": "Visibility",
+        "value": "Archived collections now appear only to curator accounts",
+        "route": "/catalog",
+        "kind": "ASSERTION",
+        "status": "PROVISIONAL",
+        "mode": "UNKNOWN"
+      }
+    ],
+    "next": {
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "Ask for a reviewed expectation."
+        }
+      ]
+    }
+  },
+  "browser": [
+    "Stale grant Request unavailable. Check this project, account and sources, then refresh.",
+    "A confirmed assertion is withheld. Review the possible correction in Project memory.",
+    "Advice Planning advice · verify against the source",
+    "PROVISIONAL · ASSERTION · 054c6993f814c164604de33e3b7be0a29e5343dc8aedda7b18fdd562596bbc2d",
+    "Clarify the expectation before proposing checks.",
+    "/catalog · ASSERTION · ESTABLISHED · DIRECT"
+  ]
+}

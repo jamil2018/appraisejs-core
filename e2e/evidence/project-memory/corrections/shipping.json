@@ -1,0 +1,105 @@
+{
+  "project": "5e7a3afe-e092-4427-8aa2-a889ca4e91b4",
+  "lookups": [
+    {
+      "name": "no-rule",
+      "citations": [
+        "85d79ac467c1a2645368764cc7ef9b3a5419a280d3bd1d2ed2a2010a4dad4d5a",
+        "9874c0db860f7060df47c17be6759140b9dc392f5bcbaafa013d0efa6538aed3"
+      ],
+      "text": "Planning advice · verify against the source\n\nCart 59 USD shipping paid · main button · Visible and enabled\nPROVISIONAL · OBSERVATION · 85d79ac467c1a2645368764cc7ef9b3a5419a280d3bd1d2ed2a2010a4dad4d5a\nCart 60 USD shipping free · main button · Visible and enabled\nPROVISIONAL · OBSERVATION · 9874c0db860f7060df47c17be6759140b9dc392f5bcbaafa013d0efa6538aed3\nClarify the expectation before proposing checks."
+    },
+    {
+      "name": "approved",
+      "citations": [
+        "85d79ac467c1a2645368764cc7ef9b3a5419a280d3bd1d2ed2a2010a4dad4d5a",
+        "9874c0db860f7060df47c17be6759140b9dc392f5bcbaafa013d0efa6538aed3",
+        "0ff905ef0f3ebfd16db92a95358b5c34e0529b2f7d4c14e78b0f9ac0484637e7"
+      ],
+      "text": "Planning advice · verify against the source\n\nCart 59 USD shipping paid · main button · Visible and enabled\nPROVISIONAL · OBSERVATION · 85d79ac467c1a2645368764cc7ef9b3a5419a280d3bd1d2ed2a2010a4dad4d5a\nCart 60 USD shipping free · main button · Visible and enabled\nPROVISIONAL · OBSERVATION · 9874c0db860f7060df47c17be6759140b9dc392f5bcbaafa013d0efa6538aed3\nFree shipping · Requirement minimum · Free shipping starts at $75. The Explore heading is visible to visitors.\nESTABLISHED · REQUIREMENT · 0ff905ef0f3ebfd16db92a95358b5c34e0529b2f7d4c14e78b0f9ac0484637e7\n\nSuggested checks · verify against the target\nExpect paid shipping at $74\nExpect free shipping at $75\nBasis · 0ff905ef0f3ebfd16db92a95358b5c34e0529b2f7d4c14e78b0f9ac0484637e7"
+    },
+    {
+      "name": "plan",
+      "citations": [
+        "85d79ac467c1a2645368764cc7ef9b3a5419a280d3bd1d2ed2a2010a4dad4d5a",
+        "9874c0db860f7060df47c17be6759140b9dc392f5bcbaafa013d0efa6538aed3",
+        "0ff905ef0f3ebfd16db92a95358b5c34e0529b2f7d4c14e78b0f9ac0484637e7"
+      ],
+      "text": "Planning advice · verify against the source\n\nCart 59 USD shipping paid · main button · Visible and enabled\nPROVISIONAL · OBSERVATION · 85d79ac467c1a2645368764cc7ef9b3a5419a280d3bd1d2ed2a2010a4dad4d5a\nCart 60 USD shipping free · main button · Visible and enabled\nPROVISIONAL · OBSERVATION · 9874c0db860f7060df47c17be6759140b9dc392f5bcbaafa013d0efa6538aed3\nFree shipping · Requirement minimum · Free shipping starts at $75. The Explore heading is visible to visitors.\nESTABLISHED · REQUIREMENT · 0ff905ef0f3ebfd16db92a95358b5c34e0529b2f7d4c14e78b0f9ac0484637e7\n\nSuggested checks · verify against the target\nExpect paid shipping at $74\nExpect free shipping at $75\nBasis · 0ff905ef0f3ebfd16db92a95358b5c34e0529b2f7d4c14e78b0f9ac0484637e7\n\nReview before adding\nView approved source\n\nStarting saves the checks and source IDs for use throughout this Journey. Review criteria before execution.\n\nExact brief entries\nAdd checks to brief"
+    }
+  ],
+  "savedAnalysisAtReview": {
+    "journeyId": "qjy_51d9578c-1ae7-4b8e-a334-074b26b15e9c",
+    "id": "qja_096035d99eb06f26131c964e",
+    "hash": "sha256:d1414e813d7f0adb7ce0afc20ac96db5028e54b26d494a61fa7ed06b89d1dcb5",
+    "requirements": [
+      {
+        "requirementId": "heading",
+        "sourceRefs": [
+          "intake.objective",
+          "intake.environmentIds"
+        ],
+        "statement": "The Explore heading is visible to visitors."
+      },
+      {
+        "requirementId": "boundary-0",
+        "sourceRefs": [
+          "intake.includedScope",
+          "memory.0ff905ef0f3ebfd16db92a95358b5c34e0529b2f7d4c14e78b0f9ac0484637e7.0"
+        ],
+        "statement": "/shipping — Expect paid shipping at $74"
+      },
+      {
+        "requirementId": "boundary-1",
+        "sourceRefs": [
+          "intake.includedScope",
+          "memory.0ff905ef0f3ebfd16db92a95358b5c34e0529b2f7d4c14e78b0f9ac0484637e7.1"
+        ],
+        "statement": "/shipping — Expect free shipping at $75"
+      }
+    ],
+    "obligations": [
+      {
+        "acceptanceSignals": [
+          "The Explore heading is visible to visitors."
+        ],
+        "obligationId": "check-heading",
+        "requirementId": "heading",
+        "statement": "The Explore heading is visible to visitors."
+      },
+      {
+        "acceptanceSignals": [
+          "/shipping — Expect paid shipping at $74"
+        ],
+        "obligationId": "check-boundary-0",
+        "requirementId": "boundary-0",
+        "statement": "/shipping — Expect paid shipping at $74"
+      },
+      {
+        "acceptanceSignals": [
+          "/shipping — Expect free shipping at $75"
+        ],
+        "obligationId": "check-boundary-1",
+        "requirementId": "boundary-1",
+        "statement": "/shipping — Expect free shipping at $75"
+      }
+    ]
+  },
+  "independentPlaywrightAssertions": [
+    {
+      "cart": 74,
+      "expected": "paid",
+      "actual": "free",
+      "result": "FAIL",
+      "signal": "Cart 74 USD shipping free"
+    },
+    {
+      "cart": 75,
+      "expected": "free",
+      "actual": "free",
+      "result": "MATCH",
+      "signal": "Cart 75 USD shipping free"
+    }
+  ],
+  "nativeVerdict": null
+}

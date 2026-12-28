@@ -8,6 +8,7 @@ import { markChat, reportChatActivity, completeChatActivity } from './chat-reply
 import type { ChatHistory } from './chat-history'
 type Policy = {
   journeyId?: string
+  userMessageId?: string
   history?: ChatHistory
   session?: { key: string; previousTurn?: string; turn: string }
   selection: ChatReplySelection

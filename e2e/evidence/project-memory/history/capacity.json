@@ -1,0 +1,55 @@
+{
+  "fixture": "Post-review and post-Forget, synthetic Chromium replay 2",
+  "project": "c1ee9a38-2d16-48af-9779-70fce9aec3ba",
+  "totals": [
+    {
+      "retired": 0,
+      "entries": 400
+    },
+    {
+      "retired": 1,
+      "entries": 411
+    }
+  ],
+  "decisions": [
+    {
+      "retired": 1,
+      "kind": "ASSERTION",
+      "value": "expire after thirty days",
+      "authority": "UNKNOWN",
+      "id": "77713735ea17a4ea0a3f107005c9551e754a820e45cc744df745f826dc2b78c5",
+      "sourceId": "e582d455-dea1-406f-93c5-5d65e0cdf96a",
+      "revision": "31105eded0ba1b7f90015f503e0074f08e376392a5ebacadc45ac7f4f69a334a",
+      "predecessor": null
+    },
+    {
+      "retired": 1,
+      "kind": "ASSERTION",
+      "value": "expire after thirty days",
+      "authority": "DIRECT",
+      "id": "b8b8c51358857286d17e01de31020b2faffd7a388c1127918c0162f055dbaac3",
+      "sourceId": "e582d455-dea1-406f-93c5-5d65e0cdf96a",
+      "revision": "31105eded0ba1b7f90015f503e0074f08e376392a5ebacadc45ac7f4f69a334a",
+      "predecessor": "77713735ea17a4ea0a3f107005c9551e754a820e45cc744df745f826dc2b78c5"
+    },
+    {
+      "retired": 0,
+      "kind": "ASSERTION",
+      "value": "For /exports, scheduled reports expire after seven days.",
+      "authority": "DIRECT",
+      "id": "fb7a29976193865689b0742f847a46cad7b231fe424bd05ab6cd80e1d200db26",
+      "sourceId": "0e528cca-1f64-475a-b1d0-ba7d7555b52d",
+      "revision": "408e66ccb601e5c6935c72ae4561b8af46cc7398af23155db3478ade92049bee",
+      "predecessor": "b8b8c51358857286d17e01de31020b2faffd7a388c1127918c0162f055dbaac3"
+    }
+  ],
+  "background": {
+    "present": 398
+  },
+  "forgotten": {
+    "remaining": 0
+  },
+  "markers": {
+    "count": 412
+  }
+}

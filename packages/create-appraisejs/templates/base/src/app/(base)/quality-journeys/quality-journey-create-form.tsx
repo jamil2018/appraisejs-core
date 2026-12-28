@@ -1,4 +1,6 @@
 'use client'
+import { ComposerEvidence } from '@/components/project-memory/composer-evidence'
+import { memoryRef } from '@/lib/quality-journey/memory-scope'
 import type { AnalysisBrowserGrant } from '@/lib/quality-journey/analysis-browser'
 
 import { useRegressionPlanning, JourneyRegressionReview } from './journey-regression-review'
@@ -56,6 +58,12 @@ function BriefContext({ draft, recordContext }: { draft?: DraftSnapshot; recordC
     )
   }
   if (!draft) return null
+  if (draft.requirement.includedScope?.some(memoryRef))
+    return (
+      <p className="px-2 text-xs text-muted-foreground">
+        Previous evidence checks are excluded. Review project evidence again to add them.
+      </p>
+    )
   const hasOtherDetails = Object.keys(draft.requirement).some(
     key => key !== 'objective' && key !== 'schemaVersion' && key !== 'context',
   )
@@ -241,6 +249,15 @@ export function QualityJourneyCreateForm({
           Codex is available for Journeys. Conversational replies use ChatGPT, Claude Code, or Grok Build.
         </p>
       )}
+      <ComposerEvidence
+        context={{ projectId, conversationId: conversationHref?.match(/^\/conversations\/([^/?]+)/)?.[1] }}
+        question={state.objective}
+        model={state.managedWorkerModel ?? defaultManagedWorkerModel.CHATGPT}
+        browserGrant={browserScope}
+        plan={state.memoryPlan}
+        onAdd={memoryPlan => update({ memoryPlan, error: null })}
+        disabled={!chatGpt || !!state.attachedFile || state.autonomy !== 'ASK' || isPending || modelUnavailable}
+      />
       <JourneyRegressionReview review={regression} disabled={isPending} />
       <form
         id={journeyBriefFormId}

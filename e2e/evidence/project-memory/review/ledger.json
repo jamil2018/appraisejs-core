@@ -1,0 +1,233 @@
+[
+  {
+    "id": "fe9637e3005fa4663ff26519eb67dbefe33e397c65b8d4134905b278dddaa599",
+    "kind": "ASSERTION",
+    "sourceId": "62cf71b3-2ca4-45d6-80fe-79a1100fbc0a",
+    "revision": "2bd242b866e820f9f4617141a3cb2e3dc09cc6633590156a981bd5716328bdd0",
+    "route": "/catalog",
+    "subject": "products",
+    "property": "publication",
+    "authority": "UNKNOWN",
+    "predecessor": null
+  },
+  {
+    "id": "649eb39a384b9662c44ce2833b725464617e418acdd4ee088726a35a48c289d8",
+    "kind": "ASSERTION",
+    "sourceId": "62cf71b3-2ca4-45d6-80fe-79a1100fbc0a",
+    "revision": "2bd242b866e820f9f4617141a3cb2e3dc09cc6633590156a981bd5716328bdd0",
+    "route": "/catalog",
+    "subject": "filters",
+    "property": "retention",
+    "authority": "UNKNOWN",
+    "predecessor": null
+  },
+  {
+    "id": "6dc12c106918972239361497f7b22829613197dddbc1d8cfb8c2c92decf180ea",
+    "kind": "ASSERTION",
+    "sourceId": "62cf71b3-2ca4-45d6-80fe-79a1100fbc0a",
+    "revision": "2bd242b866e820f9f4617141a3cb2e3dc09cc6633590156a981bd5716328bdd0",
+    "route": "/catalog",
+    "subject": "collections",
+    "property": "exclusion",
+    "authority": "UNKNOWN",
+    "predecessor": null
+  },
+  {
+    "id": "a7ee9f26fb31d108dc20fed7301ea37f044e2939f2605e9f44c902e64148896a",
+    "kind": "INFERENCE",
+    "sourceId": "62cf71b3-2ca4-45d6-80fe-79a1100fbc0a",
+    "revision": "2bd242b866e820f9f4617141a3cb2e3dc09cc6633590156a981bd5716328bdd0",
+    "route": "/catalog",
+    "subject": "badge",
+    "property": "region",
+    "authority": "UNKNOWN",
+    "predecessor": null
+  },
+  {
+    "id": "033e4a3fc473a9a4daa4c70e6930edb3921d007bb3d4496a4346f1b5bfcd4807",
+    "kind": "RETIREMENT",
+    "sourceId": "6dc12c106918972239361497f7b22829613197dddbc1d8cfb8c2c92decf180ea",
+    "revision": "91ca4e669289450ce8257ca94de3e60eb00039649cb0d49fdf078f48325a345a",
+    "route": "",
+    "subject": null,
+    "property": null,
+    "authority": "UNKNOWN",
+    "predecessor": null
+  },
+  {
+    "id": "91ca4e669289450ce8257ca94de3e60eb00039649cb0d49fdf078f48325a345a",
+    "kind": "ASSERTION",
+    "sourceId": "62cf71b3-2ca4-45d6-80fe-79a1100fbc0a",
+    "revision": "2bd242b866e820f9f4617141a3cb2e3dc09cc6633590156a981bd5716328bdd0",
+    "route": "/catalog",
+    "subject": "collections",
+    "property": "exclusion",
+    "authority": "DIRECT",
+    "predecessor": "6dc12c106918972239361497f7b22829613197dddbc1d8cfb8c2c92decf180ea"
+  },
+  {
+    "id": "56678c22d2c8967390325ae8c8af5cc8575c57a412d74e4779d08afe1feb50fb",
+    "kind": "RETIREMENT",
+    "sourceId": "649eb39a384b9662c44ce2833b725464617e418acdd4ee088726a35a48c289d8",
+    "revision": "6986e8f6d8f1c0813441a3bf974f7b1d4c23c415efa1f6140c95d888477f85d9",
+    "route": "",
+    "subject": null,
+    "property": null,
+    "authority": "UNKNOWN",
+    "predecessor": null
+  },
+  {
+    "id": "6986e8f6d8f1c0813441a3bf974f7b1d4c23c415efa1f6140c95d888477f85d9",
+    "kind": "ASSERTION",
+    "sourceId": "62cf71b3-2ca4-45d6-80fe-79a1100fbc0a",
+    "revision": "2bd242b866e820f9f4617141a3cb2e3dc09cc6633590156a981bd5716328bdd0",
+    "route": "/catalog",
+    "subject": "filters",
+    "property": "retention",
+    "authority": "DIRECT",
+    "predecessor": "649eb39a384b9662c44ce2833b725464617e418acdd4ee088726a35a48c289d8"
+  },
+  {
+    "id": "802ae72477168d850ae7fe76496965d9ab08935baec78e558295c61a8c8fcaa5",
+    "kind": "ASSERTION",
+    "sourceId": "41aee627-580b-4545-881f-fcf1912a26f8",
+    "revision": "9660648de2833b27eb657895f943f0ad32fa92809f54fd88cf9d2f6f89883d33",
+    "route": "/catalog",
+    "subject": "Archive",
+    "property": "Curator access",
+    "authority": "UNKNOWN",
+    "predecessor": null
+  },
+  {
+    "id": "fd1f094c5d0542e3dd557d7d4739e6c02104c4fc6f65795f6915c99882295fae",
+    "kind": "ASSERTION",
+    "sourceId": "41aee627-580b-4545-881f-fcf1912a26f8",
+    "revision": "9660648de2833b27eb657895f943f0ad32fa92809f54fd88cf9d2f6f89883d33",
+    "route": "/catalog",
+    "subject": "Public visitors",
+    "property": "Visibility",
+    "authority": "UNKNOWN",
+    "predecessor": null
+  },
+  {
+    "id": "72783c27164a1ee2f36702b80adad438e3988eb128aea92b6d30ba01861db854",
+    "kind": "INFERENCE",
+    "sourceId": "41aee627-580b-4545-881f-fcf1912a26f8",
+    "revision": "9660648de2833b27eb657895f943f0ad32fa92809f54fd88cf9d2f6f89883d33",
+    "route": "/catalog",
+    "subject": "Regional badge",
+    "property": "Access",
+    "authority": "UNKNOWN",
+    "predecessor": null
+  },
+  {
+    "id": "ab474d5f35c54f3d00cd810fe04a04803530e136cf15424017bda70ae6db34f0",
+    "kind": "EXCEPTION",
+    "sourceId": "91ca4e669289450ce8257ca94de3e60eb00039649cb0d49fdf078f48325a345a",
+    "revision": "802ae72477168d850ae7fe76496965d9ab08935baec78e558295c61a8c8fcaa5",
+    "route": "",
+    "subject": null,
+    "property": null,
+    "authority": "UNKNOWN",
+    "predecessor": null
+  },
+  {
+    "id": "abe3eb1a4547c626fe226ab72ab0a1d02903b246330996ef700ce39fec9a9a31",
+    "kind": "RETIREMENT",
+    "sourceId": "91ca4e669289450ce8257ca94de3e60eb00039649cb0d49fdf078f48325a345a",
+    "revision": "57678f1d54a8c0319a892f944ee1d3b88b28e1ec303a5e98b3af5f7ab4aa06ea",
+    "route": "",
+    "subject": null,
+    "property": null,
+    "authority": "UNKNOWN",
+    "predecessor": null
+  },
+  {
+    "id": "57678f1d54a8c0319a892f944ee1d3b88b28e1ec303a5e98b3af5f7ab4aa06ea",
+    "kind": "ASSERTION",
+    "sourceId": "41aee627-580b-4545-881f-fcf1912a26f8",
+    "revision": "9660648de2833b27eb657895f943f0ad32fa92809f54fd88cf9d2f6f89883d33",
+    "route": "/catalog",
+    "subject": "collections",
+    "property": "exclusion",
+    "authority": "DIRECT",
+    "predecessor": "91ca4e669289450ce8257ca94de3e60eb00039649cb0d49fdf078f48325a345a"
+  },
+  {
+    "id": "7c47b9160154c9ed40c5df389604733978bb00e0c68ed09ae8a7a770aae19f96",
+    "kind": "RETIREMENT",
+    "sourceId": "802ae72477168d850ae7fe76496965d9ab08935baec78e558295c61a8c8fcaa5",
+    "revision": "57678f1d54a8c0319a892f944ee1d3b88b28e1ec303a5e98b3af5f7ab4aa06ea",
+    "route": "",
+    "subject": null,
+    "property": null,
+    "authority": "UNKNOWN",
+    "predecessor": null
+  },
+  {
+    "id": "cb63dccf3e86c6fbbba6e3a9afcf82f2b7c99ab972092253029f643f19bf0eb3",
+    "kind": "ASSERTION",
+    "sourceId": "9390fb58-9997-4f83-9cc6-7ffc2a5a8c05",
+    "revision": "71fdd5da419a371f33a0a8454bd40a415e83bf83613412d7610ae9765873d671",
+    "route": "/catalog",
+    "subject": "Archivedcollections",
+    "property": "Visibility",
+    "authority": "UNKNOWN",
+    "predecessor": null
+  },
+  {
+    "id": "4b2832a29233b3ba09906647526cdf17505bec0179b0b3ec35356fd5a4821fd9",
+    "kind": "ASSERTION",
+    "sourceId": "9390fb58-9997-4f83-9cc6-7ffc2a5a8c05",
+    "revision": "71fdd5da419a371f33a0a8454bd40a415e83bf83613412d7610ae9765873d671",
+    "route": "/catalog",
+    "subject": "Publicvisitors",
+    "property": "Visibility",
+    "authority": "UNKNOWN",
+    "predecessor": null
+  },
+  {
+    "id": "c96b46aab6c918d31bf3d473bacbab3be1ed1e375e551fb0e0714f9df724586e",
+    "kind": "ASSERTION",
+    "sourceId": "9390fb58-9997-4f83-9cc6-7ffc2a5a8c05",
+    "revision": "71fdd5da419a371f33a0a8454bd40a415e83bf83613412d7610ae9765873d671",
+    "route": "/catalog",
+    "subject": "Blanketexclusion",
+    "property": "Status",
+    "authority": "UNKNOWN",
+    "predecessor": null
+  },
+  {
+    "id": "65560b5983323e7945778e8e054f356600186077e50bb6bbd35bc6dd91ab2705",
+    "kind": "DISMISSED",
+    "sourceId": "57678f1d54a8c0319a892f944ee1d3b88b28e1ec303a5e98b3af5f7ab4aa06ea",
+    "revision": "cb63dccf3e86c6fbbba6e3a9afcf82f2b7c99ab972092253029f643f19bf0eb3",
+    "route": "",
+    "subject": null,
+    "property": null,
+    "authority": "UNKNOWN",
+    "predecessor": null
+  },
+  {
+    "id": "748ea0941c23eebcb7cc50c84896563cc77326a47453cf359be3a32735471903",
+    "kind": "ASSERTION",
+    "sourceId": "1e785326-85a8-409d-98b5-fb17a5ce5cb8",
+    "revision": "239c9799c9b5374f06cfd778c090c63dee0f6aa7c12355b99343a2365b080885",
+    "route": "/catalog",
+    "subject": "Category settings",
+    "property": "State",
+    "authority": "UNKNOWN",
+    "predecessor": null
+  },
+  {
+    "id": "f1eb48f8b386334cb30325fd1a14441122d48e85a77424f9718a5c161cb93c84",
+    "kind": "CORRECTION",
+    "sourceId": "6986e8f6d8f1c0813441a3bf974f7b1d4c23c415efa1f6140c95d888477f85d9",
+    "revision": "748ea0941c23eebcb7cc50c84896563cc77326a47453cf359be3a32735471903",
+    "route": "",
+    "subject": null,
+    "property": null,
+    "authority": "UNKNOWN",
+    "predecessor": null
+  }
+]

@@ -10,6 +10,10 @@ export function historyScope(provider: ChatReplySelection['provider'], account: 
     .digest('hex')
 }
 
+// Captured turns are eligible as local memory sources only. The transcript
+// and tool reply must never enter ordinary automatic chat history.
+export const captureScope = (scope: string) => 'capture:' + scope
+
 export async function recentChatHistory(
   client: PrismaClient,
   owner: { project: string; conversation: string; messageId: string; generation: string },
