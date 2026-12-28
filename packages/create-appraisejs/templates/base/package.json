@@ -1,6 +1,6 @@
 {
   "name": "appraise",
-  "version": "0.4.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scarfSettings": {
@@ -38,6 +38,7 @@
     "build:locator-picker-companion": "tsc -p packages/locator-picker-companion/tsconfig.json",
     "build": "npm run build:local",
     "start": "node scripts/start-local.mjs start",
+    "launcher": "node scripts/launcher.mjs",
     "lint": "eslint .",
     "lint:step-definitions": "eslint automation/steps --max-warnings 0",
     "install-playwright": "npx playwright install",
@@ -126,7 +127,7 @@
     "eslint-config-next": "^16.2.10",
     "execa": "^9.6.1",
     "fallow": "^2.104.0",
-    "glob": "^11.0.3",
+    "glob": "^14.0.9",
     "playwright": "^1.61.1",
     "postcss": "^8.5.23",
     "postcss-load-config": "^6.0.1",
@@ -137,13 +138,17 @@
     "tailwindcss": "^3.4.19",
     "tailwindcss-animate": "^1.0.7",
     "ts-node": "^10.9.2",
-    "tsx": "^4.23.1",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3"
   },
   "overrides": {
+    "@cucumber/cucumber": {
+      "glob": "$glob",
+      "semver": "7.8.6"
+    },
     "react-is": "^19.2.1",
-    "@types/react": "^19.2.17",
-    "@types/react-dom": "^19.2.3",
+    "@types/react": "$@types/react",
+    "@types/react-dom": "$@types/react-dom",
     "monaco-editor": {
       "dompurify": "3.5.1"
     },

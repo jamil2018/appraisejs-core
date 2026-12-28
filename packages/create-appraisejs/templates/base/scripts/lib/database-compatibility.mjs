@@ -46,6 +46,13 @@ function migrationReadiness(known, completed, allowPending) {
   const firstPending = known.findIndex(item => !completed.has(item.name))
   if (firstPending >= 0 && known.slice(firstPending).some(item => completed.has(item.name)))
     throw new Error('Non-contiguous migration history; preserve data and reconcile before startup or upgrade.')
+  // Before Journey ownership was enforced, deploy could discard authored steps
+  // and then fail on unowned resources or runs. Never start that sequence on
+  // an existing installation. Fresh databases take the NEW_DATABASE path.
+  if (pending.some(item => item.name === '20260906090000_quality_journey_authority'))
+    throw new Error(
+      'Legacy storage needs a separate conversion before upgrade. Keep the original application and database together. Install AppraiseJS 1.0 in a new folder. No migrations were applied.',
+    )
   if (pending.length && !allowPending)
     throw new Error(
       'Storage upgrade required. Back up data and run npm run migrate-db with this application before starting.',

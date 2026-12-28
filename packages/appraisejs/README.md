@@ -3,6 +3,29 @@
 AppraiseJS command-line, coordinator client, MCP server, and managed-run diagnostics for an existing Appraise
 project. Reusable behavior is authored and published through the shared Step Definition registry in the Appraise hub.
 
+## Install or upgrade the CLI
+
+From a directory containing the verified 1.0 candidate, install it locally and check which CLI runs.
+
+```bash
+npm install --save-exact ./appraisejs-1.0.0.tgz
+npm exec --offline -- appraisejs --version
+npm exec --offline -- appraisejs launcher open --cwd "/path/to/app"
+```
+
+The version should be `1.0.0`. After publication, use `npm install --save-exact appraisejs@1.0.0`
+instead of the tarball. For an MCP client, point its command at the installed executable under
+`node_modules/.bin` or install the verified package on its PATH and restart the client. Changing the CLI
+leaves app files and storage in place. See the [application upgrade procedure](../../docs/product/installation.md#upgrading-an-existing-installation).
+
+## Local launcher
+
+For an installed app with launcher support, run `appraisejs launcher open --cwd "/path/to/app"` from anywhere.
+Use `install` to add or repair the per-user shortcut on macOS or Windows, `remove` to delete the shortcut and
+`stop` to stop a launcher-started server. Use only trusted app folders. These commands run the installed
+project's script and require no coordinator setup. Older apps can continue to use `npm run start`.
+See the [installation guide](../../docs/product/installation.md#open-from-a-shortcut).
+
 ## Managed Run Diagnostics
 
 The CLI connects to the Appraise hub and exposes selected-target, bounded diagnostics in human or exact JSON form:
@@ -13,8 +36,8 @@ appraisejs test-run diagnose --run-id <run-id> --json
 ```
 
 Managed capsule output contains stable status, blocker, evidence, and recovery fields without raw paths, commands,
-environment values, or artifact contents. Recoverable blocked diagnostics exit with status 2. The diagnostic service
-and schema are hub-only in Appraise 0.5 and are not copied into scaffold templates.
+environment values, or artifact contents. Recoverable blocked diagnostics exit with status 2. A generated installation can serve as the hub.
+The CLI connects to that hub for diagnostics.
 
 ## Locator Discovery
 

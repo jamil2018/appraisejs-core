@@ -213,6 +213,24 @@ describe('storage compatibility refusal before mutation', () => {
     },
   )
 
+  it('refuses the legacy ownership cutover before deploy can drop authored data', async () => {
+    const f = await fixture()
+    f.initialize()
+    const legacy = enumerateDatabaseMigrations(producerRoot)[0]
+    f.add(legacy.name, true, false, legacy.checksum)
+    const before = await fs.readFile(f.databasePath)
+    for (const script of ['migrate-compatible.mjs', 'start-local.mjs']) {
+      const result = spawnSync(process.execPath, [`scripts/${script}`, 'start'], {
+        cwd: producerRoot,
+        env: { ...process.env, DATABASE_URL: `file:${f.databasePath}` },
+        encoding: 'utf8',
+      })
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain('Legacy storage needs a separate conversion')
+      expect(await fs.readFile(f.databasePath)).toEqual(before)
+    }
+  })
+
   it('resolves project env paths without consulting the user database', async () => {
     const f = await fixture()
     await fs.writeFile(path.join(f.cwd, '.env'), 'DATABASE_URL="file:./fixture.db"\n')

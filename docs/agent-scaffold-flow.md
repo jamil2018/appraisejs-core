@@ -32,6 +32,18 @@ The same verifier rejects M04 provider runs, dispatch intents, observations, wak
 slots in both flavors. An idle singleton slot with no run, intent, send boundary, or reservation timestamp is allowed.
 Prepared apps inherit the canonical provider schema and services without any runtime correlation or native handles.
 
+## Project launcher
+
+The optional post-setup prompt delegates to the generated `scripts/launcher.mjs`. Synchronize it, its helpers,
+`scripts/start-local.mjs` and `src/app/api/launcher/route.ts` from the root together. The separate CLI delegates
+to the same script. Keep shortcut identifiers, logs and the running server lock under ignored `.appraisejs/`
+in the installed project only. The passive HEAD check and browser handoff require no coordinator diagnosis.
+
+Before native qualification, pack both packages and install Starter in a folder containing spaces.
+On each OS verify opt-out and opt-in, Start menu or Finder/Spotlight discovery, two rapid clicks, retained
+reports after stop and reopen, refusal with a different hub on 3000, moved-folder guidance, repair and
+removal. Verify the default browser and npm work from the desktop session without a terminal PATH.
+
 ## Validation
 
 - Run `npm --prefix packages/create-appraisejs run prepare-template` for root-to-template or scaffold package changes.

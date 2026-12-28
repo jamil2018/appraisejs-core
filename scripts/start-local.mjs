@@ -2,6 +2,7 @@
 
 import { spawn } from 'node:child_process'
 import path from 'node:path'
+import { attachLauncher, workspaceBinding } from './lib/launcher.mjs'
 
 import { resolveLocalNextArgs } from './lib/local-startup.mjs'
 import { ensureBuiltInStepDefinitionReadiness } from './lib/built-in-readiness.mjs'
@@ -12,16 +13,26 @@ import { assertDatabaseCompatibility } from './lib/database-compatibility.mjs'
 const [mode = '', ...args] = process.argv.slice(2)
 const nextBin = path.join(process.cwd(), 'node_modules', 'next', 'dist', 'bin', 'next')
 
+const launched = mode === 'launch'
 try {
+  const observeStop = launched ? attachLauncher() : undefined
   await assertDatabaseCompatibility()
   ensureOperationHandlerSourceCurrent()
   ensureCucumberRuntimeReadiness(process.platform === 'win32' ? 'npm.cmd' : 'npm')
   ensureBuiltInStepDefinitionReadiness(process.platform === 'win32' ? 'npm.cmd' : 'npm')
-  const child = spawn(process.execPath, [nextBin, ...resolveLocalNextArgs(mode, args)], {
+  // Keep Next bound to the SQLite file that passed the startup guard.
+  const { workspace, url } = workspaceBinding(process.cwd(), process.env)
+  const child = spawn(process.execPath, [nextBin, ...resolveLocalNextArgs(launched ? 'start' : mode, args)], {
     cwd: process.cwd(),
-    env: { ...process.env, ENVIRONMENT: process.env.ENVIRONMENT ?? 'local' },
+    env: {
+      ...process.env,
+      DATABASE_URL: url,
+      APPRAISE_LAUNCH_WORKSPACE: workspace,
+      ENVIRONMENT: process.env.ENVIRONMENT ?? 'local',
+    },
     stdio: 'inherit',
   })
+  observeStop?.(child)
   const forward = signal => child.kill(signal)
   process.once('SIGINT', forward)
   process.once('SIGTERM', forward)
