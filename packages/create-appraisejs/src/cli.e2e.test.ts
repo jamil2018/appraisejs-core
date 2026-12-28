@@ -19,6 +19,28 @@ describe('CLI E2E', () => {
     await fs.remove(tempDir)
   })
 
+  it('reports the installed version without prompting and keeps npm project locks in sync', async () => {
+    const { version } = await fs.readJson('package.json')
+    const cli = path.resolve('dist/cli.js')
+    const output = execFileSync(process.execPath, [cli, '--version'], { cwd: tempDir, encoding: 'utf8' })
+    expect(output.trim()).toBe(version)
+    expect(await fs.readdir(tempDir)).toEqual([])
+
+    await copyTemplate(destDir, undefined, undefined, 'npm', 'starter')
+    for (const directory of ['.', '../appraisejs', '../..', destDir]) {
+      const manifest = await fs.readJson(path.join(directory, 'package.json'))
+      const lock = await fs.readJson(path.join(directory, 'package-lock.json'))
+      expect(manifest.version).toBe(version)
+      expect(lock.version).toBe(version)
+      expect(lock.packages['']).toMatchObject({ name: manifest.name, version })
+      expect(lock.packages[''].dependencies).toEqual(manifest.dependencies)
+      expect(lock.packages[''].devDependencies).toEqual(manifest.devDependencies)
+    }
+    for (const name of ['cucumber-runtime', 'locator-picker-companion']) {
+      expect((await fs.readJson(path.join(destDir, 'packages', name, 'package.json'))).version).toBe(version)
+    }
+  })
+
   it.each([
     { flavor: 'starter', manager: 'pnpm', exec: 'pnpm exec ' },
     { flavor: 'blank', manager: 'bun', exec: 'bunx ' },

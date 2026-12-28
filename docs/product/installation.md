@@ -2,19 +2,25 @@
 
 ## Before you begin
 
+**Installing 1.0 after 0.4.0? Use a new folder and a separate database.** There is no supported
+in-place upgrade from published 0.4.0. Stop the old app and its workers, then back up the whole
+installation. Keep the original app, SQLite database, configuration, custom files and report artifacts
+together. Clear any inherited `DATABASE_URL`. Never point 1.0 at the old database or a copy of it.
+
 Use Node.js 22 (package minimum 20.19), npm and Git. Work on a single-user machine.
 Keep Appraise on loopback. Linux browser installation can require permission to install system packages.
 
 ## Step-by-step procedure
 
-For a **fresh core checkout**, open the repository root at your chosen release revision. Check that
-`DATABASE_URL` does not point at another project. Run these commands in order, stopping on any error.
+For a **fresh core checkout**, open the new checkout at your chosen release revision. After creating
+`.env`, check that its SQLite path belongs to this checkout before continuing. Stop on any error.
 
 ```sh
 npm ci
 npm --prefix packages/appraisejs ci
 npm --prefix packages/create-appraisejs ci
 npm run setup-env
+# Check that DATABASE_URL in .env points to this new checkout.
 npm run generate-db-client
 npm run migrate-db
 npm run sync-step-definitions
@@ -37,7 +43,8 @@ and Graphify, prepares SQLite and installs browsers. The package installs and pr
 For a **generated project**, use the README bundled with that project. The
 [scaffolder instructions](../../packages/create-appraisejs/README.md) describe the packaged setup,
 which includes a build. Running an unpinned `npx create-appraisejs` selects the registry default.
-Verify the package revision before using these guides.
+Verify the package revision before using these guides. Clear any inherited `DATABASE_URL` before
+scaffolding or running a generated project manually. Automatic setup uses the new project's local database.
 
 ## Open from a shortcut
 
@@ -86,6 +93,31 @@ Open [the local app](http://127.0.0.1:3000/) at the default port. Add or select 
 that you can open **Workspace**. A project can start empty.
 
 ## Recovery steps
+
+### Upgrading an existing installation
+
+Stop the server and workers before making a backup. Keep the entire original installation, including
+SQLite, configuration, local state, custom files and report artifacts. Verify that the backup is readable.
+Never run the scaffolder over that folder or replace your database with a seed.
+
+**Published 0.4.0 has no supported in-place upgrade to 1.0.** Keep the matching application and its
+backup together if the database predates `20260906090000_quality_journey_authority`. Restore a copy
+in a separate directory and check that an old report opens with the original application. Preserve
+the original even if the copy works.
+
+To start using 1.0, install it in an empty folder with a separate database. Recreate and review the
+cases and environments you need under the correct project, then run them again. Keep the old reports
+with 0.4.0. Installing intermediate versions cannot establish the
+[missing ownership and revision history](../quality-journey-compatibility.md#published-040-workspaces).
+
+For a compatible newer installation, rehearse the upgrade on an offline copy. Update application files
+from the matching release, preserving local data and customizations. Verify that `.env` and any shell
+`DATABASE_URL` point to the copy. For a generated app, run `npm run setup`, then `npm run start`.
+For a core checkout, follow the [checkout procedure](#step-by-step-procedure), including `npm run build`
+before startup. Check the original projects, cases and reports before switching over. On failure, stop the copy and return to the untouched application
+and database together. Do not open upgraded storage with older binaries or edit migration history.
+
+### Browser and storage checks
 
 If the browser is missing, run `npm run install-playwright -- chromium` in the project.
 For an existing database, back it up before applying a known upgrade with `npm run migrate-db`.

@@ -2,8 +2,8 @@ import fs from 'fs-extra'
 import path from 'path'
 import os from 'os'
 import { fileURLToPath } from 'node:url'
-import { describe, it, expect } from 'vitest'
-import { getInstallCommand, getPlaywrightInstallCommand, patchPackageJsonScripts } from './install.js'
+import { describe, it, expect, vi } from 'vitest'
+import { getInstallCommand, getPlaywrightInstallCommand, patchPackageJsonScripts, runSetup } from './install.js'
 
 const template = fileURLToPath(new URL('../templates/base/package.json', import.meta.url))
 
@@ -51,6 +51,25 @@ describe('patchPackageJsonScripts', () => {
       await fs.remove(dir).catch(() => {})
     }
   })
+})
+
+it('keeps an inherited database override out of automatic setup without changing the shell', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'appraise-setup-'))
+  try {
+    await fs.writeJson(path.join(dir, 'package.json'), {
+      scripts: { setup: 'node check.cjs' },
+    })
+    await fs.writeFile(
+      path.join(dir, 'check.cjs'),
+      "if (Object.keys(process.env).some(key => key.toUpperCase() === 'DATABASE_URL')) process.exit(1)",
+    )
+    vi.stubEnv('DATABASE_URL', 'file:./other-app.db')
+    await runSetup(dir, 'npm', [])
+    expect(process.env.DATABASE_URL).toBe('file:./other-app.db')
+  } finally {
+    vi.unstubAllEnvs()
+    await fs.remove(dir)
+  }
 })
 
 describe('getInstallCommand', () => {
