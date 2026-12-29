@@ -8,6 +8,9 @@ Playwright UI tests run against a local Next.js server with an isolated SQLite d
 - `npm run validate:e2e:smoke` — smoke gate only (`@smoke` tag)
 - `E2E_GREP=@crud npx playwright test` — run a tagged subset locally
 
+For isolated positive Journey, external Analyzer, Factory, recovery and run checks, see the
+[fixture lab](fixture-lab/README.md). It runs separately from the Playwright suite and seeds no completed runs.
+
 ## CI and parallelism
 
 GitHub Actions runs `npm run validate:e2e` after `npm run build` with `DATABASE_URL=file:./e2e.db`
