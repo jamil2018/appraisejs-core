@@ -26,6 +26,7 @@ const stub: Entry = {
 const sources = [
   { ...stub, id: 'account', subject: 'Single sign-on', property: 'Eligibility', value: 'Staff with verified accounts' },
   { ...stub, id: 'digest', subject: 'Scheduled reports', property: 'Retention', value: 'Thirty days' },
+  { ...stub, id: 'event', subject: 'Press pass', property: 'Valid dates', value: 'Weekend' },
   { ...stub, id: 'file', subject: 'Download', property: 'Format', value: 'Weekly summaries in PDF' },
   {
     ...stub,
@@ -49,6 +50,8 @@ const cases = [
   ['archived collections', 'archive'],
   ['Who may publish', 'grant'],
   ['How long do recurring exports survive', 'digest'],
+  ['scheduledReport', 'digest'],
+  ['press passes', 'event'],
   ['payment terms', ''],
   ['luggage allowance', ''],
 ]
