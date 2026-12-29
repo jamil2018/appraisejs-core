@@ -213,6 +213,41 @@ describe('TestRunForm', () => {
     expect(screen.queryByText(message)).not.toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled())
   })
+
+  it('explains why Start is disabled without an environment', async () => {
+    const user = userEvent.setup()
+    checkTestRunNameUniqueAction.mockResolvedValue({ status: 200, data: { isUnique: true } })
+    render(
+      <TestRunForm
+        projectId="north"
+        defaultValues={{
+          name: '',
+          environmentId: '',
+          tags: ['tag-1'],
+          testWorkersCount: 1,
+          browserEngine: BrowserEngine.CHROMIUM,
+          testSuites: [],
+        }}
+        successTitle="Test Run Created"
+        successMessage="Created"
+        testSuites={[]}
+        environments={[{ id: 'env-1', name: 'Staging' } as never]}
+        tags={[{ id: 'tag-1', name: 'Smoke' } as never]}
+        onSubmitAction={vi.fn()}
+      />,
+    )
+    const message = 'Environment is required'
+    expect(screen.queryByText(message)).not.toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Name'), 'Nightly')
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
+
+    await user.click(screen.getByLabelText('Environment'))
+    await user.click(await screen.findByRole('option', { name: 'Staging' }))
+    expect(screen.queryByText(message)).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled())
+  })
 })
 
 it('requests a missing account for a selected credential step without adding secrets to test run data', async () => {
