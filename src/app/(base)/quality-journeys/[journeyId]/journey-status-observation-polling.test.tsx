@@ -212,10 +212,10 @@ describe('JourneyStatusObservationProvider polling', () => {
 
   it('waits for the connection before loading a change that arrived offline', async () => {
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
-    mocks.status.mockResolvedValue({
+    mocks.status.mockImplementation(async () => ({
       success: true,
       data: snapshot({ lifecycle: { ...snapshot().lifecycle, version: 3, stateHash: 'sha256:revised' } }),
-    })
+    }))
     render(view('project-1', 2, true))
     await act(async () => {})
     expect(mocks.refresh).not.toHaveBeenCalled()
