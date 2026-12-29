@@ -192,6 +192,7 @@ test.describe('Chat-first collaboration operation', () => {
     expect(prepared.state).toBe('WAITING_FOR_DECISION')
     await page.reload()
     const review = page.getByRole('region', { name: 'Exact collaboration review' })
+    await review.getByText('Verify identifiers and scope', { exact: true }).click()
     await expect(review.getByText(prepared.id)).toBeVisible()
     const useIncoming = review.getByRole('button', { name: 'Use all incoming' })
     await expect(useIncoming).toBeDisabled()

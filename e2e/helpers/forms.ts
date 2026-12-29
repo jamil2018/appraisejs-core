@@ -131,7 +131,7 @@ export async function saveTestCase(page: Page): Promise<void> {
 
 export async function createTestCaseWithSeededStep(page: Page, title: string): Promise<void> {
   await page.goto('/test-cases/create')
-  await expectPageHeading(page, 'Create New Test Case')
+  await expectPageHeading(page, 'Create scenario manually')
   await fillTestCaseDetails(page, title)
   await expect(page.getByText('Test Case Flow', { exact: true }).first()).toBeVisible()
   await addStepDefinitionToFlow(page)
