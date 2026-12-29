@@ -58,5 +58,7 @@ const server = spawn(
     },
   },
 )
+// The lab starts this same fixture over IPC so its MCP clients bind to the disposable hub.
+process.send?.({ app })
 for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => server.kill(signal))
 server.once('exit', code => process.exit(code ?? 0))

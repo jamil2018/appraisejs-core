@@ -3,6 +3,7 @@
   "entry": [
     "src/app/(base)/**/*.{ts,tsx}",
     "scripts/**/*.{ts,tsx,js,mjs,cjs}",
+    "e2e/fixture-lab/run.mjs",
     "e2e/helpers/scaffold-installed-smoke.mjs",
     "e2e/helpers/start-chat-journey-server.mjs",
     "src/lib/action-contracts.ts",

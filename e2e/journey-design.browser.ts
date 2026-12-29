@@ -11,6 +11,7 @@ import prisma from '../src/config/db-config'
 import { hashQualityJourneyExecutionValue } from '../src/lib/quality-journey'
 import { designPinSchema } from '../src/lib/quality-journey/designer-pin'
 import { createTargetProjectFixture } from '../src/test/migrated-test-database'
+import { shopSite } from './helpers/pen-shop'
 import { openSourceExport } from './helpers/source-export'
 
 const blog = '00000000-0000-4000-8000-000000000111'
@@ -664,37 +665,6 @@ async function downloadTests(page: Page, targetProjectId: string, workspace: str
   const directory = join(workspace, 'appraise-playwright')
   await symlink(resolve('node_modules'), join(directory, 'node_modules'), 'dir')
   return directory
-}
-
-async function shopSite() {
-  const pages: Record<string, string> = {
-    '/products': `<h1>Pens</h1><button>Show sizes</button><a href="/cart">View cart</a><p></p>
-      <script>document.querySelector('button').onclick = () => {
-        document.querySelector('p').textContent = 'Total: $25 (50% off)'
-      }</script>`,
-    '/cart': '<h1>Your cart</h1>',
-    '/cart/empty': '<h1>Your cart is empty</h1>',
-    '/cart/full': '<h1>Your cart</h1><p>Pens: 2 / Total: $5.00</p>',
-  }
-  const denied: string[] = []
-  const server = createServer((req, res) => {
-    res.setHeader('Content-Type', 'text/html; charset=utf-8')
-    res.setHeader('Cache-Control', 'no-store')
-    const body = req.method === 'GET' && !req.headers.cookie && pages[req.url ?? '']
-    if (body) return res.end(`<!DOCTYPE html><title>Pen shop</title><main>${body}</main>`)
-    if (req.url !== '/favicon.ico') denied.push(req.method + ' ' + req.url)
-    res.writeHead(404).end()
-  })
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  return {
-    origin: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
-    denied,
-    emptyFullCart: () => {
-      pages['/cart/full'] = pages['/cart/empty']
-    },
-    close: () => server.close(),
-  }
 }
 
 test('one Journey checks four pages of a shop, from its brief to its results and exported tests', async ({
