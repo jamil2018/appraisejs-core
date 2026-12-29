@@ -13,6 +13,12 @@ describe('locator picker browser environment', () => {
     expect(path.basename(env.PLAYWRIGHT_BROWSERS_PATH!)).toBe('ms-playwright')
   })
 
+  it.skipIf(process.platform === 'win32')('keeps the browser socket out of a long project folder', () => {
+    const env = getLocatorPickerRuntimeEnv(`/${'long-folder/'.repeat(10)}repo`, { NODE_ENV: 'test', TMPDIR: '/tmp' })
+
+    expect(env.TMPDIR).toBe('/tmp')
+  })
+
   it('keeps a browser folder the user chose', () => {
     const env = getLocatorPickerRuntimeEnv('/repo', { NODE_ENV: 'test', PLAYWRIGHT_BROWSERS_PATH: '/browsers' })
 

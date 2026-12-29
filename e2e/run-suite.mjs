@@ -25,8 +25,8 @@ const groups = {
 // Release CI runs two machines with two lanes each. Lanes run side by side, and
 // the groups in a lane run in turn. The pilot is one long test that cannot be split.
 const machines = {
-  '1/2': [['pilot'], ['forms']],
-  '2/2': [['journeys', 'first-test'], ['app']],
+  '1/2': [['pilot'], ['forms', 'first-test']],
+  '2/2': [['journeys'], ['app']],
 }
 const basePort = Number(process.env.E2E_PORT ?? 3200)
 

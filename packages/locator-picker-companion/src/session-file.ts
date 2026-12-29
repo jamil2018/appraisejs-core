@@ -79,9 +79,8 @@ export function getLocatorPickerRuntimeEnv(
     LOCALAPPDATA: localAppDataDir,
     XDG_CONFIG_HOME: configDir,
     XDG_CACHE_HOME: cacheDir,
-    TMPDIR: tempDir,
-    TMP: tempDir,
-    TEMP: tempDir,
+    // Elsewhere Chromium puts a socket in the temp folder, and a long project path exceeds the socket path limit.
+    ...(process.platform === 'win32' ? { TMPDIR: tempDir, TMP: tempDir, TEMP: tempDir } : {}),
   }
 }
 
