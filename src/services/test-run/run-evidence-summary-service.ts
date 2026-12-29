@@ -69,8 +69,9 @@ type EvidenceClient = Pick<PrismaClient, 'testRun' | 'testRunLog'>
 type TestRunForEvidence = NonNullable<Awaited<ReturnType<typeof loadTestRunForEvidence>>>
 type ScenarioForEvidence = ParsedReport['features'][number]['scenarios'][number]
 
+// A step that times out is a test failure, so a timeout counts only when the browser never launched.
 const INFRASTRUCTURE_FAILURE_PATTERN =
-  /(browser executable|playwright.*install|browser.*not found|failed to launch|eacces|permission denied|address already in use|connection refused|timed? out|timeout|cannot find module|failed to import|syntaxerror|ts-node|cucumber config|beforeall|beforeeach|world setup|infrastructure)/i
+  /(browser executable|playwright.*install|browser.*not found|failed to launch|eacces|permission denied|address already in use|connection refused|browsertype\.launch|cannot find module|failed to import|syntaxerror|ts-node|cucumber config|beforeall|beforeeach|world setup|infrastructure)/i
 
 const PLACEHOLDER_BINARY_PATTERN =
   /(npx cucumber-js|could not determine executable|placeholder package|appraise placeholder)/i

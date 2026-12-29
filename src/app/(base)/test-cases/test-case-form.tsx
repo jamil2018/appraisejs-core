@@ -50,6 +50,7 @@ import {
   useFlowInvocationController,
   useMergedStepDefinitionOptions,
 } from '@/components/diagram/flow-invocation-controller'
+import { locatorStepNames } from '@/lib/locator-step-text'
 import { useStepInvocationResources } from '@/components/diagram/step-invocation-resources'
 import type { StepInvocationResources } from '@/components/diagram/step-invocation-resources'
 import {
@@ -1326,7 +1327,8 @@ const TestCaseForm = ({
     [selectedTemplateTestCase],
   )
 
-  const scenarioPreview = buildScenarioPreview(title, description, nodesOrder)
+  const locatorNames = useMemo(() => locatorStepNames(locators, locatorGroups), [locatorGroups, locators])
+  const scenarioPreview = buildScenarioPreview(title, description, nodesOrder, locatorNames)
   const onNodeOrderChange = useCallback(
     (nodesOrder: NodeOrderMap) => {
       dispatch({ type: 'setNodesOrder', nodesOrder })

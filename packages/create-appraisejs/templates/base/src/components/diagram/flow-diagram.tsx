@@ -16,7 +16,8 @@ import {
   DrawerTitle,
 } from '@/components/ui/drawer'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { flowFromNodeOrder, type AuthoredFlow } from './authored-flow-model'
+import { flowFromNodeOrder, flowWithLocatorNames, type AuthoredFlow } from './authored-flow-model'
+import { locatorStepNames } from '@/lib/locator-step-text'
 import { FlowInvocationEditor, type FlowInvocationController } from './flow-invocation-controller'
 import {
   FlowBlockControls,
@@ -33,10 +34,13 @@ export { isValidFlowConnection } from './use-flow-diagram'
 type FlowDiagramWithControllerProps = FlowDiagramProps & { invocationController: FlowInvocationController }
 
 function useFlowDiagramModel(
-  { nodeOrder, invocationController }: FlowDiagramWithControllerProps,
+  { nodeOrder, locators, locatorGroups, invocationController }: FlowDiagramWithControllerProps,
   revealDetails: () => void,
 ) {
-  const flow = useMemo(() => flowFromNodeOrder(nodeOrder), [nodeOrder])
+  const flow = useMemo(
+    () => flowWithLocatorNames(flowFromNodeOrder(nodeOrder), locatorStepNames(locators ?? [], locatorGroups)),
+    [locatorGroups, locators, nodeOrder],
+  )
   const editor = invocationController
   const graph = useFlowGraph({
     flow,

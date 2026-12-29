@@ -122,7 +122,8 @@ Authentication, signing, hook, and remote rejection failures require repair or a
 
 ## Agent handoff and Journey reuse
 
-Connected workers claim bounded proposal work with leases and fencing. They do not execute Git/database/filesystem
+Connected workers claim bounded proposal work with leases and fencing, and only once the engineer's direction is
+written. They do not execute Git/database/filesystem
 mutations or manufacture receipts. Their assignment has the incoming, local, and last shared records, the
 engineer's written direction, pinned revisions and hashes, output schema, and constraints only: it excludes repository/worktree paths, refs, commands, credentials, and provenance. Worker and
 interactive proposal submission both refuse a projection that omits any local or incoming record, then validate and persist one complete record projection, move to
@@ -145,7 +146,6 @@ publication, approval, consent, execution, and closure gates.
 
 - Only collaboration records are eligible for automatic fast-forward or structured divergent reconciliation.
 - Code conflicts require an external Git handoff.
-- A connected worker can claim a reconciliation before a direction is written. Reject its proposal, then prepare again.
 - Records deleted by their author are absent from later snapshots, but earlier receivers keep their copy and can republish it.
 - Rebase, force push, automatic stash/reset, and a general-purpose Git client are out of scope.
 - Background checks run only while the Appraise service is active; no operating-system service is installed.

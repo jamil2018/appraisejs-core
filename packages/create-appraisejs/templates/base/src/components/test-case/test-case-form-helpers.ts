@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { testCaseSchema } from '@/constants/form-opts/test-case-form-opts'
 import { templateTestCaseSchema } from '@/constants/form-opts/template-test-case-form-opts'
 import { IconToKeyTransformer } from '@/lib/transformers/key-to-icon-transformer'
+import { nameLocatorsInText } from '@/lib/locator-step-text'
 import type { ActionResponse } from '@/types/form/actionHandler'
 import type { NodeOrderMap, TemplateTestCaseNodeOrderMap } from '@/types/diagram/diagram'
 import { formatOrderedGherkinSteps } from '@/lib/gherkin-step-format'
@@ -68,7 +69,12 @@ export function validateScenarioTopology(nodeOrder: ScenarioNodeOrder, flowBlock
   return undefined
 }
 
-export function buildScenarioPreview(title: string, description: string | undefined, nodeOrder: ScenarioNodeOrder) {
+export function buildScenarioPreview(
+  title: string,
+  description: string | undefined,
+  nodeOrder: ScenarioNodeOrder,
+  locatorNames: ReadonlyMap<string, string> = new Map(),
+) {
   if (!title) {
     return ''
   }
@@ -80,7 +86,7 @@ export function buildScenarioPreview(title: string, description: string | undefi
 
   const gherkinSteps = formatOrderedGherkinSteps(validSteps, { resetWhenAfterThen: true })
 
-  return [scenarioHeader, ...gherkinSteps].join('\n')
+  return [scenarioHeader, ...gherkinSteps.map(step => nameLocatorsInText(step, locatorNames))].join('\n')
 }
 
 export function getNodesWithMissingMandatoryParams(nodeOrder: NodeOrderMap) {

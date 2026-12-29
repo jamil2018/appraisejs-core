@@ -116,6 +116,23 @@ describe('run evidence summary service', () => {
     })
   })
 
+  it.each([
+    [
+      'a step that timed out as a missing report',
+      'Error: function timed out, ensure the promise resolves within 5000 milliseconds\nlocator.click: Timeout 5000ms exceeded.',
+      'invalid_missing_report',
+    ],
+    [
+      'a browser that never launched as an infrastructure failure',
+      'browserType.launch: Timeout 180000ms exceeded.',
+      'infrastructure_failure',
+    ],
+  ])('classifies %s', async (_case, logs, evidenceHealth) => {
+    mockTestRunFindUnique.mockResolvedValue(baseRun({ reportPath: null, logs: { logs } }))
+
+    expect(await summarizeRunEvidence('11111111-1111-4111-8111-111111111111')).toMatchObject({ evidenceHealth })
+  })
+
   it('treats an in-progress report as pending instead of a missing-artifact blocker', async () => {
     mockTestRunFindUnique.mockResolvedValue(
       baseRun({ status: TestRunStatus.RUNNING, result: TestRunResult.PENDING, reportPath: null }),
