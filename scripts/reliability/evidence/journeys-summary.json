@@ -1,0 +1,32 @@
+{
+  "metadata": {
+    "lane": "journeys",
+    "revision": "77db0a51328fc9a533bd16f842fad36c90cd0f46",
+    "node": "v24.22.3",
+    "kernel": "6.18.64",
+    "cpu": "400000 100000",
+    "memory": "17179869184",
+    "next": "16.5.3",
+    "playwright": "1.61.1"
+  },
+  "pass": true,
+  "elapsedMs": 917943,
+  "cpuMs": 2798308,
+  "anonMiB": {
+    "n": 460,
+    "p50": 2724,
+    "p95": 3333,
+    "max": 3601
+  },
+  "rssMiB": {
+    "n": 0
+  },
+  "timings": {
+    "freshDevReplay/scripted": {
+      "n": 3,
+      "p50": 303714,
+      "p95": 321273,
+      "max": 321273
+    }
+  }
+}

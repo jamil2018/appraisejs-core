@@ -213,7 +213,7 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
       await retry(page, cycles[0].id, targetProjectId, testRunId, steps.length)
       // The rerun used the prepared test again, so that test can still be exported.
       await page.goto(journeyUrl)
-      await runExportedCheckout(page, workspace, false)
+      await runExportedCheckout(page, workspace, false, retry === retryCheckout)
       return
     }
     if (mismatch) {
@@ -321,7 +321,9 @@ async function rerunFromChat(page: Page, _source: string, targetProjectId: strin
 }
 
 /** Downloads the finished Journey's order test from its results and runs it as a separate program. */
-async function runExportedCheckout(page: Page, workspace: string, mismatch: boolean) {
+async function runExportedCheckout(page: Page, workspace: string, mismatch: boolean, closed = false) {
+  // A closed Journey opens on the final report. Preparation is on the timeline.
+  if (closed) await page.getByRole('link', { name: 'View Journey timeline' }).click()
   await page.locator('summary').filter({ hasText: 'Test preparation' }).click()
   const panel = await openSourceExport(page)
   await panel.getByRole('combobox', { name: 'Export framework' }).selectOption('playwright')

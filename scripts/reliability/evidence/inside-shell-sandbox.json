@@ -1,0 +1,55 @@
+{
+  "metadata": {
+    "lane": "journeys",
+    "revision": "77db0a51328fc9a533bd16f842fad36c90cd0f46",
+    "node": "v24.22.3",
+    "kernel": "6.18.64",
+    "cpu": "400000 100000",
+    "memory": "17179869184",
+    "next": "16.5.3",
+    "playwright": "1.61.1"
+  },
+  "pass": false,
+  "elapsedMs": 301690,
+  "cpuMs": 918186,
+  "anonMiB": {
+    "n": 151,
+    "p50": 2685,
+    "p95": 3236,
+    "max": 3433
+  },
+  "rssMiB": {
+    "n": 0
+  },
+  "timings": {},
+  "journey": {
+    "id": "qjy_9958cf1f-5ed7-4798-a3e8-70799683cdcf",
+    "stage": "CLOSED",
+    "status": "CLOSED"
+  },
+  "runs": [
+    {
+      "id": "qjtr_0ae246b083ec9168984b5834",
+      "status": "COMPLETED",
+      "result": "FAILED",
+      "evidenceHealth": "valid",
+      "durationMs": 17333,
+      "receiptHash": "sha256:f06cfcdb8db76fd5bd5c3fb0a966c8256f582e6f5a084e0df0cfd2efe6265c81",
+      "reportId": "0cddf95b-aaae-42b1-ba4a-286eecf9ace8"
+    },
+    {
+      "id": "qjtr_56e469ebc390b34f746bccb4",
+      "status": "COMPLETED",
+      "result": "PASSED",
+      "evidenceHealth": "valid",
+      "durationMs": 25801,
+      "receiptHash": "sha256:ed940079f2775545649cfdcb43117d2f93fea51f7d6b22390bf350fa25a54684",
+      "reportId": "17d8dbdc-af6a-48b0-91f1-78522883d0ba"
+    }
+  ],
+  "streamErrorLogLines": 2,
+  "failure": "Error: expect(received).toBe(expected) // Object.is equality\n\n    Expected: \"PASSED\"\n    Received: \"ERROR\"",
+  "failedTest": "e2e/scoped-checkout.browser.ts:337",
+  "visibleLink": "Download prepared source",
+  "chromiumLaunchProbe": "Chromium sandboxing failed inside the shell sandbox. Same sandboxed Chromium launch succeeded directly on the cloud host."
+}

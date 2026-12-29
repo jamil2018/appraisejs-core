@@ -1,0 +1,37 @@
+Replay 1
+Running 1 test using 1 worker
+[WebServer] ⨯ Error: The destination stream errored while writing data.
+[WebServer]     at ignore-listed frames {
+[WebServer]   digest: '1167113682'
+[WebServer] }
+  ✓  1 [chromium] › e2e/scoped-checkout.browser.ts:19:1 › one saved brief keeps its Journey identity through revision, approval, preparation and checkout (4.3m)
+  1 passed (5.0m)
+Replay 2
+Running 1 test using 1 worker
+[WebServer] ⨯ Error: The destination stream errored while writing data.
+[WebServer]     at ignore-listed frames {
+[WebServer]   digest: '1167113682'
+[WebServer] }
+  ✓  1 [chromium] › e2e/scoped-checkout.browser.ts:19:1 › one saved brief keeps its Journey identity through revision, approval, preparation and checkout (4.2m)
+  1 passed (4.9m)
+Replay 3
+Running 1 test using 1 worker
+[WebServer] {"source":"appraise.journey","time":"2026-12-29T20:02:28.005Z","event":"continuation.failed","journey":"adff3c46cb000445","code":"UNEXPECTED"}
+[WebServer] Error: aborted
+[WebServer]     at ignore-listed frames {
+[WebServer]   code: 'ECONNRESET'
+[WebServer] }
+[WebServer] ⨯ uncaughtException: Error: aborted
+[WebServer]     at ignore-listed frames {
+[WebServer]   code: 'ECONNRESET'
+[WebServer] }
+[WebServer] ⨯ uncaughtException:  Error: aborted
+[WebServer]     at ignore-listed frames {
+[WebServer]   code: 'ECONNRESET'
+[WebServer] }
+[WebServer] ⨯ Error: The destination stream errored while writing data.
+[WebServer]     at ignore-listed frames {
+[WebServer]   digest: '1167113682'
+[WebServer] }
+  ✓  1 [chromium] › e2e/scoped-checkout.browser.ts:19:1 › one saved brief keeps its Journey identity through revision, approval, preparation and checkout (4.7m)
+  1 passed (5.3m)

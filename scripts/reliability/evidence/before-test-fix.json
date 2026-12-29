@@ -1,0 +1,55 @@
+{
+  "metadata": {
+    "lane": "journeys",
+    "revision": "77db0a51328fc9a533bd16f842fad36c90cd0f46",
+    "node": "v24.22.3",
+    "kernel": "6.18.64",
+    "cpu": "400000 100000",
+    "memory": "17179869184",
+    "next": "16.5.3",
+    "playwright": "1.61.1"
+  },
+  "pass": false,
+  "elapsedMs": 349172,
+  "cpuMs": 1108241,
+  "anonMiB": {
+    "n": 174,
+    "p50": 3282,
+    "p95": 4597,
+    "max": 4768
+  },
+  "rssMiB": {
+    "n": 0
+  },
+  "timings": {},
+  "journey": {
+    "id": "qjy_b3f81c5c-2b3a-4737-b438-3d5f6487b8e9",
+    "stage": "CLOSED",
+    "status": "CLOSED"
+  },
+  "runs": [
+    {
+      "id": "qjtr_ed0bc6418b038e10f1bd53ff",
+      "status": "COMPLETED",
+      "result": "FAILED",
+      "evidenceHealth": "valid",
+      "durationMs": 18517,
+      "receiptHash": "sha256:738a8a81b4bbb730e37f09bc45ce948ce6aae48fc6e29f4c47bd621dcbbe4f5e",
+      "reportId": "5cb1837a-261c-45ff-ad33-6195f77b833e"
+    },
+    {
+      "id": "qjtr_7bd91a4301079d316352e4be",
+      "status": "COMPLETED",
+      "result": "PASSED",
+      "evidenceHealth": "valid",
+      "durationMs": 31778,
+      "receiptHash": "sha256:d420c551c31039046ccc2810b04f9d6716025d055150d05172457956412e445c",
+      "reportId": "e2ff702f-d5c2-4676-81c1-48d5946c2e14"
+    }
+  ],
+  "connectionResetLogLines": 6,
+  "failure": "TimeoutError: locator.click: Timeout 30000ms exceeded.\n    Call log:\n      - waiting for locator('summary').filter({ hasText: 'Test preparation' })",
+  "failedTest": "e2e/scoped-checkout.browser.ts:325",
+  "visibleLink": "View Journey timeline",
+  "visibleHeading": "Journey Report"
+}

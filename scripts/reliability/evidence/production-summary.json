@@ -1,0 +1,707 @@
+{
+  "metadata": {
+    "lane": "production",
+    "revision": "77db0a51328fc9a533bd16f842fad36c90cd0f46",
+    "node": "v24.22.3",
+    "kernel": "6.18.64",
+    "cpu": "400000 100000",
+    "memory": "17179869184",
+    "next": "16.5.3",
+    "playwright": "1.61.1"
+  },
+  "pass": true,
+  "elapsedMs": 679688,
+  "cpuMs": 1226554,
+  "anonMiB": {
+    "n": 682,
+    "p50": 1518,
+    "p95": 1834,
+    "max": 2111
+  },
+  "rssMiB": {
+    "n": 679,
+    "p50": 663,
+    "p95": 748,
+    "max": 780
+  },
+  "timings": {
+    "cold/startup": {
+      "n": 1,
+      "p50": 5063,
+      "p95": 5063,
+      "max": 5063
+    },
+    "baseline/small/first/modules": {
+      "n": 1,
+      "p50": 2130,
+      "p95": 2130,
+      "max": 2130
+    },
+    "baseline/small/first/test-suites": {
+      "n": 1,
+      "p50": 661,
+      "p95": 661,
+      "max": 661
+    },
+    "baseline/small/first/test-cases": {
+      "n": 1,
+      "p50": 399,
+      "p95": 399,
+      "max": 399
+    },
+    "baseline/small/first/test-runs": {
+      "n": 1,
+      "p50": 263,
+      "p95": 263,
+      "max": 263
+    },
+    "baseline/small/first/reports": {
+      "n": 1,
+      "p50": 241,
+      "p95": 241,
+      "max": 241
+    },
+    "baseline/small/warm/modules": {
+      "n": 5,
+      "p50": 283,
+      "p95": 441,
+      "max": 441
+    },
+    "baseline/small/warm/test-suites": {
+      "n": 5,
+      "p50": 397,
+      "p95": 819,
+      "max": 819
+    },
+    "baseline/small/warm/test-cases": {
+      "n": 5,
+      "p50": 455,
+      "p95": 852,
+      "max": 852
+    },
+    "baseline/small/warm/test-runs": {
+      "n": 5,
+      "p50": 378,
+      "p95": 2048,
+      "max": 2048
+    },
+    "baseline/small/warm/reports": {
+      "n": 5,
+      "p50": 454,
+      "p95": 751,
+      "max": 751
+    },
+    "baseline/small/sendToResult": {
+      "n": 5,
+      "p50": 14095,
+      "p95": 17423,
+      "max": 17423
+    },
+    "baseline/small/report": {
+      "n": 5,
+      "p50": 695,
+      "p95": 1277,
+      "max": 1277
+    },
+    "baseline/small/reload": {
+      "n": 5,
+      "p50": 361,
+      "p95": 1521,
+      "max": 1521
+    },
+    "baseline/small/details": {
+      "n": 1,
+      "p50": 521,
+      "p95": 521,
+      "max": 521
+    },
+    "baseline/medium/first/modules": {
+      "n": 1,
+      "p50": 567,
+      "p95": 567,
+      "max": 567
+    },
+    "baseline/medium/first/test-suites": {
+      "n": 1,
+      "p50": 294,
+      "p95": 294,
+      "max": 294
+    },
+    "baseline/medium/first/test-cases": {
+      "n": 1,
+      "p50": 434,
+      "p95": 434,
+      "max": 434
+    },
+    "baseline/medium/first/test-runs": {
+      "n": 1,
+      "p50": 386,
+      "p95": 386,
+      "max": 386
+    },
+    "baseline/medium/first/reports": {
+      "n": 1,
+      "p50": 207,
+      "p95": 207,
+      "max": 207
+    },
+    "baseline/medium/warm/modules": {
+      "n": 5,
+      "p50": 327,
+      "p95": 431,
+      "max": 431
+    },
+    "baseline/medium/warm/test-suites": {
+      "n": 5,
+      "p50": 366,
+      "p95": 485,
+      "max": 485
+    },
+    "baseline/medium/warm/test-cases": {
+      "n": 5,
+      "p50": 287,
+      "p95": 712,
+      "max": 712
+    },
+    "baseline/medium/warm/test-runs": {
+      "n": 5,
+      "p50": 252,
+      "p95": 369,
+      "max": 369
+    },
+    "baseline/medium/warm/reports": {
+      "n": 5,
+      "p50": 321,
+      "p95": 515,
+      "max": 515
+    },
+    "baseline/medium/sendToResult": {
+      "n": 5,
+      "p50": 13361,
+      "p95": 16196,
+      "max": 16196
+    },
+    "baseline/medium/report": {
+      "n": 5,
+      "p50": 317,
+      "p95": 748,
+      "max": 748
+    },
+    "baseline/medium/reload": {
+      "n": 5,
+      "p50": 534,
+      "p95": 718,
+      "max": 718
+    },
+    "baseline/medium/details": {
+      "n": 1,
+      "p50": 479,
+      "p95": 479,
+      "max": 479
+    },
+    "baseline/large/first/modules": {
+      "n": 1,
+      "p50": 591,
+      "p95": 591,
+      "max": 591
+    },
+    "baseline/large/first/test-suites": {
+      "n": 1,
+      "p50": 514,
+      "p95": 514,
+      "max": 514
+    },
+    "baseline/large/first/test-cases": {
+      "n": 1,
+      "p50": 537,
+      "p95": 537,
+      "max": 537
+    },
+    "baseline/large/first/test-runs": {
+      "n": 1,
+      "p50": 224,
+      "p95": 224,
+      "max": 224
+    },
+    "baseline/large/first/reports": {
+      "n": 1,
+      "p50": 492,
+      "p95": 492,
+      "max": 492
+    },
+    "baseline/large/warm/modules": {
+      "n": 5,
+      "p50": 386,
+      "p95": 785,
+      "max": 785
+    },
+    "baseline/large/warm/test-suites": {
+      "n": 5,
+      "p50": 670,
+      "p95": 997,
+      "max": 997
+    },
+    "baseline/large/warm/test-cases": {
+      "n": 5,
+      "p50": 518,
+      "p95": 1025,
+      "max": 1025
+    },
+    "baseline/large/warm/test-runs": {
+      "n": 5,
+      "p50": 340,
+      "p95": 813,
+      "max": 813
+    },
+    "baseline/large/warm/reports": {
+      "n": 5,
+      "p50": 347,
+      "p95": 526,
+      "max": 526
+    },
+    "baseline/large/sendToResult": {
+      "n": 5,
+      "p50": 14323,
+      "p95": 20388,
+      "max": 20388
+    },
+    "baseline/large/report": {
+      "n": 5,
+      "p50": 413,
+      "p95": 434,
+      "max": 434
+    },
+    "baseline/large/reload": {
+      "n": 5,
+      "p50": 475,
+      "p95": 705,
+      "max": 705
+    },
+    "baseline/large/details": {
+      "n": 1,
+      "p50": 785,
+      "p95": 785,
+      "max": 785
+    },
+    "baseline/parallel/small/modules": {
+      "n": 5,
+      "p50": 736,
+      "p95": 1299,
+      "max": 1299
+    },
+    "baseline/parallel/large/modules": {
+      "n": 5,
+      "p50": 700,
+      "p95": 800,
+      "max": 800
+    },
+    "baseline/parallel/small/test-suites": {
+      "n": 5,
+      "p50": 442,
+      "p95": 705,
+      "max": 705
+    },
+    "baseline/parallel/large/test-suites": {
+      "n": 5,
+      "p50": 808,
+      "p95": 1019,
+      "max": 1019
+    },
+    "baseline/parallel/small/test-cases": {
+      "n": 5,
+      "p50": 459,
+      "p95": 1032,
+      "max": 1032
+    },
+    "baseline/parallel/small/test-runs": {
+      "n": 5,
+      "p50": 516,
+      "p95": 790,
+      "max": 790
+    },
+    "baseline/parallel/large/test-cases": {
+      "n": 5,
+      "p50": 1095,
+      "p95": 1568,
+      "max": 1568
+    },
+    "baseline/parallel/small/reports": {
+      "n": 5,
+      "p50": 582,
+      "p95": 674,
+      "max": 674
+    },
+    "baseline/parallel/large/test-runs": {
+      "n": 5,
+      "p50": 461,
+      "p95": 772,
+      "max": 772
+    },
+    "baseline/parallel/large/reports": {
+      "n": 5,
+      "p50": 531,
+      "p95": 946,
+      "max": 946
+    },
+    "baseline/parallel/small/report": {
+      "n": 5,
+      "p50": 756,
+      "p95": 1050,
+      "max": 1050
+    },
+    "baseline/parallel/large/report": {
+      "n": 5,
+      "p50": 638,
+      "p95": 1260,
+      "max": 1260
+    },
+    "recovery/restart": {
+      "n": 1,
+      "p50": 7432,
+      "p95": 7432,
+      "max": 7432
+    },
+    "recovery/small/report": {
+      "n": 1,
+      "p50": 864,
+      "p95": 864,
+      "max": 864
+    },
+    "recovery/medium/report": {
+      "n": 1,
+      "p50": 627,
+      "p95": 627,
+      "max": 627
+    },
+    "recovery/large/report": {
+      "n": 1,
+      "p50": 595,
+      "p95": 595,
+      "max": 595
+    },
+    "repeat/large/first/modules": {
+      "n": 1,
+      "p50": 957,
+      "p95": 957,
+      "max": 957
+    },
+    "repeat/large/first/test-suites": {
+      "n": 1,
+      "p50": 600,
+      "p95": 600,
+      "max": 600
+    },
+    "repeat/large/first/test-cases": {
+      "n": 1,
+      "p50": 554,
+      "p95": 554,
+      "max": 554
+    },
+    "repeat/large/first/test-runs": {
+      "n": 1,
+      "p50": 387,
+      "p95": 387,
+      "max": 387
+    },
+    "repeat/large/first/reports": {
+      "n": 1,
+      "p50": 533,
+      "p95": 533,
+      "max": 533
+    },
+    "repeat/large/warm/modules": {
+      "n": 5,
+      "p50": 509,
+      "p95": 596,
+      "max": 596
+    },
+    "repeat/large/warm/test-suites": {
+      "n": 5,
+      "p50": 757,
+      "p95": 1366,
+      "max": 1366
+    },
+    "repeat/large/warm/test-cases": {
+      "n": 5,
+      "p50": 587,
+      "p95": 880,
+      "max": 880
+    },
+    "repeat/large/warm/test-runs": {
+      "n": 5,
+      "p50": 343,
+      "p95": 429,
+      "max": 429
+    },
+    "repeat/large/warm/reports": {
+      "n": 5,
+      "p50": 378,
+      "p95": 866,
+      "max": 866
+    },
+    "repeat/large/sendToResult": {
+      "n": 5,
+      "p50": 13687,
+      "p95": 14475,
+      "max": 14475
+    },
+    "repeat/large/report": {
+      "n": 5,
+      "p50": 418,
+      "p95": 663,
+      "max": 663
+    },
+    "repeat/large/reload": {
+      "n": 5,
+      "p50": 453,
+      "p95": 595,
+      "max": 595
+    },
+    "repeat/large/details": {
+      "n": 1,
+      "p50": 837,
+      "p95": 837,
+      "max": 837
+    },
+    "repeat/medium/first/modules": {
+      "n": 1,
+      "p50": 967,
+      "p95": 967,
+      "max": 967
+    },
+    "repeat/medium/first/test-suites": {
+      "n": 1,
+      "p50": 450,
+      "p95": 450,
+      "max": 450
+    },
+    "repeat/medium/first/test-cases": {
+      "n": 1,
+      "p50": 546,
+      "p95": 546,
+      "max": 546
+    },
+    "repeat/medium/first/test-runs": {
+      "n": 1,
+      "p50": 320,
+      "p95": 320,
+      "max": 320
+    },
+    "repeat/medium/first/reports": {
+      "n": 1,
+      "p50": 243,
+      "p95": 243,
+      "max": 243
+    },
+    "repeat/medium/warm/modules": {
+      "n": 5,
+      "p50": 329,
+      "p95": 397,
+      "max": 397
+    },
+    "repeat/medium/warm/test-suites": {
+      "n": 5,
+      "p50": 610,
+      "p95": 735,
+      "max": 735
+    },
+    "repeat/medium/warm/test-cases": {
+      "n": 5,
+      "p50": 418,
+      "p95": 646,
+      "max": 646
+    },
+    "repeat/medium/warm/test-runs": {
+      "n": 5,
+      "p50": 609,
+      "p95": 775,
+      "max": 775
+    },
+    "repeat/medium/warm/reports": {
+      "n": 5,
+      "p50": 262,
+      "p95": 302,
+      "max": 302
+    },
+    "repeat/medium/sendToResult": {
+      "n": 5,
+      "p50": 13743,
+      "p95": 16050,
+      "max": 16050
+    },
+    "repeat/medium/report": {
+      "n": 5,
+      "p50": 325,
+      "p95": 881,
+      "max": 881
+    },
+    "repeat/medium/reload": {
+      "n": 5,
+      "p50": 386,
+      "p95": 610,
+      "max": 610
+    },
+    "repeat/medium/details": {
+      "n": 1,
+      "p50": 474,
+      "p95": 474,
+      "max": 474
+    },
+    "repeat/small/first/modules": {
+      "n": 1,
+      "p50": 386,
+      "p95": 386,
+      "max": 386
+    },
+    "repeat/small/first/test-suites": {
+      "n": 1,
+      "p50": 265,
+      "p95": 265,
+      "max": 265
+    },
+    "repeat/small/first/test-cases": {
+      "n": 1,
+      "p50": 444,
+      "p95": 444,
+      "max": 444
+    },
+    "repeat/small/first/test-runs": {
+      "n": 1,
+      "p50": 287,
+      "p95": 287,
+      "max": 287
+    },
+    "repeat/small/first/reports": {
+      "n": 1,
+      "p50": 267,
+      "p95": 267,
+      "max": 267
+    },
+    "repeat/small/warm/modules": {
+      "n": 5,
+      "p50": 243,
+      "p95": 691,
+      "max": 691
+    },
+    "repeat/small/warm/test-suites": {
+      "n": 5,
+      "p50": 265,
+      "p95": 989,
+      "max": 989
+    },
+    "repeat/small/warm/test-cases": {
+      "n": 5,
+      "p50": 267,
+      "p95": 501,
+      "max": 501
+    },
+    "repeat/small/warm/test-runs": {
+      "n": 5,
+      "p50": 266,
+      "p95": 370,
+      "max": 370
+    },
+    "repeat/small/warm/reports": {
+      "n": 5,
+      "p50": 276,
+      "p95": 403,
+      "max": 403
+    },
+    "repeat/small/sendToResult": {
+      "n": 5,
+      "p50": 13204,
+      "p95": 17709,
+      "max": 17709
+    },
+    "repeat/small/report": {
+      "n": 5,
+      "p50": 277,
+      "p95": 448,
+      "max": 448
+    },
+    "repeat/small/reload": {
+      "n": 5,
+      "p50": 310,
+      "p95": 397,
+      "max": 397
+    },
+    "repeat/small/details": {
+      "n": 1,
+      "p50": 858,
+      "p95": 858,
+      "max": 858
+    },
+    "repeat/parallel/small/modules": {
+      "n": 5,
+      "p50": 826,
+      "p95": 1512,
+      "max": 1512
+    },
+    "repeat/parallel/large/modules": {
+      "n": 5,
+      "p50": 831,
+      "p95": 1582,
+      "max": 1582
+    },
+    "repeat/parallel/small/test-suites": {
+      "n": 5,
+      "p50": 452,
+      "p95": 792,
+      "max": 792
+    },
+    "repeat/parallel/small/test-cases": {
+      "n": 5,
+      "p50": 450,
+      "p95": 528,
+      "max": 528
+    },
+    "repeat/parallel/large/test-suites": {
+      "n": 5,
+      "p50": 798,
+      "p95": 1079,
+      "max": 1079
+    },
+    "repeat/parallel/small/test-runs": {
+      "n": 5,
+      "p50": 410,
+      "p95": 819,
+      "max": 819
+    },
+    "repeat/parallel/large/test-cases": {
+      "n": 5,
+      "p50": 831,
+      "p95": 1235,
+      "max": 1235
+    },
+    "repeat/parallel/small/reports": {
+      "n": 5,
+      "p50": 507,
+      "p95": 736,
+      "max": 736
+    },
+    "repeat/parallel/large/test-runs": {
+      "n": 5,
+      "p50": 566,
+      "p95": 613,
+      "max": 613
+    },
+    "repeat/parallel/large/reports": {
+      "n": 5,
+      "p50": 601,
+      "p95": 760,
+      "max": 760
+    },
+    "repeat/parallel/small/report": {
+      "n": 5,
+      "p50": 679,
+      "p95": 814,
+      "max": 814
+    },
+    "repeat/parallel/large/report": {
+      "n": 5,
+      "p50": 696,
+      "p95": 1473,
+      "max": 1473
+    }
+  }
+}
