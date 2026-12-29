@@ -129,7 +129,7 @@ describe('DataTable', () => {
 
     render(
       <DataTable
-        tableLabel="Test cases"
+        tableLabel="Test scenarios"
         columns={columns}
         data={[
           { id: 'row-1', name: 'Smoke' },
@@ -155,7 +155,7 @@ describe('DataTable', () => {
   it('contains wide table content in a keyboard-focusable scroll region', () => {
     render(
       <DataTable
-        tableLabel="Test cases"
+        tableLabel="Test scenarios"
         columns={columns}
         data={[]}
         filterColumn="name"
@@ -164,7 +164,7 @@ describe('DataTable', () => {
       />,
     )
 
-    expect(screen.getByRole('region', { name: 'Test cases' })).toHaveAttribute('tabindex', '0')
+    expect(screen.getByRole('region', { name: 'Test scenarios' })).toHaveAttribute('tabindex', '0')
   })
 
   it('restores filters and selection only in the same collection and project', async () => {
@@ -172,7 +172,7 @@ describe('DataTable', () => {
     const renderView = (viewKey: string) =>
       render(
         <DataTable
-          tableLabel="Test cases"
+          tableLabel="Test scenarios"
           columns={columns}
           data={[
             { id: 'row-1', name: 'Smoke' },

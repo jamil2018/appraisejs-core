@@ -25,7 +25,7 @@ export const testSuiteTableCols = namedResourceColumns<
   },
   {
     accessorKey: 'testCases.length',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Total Test Cases" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Total Test Scenarios" />,
     cell: ({ row }) => {
       const testSuite = row.original
       return <div>{testSuite.testCases.length}</div>

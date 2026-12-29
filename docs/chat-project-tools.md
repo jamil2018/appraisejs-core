@@ -8,15 +8,15 @@ The last one or two discovered group names can be reused for five minutes within
 
 Claude Chat reuses a successful model-picker or Chat account fingerprint for initial binding for up to two minutes within a matching executable digest and sign-in revision. Every send still verifies the executable and account before dispatch. Active Chat can stage one private executable copy in the background. A matching send claims it once and immediately starts one replacement while Chat is active. The standby runs only `--version` in a disposable directory with networking disabled and no account profile. A foreground send without a standby follows the regular cold path. The staged binary's integrity check starts during Chat preparation. Only an in-flight check can carry over to dispatch, and an already completed digest is recomputed. A fresh CLI status check still runs before each inference because an external change of account has no reliable notification. An unused copy expires after 60 seconds. The final account check and a single inference can share the staged binary with separate scratch directories. Each SHA-256 check reads the entire file in a short-lived Node worker. After account verification, prepared sends hash the staged and installed executables in parallel. Both must match the verified digest. Appraise checks file identity and change time, staged permissions and ownership, and the configured source path and pin again before dispatch. Worker errors and file changes block the send. Each inference still runs in a fresh process. Staging does not start an authenticated worker.
 
-| Group     | Available work                                        |
-| --------- | ----------------------------------------------------- |
-| scenarios | Write and save tests, inspect cases or review drafts  |
-| authoring | Prepare suites, modules, locators and reusable steps  |
-| workspace | Find records, navigate and open editors               |
-| execution | Read run evidence, offer saved tests or a rerun       |
-| reports   | Inspect reports, steps and assertions                 |
-| journeys  | Read progress and inspect Studio stages and templates |
-| changes   | Inspect collaboration, export and CI reviews          |
+| Group     | Available work                                             |
+| --------- | ---------------------------------------------------------- |
+| scenarios | Write and save tests, inspect saved tests or review drafts |
+| authoring | Prepare suites, modules, locators and reusable steps       |
+| workspace | Find records, navigate and open editors                    |
+| execution | Read run evidence, offer saved tests or a rerun            |
+| reports   | Inspect reports, steps and assertions                      |
+| journeys  | Read progress and inspect Studio stages and templates      |
+| changes   | Inspect collaboration, export and CI reviews               |
 
 ChatGPT receives a typed `discover_tools` function alongside the four reads. The next request includes definitions from the selected groups. Discovery counts against the four-call, 45-second limit. A discovery that uses the last call ends tool use, and ChatGPT finishes its reply. Asking again for a group that is already open is accepted. If a follow-up lookup has invalid arguments or names a missing record, Appraise tells ChatGPT, which can correct the request within the same limits or finish. Appraise asks ChatGPT for one tool call per response. If several still arrive together, it accepts only the four independent reads. Appraise validates arguments, checks the account and project, and stops on a review handoff. Speculative prose accompanying tool calls stays hidden.
 
@@ -131,7 +131,7 @@ After a crash, reopen the conversation. An expired reservation reconciles on rea
 
 ## Review and editing paths
 
-Catalogue operations can read, navigate, prepare an editable draft, save newly drafted tests or offer a human handoff. There is no provider operation for confirming, deleting, starting a run or changing something already saved. Existing exact user-entered workspace commands retain their own semantics. Appraise binds the test-case deletion review to the project, conversation, message and exact case revisions. Delete expires after 15 minutes. Keep remains available, and the recorded decision is idempotent. Changes to the reviewed cases invalidate deletion. Execution and collaboration still require their respective first-party approvals.
+Catalogue operations can read, navigate, prepare an editable draft, save newly drafted tests or offer a human handoff. There is no provider operation for confirming, deleting, starting a run or changing something already saved. Existing exact user-entered workspace commands retain their own semantics. Appraise binds the test scenario deletion review to the project, conversation, message and exact test scenario revisions. Delete expires after 15 minutes. Keep remains available, and the recorded decision is idempotent. Changes to the reviewed test scenarios invalidate deletion. Execution and collaboration still require their respective first-party approvals.
 
 - Ask for a test, such as “Write a test that opens /pricing and checks the heading”, and `save_drafted_tests` saves up to five new tests at once. Chat shows each test's steps and links to its editor, where the test can be changed or deleted. The preview reads the saved test, so it follows later edits. Nothing runs until the person starts it. The provider picks from a fixed list of steps and writes no code or selectors. It works from what the person says and does not open the page, so labels must match the page. A draft without a starting page or a check is not saved. A password step uses the password in the environment, never one from the chat. New suites go in the “Chat tests” module, and an existing suite with the same name is reused. Journeys never use what Chat saves here, so these tests stay editable after a project's first Journey and carry a **Not reviewed** label.
 - Guided scenario, module, locator, and suite suggestions lead to editable forms. Scenario, module, and locator suggestions use the exact saved Chat receipt. The ordinary save path decides what to persist. A scenario draft is not runnable, and existing scenario steps are edited in the native scenario editor.

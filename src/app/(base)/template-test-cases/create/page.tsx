@@ -12,7 +12,7 @@ import { withProjectScope } from '@/lib/project-scope'
 
 export const metadata: Metadata = {
   title: `${presentationVocabulary.caseTemplate.create}`,
-  description: 'Create a new template test case to quickly create test cases',
+  description: 'Create a new scenario template to quickly create test scenarios',
 }
 
 const CreateTemplateTestCase = async () => {
@@ -27,7 +27,7 @@ const CreateTemplateTestCase = async () => {
     <>
       <div className="mb-4">
         <PageHeader>{presentationVocabulary.caseTemplate.create}</PageHeader>
-        <HeaderSubtitle>Create a new template test case to quickly create test cases</HeaderSubtitle>
+        <HeaderSubtitle>Create a new scenario template to quickly create test scenarios</HeaderSubtitle>
       </div>
       <TemplateTestCaseForm
         defaultNodesOrder={{}}

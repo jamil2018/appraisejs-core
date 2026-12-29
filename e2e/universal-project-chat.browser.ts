@@ -283,9 +283,9 @@ test('project chat opens scoped entity collections, disambiguates locators and h
   const savedChat = page.url()
   const href = (path: string) => `${path}${path.includes('?') ? '&' : '?'}project=${projectId}`
   for (const [plural, path] of [
-    ['test cases', '/test-cases'],
+    ['test scenarios', '/test-cases'],
     ['test suites', '/test-suites'],
-    ['case templates', '/template-test-cases'],
+    ['scenario templates', '/template-test-cases'],
     ['modules', '/modules'],
     ['tags', '/tags'],
     ['environments', '/environments'],

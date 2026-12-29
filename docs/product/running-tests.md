@@ -12,7 +12,7 @@ list before deleting again.
 ## Choosing a run type
 
 For an independent run choose **By Test Suites** for an explicit suite selection or **By Tags**
-for matching cases across suites. Check the scope before starting. For a managed
+for matching test scenarios across suites. Check the scope before starting. For a managed
 [Journey](journey.md), use its own run permission and execution controls.
 
 ## Running a test
@@ -21,7 +21,7 @@ for matching cases across suites. Check the scope before starting. For a managed
 2. Name the run `home-smoke-local`. Select the `Local` environment, set **Worker count** to 1
    and choose Chromium under **Browser Engine**.
 3. Review the target and selection, then choose **Start**. Open the run details and watch progress.
-   If a prerequisite is missing, check the active project, saved case, suite membership and environment.
+   If a prerequisite is missing, check the active project, saved test scenario, suite membership and environment.
 
 You can also [ask for a run in Chat](chat.md#run-or-export-saved-tests).
 
@@ -33,7 +33,7 @@ of capitalization. Choose **Latest** to follow new lines again. During a reconne
 and new output appears when the connection returns. If the stream stays disconnected, close and
 reopen **Technical logs** to reconnect.
 
-For a failed case with a recorded trace, choose **View Trace** to open Playwright Trace Viewer.
+For a failed test scenario with a recorded trace, choose **View Trace** to open Playwright Trace Viewer.
 The button shows **Running** while that viewer is open, including after a page reload.
 Close the viewer to open the same trace again.
 

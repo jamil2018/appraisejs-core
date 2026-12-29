@@ -63,10 +63,10 @@ const categories = {
   ],
 }
 const descriptions = {
-  scenarios: 'write and save new tests, saved cases, obsolete test review, outlines and drafts',
+  scenarios: 'write and save new tests, saved test scenarios, obsolete test review, outlines and drafts',
   authoring: 'suites, modules, locators and reusable steps',
   workspace:
-    'list or find saved test cases, suites, runs and reports by name, navigate, open editors, environments, settings',
+    'list or find saved test scenarios, suites, runs and reports by name, navigate, open editors, environments, settings',
   execution: 'run saved tests or suites, results, evidence and rerun review',
   reports: 'feature results, saved reports, steps and assertions',
   journeys: 'Journey progress, Studio, stages and templates',

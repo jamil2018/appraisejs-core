@@ -28,7 +28,7 @@ test.describe('Guarded manual authoring edits', () => {
 
     await title.fill('My unsaved checkout edit')
     await page.getByRole('button', { name: /Continue/ }).click()
-    await page.getByRole('button', { name: 'Save test case' }).click()
+    await page.getByRole('button', { name: 'Save test scenario' }).click()
     await expect(
       page.getByLabel('Error').getByText('This record changed. Reload it before saving your draft.'),
     ).toBeVisible()

@@ -38,15 +38,15 @@ export async function decideConversationCaseDeletionAction(input: unknown) {
       return {
         success: false as const,
         canKeepReview: true as const,
-        error: 'The reviewed test cases changed. Ask for a fresh review before deleting.',
+        error: 'The reviewed test scenarios changed. Ask for a fresh review before deleting.',
       }
     if (error instanceof ServiceError && error.details?.reason === 'HISTORICAL_CASE_REFERENCE')
       return {
         success: false as const,
-        error: 'A reviewed case has recorded history. All cases in this review are still saved.',
+        error: 'A reviewed test scenario has recorded history. All test scenarios in this review are still saved.',
       }
     const response =
       error instanceof ServiceError ? serviceErrorToActionResponse(error) : unknownErrorToActionResponse(error)
-    return { success: false as const, error: response.error ?? 'Couldn’t save the case deletion decision.' }
+    return { success: false as const, error: response.error ?? 'Couldn’t save the deletion decision.' }
   }
 }

@@ -14,7 +14,7 @@ import TagTable from './tag-table'
 
 export const metadata: Metadata = {
   title: 'Tags',
-  description: 'Manage tags for categorizing test cases and test runs',
+  description: 'Manage tags for categorizing test scenarios and test runs',
 }
 
 const rowSchema = namedProjectRecord.extend({ tagExpression: z.string() })

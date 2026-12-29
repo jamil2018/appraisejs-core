@@ -340,7 +340,7 @@ async function readEvidenceArtifacts(
           .filter(step => step.screenshotPath)
           .map(step => {
             const testCaseId = casesByScenario.get(scenario.id)
-            if (!testCaseId) throw conflict('Runtime screenshot has no Journey test case membership.')
+            if (!testCaseId) throw conflict('Runtime screenshot has no Journey test scenario membership.')
             return {
               kind: 'screenshot' as const,
               testCaseId,

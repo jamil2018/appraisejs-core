@@ -21,10 +21,10 @@ const TestCasesMetricTable = async ({
   return (
     <>
       <DataTable
-        tableLabel="Test case metrics"
+        tableLabel="Test scenario metrics"
         columns={testCasesMetricTableCols}
         data={rows.map(row => ({ ...row, id: row.testCaseId }))}
-        deleteConfirmation="Delete the selected test cases from this project? This also removes their metrics."
+        deleteConfirmation="Delete the selected test scenarios from this project? This also removes their metrics."
         filterColumn="testCase.title"
         filterPlaceholder="Filter by name..."
         deleteAction={deleteTestCaseAction}

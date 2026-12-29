@@ -242,7 +242,7 @@ function classifyReportEvidence(testRun: TestRunForEvidence, report: ParsedRepor
   }
 
   if (classifyExpectedCaseEvidence(testRun, scenarios, counts)) {
-    blockers.push('The Cucumber report scenarios do not match the expected test cases for this run.')
+    blockers.push('The Cucumber report scenarios do not match the expected test scenarios for this run.')
     return { evidenceHealth: 'invalid_unmatched_scenarios' as const, blockers, missingArtifacts, counts }
   }
 

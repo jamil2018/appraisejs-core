@@ -62,7 +62,7 @@ test.describe('Chat-first report evidence and comparison', () => {
     await expect(page).toHaveURL(
       new RegExp(`/reports\\?project=${project}.*baseline=${seededIds.report}.*candidate=${failedReport.id}`),
     )
-    const comparison = page.getByRole('region', { name: 'Compared report case outcomes' })
+    const comparison = page.getByRole('region', { name: 'Compared report test scenario outcomes' })
     await expect(comparison.getByRole('row', { name: /E2E seeded login works.*PASSED.*FAILED/i })).toBeVisible()
     await expect(page.getByRole('link', { name: 'E2E Completed Run' }).first()).toHaveAttribute(
       'href',

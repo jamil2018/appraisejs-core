@@ -55,17 +55,17 @@ export function CaseDeletionReviewCard({ review, projectId, conversationId, mess
   const decided = review.status !== 'PENDING'
   return (
     <section
-      aria-label="Case deletion review"
+      aria-label="Test scenario deletion review"
       className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-4 text-sm"
     >
       <div className="space-y-1">
-        <h3 className="font-semibold text-foreground">Review case deletion</h3>
+        <h3 className="font-semibold text-foreground">Review test scenario deletion</h3>
         <p className="text-muted-foreground">
-          Deleting removes the cases listed below from this project. Approval expires 15 minutes after the review was
-          created.
+          Deleting removes the test scenarios listed below from this project. Approval expires 15 minutes after the
+          review was created.
         </p>
       </div>
-      <ul aria-label="Cases in this deletion review" className="space-y-2">
+      <ul aria-label="Test scenarios in this deletion review" className="space-y-2">
         {review.cases.map(testCase => (
           <li key={testCase.id} className="min-w-0 rounded-lg border border-border bg-background px-3 py-2">
             <span className="block whitespace-pre-wrap break-words font-medium text-foreground">
@@ -76,7 +76,7 @@ export function CaseDeletionReviewCard({ review, projectId, conversationId, mess
       </ul>
       {decided ? (
         <p role="status" className="font-medium text-foreground">
-          {review.status === 'DELETED' ? 'These cases were deleted.' : 'These cases were kept.'}
+          {review.status === 'DELETED' ? 'These test scenarios were deleted.' : 'These test scenarios were kept.'}
         </p>
       ) : (
         <div className="space-y-2">
@@ -88,7 +88,7 @@ export function CaseDeletionReviewCard({ review, projectId, conversationId, mess
               disabled={submitted || pending}
               onClick={() => decide('DELETE')}
             >
-              Delete these cases
+              Delete these test scenarios
             </Button>
             <Button
               type="button"
@@ -97,7 +97,7 @@ export function CaseDeletionReviewCard({ review, projectId, conversationId, mess
               disabled={pending || (submitted && !canKeepReview)}
               onClick={() => decide('KEEP')}
             >
-              Keep these cases
+              Keep these test scenarios
             </Button>
           </div>
           {submitted && !error && (

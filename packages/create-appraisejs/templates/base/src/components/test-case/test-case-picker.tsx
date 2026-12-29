@@ -181,7 +181,7 @@ function TestCasePicker({
         onSave={saveDraftSelection}
       >
         <ScrollArea className="h-[min(420px,40dvh)] rounded-md border">
-          <Table scrollLabel="Available test cases">
+          <Table scrollLabel="Available test scenarios">
             <TableHeader className="sticky top-0 z-10 bg-background">
               {table.getHeaderGroups().map(headerGroup => (
                 <TableRow key={headerGroup.id}>
@@ -205,7 +205,7 @@ function TestCasePicker({
               ) : (
                 <TableRow>
                   <TableCell colSpan={testCasePickerColumns.length} className="h-24 text-center">
-                    No test cases found.
+                    No test scenarios found.
                   </TableCell>
                 </TableRow>
               )}

@@ -83,7 +83,13 @@ function MessageRecord({
             `${conversationPath}?${new URLSearchParams({ kind: attachment.kind, record: attachment.id, ...(record.reportStepId && { step: record.reportStepId }) })}`,
             projectId,
           )}
-          title={record.kind === 'REPORT' ? 'Attach report' : record.kind === 'TEST_RUN' ? 'Attach run' : 'Attach case'}
+          title={
+            record.kind === 'REPORT'
+              ? 'Attach report'
+              : record.kind === 'TEST_RUN'
+                ? 'Attach run'
+                : 'Attach test scenario'
+          }
           aria-label={`Attach ${record.title}`}
           className="app-focus inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
         >

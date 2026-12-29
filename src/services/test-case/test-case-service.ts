@@ -60,20 +60,20 @@ const tagSelect = {
   archivedAt: true,
 } as const
 const refuse: (reason: string) => never = reason => {
-  throw new ServiceError('Test case mutation requires exact bounded shared-resource effects.', 'CONFLICT', 409, {
+  throw new ServiceError('Test scenario mutation requires exact bounded shared-resource effects.', 'CONFLICT', 409, {
     protocol: 'M06_SHARED_TEST_CASE_MUTATION_EFFECTS_V1',
     reason,
   })
 }
 const relationships: () => never = () => {
   throw new ServiceError(
-    'Test case project relationships are invalid or a referenced Step Definition is not ready and exact',
+    'Test scenario project relationships are invalid or a referenced Step Definition is not ready and exact',
     'VALIDATION',
     400,
   )
 }
 const missing: () => never = () => {
-  throw new ServiceError('Test case not found', 'NOT_FOUND', 404)
+  throw new ServiceError('Test scenario not found', 'NOT_FOUND', 404)
 }
 
 /** Rename only the live, scoped case whose title still matches the attached snapshot. The caller owns this transaction. */
@@ -99,7 +99,7 @@ export async function renameTestCaseTitleInTransaction(
   )
     missing()
   if (current.title !== expectedTitle) {
-    throw new ServiceError('The attached test case title changed. Refresh it before renaming.', 'CONFLICT', 409)
+    throw new ServiceError('The attached test scenario title changed. Refresh it before renaming.', 'CONFLICT', 409)
   }
   await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
     existing: keys([testCaseId], []),
@@ -111,7 +111,7 @@ export async function renameTestCaseTitleInTransaction(
     data: { title },
   })
   if (result.count !== 1) {
-    throw new ServiceError('The attached test case changed during renaming.', 'CONFLICT', 409)
+    throw new ServiceError('The attached test scenario changed during renaming.', 'CONFLICT', 409)
   }
   return { id: testCaseId, title }
 }
@@ -775,7 +775,11 @@ export async function createTestCaseFromExactTemplateInTransaction(
     ) ||
     new Set(template.steps.map((step, index) => step.flowNodeId ?? `node-${index}`)).size !== template.steps.length
   )
-    throw new ServiceError('This template needs choices in the case editor before it can be created.', 'CONFLICT', 409)
+    throw new ServiceError(
+      'This template needs choices in the scenario editor before it can be created.',
+      'CONFLICT',
+      409,
+    )
   let saved: TestCaseInput
   try {
     const converted = templateTestCaseToTestCaseConverter(template)
@@ -796,7 +800,7 @@ export async function createTestCaseFromExactTemplateInTransaction(
     saved = snapshot(parsed.data, targetProjectId)
   } catch {
     throw new ServiceError(
-      'This template has invalid or unresolved steps. Open it in the case editor.',
+      'This template has invalid or unresolved steps. Open it in the scenario editor.',
       'CONFLICT',
       409,
     )
@@ -891,7 +895,7 @@ export async function resolveReviewedTestCaseDeletionInTransaction(
     rows.some(row => !titles.includes(row.title) || row.archivedAt !== null || row.collaborationManaged)
   )
     throw new ServiceError(
-      'Each name must match one active test case in this project that can be deleted.',
+      'Each name must match one active test scenario in this project that can be deleted.',
       'CONFLICT',
       409,
       {
@@ -991,7 +995,7 @@ export async function deleteReviewedTestCasesInTransaction(
         row.guardEpoch !== reviewed[index].guardEpoch,
     )
   )
-    throw new ServiceError('The reviewed test cases changed. Review the selection again.', 'CONFLICT', 409, {
+    throw new ServiceError('The reviewed test scenarios changed. Review the selection again.', 'CONFLICT', 409, {
       reason: 'REVIEWED_CASE_CHANGED',
     })
   await deleteTestCasesInTransaction(
@@ -1010,7 +1014,7 @@ async function deleteTestCasesInTransaction(tx: Tx, requested: string[], targetP
   )
   if (cases.length !== requested.length || cases.some(row => !requested.includes(row.id))) refuse('CASE_SCOPE')
   if (cases.some(row => row.collaborationManaged))
-    throw new ServiceError('Collaboration-managed test cases must be archived, not deleted.', 'CONFLICT', 409)
+    throw new ServiceError('Collaboration-managed test scenarios must be archived, not deleted.', 'CONFLICT', 409)
   const activeIds = cases
     .filter(row => row.archivedAt === null)
     .map(row => row.id)
@@ -1119,7 +1123,7 @@ export async function getTestCaseByIdOrThrow(id: string, targetProjectId: string
   })
 
   if (!testCase) {
-    throw new ServiceError('Test case not found', 'NOT_FOUND', 404)
+    throw new ServiceError('Test scenario not found', 'NOT_FOUND', 404)
   }
 
   return {

@@ -26,7 +26,7 @@ async function loadTraceTestRun(runId: string, testCaseId: string, targetProject
 function traceAccessError(testRun: Awaited<ReturnType<typeof loadTraceTestRun>>, testCaseId: string) {
   if (!testRun) return NextResponse.json({ error: 'Test run not found' }, { status: 404 })
   if (!testRun.testCases.some(testCase => testCase.id === testCaseId))
-    return NextResponse.json({ error: 'Test case not found in this test run' }, { status: 404 })
+    return NextResponse.json({ error: 'Test scenario not found in this test run' }, { status: 404 })
   return null
 }
 
@@ -90,12 +90,13 @@ export async function POST(request: NextRequest, context: TraceRouteContext) {
 
     // Verify test case belongs to this test run
     const testRunTestCase = testRun.testCases.find(tc => tc.id === testCaseId)
-    if (!testRunTestCase) return NextResponse.json({ error: 'Test case not found in this test run' }, { status: 404 })
+    if (!testRunTestCase)
+      return NextResponse.json({ error: 'Test scenario not found in this test run' }, { status: 404 })
 
     // Get trace path from database
     const tracePath = testRunTestCase.tracePath
     if (!tracePath) {
-      return NextResponse.json({ error: 'No trace path available for this test case' }, { status: 400 })
+      return NextResponse.json({ error: 'No trace path available for this test scenario' }, { status: 400 })
     }
 
     const artifact = await new TestRunArtifactAccessService(prisma).readBytes({

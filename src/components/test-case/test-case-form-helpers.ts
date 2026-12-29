@@ -125,7 +125,7 @@ export function handleTestCaseSaveResponse({
   if (response.status === 200) {
     toast({
       title: 'Success',
-      description: 'Test case saved successfully',
+      description: 'Test scenario saved successfully',
       variant: 'default',
     })
     push(redirectPath)

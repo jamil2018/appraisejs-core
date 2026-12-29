@@ -170,10 +170,10 @@ async function verifyContext(projectId: string, reference: z.infer<typeof order>
 
 function requireRenameContext(context: Awaited<ReturnType<typeof verifyContext>>, shownTitle: string | undefined) {
   if (context?.kind !== 'TEST_CASE') {
-    throw new ServiceError('Attach a test case before renaming it in chat.', 'VALIDATION')
+    throw new ServiceError('Attach a test scenario before renaming it in chat.', 'VALIDATION')
   }
   if (shownTitle !== context.title) {
-    throw new ServiceError('The case name changed. Attach it again to review its current name.', 'CONFLICT')
+    throw new ServiceError('The test scenario name changed. Attach it again to review its current name.', 'CONFLICT')
   }
 }
 
@@ -259,7 +259,7 @@ async function answerReportRequest(
     ).length
     const displayResult = (value: string) => value.toLowerCase().replaceAll('_', ' ')
     return {
-      content: `The baseline recorded ${displayResult(baseline.result)} and the candidate recorded ${displayResult(candidate.result)}. ${changed} ${changed === 1 ? 'case changed' : 'cases changed'} outcome across both runs.`,
+      content: `The baseline recorded ${displayResult(baseline.result)} and the candidate recorded ${displayResult(candidate.result)}. ${changed} ${changed === 1 ? 'test scenario changed' : 'test scenarios changed'} outcome across both runs.`,
       records: [baseline, candidate].map(item => ({
         kind: 'REPORT',
         id: item.reportId,
@@ -611,7 +611,7 @@ export async function submitConversationMessage(input: unknown) {
     const previewCaseDeletion = Boolean(parseCaseDeletionRequest(content))
     if (isCaseDeletionRequest(content) && !previewCaseDeletion && !coverageRequest(content))
       throw new ServiceError(
-        'Name the test cases in quotes, separated by commas, to review the exact set.',
+        'Name the test scenarios in quotes, separated by commas, to review the exact set.',
         'VALIDATION',
         400,
       )
@@ -632,10 +632,14 @@ export async function submitConversationMessage(input: unknown) {
       throw new ServiceError(suiteRequestClarification(content), 'VALIDATION', 400)
     const createCaseFromTemplate = parseExactCaseFromTemplate(content)
     if (isCaseFromTemplateRequest(content) && !createCaseFromTemplate)
-      throw new ServiceError('Quote one new test case title and one exact template name.', 'VALIDATION', 400)
+      throw new ServiceError('Quote one new test scenario title and one exact template name.', 'VALIDATION', 400)
     const addNamedCasesToSuite = parseNamedCasesSuiteAdd(content)
     if (isNamedCasesSuiteAddRequest(content) && !addNamedCasesToSuite)
-      throw new ServiceError('Name two to eight distinct cases and one exact suite and module.', 'VALIDATION', 400)
+      throw new ServiceError(
+        'Name two to eight distinct test scenarios and one exact suite and module.',
+        'VALIDATION',
+        400,
+      )
     if (isProjectSwitchRequest(content) && !switchProjectName)
       throw new ServiceError('Quote one exact registered project name to switch projects.', 'VALIDATION', 400)
     const analysisReview =

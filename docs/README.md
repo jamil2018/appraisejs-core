@@ -8,7 +8,6 @@ Start with the [product guides](product/README.md) for this revision.
 - **Manual testing** — [Create a scenario](product/creating-tests.md), [run a suite](product/running-tests.md)
   and [read the saved evidence](product/viewing-reports.md).
 - **Assisted testing** — [Set up Chat and providers](product/chat.md) and [review Journey approvals](product/journey.md).
-  Live provider qualification is pending.
 
 ## Contribute or work with an agent
 

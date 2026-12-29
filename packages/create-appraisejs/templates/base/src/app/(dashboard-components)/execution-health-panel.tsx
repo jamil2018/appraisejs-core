@@ -62,8 +62,8 @@ export const ExecutionHealthPanel = ({ featureData, createRunHref }: ExecutionHe
       <CardHeader className="relative px-4 pb-3 pt-4">
         <CardTitle className="text-base font-semibold text-foreground">Execution Health</CardTitle>
         <CardDescription className="text-xs leading-5 text-muted-foreground">
-          Reported cases from the last 10 completed runs, counted once per current suite. Runs without reported cases
-          are excluded.
+          Reported scenarios from the last 10 completed runs, counted once per current suite. Runs without reported
+          scenarios are excluded.
         </CardDescription>
       </CardHeader>
       <CardContent className="relative px-4 pb-4 pt-0">

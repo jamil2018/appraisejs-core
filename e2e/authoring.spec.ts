@@ -75,9 +75,9 @@ test.describe('Test authoring @authoring', () => {
 
   test('flow panel mounts on modify page and scenario preview shows seeded steps', async ({ page }) => {
     await page.goto(`/test-cases/modify/${seededIds.testCase}`)
-    await expectPageHeading(page, 'Modify Test Case')
+    await expectPageHeading(page, 'Modify Test Scenario')
     await page.getByRole('button', { name: /Continue/ }).click()
-    await expect(page.getByText('Test Case Flow', { exact: true }).first()).toBeVisible()
+    await expect(page.getByText('Test Scenario Flow', { exact: true }).first()).toBeVisible()
     await page.getByRole('button', { name: 'Show test scenario preview' }).click()
     await expect(page.getByText('Test Scenario(Preview)')).toBeVisible()
     await expect(page.locator('.cm-content')).toContainText('Given the user navigates to the / url')
@@ -188,7 +188,7 @@ test.describe('Test authoring @authoring', () => {
     )
     const modifyPath = `/test-cases/modify/${encodeURIComponent(saved.id)}?project=${encodeURIComponent(seededIds.targetProject)}`
     await page.goto(modifyPath)
-    await expectPageHeading(page, 'Modify Test Case')
+    await expectPageHeading(page, 'Modify Test Scenario')
     await page.getByRole('button', { name: /Continue/ }).click()
     await page.getByRole('tab', { name: 'Linear' }).click()
     await expect(page.getByText('When the user navigates to the /linear url')).toBeVisible()
@@ -217,7 +217,7 @@ test.describe('Test authoring @authoring', () => {
       },
     ])
     await page.goto(modifyPath)
-    await expectPageHeading(page, 'Modify Test Case')
+    await expectPageHeading(page, 'Modify Test Scenario')
     await page.getByRole('button', { name: /Continue/ }).click()
     await page.getByRole('tab', { name: 'Linear' }).click()
     await expect(page.getByText('When the user navigates to the /graph-reloaded url')).toBeVisible()
@@ -250,7 +250,7 @@ test.describe('Test authoring @authoring', () => {
     await expect(page.getByLabel('Linear step editor')).toBeVisible()
     await page.getByRole('tab', { name: 'Graph' }).click()
     await expect(page.getByLabel('Graph step editor')).toBeVisible()
-    await page.getByRole('button', { name: 'Save test case' }).click()
+    await page.getByRole('button', { name: 'Save test scenario' }).click()
     await expect.poll(() => new URL(page.url()).pathname).toBe('/test-cases')
     await expect(page.getByText('E2E Invalid Typed Input Case', { exact: true }).first()).toBeVisible()
   })
@@ -315,11 +315,11 @@ test.describe('Test authoring @authoring', () => {
   test('rejects persisted non-contiguous flow-block topology before saving', async ({ page }) => {
     await seedInvalidTopologyTestCase(true)
     await page.goto(`/test-cases/modify/${seededIds.invalidTopologyTestCase}`)
-    await expectPageHeading(page, 'Modify Test Case')
+    await expectPageHeading(page, 'Modify Test Scenario')
     await fillTestCaseDetails(page, 'E2E Invalid Topology Case')
     await expect(page.getByLabel('Graph step editor')).toBeVisible()
 
-    await page.getByRole('button', { name: 'Save test case' }).click()
+    await page.getByRole('button', { name: 'Save test scenario' }).click()
     await expect(page).toHaveURL(new RegExp(`/test-cases/modify/${seededIds.invalidTopologyTestCase}$`))
     await expect(
       page.getByText('Flow blocks must contain distinct, contiguous nodes from the authored flow.'),
@@ -328,7 +328,7 @@ test.describe('Test authoring @authoring', () => {
 
   test('create from template keeps converted invocations available in Graph and Linear views', async ({ page }) => {
     await page.goto(`/test-cases/create-from-template?templateTestCaseId=${seededIds.templateTestCase}`)
-    await expectPageHeading(page, 'Create Test Case From Template')
+    await expectPageHeading(page, 'Create Test Scenario From Template')
     await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('E2E Login Template')
 
     await fillTestCaseDetails(page, 'E2E Login Template')
@@ -345,7 +345,7 @@ test.describe('Test authoring @authoring', () => {
     page,
   }) => {
     await page.goto('/template-test-cases/create')
-    await expectPageHeading(page, 'Create Case Template')
+    await expectPageHeading(page, 'Create Scenario Template')
     await page.getByRole('textbox', { name: 'Title' }).fill('E2E Template Dual View Case')
     await addStepDefinitionToFlow(page)
 
@@ -365,7 +365,7 @@ test.describe('Test authoring @authoring', () => {
     const row = page.getByRole('row', { name: /E2E Template Dual View Case/ })
     await row.getByRole('button', { name: 'Actions for E2E Template Dual View Case', exact: true }).click()
     await page.getByRole('menuitem', { name: 'Edit' }).click()
-    await expectPageHeading(page, 'Modify Case Template')
+    await expectPageHeading(page, 'Modify Scenario Template')
     await switchAuthoringView(page, 'Linear')
     await expect(page.getByText('When the user navigates to the /template-linear url')).toBeVisible()
     await switchAuthoringView(page, 'Graph')

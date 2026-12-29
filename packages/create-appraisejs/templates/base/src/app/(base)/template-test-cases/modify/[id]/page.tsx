@@ -31,14 +31,14 @@ import { presentationVocabulary } from '@/lib/presentation-vocabulary'
 import { stepInvocationSchema } from '../../../../../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
 
 export const metadata: Metadata = {
-  title: 'Modify Case Template',
-  description: 'Modify a template test case',
+  title: 'Modify Scenario Template',
+  description: 'Modify a scenario template',
 }
 
 const ModifyTemplateTestCase = async ({ params }: { params: Promise<{ id: string }> }) => {
   const { id } = await params
   if (!id?.trim()) {
-    return <div>Error: Invalid template test case id.</div>
+    return <div>Error: Invalid scenario template id.</div>
   }
 
   const [
@@ -64,7 +64,7 @@ const ModifyTemplateTestCase = async ({ params }: { params: Promise<{ id: string
   }
 
   if (!data) {
-    return <div>Error: Template test case not found.</div>
+    return <div>Error: Scenario template not found.</div>
   }
 
   const templateTestCase = data as TemplateTestCase & {
@@ -120,7 +120,7 @@ const ModifyTemplateTestCase = async ({ params }: { params: Promise<{ id: string
     <>
       <div className="mb-4">
         <PageHeader>Modify {presentationVocabulary.caseTemplate.singular}</PageHeader>
-        <HeaderSubtitle>Modify a template test case</HeaderSubtitle>
+        <HeaderSubtitle>Modify a scenario template</HeaderSubtitle>
       </div>
       <TemplateTestCaseForm
         onSubmitAction={updateTemplateTestCaseAction}

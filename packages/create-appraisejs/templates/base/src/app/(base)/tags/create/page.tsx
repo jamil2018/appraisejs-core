@@ -9,7 +9,7 @@ import { withProjectScope } from '@/lib/project-scope'
 
 export const metadata: Metadata = {
   title: 'Create Tag',
-  description: 'Create a new tag to be used in your test cases',
+  description: 'Create a new tag to be used in your test scenarios',
 }
 
 const CreateTag = async () => {
@@ -18,7 +18,7 @@ const CreateTag = async () => {
     <div className="min-w-0 space-y-4">
       <div className="min-w-0">
         <PageHeader>Create Tag</PageHeader>
-        <HeaderSubtitle>Create a new tag to be used in your test cases.</HeaderSubtitle>
+        <HeaderSubtitle>Create a new tag to be used in your test scenarios.</HeaderSubtitle>
       </div>
       <TagForm
         successTitle="Tag created"

@@ -37,7 +37,7 @@ export async function deleteTemplateTestCases(ids: string[], targetProjectId: st
     select: { id: true },
   })
   if (managed)
-    throw new ServiceError('Collaboration-managed template test cases must be archived, not deleted.', 'CONFLICT', 409)
+    throw new ServiceError('Collaboration-managed scenario templates must be archived, not deleted.', 'CONFLICT', 409)
   await prisma.$transaction(async tx => {
     await tx.templateTestCaseStepParameter.deleteMany({
       where: {
@@ -101,7 +101,7 @@ export async function getTemplateTestCaseByIdOrThrow(
     include: templateTestCaseInclude,
   })
   if (!templateTestCase) {
-    throw new ServiceError('Template test case not found', 'NOT_FOUND', 404)
+    throw new ServiceError('Scenario template not found', 'NOT_FOUND', 404)
   }
   return templateTestCase
 }
@@ -114,7 +114,7 @@ export async function updateTemplateTestCase(
 ): Promise<TemplateTestCase> {
   if (!id) {
     throw new ServiceError(
-      "updateTemplateTestCase: 'id' parameter is required for updating a template test case.",
+      "updateTemplateTestCase: 'id' parameter is required for updating a scenario template.",
       'VALIDATION',
       400,
     )
@@ -127,7 +127,7 @@ export async function updateTemplateTestCase(
       where: { id, targetProjectId, archivedAt: null },
       select: { updatedAt: true },
     })
-    if (!current) throw new ServiceError('Template test case not found', 'NOT_FOUND', 404)
+    if (!current) throw new ServiceError('Scenario template not found', 'NOT_FOUND', 404)
     const editVersion = authoringEditVersion(current.updatedAt, expectedUpdatedAt)
     const steps = await tx.templateTestCaseStep.findMany({ where: { templateTestCaseId: id }, select: { id: true } })
     const stepIds = steps.map(step => step.id)

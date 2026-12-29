@@ -66,7 +66,7 @@ export function NavCommandSearch({ commandMode, searchQuery, onSelectRoute, proj
       return (
         <EntitySearchCommand
           searchQuery={searchQuery}
-          entityName="Test Case"
+          entityName="Test Scenario"
           fetchAction={getAllTestCasesAction}
           getEntities={getTestCaseRows}
           searchKey="title"

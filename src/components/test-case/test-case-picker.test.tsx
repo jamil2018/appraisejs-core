@@ -9,7 +9,7 @@ import TestCasePicker from './test-case-picker'
 const fixtureTimestamp = '2024-01-01T00:00:00.000Z'
 
 describe('TestCasePicker', () => {
-  it('saves selected test cases from the dialog', async () => {
+  it('saves selected test scenarios from the dialog', async () => {
     const user = userEvent.setup()
     const onSave = vi.fn()
     const testCases = [
@@ -29,14 +29,14 @@ describe('TestCasePicker', () => {
         testCases={testCases}
         selectedIds={[]}
         onSave={onSave}
-        triggerPlaceholder="Select test case(s)"
-        dialogTitle="Select Test Cases"
+        triggerPlaceholder="Select test scenario(s)"
+        dialogTitle="Select Test Scenarios"
         dialogDescription="Pick cases"
-        selectedLabel="Selected test case(s)"
+        selectedLabel="Selected test scenario(s)"
       />,
     )
 
-    const trigger = screen.getByRole('button', { name: /select test case/i })
+    const trigger = screen.getByRole('button', { name: /select test scenario/i })
     await user.click(trigger)
     await user.click(screen.getByRole('checkbox', { name: 'Select Login test' }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
@@ -67,14 +67,14 @@ describe('TestCasePicker', () => {
         ]}
         selectedIds={[]}
         onSave={onSave}
-        triggerPlaceholder="Select test case(s)"
-        dialogTitle="Select Test Cases"
+        triggerPlaceholder="Select test scenario(s)"
+        dialogTitle="Select Test Scenarios"
         dialogDescription="Pick cases"
-        selectedLabel="Selected test case(s)"
+        selectedLabel="Selected test scenario(s)"
       />,
     )
 
-    const trigger = screen.getByRole('button', { name: /select test case/i })
+    const trigger = screen.getByRole('button', { name: /select test scenario/i })
     await user.click(trigger)
     await user.click(screen.getByRole('checkbox', { name: 'Select Login test' }))
     await user.keyboard('{Escape}')

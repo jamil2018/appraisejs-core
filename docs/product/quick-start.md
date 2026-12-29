@@ -48,5 +48,5 @@ Compare both reports. The second run should fail at the assertion. Restore the o
 
 ## Next step
 
-Try [local Chat commands](chat.md) or explore the [managed Journey preview](journey.md).
+Try [local Chat commands](chat.md) or explore the [managed Journey](journey.md).
 Neither is required for the manual walkthrough.

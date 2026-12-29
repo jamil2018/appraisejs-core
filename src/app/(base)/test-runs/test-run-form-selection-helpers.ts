@@ -35,7 +35,7 @@ export function validateTestSuiteSelections(value: TestSuiteSelection[], selecti
 
   const invalidSuite = value.find(suiteSelection => !suiteSelection.runAll && suiteSelection.testCaseIds.length === 0)
   if (invalidSuite) {
-    return 'Partial suite selections must include at least one test case'
+    return 'Partial suite selections must include at least one test scenario'
   }
 
   return undefined

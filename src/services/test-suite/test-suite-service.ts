@@ -380,7 +380,7 @@ async function addSelectedCasesToTestSuiteInTransaction(
     relationships()
   if (cases.some(row => row.title !== titles.get(row.id)))
     throw new ServiceError(
-      'A selected case changed. Review its current title before changing suite membership.',
+      'A selected test scenario changed. Review its current title before changing suite membership.',
       'CONFLICT',
       409,
     )

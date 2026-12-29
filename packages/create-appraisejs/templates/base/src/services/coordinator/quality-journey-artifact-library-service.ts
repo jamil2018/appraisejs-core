@@ -422,7 +422,7 @@ async function materializedHistoryEntry(
   } catch (error) {
     if (!(error instanceof HistoryRefusal)) throw error
     return { ...metadata,
-      title: kind === 'TEST_SUITE' ? 'Test suite history unavailable' : 'Test case history unavailable',
+      title: kind === 'TEST_SUITE' ? 'Test suite history unavailable' : 'Test scenario history unavailable',
       contentHash: null,
       data: { status: 'REFUSED_FROZEN_HISTORY', representation: historyRepresentation,
         reasonCode: error.reasonCode, sourceRepresentation: 'UNAVAILABLE' },

@@ -23,7 +23,7 @@ function isTemplateTestCaseWithSteps(value: unknown): value is TemplateTestCaseW
 
 export const metadata: Metadata = {
   title: `${presentationVocabulary.caseTemplate.plural}`,
-  description: 'Manage reusable Case Templates for quickly creating test cases',
+  description: 'Manage reusable Scenario Templates for quickly creating test scenarios',
 }
 
 export default async function TemplateTestCasesPage() {
@@ -40,10 +40,14 @@ export default async function TemplateTestCasesPage() {
           render={<Link href={withProjectScope('/template-test-cases/create', project.id)} />}
           nativeButton={false}
         >
-          <Plus aria-hidden="true" /> New case template
+          <Plus aria-hidden="true" /> New scenario template
         </Button>
       </CollectionHeader>
-      {rows.length === 0 ? <CollectionEmpty title="No case templates yet" /> : <TemplateTestCaseTable rows={rows} />}
+      {rows.length === 0 ? (
+        <CollectionEmpty title="No scenario templates yet" />
+      ) : (
+        <TemplateTestCaseTable rows={rows} />
+      )}
     </div>
   )
 }

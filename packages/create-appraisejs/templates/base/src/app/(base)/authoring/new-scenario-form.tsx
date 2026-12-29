@@ -190,7 +190,7 @@ export function NewScenarioForm({
               />
             }
           >
-            Use an existing case template
+            Use an existing scenario template
           </Button>
           {modules.length === 0 && (
             <CreateModulePopover

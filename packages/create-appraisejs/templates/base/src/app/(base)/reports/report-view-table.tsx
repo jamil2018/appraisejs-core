@@ -16,7 +16,7 @@ const ReportViewTable = ({ report }: ReportViewTableProps) => {
   }
 
   if (!isValidReportTestCaseData(report.testCases)) {
-    return <div>Error: Invalid report test case data format</div>
+    return <div>Error: Invalid report test scenario data format</div>
   }
 
   return (
@@ -26,7 +26,7 @@ const ReportViewTable = ({ report }: ReportViewTableProps) => {
         columns={reportViewTableCols}
         data={report.testCases}
         filterColumn="testCaseTitle"
-        filterPlaceholder="Filter by test case title..."
+        filterPlaceholder="Filter by test scenario title..."
         showSelectedRows={false}
       />
     </>

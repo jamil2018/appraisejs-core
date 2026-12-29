@@ -116,9 +116,9 @@ test.describe('Configuration CRUD @crud', () => {
     await createTemplateTestCase(page, templateCaseName)
 
     await page.goto('/template-test-cases')
-    await deleteRowByName(page, templateCaseName, 'Search case templates')
+    await deleteRowByName(page, templateCaseName, 'Search scenario templates')
     await page.reload()
-    await expectRowHidden(page, templateCaseName, 'Search case templates')
+    await expectRowHidden(page, templateCaseName, 'Search scenario templates')
   })
 
   test('module create edit delete remains available for configuration flows', async ({ page }) => {

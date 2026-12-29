@@ -725,9 +725,9 @@ export async function appendConversationTurn(
   const exactCaseCreate = isCaseCreate ? parseExactCaseFromTemplate(content) : undefined
   const caseDeletionTitles = parseCaseDeletionRequest(content)
   if (Boolean(caseDeletionTitles) !== Boolean(input.previewCaseDeletion))
-    return bad('Review case deletion through the exact saved chat request.')
+    return bad('Review test scenario deletion through the exact saved chat request.')
   if (isNamedCasesSuiteAddRequest(content) && !exactNamedMembership)
-    return bad('Name two to eight distinct cases and one exact suite and module.')
+    return bad('Name two to eight distinct test scenarios and one exact suite and module.')
   if (
     caseDeletionTitles &&
     (context ||
@@ -751,7 +751,7 @@ export async function appendConversationTurn(
       input.scenarioReview ||
       input.collaborationReview)
   )
-    return bad('Review case deletion without an attachment or another action in the same message.')
+    return bad('Review test scenario deletion without an attachment or another action in the same message.')
   if (parseExactModuleRename(content) && !isModuleRename)
     return bad('Rename one exact module through the trusted conversation action.')
   if (parseExactLocatorGroupCreate(content) && !isLocatorGroupCreate)
@@ -794,7 +794,7 @@ export async function appendConversationTurn(
   if (isSuiteCreateRequest(content) && !isSuiteCreate)
     return bad('Name one test suite and one existing module in this project.')
   if (isCaseFromTemplateRequest(content) && !isCaseCreate)
-    return bad('Quote one new test case title and one exact template name.')
+    return bad('Quote one new test scenario title and one exact template name.')
   if (
     isCaseCreate &&
     (input.reply !== undefined ||
@@ -818,9 +818,9 @@ export async function appendConversationTurn(
       exactCaseCreate.title !== submittedCaseCreate.title ||
       exactCaseCreate.templateName !== submittedCaseCreate.templateName)
   )
-    return bad('Create one test case from one exact self-contained template without another action or attachment.')
+    return bad('Create one test scenario from one exact self-contained template without another action or attachment.')
   if (isRename && (input.reply !== undefined || context?.kind !== 'TEST_CASE'))
-    return bad('A case rename requires a test case attachment and no separate reply.')
+    return bad('A rename requires a test scenario attachment and no separate reply.')
   if (
     isNamedMembership &&
     (input.reply !== undefined ||
@@ -846,7 +846,7 @@ export async function appendConversationTurn(
       exactNamedMembership.suiteName !== submittedNamedMembership.suiteName ||
       exactNamedMembership.moduleName !== submittedNamedMembership.moduleName)
   )
-    return bad('Add only the named cases to one exact active suite.')
+    return bad('Add only the named test scenarios to one exact active suite.')
   if (
     isModuleRename &&
     (input.reply !== undefined ||
@@ -932,7 +932,7 @@ export async function appendConversationTurn(
       exactMembership.suiteName !== submittedMembership.suiteName ||
       exactMembership.moduleName !== submittedMembership.moduleName)
   )
-    return bad('Add the attached case to one exact suite in one named module.')
+    return bad('Add the attached test scenario to one exact suite in one named module.')
   if (
     isSuiteRename &&
     (input.reply !== undefined ||
@@ -1316,7 +1316,7 @@ export async function appendConversationTurn(
       }
       if (casesToReview)
         finalResponse = {
-          content: `Found ${casesToReview.length} matching ${casesToReview.length === 1 ? 'case' : 'cases'}.`,
+          content: `Found ${casesToReview.length} matching ${casesToReview.length === 1 ? 'test scenario' : 'test scenarios'}.`,
           records: [],
         }
       if (collaborationDecision)
@@ -1332,7 +1332,7 @@ export async function appendConversationTurn(
           nextTitle: input.renameAttachedCaseTo!,
         })
         finalResponse = {
-          content: `Renamed the test case to “${renamed.title}”.`,
+          content: `Renamed the test scenario to “${renamed.title}”.`,
           records: [{ kind: 'TEST_CASE', id: renamed.id, title: renamed.title }],
         }
       }
@@ -1346,8 +1346,8 @@ export async function appendConversationTurn(
         })
         finalResponse = {
           content: membership.added
-            ? `Added the attached case to the test suite “${membership.name}”.`
-            : `The attached case is already in the test suite “${membership.name}”.`,
+            ? `Added the attached test scenario to the test suite “${membership.name}”.`
+            : `The attached test scenario is already in the test suite “${membership.name}”.`,
           records: [{ kind: 'TEST_SUITE', id: membership.id, title: membership.name }],
         }
       }
@@ -1360,8 +1360,8 @@ export async function appendConversationTurn(
         })
         finalResponse = {
           content: membership.addedCount
-            ? `Added ${membership.addedCount} ${membership.addedCount === 1 ? 'case' : 'cases'} to the test suite “${membership.name}”.`
-            : `All named cases are already in the test suite “${membership.name}”.`,
+            ? `Added ${membership.addedCount} ${membership.addedCount === 1 ? 'test scenario' : 'test scenarios'} to the test suite “${membership.name}”.`
+            : `All named test scenarios are already in the test suite “${membership.name}”.`,
           records: [{ kind: 'TEST_SUITE', id: membership.id, title: membership.name }],
         }
       }
@@ -1471,7 +1471,7 @@ export async function appendConversationTurn(
           ...exactCaseCreate,
         })
         finalResponse = {
-          content: `Created the test case “${created.title}” from template “${created.templateName}”.`,
+          content: `Created the test scenario “${created.title}” from template “${created.templateName}”.`,
           records: [{ kind: 'TEST_CASE', id: created.id, title: created.title }],
         }
       }

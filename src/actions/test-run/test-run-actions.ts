@@ -147,7 +147,7 @@ export async function checkTraceViewerStatusAction(testRunId: string, testCaseId
       return {
         status: 404,
         success: false,
-        error: 'Test case not found in this test run',
+        error: 'Test scenario not found in this test run',
       }
     }
 
@@ -186,7 +186,7 @@ export async function spawnTraceViewerAction(testRunId: string, testCaseId: stri
       return {
         status: 404,
         success: false,
-        error: 'Test case not found in this test run',
+        error: 'Test scenario not found in this test run',
       }
     }
 
@@ -194,7 +194,7 @@ export async function spawnTraceViewerAction(testRunId: string, testCaseId: stri
       return {
         status: 400,
         success: false,
-        error: 'No trace path available for this test case',
+        error: 'No trace path available for this test scenario',
       }
     }
 

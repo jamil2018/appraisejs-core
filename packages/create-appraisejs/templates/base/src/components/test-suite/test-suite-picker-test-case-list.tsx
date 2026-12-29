@@ -35,7 +35,7 @@ function TestSuitePickerTestCaseRow({
         id={testCaseCheckboxId}
         checked={checked}
         onCheckedChange={value => onChildSelection(testSuite, testCase.id, !!value)}
-        aria-label={`Select test case ${testCase.title}`}
+        aria-label={`Select test scenario ${testCase.title}`}
         className="mt-1"
       />
       <div className="min-w-0 flex-1">
@@ -70,7 +70,7 @@ export function TestSuitePickerTestCaseList({
   if (testSuite.testCases.length === 0) {
     return (
       <div className="rounded-md border border-dashed bg-background px-4 py-6 text-sm text-muted-foreground">
-        This suite has no test cases yet and cannot be selected.
+        This suite has no test scenarios yet and cannot be selected.
       </div>
     )
   }

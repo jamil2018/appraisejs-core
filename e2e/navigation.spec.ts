@@ -35,12 +35,12 @@ test.describe('Navigation @navigation', () => {
     { path: '/locator-groups', heading: 'Locator Groups' },
     { path: '/locators', heading: 'Locators' },
     { path: '/step-definitions', heading: 'Step Definitions' },
-    { path: '/template-test-cases', heading: 'Case Templates' },
+    { path: '/template-test-cases', heading: 'Scenario Templates' },
     { path: '/test-suites', heading: 'Test Suites' },
     { path: '/test-cases', heading: 'Test scenarios' },
     { path: '/test-runs', heading: 'Test Runs' },
     { path: '/reports', heading: 'Reports' },
-    { path: '/reports/test-cases', heading: 'Failing Test Cases Report' },
+    { path: '/reports/test-cases', heading: 'Failing Test Scenarios Report' },
     { path: '/reports/test-suites', heading: 'Test Suites Report' },
   ]
 
@@ -50,10 +50,10 @@ test.describe('Navigation @navigation', () => {
     { path: '/locator-groups/create', heading: 'Create Locator Group' },
     { path: '/locators/create', heading: 'Create Locator' },
     { path: '/step-definitions/create', heading: 'Create reusable step' },
-    { path: '/template-test-cases/create', heading: 'Create Case Template' },
+    { path: '/template-test-cases/create', heading: 'Create Scenario Template' },
     { path: '/test-suites/create', heading: 'Create Test Suite' },
     { path: '/test-cases/create', heading: 'Create scenario manually' },
-    { path: '/test-cases/create-from-template', heading: 'Create Test Case From Template' },
+    { path: '/test-cases/create-from-template', heading: 'Create Test Scenario From Template' },
     { path: '/test-runs/create', heading: 'Create run' },
   ]
 
@@ -126,8 +126,8 @@ test.describe('Navigation @navigation', () => {
     await page.keyboard.press('Escape')
     await expect(create).toBeFocused()
 
-    const search = page.getByRole('textbox', { name: 'Search test cases' })
-    const region = page.getByRole('region', { name: 'Test cases' })
+    const search = page.getByRole('textbox', { name: 'Search test scenarios' })
+    const region = page.getByRole('region', { name: 'Test scenarios' })
     const description = region.getByRole('columnheader', { name: 'Description' })
     await expect(description).toBeHidden()
     await page.getByRole('button', { name: 'Columns', exact: true }).click()
@@ -152,7 +152,7 @@ test.describe('Navigation @navigation', () => {
 
   test('a case opens a scoped Journey brief and returning restores the collection view', async ({ page }) => {
     await page.goto('/test-cases')
-    const search = page.getByRole('textbox', { name: 'Search test cases' })
+    const search = page.getByRole('textbox', { name: 'Search test scenarios' })
     const rowName = 'E2E seeded login works'
     const selection = page.getByRole('checkbox', { name: `Select ${rowName}` })
     await search.fill('seeded login')
@@ -360,11 +360,11 @@ test.describe('Navigation @navigation', () => {
   test('test case picker keeps its actions visible when the list scrolls on a short screen', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 480 })
     await page.goto('/test-suites/create')
-    const browse = page.getByRole('button', { name: /Select test case\(s\) Browse/i })
+    const browse = page.getByRole('button', { name: /Select test scenario\(s\) Browse/i })
     await browse.click()
 
-    const picker = page.getByRole('dialog', { name: 'Select Test Cases' })
-    await expect(picker.getByRole('region', { name: 'Available test cases' })).toBeVisible()
+    const picker = page.getByRole('dialog', { name: 'Select Test Scenarios' })
+    await expect(picker.getByRole('region', { name: 'Available test scenarios' })).toBeVisible()
     const loginCase = picker.getByRole('checkbox', { name: 'Select E2E seeded login works', exact: true })
     await loginCase.press('Space')
     await expect(loginCase).toBeChecked()
@@ -390,9 +390,9 @@ test.describe('Navigation @navigation', () => {
       { path: buildModifyPath('/locators', seededIds.locator), heading: 'Update Locator' },
       {
         path: buildModifyPath('/template-test-cases', seededIds.templateTestCase),
-        heading: 'Modify Case Template',
+        heading: 'Modify Scenario Template',
       },
-      { path: buildModifyPath('/test-cases', seededIds.testCase), heading: 'Modify Test Case' },
+      { path: buildModifyPath('/test-cases', seededIds.testCase), heading: 'Modify Test Scenario' },
       { path: buildModifyPath('/test-suites', seededIds.testSuite), heading: 'Name' },
       { path: `/test-runs/${seededIds.testRun}`, heading: 'Test Run Details' },
       { path: `/reports/${seededIds.report}`, heading: /Test Run Report:/ },
@@ -413,12 +413,12 @@ test.describe('Navigation @navigation', () => {
     await page.goto('/dashboard')
     await page.getByRole('button', { name: 'Failing Tests' }).click()
     await expect(page).toHaveURL(/\/reports\/test-cases\?filter=repeatedlyFailing/)
-    await expectPageHeading(page, 'Failing Test Cases Report')
+    await expectPageHeading(page, 'Failing Test Scenarios Report')
 
     await page.goto('/dashboard')
     await page.getByRole('button', { name: 'Flaky Tests' }).click()
     await expect(page).toHaveURL(/\/reports\/test-cases\?filter=flaky/)
-    await expectPageHeading(page, 'Flaky Test Cases Report')
+    await expectPageHeading(page, 'Flaky Test Scenarios Report')
     await page.getByRole('link', { name: 'Back to dashboard' }).click()
     await expectPageHeading(page, 'Dashboard')
 

@@ -47,7 +47,7 @@ test.describe('Project conversations', () => {
     await page.getByRole('textbox', { name: 'Message' }).press('Enter')
     await expect(page).toHaveURL(/\/conversations\/[0-9a-f-]+\?project=/)
     const result = page.getByRole('list', { name: 'Matching project records' }).getByRole('link', {
-      name: 'Test case E2E seeded login works',
+      name: 'Test scenario E2E seeded login works',
     })
     await expect(result).toHaveAttribute('href', new RegExp(`/test-cases/modify/${seededIds.testCase}\\?project=`))
 
@@ -118,7 +118,7 @@ test.describe('Project conversations', () => {
     await expect(
       page.getByRole('list', { name: 'Messages' }).getByText('ChatGPT lookup outcome unknown · Acknowledged'),
     ).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Test case E2E seeded login works' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Test scenario E2E seeded login works' })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   })
 })
@@ -316,7 +316,7 @@ test.describe('Guarded chat editing', () => {
       await input.fill(`Add this case to suite “${suite.name}” in module “${moduleRecord.name}”`)
       await input.press('Enter')
       await expect(
-        page.getByText(`Added the attached case to the test suite “${suite.name}”.`, { exact: true }),
+        page.getByText(`Added the attached test scenario to the test suite “${suite.name}”.`, { exact: true }),
       ).toBeVisible()
 
       const renamedSuite = `${title} guest smoke`
@@ -358,7 +358,7 @@ test.describe('Guarded chat editing', () => {
     await input.fill('Rename this case to “Checkout account is ready”')
     await input.press('Enter')
     const transcript = page.getByRole('list', { name: 'Messages' })
-    const updated = transcript.getByRole('link', { name: 'Test case Checkout account is ready' })
+    const updated = transcript.getByRole('link', { name: 'Test scenario Checkout account is ready' })
     const chatUrl = page.url()
     await expect(updated).toBeVisible()
     await page.reload()
@@ -370,12 +370,12 @@ test.describe('Guarded chat editing', () => {
 
     await page.getByRole('textbox', { name: 'Title' }).fill('Checkout account is verified')
     await page.getByRole('button', { name: /Continue/ }).click()
-    await page.getByRole('button', { name: 'Save test case' }).click()
+    await page.getByRole('button', { name: 'Save test scenario' }).click()
     await expect(page).toHaveURL(new RegExp(`/test-cases\\?project=${seededIds.targetProject}$`))
 
     await page.goto(chatUrl)
     await input.fill('Find test cases for Checkout account is verified')
     await input.press('Enter')
-    await expect(transcript.getByRole('link', { name: 'Test case Checkout account is verified' })).toBeVisible()
+    await expect(transcript.getByRole('link', { name: 'Test scenario Checkout account is verified' })).toBeVisible()
   })
 })

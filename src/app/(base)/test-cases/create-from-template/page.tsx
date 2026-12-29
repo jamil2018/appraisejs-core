@@ -20,8 +20,8 @@ import { authoringReturnTo } from '@/lib/authoring-location'
 import { withProjectScope } from '@/lib/project-scope'
 
 export const metadata: Metadata = {
-  title: 'Create Test Case From Template',
-  description: 'Select a template test case to create a new test case from',
+  title: 'Create Test Scenario From Template',
+  description: 'Select a scenario template to create a new test scenario from',
 }
 
 const CreateTestCaseFromTemplate = async ({
@@ -55,7 +55,7 @@ const CreateTestCaseFromTemplate = async ({
   )
 
   if (selectedTemplateTestCase && (!convertedTemplateData || conversionError)) {
-    return <div>{conversionError || 'Invalid template test case'}</div>
+    return <div>{conversionError || 'Invalid scenario template'}</div>
   }
 
   const resources = getTestCaseFormRouteResources({ ...resourceResponses, editorDefinitionsResponse })
@@ -64,18 +64,18 @@ const CreateTestCaseFromTemplate = async ({
     <div>
       <div className="mb-3">
         {back && <BackLink href={back}>Back to Authoring</BackLink>}
-        <PageHeader>Create Test Case From Template</PageHeader>
+        <PageHeader>Create Test Scenario From Template</PageHeader>
       </div>
       {templateTestCases.length === 0 ? (
         <CollectionEmpty
-          title="No case templates yet"
-          description="Create a reusable template or start a test case from scratch."
+          title="No scenario templates yet"
+          description="Create a reusable template or start a test scenario from scratch."
         >
           <Button
             nativeButton={false}
             render={<Link href={withProjectScope('/template-test-cases/create', project.id)} />}
           >
-            Create case template
+            Create scenario template
           </Button>
           <Button
             variant="outline"

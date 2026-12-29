@@ -30,8 +30,8 @@ import {
 } from '../../test-case-route-resource-helpers'
 
 export const metadata: Metadata = {
-  title: 'Modify Test Case',
-  description: 'Modify a test case',
+  title: 'Modify Test Scenario',
+  description: 'Modify a test scenario',
 }
 
 function TestCaseEditorHeader({
@@ -42,7 +42,7 @@ function TestCaseEditorHeader({
   return (
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <div className="min-w-0">
-        <PageHeader>Modify Test Case</PageHeader>
+        <PageHeader>Modify Test Scenario</PageHeader>
         <p className="truncate text-sm text-muted-foreground">{testCase.title}</p>
       </div>
       {testCase.targetProjectId && (
@@ -76,9 +76,9 @@ const ModifyTestCase = async ({
   if (testCaseResponse.error) {
     return (
       <AuthoringLoadError
-        title="Modify Test Case"
+        title="Modify Test Scenario"
         listHref="/test-cases"
-        listLabel="Back to test cases"
+        listLabel="Back to test scenarios"
         message={testCaseResponse.error}
       />
     )
@@ -87,10 +87,10 @@ const ModifyTestCase = async ({
   if (!testCase) {
     return (
       <AuthoringLoadError
-        title="Modify Test Case"
+        title="Modify Test Scenario"
         listHref="/test-cases"
-        listLabel="Back to test cases"
-        message={'Invalid test case'}
+        listLabel="Back to test scenarios"
+        message={'Invalid test scenario'}
       />
     )
   }
@@ -99,7 +99,7 @@ const ModifyTestCase = async ({
   if (!(await hasTestCaseEditCoverage(prisma, testCase.targetProjectId, testCase.id))) {
     return (
       <div className="space-y-4">
-        <PageHeader>Modify Test Case</PageHeader>
+        <PageHeader>Modify Test Scenario</PageHeader>
         <Alert>
           <AlertTitle>{testCase.title}</AlertTitle>
           <AlertDescription>
@@ -108,7 +108,7 @@ const ModifyTestCase = async ({
           </AlertDescription>
         </Alert>
         <BackLink href={withProjectScope(`/test-cases/${encodeURIComponent(id)}`, testCase.targetProjectId)}>
-          Back to test case
+          Back to test scenario
         </BackLink>
       </div>
     )
@@ -128,9 +128,9 @@ const ModifyTestCase = async ({
   if (loadError) {
     return (
       <AuthoringLoadError
-        title="Modify Test Case"
+        title="Modify Test Scenario"
         listHref="/test-cases"
-        listLabel="Back to test cases"
+        listLabel="Back to test scenarios"
         message={loadError}
       />
     )

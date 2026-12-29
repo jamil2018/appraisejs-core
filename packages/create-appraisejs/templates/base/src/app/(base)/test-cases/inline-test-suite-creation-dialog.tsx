@@ -30,7 +30,7 @@ export function InlineTestSuiteCreationDialog({
       <DialogContent className="max-h-[90vh] max-w-6xl gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b p-4">
           <DialogTitle>Create Test Suite</DialogTitle>
-          <DialogDescription>Create a new test suite without leaving the current test case.</DialogDescription>
+          <DialogDescription>Create a new test suite without leaving the current test scenario.</DialogDescription>
         </DialogHeader>
 
         <div className="overflow-y-auto p-4">

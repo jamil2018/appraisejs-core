@@ -27,7 +27,7 @@ export async function deleteTestCaseAction(ids: string[]): Promise<ActionRespons
     const project = await requireActiveProjectForMutation()
     await deleteTestCasesByIds(ids, project.id)
     revalidatePath('/test-cases')
-    return { message: 'Test case(s) deleted successfully' }
+    return { message: 'Test scenario(s) deleted successfully' }
   }, unknownErrorToActionResponse)
 }
 
@@ -37,7 +37,7 @@ export async function createTestCaseAction(value: z.infer<typeof testCaseSchema>
     const project = await requireActiveProjectForMutation()
     const newTestCase = await createTestCaseFromInput(value, project.id)
     revalidatePath('/test-cases')
-    return { message: 'Test case created successfully', data: newTestCase }
+    return { message: 'Test scenario created successfully', data: newTestCase }
   })
 }
 
@@ -57,7 +57,7 @@ export async function updateTestCaseAction(
     return {
       status: 400,
       success: false,
-      error: "updateTestCaseAction: 'id' parameter is required for updating a test case.",
+      error: "updateTestCaseAction: 'id' parameter is required for updating a test scenario.",
     }
   }
   return runProjectAction(async () => {
@@ -65,6 +65,6 @@ export async function updateTestCaseAction(
     const project = await requireActiveProjectForMutation()
     const testCase = await updateTestCaseFromInput(value, id, project.id, expectedUpdatedAt)
     revalidatePath('/test-cases')
-    return { message: 'Test case updated successfully', data: testCase }
+    return { message: 'Test scenario updated successfully', data: testCase }
   })
 }

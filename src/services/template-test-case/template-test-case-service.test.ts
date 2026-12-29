@@ -20,17 +20,17 @@ vi.mock('@/config/db-config', () => ({
 import prisma from '@/config/db-config'
 
 describe('getTemplateTestCaseByIdOrThrow', () => {
-  it('throws when template test case is missing', async () => {
+  it('throws when scenario template is missing', async () => {
     vi.mocked(prisma.templateTestCase.findFirst).mockResolvedValue(null)
     await expect(getTemplateTestCaseByIdOrThrow('missing', 'project-1')).rejects.toMatchObject({
-      message: 'Template test case not found',
+      message: 'Scenario template not found',
       statusCode: 404,
     })
   })
 })
 
 describe('deleteTemplateTestCases', () => {
-  it('does not destructively delete collaboration-managed template test cases', async () => {
+  it('does not destructively delete collaboration-managed scenario templates', async () => {
     vi.clearAllMocks()
     vi.mocked(prisma.templateTestCase.findFirst).mockResolvedValue({ id: 'template-1' } as never)
 
@@ -40,7 +40,7 @@ describe('deleteTemplateTestCases', () => {
 })
 
 describe('createTemplateTestCase mutation boundary', () => {
-  it('does not create a template test case for an invalid Step Invocation', async () => {
+  it('does not create a scenario template for an invalid Step Invocation', async () => {
     await expect(
       createTemplateTestCase(
         {

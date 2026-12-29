@@ -186,7 +186,7 @@ export function TestRunDetails({ testRun: initialTestRun, initialRunningTraceVie
           <CardHeader className="p-4">
             <CardTitle className="flex items-center">
               <TestTubes className="mr-2 size-6 shrink-0" />
-              <h3 className="text-lg font-semibold">Test Cases ({testRun.testCases.length})</h3>
+              <h3 className="text-lg font-semibold">Test Scenarios ({testRun.testCases.length})</h3>
             </CardTitle>
           </CardHeader>
           <CardContent className="p-4 pt-0">
@@ -276,7 +276,7 @@ export function TestRunDetails({ testRun: initialTestRun, initialRunningTraceVie
                 })}
               </div>
             ) : (
-              <span className="text-sm text-muted-foreground">No test cases</span>
+              <span className="text-sm text-muted-foreground">No test scenarios</span>
             )}
           </CardContent>
         </Card>

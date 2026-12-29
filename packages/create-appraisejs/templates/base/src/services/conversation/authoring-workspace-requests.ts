@@ -65,9 +65,9 @@ async function answerReadyStepSearch(query: string) {
 }
 
 const creations = {
-  'test case': 'TEST_CASE',
+  'test scenario': 'TEST_CASE',
   'test suite': 'TEST_SUITE',
-  'case template': 'CASE_TEMPLATE',
+  'scenario template': 'CASE_TEMPLATE',
   module: 'MODULE',
   tag: 'TAG',
   'step definition': 'STEP_DEFINITION',
@@ -75,12 +75,15 @@ const creations = {
 
 function parseAuthoringContinuation(content: string) {
   const match =
-    /^(?:please\s+)?(create|add|edit|open)\s+(?:(?:a|an|the|new)\s+)*(test case|test suite|case template|step definition|module|tag)\b(?:\s+(.*?))?[.!?]?$/i.exec(
+    /^(?:please\s+)?(create|add|edit|open)\s+(?:(?:a|an|the|new)\s+)*(test case|test scenario|test suite|case template|scenario template|step definition|module|tag)\b(?:\s+(.*?))?[.!?]?$/i.exec(
       content.trim(),
     )
   if (!match) return undefined
   const verb = match[1]!.toLowerCase()
-  const label = match[2]!.toLowerCase() as keyof typeof creations
+  const label = match[2]!
+    .toLowerCase()
+    .replace(/^test case$/, 'test scenario')
+    .replace(/^case template$/, 'scenario template') as keyof typeof creations
   return { create: verb === 'create' || verb === 'add', label, query: match[3]?.trim() ?? '' }
 }
 
