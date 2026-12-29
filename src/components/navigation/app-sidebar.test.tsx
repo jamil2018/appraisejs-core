@@ -42,11 +42,11 @@ vi.mock('@/components/projects/register-project-dialog', () => ({
 }))
 
 import AppSidebar from './app-sidebar'
-import { saveSidebarPreferences } from './sidebar-preferences'
+import { navigationSidebarWidth, saveSidebarPreferences } from './sidebar-preferences'
 
 beforeEach(() => {
   route.pathname = '/conversations/new'
-  saveSidebarPreferences({ navigationCollapsed: false, navigationWidth: 264 })
+  saveSidebarPreferences({ navigationCollapsed: false, navigationWidth: navigationSidebarWidth.min })
 })
 
 const projects = [
