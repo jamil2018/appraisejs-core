@@ -129,6 +129,7 @@ export function QualityJourneyCreateForm({
     recordContext,
   })
   const objectiveRef = useAutoResizeTextarea(state.objective, 144)
+  const keepBriefOpen = Boolean(state.objective.trim() || state.attachedFile)
   const selectedReadiness = providerChoices.readiness[state.managedWorkerProvider]
   const selectedModels = providerChoices.availableModels[state.managedWorkerProvider]
   const knownModels = selectedModels ?? managedWorkerOptions[state.managedWorkerProvider]
@@ -365,12 +366,12 @@ export function QualityJourneyCreateForm({
             {selectedReadiness.reason}
             {selectedReadiness.actionLabel ? (
               <>
-                {(state.objective.trim() || state.attachedFile) && (
-                  <span>Opening setup will discard unsent changes.</span>
-                )}
+                {keepBriefOpen && <span>Setup opens in a new tab. Return here to keep editing.</span>}
                 <Link
                   aria-disabled={isPending || readingFile}
-                  onNavigate={event => {
+                  target={keepBriefOpen ? '_blank' : undefined}
+                  rel={keepBriefOpen ? 'noopener noreferrer' : undefined}
+                  onClick={event => {
                     if (isPending || readingFile) event.preventDefault()
                   }}
                   className="app-focus font-medium underline underline-offset-2"

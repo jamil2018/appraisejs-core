@@ -8,7 +8,6 @@ import { StatusBadge } from '@/components/ui/status-badge'
 import { Separator } from '@/components/ui/separator'
 import { StepStatus, ReportScenario } from '@prisma/client'
 import { CheckCircle, XCircle, Clock, AlertCircle } from 'lucide-react'
-import { ScrollArea } from '../ui/scroll-area'
 import { Button } from '@/components/ui/button'
 import { reportStepScreenshotHref } from '@/lib/report-step-evidence'
 
@@ -96,8 +95,13 @@ export function TestCaseLogsModal({ open, onOpenChange, reportScenario, targetPr
             )}
           </DialogHeader>
 
-          <ScrollArea className="h-[calc(90vh-120px)] pr-4">
-            <div className="px-6 pb-6">
+          <div
+            role="region"
+            aria-label="Scenario logs"
+            tabIndex={0}
+            className="app-focus min-h-0 overflow-y-auto overscroll-contain [overflow-wrap:anywhere] focus-visible:outline-offset-[-2px]"
+          >
+            <div className="px-4 pb-6 sm:px-6">
               <div className="space-y-6">
                 {/* Tags */}
                 {reportScenario.tags.length > 0 && (
@@ -105,7 +109,7 @@ export function TestCaseLogsModal({ open, onOpenChange, reportScenario, targetPr
                     <h4 className="mb-2 text-sm font-medium">Tags</h4>
                     <div className="flex flex-wrap gap-1">
                       {reportScenario.tags.map(tag => (
-                        <Badge key={tag.tagName} variant="outline">
+                        <Badge className="max-w-full" key={tag.tagName} variant="outline">
                           {tag.tagName}
                         </Badge>
                       ))}
@@ -120,16 +124,19 @@ export function TestCaseLogsModal({ open, onOpenChange, reportScenario, targetPr
                     {sortedSteps.length > 0 ? (
                       sortedSteps.map(step => (
                         <div key={step.id} className="space-y-2 rounded-lg border p-3">
-                          <div className="flex items-start justify-between gap-2">
+                          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
                             <div className="flex-1">
-                              <div className="mb-1 flex items-center gap-2">
-                                <span className="text-sm font-medium text-muted-foreground">
+                              <div className="flex items-baseline gap-2">
+                                <span className="shrink-0 text-sm font-medium text-muted-foreground">
                                   {formatKeyword(step.keyword)}
                                 </span>
                                 <span className="text-sm">{step.name}</span>
                               </div>
                               {step.matchLocation && (
-                                <div className="mt-1 text-xs text-muted-foreground">{step.matchLocation}</div>
+                                <details className="mt-1 text-xs text-muted-foreground">
+                                  <summary className="app-focus w-fit cursor-pointer">Step definition</summary>
+                                  <code>{step.matchLocation}</code>
+                                </details>
                               )}
                             </div>
                             <div className="flex items-center gap-2">
@@ -204,12 +211,12 @@ export function TestCaseLogsModal({ open, onOpenChange, reportScenario, targetPr
                 {/* Hooks */}
                 {reportScenario.hooks.length > 0 && (
                   <div>
-                    <Separator className="my-4" />
+                    <Separator decorative={false} className="my-4" />
                     <h4 className="mb-3 text-sm font-medium">Hooks</h4>
                     <div className="space-y-3">
                       {reportScenario.hooks.map(hook => (
                         <div key={hook.id} className="space-y-2 rounded-lg border p-3">
-                          <div className="flex items-start justify-between gap-2">
+                          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
                             <div className="flex-1">
                               <div className="mb-1 flex items-center gap-2">
                                 <span className="text-sm font-medium text-muted-foreground">
@@ -255,7 +262,7 @@ export function TestCaseLogsModal({ open, onOpenChange, reportScenario, targetPr
                 )}
               </div>
             </div>
-          </ScrollArea>
+          </div>
         </DialogContent>
       </Dialog>
 

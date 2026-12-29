@@ -6,7 +6,7 @@ import { DiscussRecordLink } from '@/components/navigation/discuss-record-link'
 
 import { EntityHeader } from '@/components/data-state/entity-screen'
 import { ViewReportButton } from '@/components/test-run/view-report-button'
-import { TestRunResultBadge } from '@/components/test-run/test-run-report-badges'
+import { EvidenceWarning, TestRunResultBadge } from '@/components/test-run/test-run-report-badges'
 import { Button } from '@/components/ui/button'
 import { journeyRecordBriefHref } from '@/lib/quality-journey/record-context'
 import { TestRunResult, TestRunTestCaseResult } from '@prisma/client'
@@ -104,6 +104,11 @@ export function TestRunHeader({
           <h2 id="test-run-outcome-heading" className="text-lg font-semibold">
             {outcomeTitle}
           </h2>
+          <EvidenceWarning
+            health={testRun.evidenceHealth}
+            status={testRun.status}
+            neverStarted={summary?.neverStarted}
+          />
         </div>
         {summary?.ownershipUnconfirmed && (
           <p role="status" className="mt-1 text-sm text-warning">

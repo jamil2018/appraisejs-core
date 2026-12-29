@@ -1,5 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
 
+import { recordKey, sharedRecordLabel } from '@/lib/repository-collaboration'
+import { preparedExchange } from '@/services/repository-collaboration/shared-exchange-service'
 import prisma from '@/config/db-config'
 import {
   conversationCollaborationReviewSchema,
@@ -56,6 +58,14 @@ export async function readConversationCollaborationReview(
   client: PrismaClient | Transaction = prisma,
   operationId?: string,
 ): Promise<ConversationCollaborationReview | null> {
+  return (await readReviewSnapshot(targetProjectId, client, operationId))?.review ?? null
+}
+
+async function readPreparedOperation(
+  targetProjectId: string,
+  client: PrismaClient | Transaction,
+  operationId?: string,
+) {
   qualityJourneyIdentifierSchema.parse(targetProjectId)
   if (operationId) qualityJourneyIdentifierSchema.parse(operationId)
   const operation = await client.collaborationOperation.findFirst({
@@ -73,6 +83,13 @@ export async function readConversationCollaborationReview(
   if (!operation?.preparedDigest) return null
   const preparedDigest = collaborationPublicDigest(operation.preparedDigest)
   if (!preparedDigest) return null
+  return { operation, preparedDigest }
+}
+
+async function readReviewSnapshot(targetProjectId: string, client: PrismaClient | Transaction, operationId?: string) {
+  const snapshot = await readPreparedOperation(targetProjectId, client, operationId)
+  if (!snapshot) return null
+  const { operation, preparedDigest } = snapshot
   const base = {
     targetProjectId,
     operationId: operation.id,
@@ -80,24 +97,37 @@ export async function readConversationCollaborationReview(
     expectedVersion: operation.version,
     preparedDigest,
   }
-  if (operation.intent === 'RECONCILE') {
-    const reviewDigest = parseDivergentDigest(operation.artifacts[0]?.payloadJson ?? null)
-    const review = reviewDigest
-      ? conversationCollaborationReviewSchema.safeParse({
+  const divergent = operation.intent === 'RECONCILE'
+  const review = conversationCollaborationReviewSchema.safeParse(
+    divergent
+      ? {
           ...base,
-          intent: 'RECONCILE',
           kind: 'DIVERGENT',
-          reviewDigest,
+          reviewDigest: parseDivergentDigest(operation.artifacts[0]?.payloadJson ?? null),
           reviewItems: [],
-        })
-      : null
-    return review?.success ? review.data : null
+        }
+      : { ...base, kind: 'RECORDS', reviewItems: parseReviewItems(operation.preparedJson) },
+  )
+  return review.success ? { review: review.data, preparedJson: divergent ? null : operation.preparedJson } : null
+}
+
+// Only the display needs names. Decisions still bind to the exact identifiers in the same prepared snapshot.
+export async function readConversationReviewDisplay(targetProjectId: string, operationId: string) {
+  const snapshot = await readReviewSnapshot(targetProjectId, prisma, operationId)
+  if (!snapshot) return null
+  const { review, preparedJson } = snapshot
+  if (!preparedJson) return { review, labels: {} }
+  const { local, incoming } = preparedExchange(preparedJson)
+  const names = (items: typeof local) => new Map(items.map(item => [recordKey(item), sharedRecordLabel(item)]))
+  const yours = names(local)
+  const theirs = names(incoming)
+  const labels: Record<string, string> = {}
+  for (const { recordKey: key } of review.reviewItems) {
+    const left = yours.get(key)
+    const right = theirs.get(key)
+    if (left || right) labels[key] = [left && 'Local ' + left, right && 'Incoming ' + right].filter(Boolean).join(' · ')
   }
-  const reviewItems = parseReviewItems(operation.preparedJson)
-  const review = reviewItems?.length
-    ? conversationCollaborationReviewSchema.safeParse({ ...base, kind: 'RECORDS', reviewItems })
-    : null
-  return review?.success ? review.data : null
+  return { review, labels }
 }
 
 /** All chat decisions bind to the reviewed operation and are persisted in the caller's chat transaction. */

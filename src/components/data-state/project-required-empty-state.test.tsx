@@ -50,6 +50,29 @@ describe('ProjectRequiredEmptyState', () => {
     })
     expect(replace).toHaveBeenCalledWith(`/projects?project=${targetProjectId}`)
   })
+  it('keeps a registration failure focused inside the dialog until the draft changes', async () => {
+    const user = userEvent.setup()
+    vi.mocked(registerTargetProjectAction).mockResolvedValueOnce({
+      status: 409,
+      success: false,
+      message: 'Loopback origin is already reserved.',
+    })
+    render(<ProjectRequiredEmptyState />)
+    await user.click(screen.getByRole('button', { name: 'Register project' }))
+    const name = screen.getByLabelText('Project name')
+    await user.type(name, 'Checkout')
+    const url = screen.getByLabelText('Local app URL (optional)')
+    await user.type(url, 'http://127.0.0.1:3200')
+    await user.click(screen.getByRole('button', { name: 'Register project' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveFocus()
+    expect(screen.getByRole('dialog')).toContainElement(alert)
+    expect(url).toHaveAccessibleDescription('Loopback origin is already reserved.')
+    expect(name).toHaveValue('Checkout')
+    await user.type(url, '{End}{Backspace}')
+    expect(alert).not.toBeInTheDocument()
+  })
+
   it('sends only a URL and optional metadata when registering a remote app', async () => {
     const user = userEvent.setup()
     const targetProjectId = '00000000-0000-4000-8000-000000000002'

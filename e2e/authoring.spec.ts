@@ -56,7 +56,7 @@ test.describe('Test authoring @authoring', () => {
 
   test('inline tag and test suite dialogs add selectable records', async ({ page }) => {
     await page.goto('/test-cases/create')
-    await expectPageHeading(page, 'Create New Test Case')
+    await expectPageHeading(page, 'Create scenario manually')
     await page.getByRole('textbox', { name: 'Title' }).fill('E2E Inline Dialog Case')
 
     await page.getByRole('button', { name: 'Create filter tag' }).click()
@@ -94,7 +94,7 @@ test.describe('Test authoring @authoring', () => {
   }, testInfo) => {
     const title = 'E2E Dual View Case'
     await page.goto('/test-cases/create')
-    await expectPageHeading(page, 'Create New Test Case')
+    await expectPageHeading(page, 'Create scenario manually')
     await fillTestCaseDetails(page, title)
 
     await expect(page.getByRole('tab', { name: 'Graph', selected: true })).toBeVisible()
@@ -233,7 +233,7 @@ test.describe('Test authoring @authoring', () => {
     page,
   }) => {
     await page.goto('/test-cases/create')
-    await expectPageHeading(page, 'Create New Test Case')
+    await expectPageHeading(page, 'Create scenario manually')
     await fillTestCaseDetails(page, 'E2E Invalid Typed Input Case')
 
     await selectStepDefinitionForFlow(page, 'Set viewport size')
@@ -270,7 +270,7 @@ test.describe('Test authoring @authoring', () => {
     })
 
     await page.goto('/test-cases/create')
-    await expectPageHeading(page, 'Create New Test Case')
+    await expectPageHeading(page, 'Create scenario manually')
     await fillTestCaseDetails(page, 'E2E Immersive Editing Case')
     await addStepDefinitionToFlow(page)
     await expectNoAuthoringHorizontalOverflow(page)

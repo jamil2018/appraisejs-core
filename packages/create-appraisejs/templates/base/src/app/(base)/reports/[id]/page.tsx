@@ -17,7 +17,7 @@ import { authoringReturnTo, withAuthoringReturn } from '@/lib/authoring-location
 import ReportMetricCard from '../report-metric-card'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { StatusBadge } from '@/components/ui/status-badge'
-import { TestRunResultBadge, TestRunStatusBadge } from '@/components/test-run/test-run-report-badges'
+import { EvidenceWarning, TestRunResultBadge, TestRunStatusBadge } from '@/components/test-run/test-run-report-badges'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { DurationChart, FeatureChart, OverviewChart } from '../report-charts'
 import ReportViewTable from '../report-view-table'
@@ -297,6 +297,14 @@ const ViewReport = async ({
           <h2 id="report-outcome-heading" className="text-lg font-semibold">
             {outcome.title}
           </h2>
+          {currentEvidence?.reportByteVerification === 'mismatch' ? (
+            <span className="text-sm font-medium text-warning">Report file does not match the recorded run</span>
+          ) : (
+            <EvidenceWarning
+              health={currentEvidence?.evidenceHealth ?? testRun.evidenceHealth}
+              status={testRun.status}
+            />
+          )}
         </div>
         <p className="mt-1 text-sm text-muted-foreground">{outcome.description}</p>
         {failedCases.length > 0 ? (

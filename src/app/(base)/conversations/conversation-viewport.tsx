@@ -4,7 +4,6 @@ import { ArrowDown } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
 
 import { ChatLiveTurn, useChatLiveTurn } from './chat-live-turn'
 import { JourneyArtifactsControl, JourneyArtifactsLayout } from './journey-artifacts'
@@ -13,7 +12,15 @@ function nearBottom(element: HTMLElement) {
   return element.scrollHeight - element.scrollTop - element.clientHeight <= 24
 }
 
-function openThreadPosition(scroller: HTMLElement, followLatest: boolean) {
+function positionReview(scroller: HTMLElement, anchor?: string) {
+  if (!anchor || window.location.hash) return false
+  const review = document.getElementById(anchor)
+  if (!review || !scroller.contains(review)) return false
+  scroller.scrollTop += review.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 24
+  return true
+}
+
+function openThreadPosition(scroller: HTMLElement, followLatest: boolean, reviewAnchor?: string) {
   const target = document.getElementById(window.location.hash.slice(1))
   if (target && scroller.contains(target)) {
     target.scrollIntoView?.({ block: 'start' })
@@ -22,6 +29,7 @@ function openThreadPosition(scroller: HTMLElement, followLatest: boolean) {
   // A browser can focus or scroll to a transcript control before React hydrates.
   // Moving the thread between pointerdown and pointerup drops the original click.
   if ((scroller.scrollTop > 0 && !nearBottom(scroller)) || scroller.querySelector(':active, :focus')) return false
+  if (positionReview(scroller, reviewAnchor)) return false
   if (followLatest) scroller.scrollTop = scroller.scrollHeight
   return followLatest
 }
@@ -33,6 +41,7 @@ export function ConversationViewport({
   label,
   followLatest = true,
   followRevision,
+  reviewAnchor,
   journeyArtifacts,
   savedPromptIds,
   emptyContent,
@@ -43,6 +52,7 @@ export function ConversationViewport({
   label: string
   followLatest?: boolean
   followRevision?: string
+  reviewAnchor?: string
   savedPromptIds?: string[]
   emptyContent?: ReactNode
   journeyArtifacts?: { journeyId: string; projectId: string }
@@ -60,7 +70,7 @@ export function ConversationViewport({
     const thread = content.current
     if (!scroller || !thread) return
 
-    following.current = openThreadPosition(scroller, followLatest)
+    following.current = openThreadPosition(scroller, followLatest, reviewAnchor)
     if (typeof ResizeObserver === 'undefined') return
 
     const observer = new ResizeObserver(() => {
@@ -71,7 +81,7 @@ export function ConversationViewport({
     observer.observe(thread)
     observer.observe(scroller)
     return () => observer.disconnect()
-  }, [empty, followLatest, journeyArtifacts?.journeyId, journeyArtifacts?.projectId])
+  }, [empty, followLatest, reviewAnchor, journeyArtifacts?.journeyId, journeyArtifacts?.projectId])
 
   useEffect(() => {
     if (lastRevision.current === followRevision) return
@@ -97,7 +107,7 @@ export function ConversationViewport({
 
   const conversation = (
     <div
-      className="@container group/chat flex min-w-0 flex-1 flex-col"
+      className="@container group/chat flex min-w-0 flex-1 flex-col overflow-y-auto"
       data-conversation-column=""
       data-chat-empty={empty}
     >
@@ -109,14 +119,14 @@ export function ConversationViewport({
           </div>
         )}
       </div>
-      <div className={cn('relative min-h-0 flex-1', showLatest && 'has-[details[open]]:pb-12')} hidden={empty}>
+      <div className="relative min-h-48 flex-1" hidden={empty}>
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 z-10 h-6 bg-gradient-to-b from-background to-transparent"
         />
         <div
           aria-label={label}
-          className="app-focus h-full overflow-y-auto overscroll-contain px-4 [scrollbar-color:rgb(var(--input-rgb)/0.38)_transparent] [scrollbar-width:thin] focus-visible:outline-offset-[-2px] sm:px-6"
+          className="app-focus absolute inset-0 overflow-y-auto px-4 [scrollbar-color:rgb(var(--input-rgb)/0.38)_transparent] [scrollbar-width:thin] focus-visible:outline-offset-[-2px] sm:px-6"
           onClickCapture={event => {
             if (event.target instanceof Element && event.target.closest('#current-work button')) {
               following.current = true
@@ -155,7 +165,7 @@ export function ConversationViewport({
         <Button
           aria-hidden={!showLatest}
           aria-label="Jump to latest"
-          className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-card shadow-md transition-[opacity,transform] duration-150 data-[visible=false]:pointer-events-none data-[visible=false]:translate-y-2 data-[visible=false]:opacity-0"
+          className="absolute bottom-3 right-4 z-10 rounded-full bg-card shadow-md transition-[opacity,transform] duration-150 data-[visible=false]:pointer-events-none data-[visible=false]:translate-y-2 data-[visible=false]:opacity-0"
           data-visible={showLatest}
           onClick={() => {
             const scroller = viewport.current
