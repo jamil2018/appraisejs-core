@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 
 import path from 'path'
@@ -463,7 +464,10 @@ agent
       const cwd = path.resolve(options.cwd)
       const endpoint = resolveMcpEndpoint(options)
       const { identity } = await ensureLocalProjectIdentity(cwd)
-      const stdio = { command: 'appraisejs', args: ['mcp', '--cwd', cwd, '--base-url', options.baseUrl] }
+      const stdio = {
+        command: process.execPath,
+        args: [fileURLToPath(import.meta.url), 'mcp', '--cwd', cwd, '--base-url', options.baseUrl],
+      }
       const setup = {
         httpMcpEndpoint: endpoint,
         httpMcp: { url: endpoint, headers: { Authorization: `Bearer ${identity.token}` } },

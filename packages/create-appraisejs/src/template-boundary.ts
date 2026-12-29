@@ -3,6 +3,7 @@ const REPO_ONLY_TEMPLATE_PATHS = new Set([
   'config/release-readiness.json',
   'scripts/certify-operation-architecture.ts',
   'scripts/check-environment-secrets.ts',
+  'scripts/check-package-contents.mjs',
   'scripts/lib/environment-secret-policy.ts',
   'scripts/lib/validation-reporter.mjs',
   'scripts/run-vitest.ts',
@@ -19,6 +20,7 @@ const REPO_ONLY_TEMPLATE_PREFIXES = [
   'config/development-harness/',
   'docs/development-harness/',
   'scripts/fixtures/qualification-targets/',
+  'scripts/release/',
 ] as const
 
 export const REPO_ONLY_TEMPLATE_SCRIPT_NAMES = new Set([

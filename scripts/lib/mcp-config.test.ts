@@ -37,8 +37,25 @@ describe('MCP setup config', () => {
   it('uses the PATH CLI and shell-quotes an unbuilt workspace path', () => {
     const config = resolveMcpConfig("/tmp/appraise'$workspace")
 
-    expect(config.directStdioConfig.command).toBe('appraisejs')
-    expect(config.directStdioConfig.args[0]).toBe('mcp')
-    expect(config.codex.addCommand).toContain("'--cwd' '/tmp/appraise'\"'\"'$workspace'")
+    expect(config.directStdioConfig!.command).toBe('appraisejs')
+    expect(config.directStdioConfig!.args[0]).toBe('mcp')
+    expect(config.codex!.addCommand).toContain("'--cwd' '/tmp/appraise'\"'\"'$workspace'")
   })
+})
+
+it('never substitutes a PATH CLI for a generated project', ({ onTestFinished }) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'generated app '))
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }))
+  const cli = path.join(root, 'node_modules', 'appraisejs')
+  const entry = path.join(cli, 'dist', 'cli.js')
+  writeFileSync(path.join(root, 'package.json'), JSON.stringify({ version: '2.0.1' }))
+  expect(resolveMcpConfig(root).directStdioConfig).toBeNull()
+  mkdirSync(path.dirname(entry), { recursive: true })
+  writeFileSync(entry, '')
+  for (const version of ['0.4.0', '2.0.1']) {
+    writeFileSync(path.join(cli, 'package.json'), JSON.stringify({ name: 'appraisejs', version }))
+    const config = resolveMcpConfig(root)
+    if (version === '0.4.0') expect(config.stdioPrerequisite).toContain('appraisejs@2.0.1')
+    else expect(config.directStdioConfig?.args[0]).toBe(entry)
+  }
 })

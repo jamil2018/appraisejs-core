@@ -5,6 +5,16 @@ routes, navigation, branding, components, screenshots and video. Keep a reviewed
 site build configuration. Resolve a release tag to its commit once during review. Never resolve a moving branch
 or npm default during a site build.
 
+## Candidate handoff
+
+Use the [release rehearsal](release-rehearsal.md) candidate's version and full core SHA. Keep the site on
+`appraise-1.0-docs-release` for review. Check out core at that SHA, run the site's
+`node scripts/step-reference.mjs "$CORE"` against the installed checkout, and reconcile the reference index,
+installation commands, displayed and copied landing commands, all eight guides and the older-project warning.
+Build with the reviewed site URL. Check media, video, navigation, fragments and mobile layout in preview.
+Record the exact site SHA, deployment ID, preview URL and reviewed pins. Any pin change invalidates that review.
+Keep production unchanged until both package installs and the release have been independently approved.
+
 ## Additive dry run
 
 Use a fresh disposable export of the site and a separate trusted core checkout containing the pinned commit.
@@ -55,7 +65,7 @@ for path in paths:
 
 This adapter covers the current flat Markdown files and simple inline links. There are no component imports or
 media assets in the guides. Review the adapter before introducing other Markdown link forms, nested paths or assets.
-Check `dist/product/index.html`, all seven linked pages and their fragments. Check anonymous access to pinned
+Check `dist/product/index.html`, all eight linked pages and their fragments. Check anonymous access to pinned
 GitHub references before publication. If core is private, stage the reviewed operator references and their
 dependencies from the same SHA or provide public equivalents before cutover.
 

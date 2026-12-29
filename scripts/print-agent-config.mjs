@@ -1,12 +1,40 @@
 #!/usr/bin/env node
 
+import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { resolveMcpConfig } from './mcp-config.mjs'
+import { execFileSync } from 'node:child_process'
+import { resolve } from 'node:path'
+import { projectCli, resolveMcpConfig } from './mcp-config.mjs'
 
 const inventory = process.argv.includes('--scaffold')
   ? '../config/agent-setup-capabilities.json'
   : '../packages/appraisejs/src/agent-setup-capabilities.json'
 const expectedCapabilities = JSON.parse(readFileSync(new URL(inventory, import.meta.url), 'utf8'))
+
+function verifiedArchive(path, project) {
+  const file = resolve(path)
+  const pkg = JSON.parse(execFileSync('tar', ['-xOzf', file, 'package/package.json'], { encoding: 'utf8' }))
+  if (pkg.name !== 'appraisejs' || pkg.version !== project.version) throw new Error(project.guidance)
+  return file
+}
+
+function installExact(spec) {
+  const args = ['install', '--save-exact', '--legacy-peer-deps', spec]
+  const npm = process.env.npm_execpath
+  if (npm?.endsWith('npm-cli.js')) execFileSync(process.execPath, [npm, ...args], { stdio: 'inherit' })
+  else execFileSync('npm', args, { stdio: 'inherit' })
+}
+
+function installCli() {
+  const project = projectCli(process.cwd())
+  assert(project, 'Install only in a generated project.')
+  const archive = process.argv[process.argv.indexOf('--install') + 1]
+  if (archive) installExact(verifiedArchive(archive, project))
+  else if (!project.ready) installExact(`appraisejs@${project.version}`)
+  const installed = projectCli(process.cwd())
+  assert(installed.ready, project.guidance)
+}
+if (process.argv.includes('--scaffold') && process.argv.includes('--install')) installCli()
 const config = resolveMcpConfig()
 const staleCapabilityRecovery = [
   'Restart or reconnect the MCP/agent client.',
@@ -26,8 +54,8 @@ console.log('Codex plugin: run `appraisejs agent plugin install --json`, then st
 console.log('Host compatibility: run `appraisejs agent compatibility --json`.\n')
 console.log(`HTTP MCP endpoint:\n${config.endpoint}\n`)
 if (config.stdioPrerequisite) console.log(config.stdioPrerequisite)
-console.log('Stdio fallback command config:')
-console.log(JSON.stringify({ appraisejs: config.directStdioConfig }, null, 2))
+if (config.directStdioConfig) console.log('Stdio fallback command config:')
+if (config.directStdioConfig) console.log(JSON.stringify({ appraisejs: config.directStdioConfig }, null, 2))
 console.log(`\nCurrent bound hub project:\n${config.resolvedProjectPath}`)
 console.log('\nExpected MCP capabilities after reconnect:')
 console.log(JSON.stringify(expectedCapabilities, null, 2))

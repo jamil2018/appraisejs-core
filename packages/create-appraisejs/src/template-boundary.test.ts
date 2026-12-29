@@ -7,6 +7,8 @@ import { isRepoOnlyTemplatePath, REPO_ONLY_TEMPLATE_SCRIPT_NAMES } from './templ
 
 describe('isRepoOnlyTemplatePath', () => {
   it('excludes swarm orchestration assets from generated scaffolds', () => {
+    expect(isRepoOnlyTemplatePath('scripts/release/candidate.mjs')).toBe(true)
+    expect(isRepoOnlyTemplatePath('scripts/release/scaffold.py')).toBe(true)
     expect(isRepoOnlyTemplatePath('.agents/skills/swarm-orchestrator/SKILL.md')).toBe(true)
     expect(isRepoOnlyTemplatePath('.codex/agents/judge.toml')).toBe(true)
     expect(isRepoOnlyTemplatePath('config/development-harness/model-catalog.json')).toBe(true)

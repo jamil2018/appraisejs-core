@@ -10,7 +10,10 @@ For the complete operator path from setup through handoff, recovery, and upgrade
 In the repository, follow [development setup](../CONTRIBUTING.md#initial-setup). Use `npm run dev` to start the
 web app and HTTP MCP sidecar together, or `npm run dev:mcp` alongside an already running local web app.
 Run `npm run setup:mcp` for registration details and `npm run setup:agent` for expected capabilities.
-For stdio, build the local CLI with `npm run build:appraisejs` or install `appraisejs` on the client PATH.
+For stdio in a core checkout build the local CLI with `npm run build:appraisejs`. Generated apps use their exact
+project-local CLI. Choose `--with-agent` during automatic npm setup or run `npm run setup:agent -- --install` later.
+See [installation](product/installation.md#optional-local-agent-tools) for the local archive option.
+The printed stdio configuration uses absolute Node and CLI paths. Refresh it after moving a project.
 Register the selected transport and reconnect the client before attempting quality work.
 
 From an early Quality Journey, **Agent setup** opens the selected project's contextual Codex setup guidance and keeps

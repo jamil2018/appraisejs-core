@@ -5,6 +5,8 @@ import YAML from 'yaml'
 const requiredJobs = [
   'root-app',
   'unit-tests',
+  'windows-providers',
+  'verify-pair',
   'appraisejs-package',
   'create-appraisejs-package',
   'security-and-quality',
@@ -136,6 +138,28 @@ export function validateReleaseCiWorkflow(workflow, dependabot) {
   validatePackageCommands(workflow)
   validateSecurityCommands(workflow)
   validateDependabot(dependabot)
+  validateArchiveJobs(workflow.jobs)
+}
+
+function requireBlocking(entry, description) {
+  if (!entry || entry.if !== undefined || entry['continue-on-error'])
+    throw new Error('Missing, conditional or optional ' + description)
+}
+
+function validateArchiveJobs(jobs) {
+  for (const name of requiredJobs) requireBlocking(jobs[name], 'job: ' + name)
+  const verify = jobs['verify-pair']
+  for (const name of ['appraisejs-package', 'create-appraisejs-package']) {
+    if (!verify.needs.includes(name)) throw new Error('Missing producer: ' + name)
+    requireBlocking(
+      jobs[name].steps.find(step => step.run?.includes('npm pack --ignore-scripts --json')),
+      'archive: ' + name,
+    )
+  }
+  requireBlocking(
+    verify.steps.find(step => step.run === 'npm run release:check:packages -- --pair pair'),
+    'archive inspection',
+  )
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
