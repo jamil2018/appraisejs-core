@@ -41,6 +41,7 @@ function clientFixture() {
       },
     },
     qualityJourneySharedResourceGuard: {
+      findUnique: async () => null,
       findFirst: async ({ where }: { where: { kind: string; resourceId: string } }) => guards.get(`${where.kind}:${where.resourceId}`) ?? null,
       create: async ({ data }: { data: { kind: string; resourceId: string } }) => {
         const key = `${data.kind}:${data.resourceId}`

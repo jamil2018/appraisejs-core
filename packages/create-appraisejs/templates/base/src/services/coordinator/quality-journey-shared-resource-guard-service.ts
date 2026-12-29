@@ -27,7 +27,10 @@ export type SharedResourceMutationBatch = Readonly<{
 }>
 
 const lockedAfterFirstJourney =
-  'This project has a Quality Journey, so its existing test assets are locked. AppraiseJS cannot yet prove which of them a Journey relies on. Nothing was changed.'
+  'This project has a Quality Journey, so its existing test assets are locked. AppraiseJS cannot yet prove which of them a Journey relies on. Nothing was changed. You can still add tests to a new suite.'
+
+/** Who adds a resource. Journeys never use what they are told is outside them, so a person can keep changing it. */
+export type SharedResourceOrigin = 'person' | 'chat' | 'journey'
 
 const refuse: (reason: string, message?: string) => never = (
   reason,
@@ -240,6 +243,45 @@ async function isBeforeFirstJourney(tx: Prisma.TransactionClient, targetProjectI
   return traces.every(trace => trace === null)
 }
 
+type GuardReader = Pick<Prisma.TransactionClient, 'qualityJourneySharedResourceGuard'>
+
+/** Resources that no Journey may use. They stay editable, and nobody has reviewed them. */
+export async function readResourcesOutsideJourneys(db: GuardReader, targetProjectId: string, kind: SharedResourceKind) {
+  const guards = await db.qualityJourneySharedResourceGuard.findMany({
+    where: { targetProjectId, kind, outsideJourneys: true, resourceState: 'LIVE' }, select: { resourceId: true },
+  })
+  return new Set(guards.map(guard => guard.resourceId))
+}
+
+export async function isOutsideJourneys(db: GuardReader, targetProjectId: string, resource: SharedResourceMutationKey) {
+  const guard = await db.qualityJourneySharedResourceGuard.findUnique({
+    where: { targetProjectId_kind_resourceId: { targetProjectId, ...resource } }, select: { outsideJourneys: true },
+  })
+  return guard?.outsideJourneys === true
+}
+
+async function everyResourceIsOutside(
+  tx: Prisma.TransactionClient, targetProjectId: string, resources: readonly SharedResourceMutationKey[],
+) {
+  for (const kind of new Set(resources.map(resource => resource.kind))) {
+    const outside = await readResourcesOutsideJourneys(tx, targetProjectId, kind)
+    if (resources.some(resource => resource.kind === kind && !outside.has(resource.resourceId))) return false
+  }
+  return true
+}
+
+async function startsOutsideJourneys(
+  tx: Prisma.TransactionClient, targetProjectId: string, kind: SharedResourceKind, origin: SharedResourceOrigin,
+) {
+  if (origin !== 'person') return origin === 'chat'
+  if (await isBeforeFirstJourney(tx, targetProjectId)) return false
+  if (kind !== 'MODULE' && kind !== 'LOCATOR_GROUP') return true
+  // A Journey can ask the person for its first module and locator group, so those stay available to it.
+  return !!(await tx.qualityJourneySharedResourceGuard.findFirst({
+    where: { targetProjectId, kind, outsideJourneys: false, resourceState: 'LIVE' }, select: { resourceId: true },
+  }))
+}
+
 /** Observational check for a case editor. The writer still rechecks under transaction contention. */
 export async function hasTestCaseEditCoverage(
   db: Prisma.TransactionClient,
@@ -252,7 +294,8 @@ export async function hasTestCaseEditCoverage(
       where: { targetProjectId_kind_protocolVersion: { targetProjectId, kind, protocolVersion: 1 } },
     })
     assertUnknownOrCompleteCoverage(coverage, targetProjectId, kind)
-    if (coverage!.state !== 'COMPLETE' && !(await isBeforeFirstJourney(db, targetProjectId))) return false
+    if (coverage!.state !== 'COMPLETE' && !(await isBeforeFirstJourney(db, targetProjectId)) &&
+      !(await isOutsideJourneys(db, targetProjectId, { kind, resourceId: caseId }))) return false
     await assertNoPreparingUse(db, targetProjectId)
     await inspectExistingResource(db, targetProjectId, { kind, resourceId: caseId })
     return true
@@ -272,9 +315,10 @@ export async function prepareSharedResourceMutationInTransaction(
   tx: Prisma.TransactionClient,
   targetProjectId: string,
   batch: SharedResourceMutationBatch,
+  origin: SharedResourceOrigin = 'journey',
 ): Promise<void> {
   assertTargetId(targetProjectId)
-  const { existingIds, deletedIds, union } = snapshotMutationBatch(batch)
+  const { existing, existingIds, deletedIds, union } = snapshotMutationBatch(batch)
   if (!union.length) return
   const target = await tx.targetProject.findUnique({ where: { id: targetProjectId }, select: { id: true } })
   if (!target || target.id !== targetProjectId) refuse('TARGET_MISSING')
@@ -300,7 +344,8 @@ export async function prepareSharedResourceMutationInTransaction(
     if (changed.count !== 1) refuse('DOMAIN_COVERAGE_CAS_LOST')
   }
 
-  if (unprovenExisting && !(await isBeforeFirstJourney(tx, targetProjectId)))
+  if (unprovenExisting && !(await isBeforeFirstJourney(tx, targetProjectId)) &&
+    !(await everyResourceIsOutside(tx, targetProjectId, existing)))
     refuse('DOMAIN_COVERAGE_INCOMPLETE_OR_CORRUPT', lockedAfterFirstJourney)
 
   // A genuinely fresh-only batch has no retained root whose association can
@@ -323,9 +368,10 @@ export async function prepareSharedResourceMutationInTransaction(
       if (changed.count !== 1) refuse('RESOURCE_GUARD_CAS_LOST')
     } else {
       await assertFreshRootAbsent(tx, resource)
+      const outsideJourneys = await startsOutsideJourneys(tx, targetProjectId, resource.kind, origin)
       await tx.qualityJourneySharedResourceGuard.create({ data: {
         targetProjectId, kind: resource.kind, resourceId: resource.resourceId, epoch: 0,
-        coverageState: 'COMPLETE_V1', resourceState: 'LIVE',
+        coverageState: 'COMPLETE_V1', resourceState: 'LIVE', outsideJourneys,
         coverageDigest: sharedResourceDigest('M06_SHARED_FRESH_INSERT_V1', {
           targetProjectId, kind: resource.kind, resourceId: resource.resourceId, protocolVersion: 1,
         }),

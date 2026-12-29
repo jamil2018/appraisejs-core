@@ -24,6 +24,7 @@ vi.mock('@prisma/client', () => ({
 vi.mock('@/lib/test-case-utils', () => ({ generateUniqueTestCaseIdentifier: () => 'tc_fixture' }))
 vi.mock('@/services/coordinator/quality-journey-shared-resource-guard-service', () => ({
   prepareSharedResourceMutationInTransaction: vi.fn(),
+  readResourcesOutsideJourneys: vi.fn(async () => new Set()),
 }))
 
 type Row = Record<string, unknown>
@@ -142,7 +143,7 @@ describe('createTestCaseFromInput mutation boundary', () => {
     expect(result.id).toMatch(/^[a-f0-9-]{36}$/)
     expect(prepare).toHaveBeenCalledExactlyOnceWith(tx, project, {
       existing: [{ kind: 'TEST_SUITE', resourceId: 'suite-1' }], newRoots: [{ kind: 'TEST_CASE', resourceId: result.id }], deleted: [],
-    })
+    }, 'person')
     expect(tx.stepDefinition.findMany).toHaveBeenCalledTimes(1); expect(root.stepDefinition.findMany).not.toHaveBeenCalled()
     expect(events).toEqual(['tx', 'prepare', 'identifier', 'case-create', 'commit'])
     const data = tx.testCase.create.mock.calls[0][0].data
@@ -152,7 +153,7 @@ describe('createTestCaseFromInput mutation boundary', () => {
   it('reserves only a fresh Case when no Suite membership is supplied', async () => {
     const value = input(); value.testSuiteIds = []; suppliedSuites = []
     const result = await createTestCaseFromInput(value, project)
-    expect(prepare).toHaveBeenCalledWith(tx, project, { existing: [], newRoots: [{ kind: 'TEST_CASE', resourceId: result.id }], deleted: [] })
+    expect(prepare).toHaveBeenCalledWith(tx, project, { existing: [], newRoots: [{ kind: 'TEST_CASE', resourceId: result.id }], deleted: [] }, 'person')
   })
   it('snapshots complete nested inputs and membership before the first asynchronous query', async () => {
     const value = input()

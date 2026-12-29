@@ -1,6 +1,9 @@
 import prisma from '@/config/db-config'
 import { randomUUID } from 'node:crypto'
-import { prepareSharedResourceMutationInTransaction } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
+import {
+  prepareSharedResourceMutationInTransaction,
+  type SharedResourceOrigin,
+} from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { collectSharedModuleMutationEffectsInTransaction } from '@/services/coordinator/quality-journey-shared-resource-module-mutation-effects-service'
 import { isSharedResourceId, sharedResourceBounds } from '@/lib/quality-journey/shared-resource-contract'
 import { moduleSchema, ROOT_MODULE_UUID } from '@/constants/form-opts/module-form-opts'
@@ -178,6 +181,7 @@ export async function createModuleInTransaction(
   tx: Prisma.TransactionClient,
   value: z.infer<typeof moduleSchema>,
   targetProjectId: string,
+  origin: SharedResourceOrigin = 'person',
 ): Promise<Module> {
   const requested = Object.freeze({ ...value })
   const id = randomUUID()
@@ -190,11 +194,12 @@ export async function createModuleInTransaction(
   await assertActiveParent(requested, targetProjectId, tx)
   // A parent FK read does not change its descriptor. This creates only a new
   // identity, with its retained guard in the same owning transaction.
-  await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
-    existing: [],
-    newRoots: [{ kind: 'MODULE', resourceId: id }],
-    deleted: [],
-  })
+  await prepareSharedResourceMutationInTransaction(
+    tx,
+    targetProjectId,
+    { existing: [], newRoots: [{ kind: 'MODULE', resourceId: id }], deleted: [] },
+    origin,
+  )
   return tx.module.create({ data: moduleData })
 }
 

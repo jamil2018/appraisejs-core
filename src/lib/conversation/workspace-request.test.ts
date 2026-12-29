@@ -12,6 +12,7 @@ import {
   parseExactTagCreate,
   parseExactTagRename,
   parseRootModuleCreate,
+  isTestDraftRequest,
   parseJourneyTestRequest,
   isJourneyTargetChoice,
   parseWorkspaceRequest,
@@ -246,3 +247,16 @@ describe('workspace requests', () => {
       expect(isRunPermissionApprovalRequest(request)).toBe(false)
   })
 })
+
+it.each([
+  ['Write a test that opens /pricing and checks the heading', true],
+  ['Can you create two test cases for the login page?', true],
+  ['Draft some smoke tests for checkout', true],
+  ['I need you to write a playwright test for it', true],
+  ['Create a test case', false],
+  ['Create a test suite for sign in', false],
+  ['Create test case “Checkout” from template “Purchase”', false],
+  ['Test the pricing page', false],
+  ['Add cases to the suite', false],
+  ['Create a test run for checkout', false],
+])('%s asks for a written test: %s', (body, expected) => expect(isTestDraftRequest(body)).toBe(expected))

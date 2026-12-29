@@ -123,6 +123,20 @@ export function parseJourneyTestRequest(
   return 'brief'
 }
 
+/** “Write a test that opens /pricing” asks for the test itself. “Test pricing” asks to have it checked. */
+export function isTestDraftRequest(body: string) {
+  const request =
+    /^(?:please\s+)?(?:(?:can|could|would) you (?:please )?|(?:i|we)(?:['’]d like| want| need| would like) (?:you )?(?:to )?|let['’]?s )?(?:write|draft|create|add|make|generate|build)\s+(?:me\s+)?(?:(?:an?|the|some|new|more|another|two|three|four|five|\d|few|automated|playwright|regression|smoke|e2e|end-to-end|ui|test)\s+)*(?:tests?|(?:test\s+)?(?:cases?|scenarios?))\s+(\S[\s\S]*)$/i.exec(
+      body.trim(),
+    )
+  return (
+    !!request &&
+    !/^(?:(?:cases?|scenarios?)[.?!]*$|suites?|runs?|reports?|plans?|to (?:the |a |an )?(?:test )?suite)\b|\btemplate\b/i.test(
+      request[1]!,
+    )
+  )
+}
+
 /** A bare reply may pick a literal alternative in the immediately preceding target question. */
 export function isJourneyTargetChoice(request: string, answer: string) {
   if (parseJourneyTestRequest(request) !== 'target' || parseJourneyTestRequest('Test ' + answer) !== 'brief')

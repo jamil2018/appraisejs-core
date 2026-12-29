@@ -1,4 +1,5 @@
 import {
+  chatReplyCancellation,
   markChat,
   reportChatActivity,
   completeChatActivity,
@@ -37,6 +38,8 @@ import { countSavedScenarios, getTestCaseByIdOrThrow } from '@/services/test-cas
 import { answerEntityLookup, answerWorkspaceRequest } from '@/services/workspace-search/workspace-record-search'
 
 import { locatorEditorPrefill, moduleEditorPrefill, scenarioEditorPrefill, stepEditorPrefill } from './editor-handoff'
+import { maxToolArguments } from './chat-catalogue'
+import { draftedTestsParameters, draftedTestsSchema, saveDraftedTests } from './drafted-tests'
 import { answerConversationReportRequest } from './conversation-report-requests'
 import { answerProjectRunStats } from './project-run-stats'
 import { answerHistoricalRerun } from './historical-rerun-request'
@@ -71,7 +74,7 @@ type AppResult = {
   evidence?: unknown
   requiresReview?: boolean
 }
-type CapabilityKind = 'read' | 'navigation' | 'editable draft' | 'human handoff'
+type CapabilityKind = 'read' | 'navigation' | 'editable draft' | 'saved draft' | 'human handoff'
 type MinimalTool =
   | 'latest_saved_report'
   | 'recent_run_outcomes'
@@ -112,7 +115,6 @@ const studioOutput = z.object({ stages: count, templates: count }).strict()
 const scopeUnavailable = { status: 'scope_unavailable' } as const
 const invalid = { status: 'invalid' } as const
 const unavailable = { status: 'unavailable' } as const
-const maxArgumentLength = 2_048
 
 const workspaceAreas = {
   scenarios: ['TEST_CASE', 'Test scenarios'],
@@ -284,6 +286,7 @@ function defineTool<T extends z.ZodTypeAny>(tool: {
  * App-side registry. The caller supplies the current server-resolved project. The
  * result stays local unless a trusted policy explicitly enables a named minimal schema.
  * This module has no transport and does not approve, launch, publish, or edit records.
+ * Its only write saves the tests Chat drafted as new tests.
  */
 export function bindProjectChatTools(
   targetProjectId: string,
@@ -422,10 +425,22 @@ export function bindProjectChatTools(
       },
     }),
     defineTool({
+      name: 'save_drafted_tests',
+      kind: 'saved draft',
+      description:
+        'Save the tests you write for the user as new tests and show a preview. Use it whenever the user asks for a test. Nothing runs. Use the page paths, labels and results the user gave. If you would have to guess a page or its result, ask instead.',
+      schema: draftedTestsSchema,
+      parameters: draftedTestsParameters,
+      async run(draft) {
+        const { content, records } = await saveDraftedTests(targetProjectId, draft, chatReplyCancellation.getStore())
+        return { text: content, records }
+      },
+    }),
+    defineTool({
       name: 'draft_guided_scenario',
       kind: 'editable draft',
       description:
-        'Suggest a title and short description for a new guided scenario. The human chooses its suite, authors steps, and saves through the native guided editor.',
+        'Only when the user wants to write the steps themselves: suggest a title and short description for a new guided scenario. The human chooses its suite, authors steps, and saves through the native guided editor.',
       schema: scenarioEditorPrefill.omit({ kind: true }),
       parameters: strictObject({ title: { type: 'string' }, description: { type: 'string' } }),
       async run({ title, description }) {
@@ -1056,7 +1071,7 @@ export function bindProjectChatTools(
     })),
     async execute(name: string, input: string) {
       const tool = tools.find(candidate => candidate.name === name)
-      if (!tool || input.length > maxArgumentLength) return invalid
+      if (!tool || input.length > maxToolArguments) return invalid
       let args: unknown
       try {
         args = JSON.parse(input)
@@ -1067,7 +1082,7 @@ export function bindProjectChatTools(
       try {
         const activity =
           toolActivity.get(tool.name) ??
-          (tool.kind === 'editable draft' || tool.kind === 'human handoff' || tool.kind === 'navigation'
+          (['editable draft', 'saved draft', 'human handoff', 'navigation'].includes(tool.kind)
             ? 'interface'
             : undefined)
         if (activity && activity !== 'interface') reportChatActivity('query')
@@ -1094,7 +1109,13 @@ export function bindProjectChatTools(
           records.length > 0 &&
           (result.requiresReview === true || tool.kind === 'editable draft' || tool.kind === 'human handoff')
         if (activity && (activity !== 'interface' || records.length)) completeChatActivity(activity)
-        return { status: 'ok' as const, result: { text, records }, projection, requiresReview }
+        return {
+          status: 'ok' as const,
+          result: { text, records },
+          projection,
+          requiresReview,
+          ...(tool.kind === 'saved draft' && { saved: true }),
+        }
       } catch (error) {
         if (error instanceof ServiceError && error.code === 'NOT_FOUND') return invalid
         return unavailable

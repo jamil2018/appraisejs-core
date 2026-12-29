@@ -4,7 +4,7 @@ import { z } from 'zod'
 
 import type { ConversationRecord } from '@/lib/conversation/workspace-records'
 
-import { createChatCatalogue } from './chat-catalogue'
+import { createChatCatalogue, maxToolArguments } from './chat-catalogue'
 import { chatReplyProgress } from './chat-reply-progress'
 import { independentProjectReads } from './independent-project-reads'
 import type { ProjectChatTools } from './project-chat-tools'
@@ -75,7 +75,7 @@ export function nativeProjectRead(
         ]
       : []),
     ...(delegation ? [delegation.instructions] : []),
-    'Never invent data or claim changes. Clarify unsupported requests, but follow simple directions about the reply itself, such as its wording or length. For new testing work, give concrete checks and expected outcomes. Never reply with just a title or a restatement. Continue the last unfinished task when asked to continue.',
+    'Never invent data or claim changes. Clarify unsupported requests, but follow simple directions about the reply itself, such as its wording or length. When asked to write tests, save them with save_drafted_tests from the scenarios group. For testing advice, give concrete checks and expected outcomes. Never reply with just a title or a restatement. Continue the last unfinished task when asked to continue.',
     chatActionGuidance(message),
     'User message: ' + JSON.stringify(message),
   ]
@@ -157,7 +157,7 @@ export function nativeProjectRead(
           ? { text: 'Appraise rejected an unexpected tool request.', records: [] }
           : { text: next, records: [] }
       const raw = next.slice(toolMarker.length)
-      if (raw.length > 2048) return { text: 'Appraise rejected an invalid tool request.', records: [] }
+      if (raw.length > maxToolArguments) return { text: 'Appraise rejected an invalid tool request.', records: [] }
       let parsed: z.infer<typeof toolCall>
       try {
         parsed = toolCall.parse(JSON.parse(raw))

@@ -25,10 +25,14 @@ const mocks = vi.hoisted(() => ({
   after: vi.fn(),
   continueCollaboration: vi.fn(),
   commandTool: vi.fn(),
+  providerChoices: vi.fn(),
 }))
 
 vi.mock('./conversation-reply-actions', () => ({
   replyToPlainConversationMessage: mocks.sendPlain,
+}))
+vi.mock('@/services/coordinator/app-managed-journey-provider-cache', () => ({
+  readCurrentManagedJourneyProviderChoices: mocks.providerChoices,
 }))
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 vi.mock('next/server', () => ({ after: mocks.after }))
@@ -162,6 +166,24 @@ describe('conversation action boundaries', () => {
       expect(mocks.sendPlain).not.toHaveBeenCalled()
     },
   )
+
+  it.each([
+    ['ready', 'the provider drafts the test'],
+    ['sign_in', 'the empty editor opens'],
+  ])('when the provider is %s, a request to write a test means %s', async state => {
+    mocks.providerChoices.mockResolvedValue({ readiness: { CHATGPT: { state } } })
+    const saved = { conversation: { id: 'saved' }, messages: [] }
+    mocks.append.mockResolvedValue(saved)
+    mocks.sendPlain.mockResolvedValue(saved)
+    const input = { ...order, context: undefined, content: 'Create a test case for checkout' }
+    const replySelection = { provider: 'CHATGPT', model: 'gpt-6.1-sol' }
+    expect(await submitConversationMessage({ ...input, replySelection })).toMatchObject({ success: true })
+    if (state === 'ready') return expect(mocks.sendPlain).toHaveBeenCalledOnce()
+    expect(mocks.sendPlain).not.toHaveBeenCalled()
+    expect(mocks.append.mock.calls[0][0].reply.records).toEqual([
+      expect.objectContaining({ kind: 'TEST_CASE', destination: 'create' }),
+    ])
+  })
 
   it('accepts only a scoped saved reply to review a brief without dispatch', async () => {
     const source = { projectId: order.projectId, conversationId: crypto.randomUUID(), messageId: crypto.randomUUID() }

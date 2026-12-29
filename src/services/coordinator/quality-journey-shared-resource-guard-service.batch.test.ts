@@ -73,6 +73,7 @@ function fixture(options: {
       }),
     },
     qualityJourneySharedResourceGuard: {
+      findMany: vi.fn(async () => []),
       findUnique: vi.fn(async ({ where }: { where: { targetProjectId_kind_resourceId: SharedResourceMutationKey } }) =>
         structuredClone(guards.get(identity(where.targetProjectId_kind_resourceId)) ?? null)),
       findFirst: vi.fn(async ({ where }: { where: SharedResourceMutationKey }) =>

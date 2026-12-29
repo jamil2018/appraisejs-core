@@ -226,6 +226,7 @@ async function createPageGroup(
     tx,
     { name: collision ? `${name} (${journeyId})` : name, moduleId, route },
     targetProjectId,
+    'journey',
   )
 }
 
@@ -392,6 +393,11 @@ async function prepareTargetLocatorGroup(
   if (selection.group) return selection.group
   const destination =
     selection.module ??
-    (await createModuleInTransaction(tx, { name: selection.name, parentId: ROOT_MODULE_UUID }, targetProjectId))
+    (await createModuleInTransaction(
+      tx,
+      { name: selection.name, parentId: ROOT_MODULE_UUID },
+      targetProjectId,
+      'journey',
+    ))
   return createPageGroup(id, targetProjectId, route, destination.id, tx)
 }

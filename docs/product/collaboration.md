@@ -117,8 +117,11 @@ publishing it through your usual Git workflow.
 
 ## Limits to know
 
-- Once a project has its first Quality Journey, its existing tests are locked. You can add tests, but saving edits to
-  existing ones, or receiving changes to them, is refused and nothing changes.
+- Once a project has its first Quality Journey, its existing tests are locked. Saving edits to them, or receiving
+  changes to them, is refused and nothing changes.
+- You can still add tests to a new suite. Journeys never use them, so you can keep changing them. They are marked
+  **Not reviewed**, as are tests that Chat saves. A teammate who receives them gets ordinary tests, which their
+  project's lock covers.
 - This exchange shares tests, not generated code. Exported files in `appraise-tests/` are ordinary code: commit, merge and
   resolve them with Git.
 

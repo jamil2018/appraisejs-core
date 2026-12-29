@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { discoveryTargetUrlSchema } from '@/lib/quality-journey/discovery-target-url'
 import { readingPath } from './journey-reading-path'
+import { readResourcesOutsideJourneys } from './quality-journey-shared-resource-guard-service'
 
 type Db = PrismaClient | Prisma.TransactionClient
 const segment = /^[a-zA-Z0-9_-]{1,64}$/
@@ -98,12 +99,18 @@ export async function analysisRouteHints(
           { locators: { some: { targetProjectId, archivedAt: null, name: { contains: term } } } },
         ]),
       },
-      select: { route: true },
+      select: { id: true, route: true },
       orderBy: { id: 'asc' },
-      take: 32,
     })
+    const outside = await readResourcesOutsideJourneys(db, targetProjectId, 'LOCATOR_GROUP')
     const matches = [
-      ...new Set(features.map(group => group.route).filter(route => /^\/(?!\/)[\w/-]*$/.test(route))),
+      ...new Set(
+        features
+          .filter(group => !outside.has(group.id))
+          .slice(0, 32)
+          .map(group => group.route)
+          .filter(route => /^\/(?!\/)[\w/-]*$/.test(route)),
+      ),
     ].sort()
     if (matches.length) return matches
   }

@@ -10,7 +10,7 @@ Claude Chat reuses a successful model-picker or Chat account fingerprint for ini
 
 | Group     | Available work                                        |
 | --------- | ----------------------------------------------------- |
-| scenarios | Count, inspect and prepare cases or review drafts     |
+| scenarios | Write and save tests, inspect cases or review drafts  |
 | authoring | Prepare suites, modules, locators and reusable steps  |
 | workspace | Find records, navigate and open editors               |
 | execution | Read run evidence, offer saved tests or a rerun       |
@@ -131,8 +131,9 @@ After a crash, reopen the conversation. An expired reservation reconciles on rea
 
 ## Review and editing paths
 
-Catalogue operations can read, navigate, prepare an editable draft or offer a human handoff. There is no provider operation for confirming, deleting, starting a run or saving a change. Existing exact user-entered workspace commands retain their own semantics. Appraise binds the test-case deletion review to the project, conversation, message and exact case revisions. Delete expires after 15 minutes. Keep remains available, and the recorded decision is idempotent. Changes to the reviewed cases invalidate deletion. Execution and collaboration still require their respective first-party approvals.
+Catalogue operations can read, navigate, prepare an editable draft, save newly drafted tests or offer a human handoff. There is no provider operation for confirming, deleting, starting a run or changing something already saved. Existing exact user-entered workspace commands retain their own semantics. Appraise binds the test-case deletion review to the project, conversation, message and exact case revisions. Delete expires after 15 minutes. Keep remains available, and the recorded decision is idempotent. Changes to the reviewed cases invalidate deletion. Execution and collaboration still require their respective first-party approvals.
 
+- Ask for a test, such as “Write a test that opens /pricing and checks the heading”, and `save_drafted_tests` saves up to five new tests at once. Chat shows each test's steps and links to its editor, where the test can be changed or deleted. The preview reads the saved test, so it follows later edits. Nothing runs until the person starts it. The provider picks from a fixed list of steps and writes no code or selectors. It works from what the person says and does not open the page, so labels must match the page. A draft without a starting page or a check is not saved. A password step uses the password in the environment, never one from the chat. New suites go in the “Chat tests” module, and an existing suite with the same name is reused. Journeys never use what Chat saves here, so these tests stay editable after a project's first Journey and carry a **Not reviewed** label.
 - Guided scenario, module, locator, and suite suggestions lead to editable forms. Scenario, module, and locator suggestions use the exact saved Chat receipt. The ordinary save path decides what to persist. A scenario draft is not runnable, and existing scenario steps are edited in the native scenario editor.
 - Find supported saved workspace entities or unpublished scenario drafts by name, then open a specific native editor. Locator selectors and setup inputs remain in their own screens. Appearance and provider setup use native human flows.
 - Reusable Step Definition proposals carry editable title, purpose and readable Gherkin text. The project-scoped receipt opens an unsaved proposal in the shared library. Only explicit native Save creates a draft. Reopening the same proposal resumes its saved draft. New versions of existing definitions open at the exact ready reference, with a separate native confirmation. Source-managed versions use source registration. Binding, conformance verification, review and publication remain native human actions.

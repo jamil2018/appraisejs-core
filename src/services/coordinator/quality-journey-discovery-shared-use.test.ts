@@ -470,6 +470,7 @@ function fixture(mode: 'MANAGED' | 'EXTERNAL_V1' = 'MANAGED') {
     },
     environment: { findMany: vi.fn(async () => [detached(environment)]) },
     locatorGroup: { findMany: vi.fn(async () => [detached(group)]) },
+    qualityJourneySharedResourceGuard: { findMany: async () => [] },
     locator: { findMany: vi.fn(async () => [detached(locator)]) },
     module: { findMany: vi.fn(async () => [detached(selectedModule)]) },
     stepDefinition: { findMany: vi.fn(async () => []) },

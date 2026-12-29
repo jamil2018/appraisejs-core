@@ -2,11 +2,15 @@ import { markChat, reportChatActivity, completeChatActivity } from './chat-reply
 import { independentProjectReads } from './independent-project-reads'
 import type { ProjectChatTools } from './project-chat-tools'
 
+/** Long enough for five drafted tests. Every other tool has its own smaller limits. */
+export const maxToolArguments = 8_192
+
 // Deliberately closed. Adding a registry handler cannot silently grant it to a provider.
 const categories = {
   scenarios: [
     'review_superseded_tests',
     'saved_scenario_inventory',
+    'save_drafted_tests',
     'draft_guided_scenario',
     'review_saved_scenario_drafts',
     'read_saved_scenario_outline',
@@ -59,7 +63,7 @@ const categories = {
   ],
 }
 const descriptions = {
-  scenarios: 'saved cases, obsolete test review, outlines and drafts',
+  scenarios: 'write and save new tests, saved cases, obsolete test review, outlines and drafts',
   authoring: 'suites, modules, locators and reusable steps',
   workspace:
     'list or find saved test cases, suites, runs and reports by name, navigate, open editors, environments, settings',
@@ -109,7 +113,9 @@ export function createChatCatalogue(tools: ProjectChatTools, scope?: string) {
       tool =>
         requested.has(tool.name) &&
         tools.capabilities.some(
-          cap => cap.name === tool.name && ['read', 'navigation', 'editable draft', 'human handoff'].includes(cap.kind),
+          cap =>
+            cap.name === tool.name &&
+            ['read', 'navigation', 'editable draft', 'saved draft', 'human handoff'].includes(cap.kind),
         ),
     )
     if (!selected.length) return undefined

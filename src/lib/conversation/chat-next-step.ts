@@ -1,4 +1,4 @@
-import { parseJourneyTestRequest } from './workspace-request'
+import { isTestDraftRequest, parseJourneyTestRequest } from './workspace-request'
 import { workspaceRecordLabel, type ConversationRecord } from './workspace-records'
 
 // Derive navigation from the user's request. Provider Markdown cannot supply a URL or a command.
@@ -59,7 +59,9 @@ export function chatNextStep(content: string) {
   if (kind) return { kind, question: creationQuestion(kind) }
 }
 
-export function chatActionGuidance(content: string) {
+export function chatActionGuidance(content: string): string {
+  if (isTestDraftRequest(content))
+    return 'The user wants tests written. Save them with save_drafted_tests from the scenarios group. Do not write them out in the reply. If the page or the expected result is missing, ask for it in one short question.'
   const step = chatNextStep(content)
   if (step)
     return (

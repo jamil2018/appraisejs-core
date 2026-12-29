@@ -4,6 +4,7 @@ const db = vi.hoisted(() => ({
   environment: { findMany: vi.fn() },
   module: { findMany: vi.fn() },
   locatorGroup: { findMany: vi.fn() },
+  qualityJourneySharedResourceGuard: { findMany: async () => [] },
 }))
 vi.mock('@/config/db-config', () => ({ default: db }))
 
