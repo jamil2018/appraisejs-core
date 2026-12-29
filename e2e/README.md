@@ -5,14 +5,15 @@ Playwright UI tests run against a local Next.js server with an isolated SQLite d
 ## Commands
 
 - `npm run validate:e2e` — full suite, one group after another
-- `npm run validate:e2e -- --machine=1/2` — the half of the suite that one CI machine runs (`2/2` is the other)
+- `npm run validate:e2e -- --machine=1/3` — the part of the suite that one CI machine runs (also `2/3` and `3/3`)
 - `npm run validate:e2e:smoke` — smoke gate only (`@smoke` tag)
 - `E2E_GREP=@crud npx playwright test` — run a tagged subset locally
 
 ## CI and parallelism
 
-Release CI runs every browser test on each pull request, split across two `browser-tests` machines after
-`npm run build`. Each machine runs two lanes side by side, each with its own port, server and database.
+Release CI runs every browser test on each pull request, split across three `browser-tests` machines.
+Machine 1 runs only the long checkout pilot, which needs no production build. The other two run
+`npm run build` and then two lanes side by side, each with its own port, server and database.
 `e2e/run-suite.mjs` defines the groups and lanes. A new spec file joins the `app` group unless another group
 names it. If one lane becomes much slower than the others, move a file to another group there.
 Failed runs keep their screenshots and videos as a `browser-test-failures` artifact for seven days.

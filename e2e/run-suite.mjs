@@ -9,24 +9,28 @@ const args = process.argv.slice(2)
 const pilot = 'chat-first-checkout-pilot.spec.ts'
 const specs = names => `(^| )(${names})\\.spec\\.ts`
 const forms = 'navigation|authoring|crud-tests|crud-configuration'
+const chats = 'conversations'
 const journeys = 'quality-journey-[^ ]*'
 
 // Ordinary fixtures reset shared records that completed Journey evidence must retain,
 // so every group has its own server and database.
 const groups = {
   // Every spec that no other group names, so a new spec file always runs.
-  app: ['--grep-invert', specs(`${forms}|${journeys}|first-test|chat-first-checkout-pilot`)],
+  app: ['--grep-invert', specs(`${forms}|${chats}|${journeys}|first-test|chat-first-checkout-pilot`)],
   forms: ['--grep', specs(forms)],
+  chats: ['--grep', specs(chats)],
   // The first-test flow starts from an app that has no projects yet.
   'first-test': ['--grep', specs('first-test')],
   journeys: ['--grep', specs(journeys)],
   pilot: ['--config=e2e/chat-journey.playwright.config.ts', pilot],
 }
-// Release CI runs two machines with two lanes each. Lanes run side by side, and
-// the groups in a lane run in turn. The pilot is one long test that cannot be split.
+// Release CI runs three machines. Lanes run side by side, and the groups in a lane run in turn.
+// The pilot is one long test that cannot be split, so it gets a machine to itself. It serves
+// the app in development mode and is the only group that needs no production build.
 const machines = {
-  '1/2': [['pilot'], ['forms', 'first-test']],
-  '2/2': [['journeys'], ['app']],
+  '1/3': [['pilot']],
+  '2/3': [['journeys'], ['forms']],
+  '3/3': [['app'], ['chats', 'first-test']],
 }
 const basePort = Number(process.env.E2E_PORT ?? 3200)
 
