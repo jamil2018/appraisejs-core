@@ -205,6 +205,7 @@ export async function LocalCodeReview({
     view,
     helper,
   })
+  const conflicted = await readConflictedPaths(project)
   return (
     <section className={card} aria-labelledby="local-code-review">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -229,8 +230,11 @@ export async function LocalCodeReview({
         showing={Boolean(walkthrough)}
         matched={Boolean(focus)}
       />
-      {view === 'working' && <ConflictedFiles project={project} />}
-      {walkthrough ?? <RawLocalDiff projectId={project.id} view={view} snapshot={snapshot} focus={focus} />}
+      <ConflictedFiles paths={conflicted} />
+      {walkthrough ??
+        ((snapshot || !conflicted.length) && (
+          <RawLocalDiff projectId={project.id} view={view} snapshot={snapshot} focus={focus} />
+        ))}
     </section>
   )
 }
@@ -242,13 +246,12 @@ function pathList(paths: string[]) {
   return paths.slice(0, maximumListedPaths).join(', ') + (more > 0 ? ` and ${more} more` : '')
 }
 
-async function ConflictedFiles({ project }: { project: ActiveProjectContext }) {
-  const conflicted = await readConflictedPaths(project)
-  if (!conflicted.length) return null
+function ConflictedFiles({ paths }: { paths: string[] }) {
+  if (!paths.length) return null
   return (
     <p role="alert" className="text-sm [overflow-wrap:anywhere]">
-      Git has an unresolved conflict in {pathList(conflicted)}. AppraiseJS does not merge application code. Resolve it
-      in your editor, stage the result with git add, then refresh changes.
+      Git has an unresolved conflict in {pathList(paths)}. AppraiseJS does not merge application code. Resolve it in
+      your editor, stage the result with git add, then refresh changes.
     </p>
   )
 }

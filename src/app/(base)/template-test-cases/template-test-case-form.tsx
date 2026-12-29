@@ -25,6 +25,7 @@ import {
   validateScenarioTopology,
 } from '@/components/test-case/test-case-form-helpers'
 import { Button } from '@/components/ui/button'
+import { locatorStepNames } from '@/lib/locator-step-text'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -166,6 +167,7 @@ function TemplateTestCaseMetadata({
   onTitleChange,
   onDescriptionChange,
   nodesOrder,
+  locatorNames,
 }: {
   title: string
   description: string
@@ -173,8 +175,9 @@ function TemplateTestCaseMetadata({
   onTitleChange: (title: string) => void
   onDescriptionChange: (description: string) => void
   nodesOrder: TemplateTestCaseNodeOrderMap
+  locatorNames: ReadonlyMap<string, string>
 }) {
-  const scenarioPreview = buildScenarioPreview(title, description, nodesOrder)
+  const scenarioPreview = buildScenarioPreview(title, description, nodesOrder, locatorNames)
   return (
     <section className="app-surface min-w-0 space-y-4 p-4" id="meta" aria-labelledby="template-details-heading">
       <div className="flex min-w-0 items-start justify-between gap-4">
@@ -300,6 +303,7 @@ const TemplateTestCaseForm = ({
     nodeKind: 'template-test-case',
   })
   const invocationResources = useStepInvocationResources({ locators, locatorGroups, environments, modules })
+  const locatorNames = useMemo(() => locatorStepNames(locators, locatorGroups), [locatorGroups, locators])
 
   return (
     <div className="flex flex-col gap-4">
@@ -310,6 +314,7 @@ const TemplateTestCaseForm = ({
         onTitleChange={form.setTitle}
         onDescriptionChange={form.setDescription}
         nodesOrder={form.nodesOrder}
+        locatorNames={locatorNames}
       />
       <div className="flex h-[clamp(22rem,60dvh,48rem)] min-w-0 flex-col gap-2">
         <FlowAuthoringViewToggle view={form.authoringView} onChange={form.setAuthoringView} />

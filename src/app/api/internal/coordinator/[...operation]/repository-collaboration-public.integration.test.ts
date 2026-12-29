@@ -25,6 +25,7 @@ import {
 import {
   createCollaborationHandoffTicket,
   getSanitizedCollaborationAssignment,
+  recordCollaborationDirection,
 } from '@/services/repository-collaboration/worker-service'
 
 const prismaState = vi.hoisted(() => ({ client: undefined as Record<PropertyKey, unknown> | undefined }))
@@ -644,6 +645,10 @@ describe('repository collaboration public worker ingress', () => {
           payloadHash: 'c'.repeat(64),
         },
       })
+      await recordCollaborationDirection(
+        { bindingId: binding.id, operationId: operation.id, direction: 'Keep the incoming records.' },
+        client,
+      )
       const handoff = await createCollaborationHandoffTicket(
         {
           bindingId: binding.id,

@@ -342,7 +342,8 @@ export async function claimCollaborationWork(
       bindingId: input.bindingId,
       state: { in: ['QUEUED'] },
       intent: 'RECONCILE',
-      artifacts: { some: { kind: 'DIVERGENT_PREPARATION' } },
+      // Without a direction the agent would be guessing which side is right.
+      AND: ['DIVERGENT_PREPARATION', 'ENGINEER_DIRECTION'].map(kind => ({ artifacts: { some: { kind } } })),
       nextAttemptAt: { lte: now },
       cancelledAt: null,
     },
