@@ -1,0 +1,486 @@
+{
+  "work1": {
+    "reads": [
+      806,
+      168,
+      128,
+      159,
+      154,
+      121,
+      171,
+      155,
+      109
+    ],
+    "missing": [
+      [
+        "/harbor",
+        "Children travel free"
+      ]
+    ],
+    "extra": [
+      "I checked on Tuesday"
+    ],
+    "results": [
+      {
+        "query": "boarding passes",
+        "route": "/harbor",
+        "hit": false,
+        "top": null,
+        "wrongScope": 0
+      },
+      {
+        "query": "guide",
+        "route": "/harbor",
+        "hit": true,
+        "top": "Night crossings might require a guide",
+        "wrongScope": 0
+      },
+      {
+        "query": "Boarding pass",
+        "route": "/field",
+        "hit": true,
+        "top": "the boarding pass lasts until sunrise",
+        "wrongScope": 0
+      },
+      {
+        "query": "trailMap",
+        "route": "/field",
+        "hit": false,
+        "top": null,
+        "wrongScope": 0
+      },
+      {
+        "query": "DAM",
+        "route": "/studio",
+        "hit": true,
+        "top": "supports SVG uploads",
+        "wrongScope": 0
+      },
+      {
+        "query": "SVG uploads",
+        "route": "/studio",
+        "hit": true,
+        "top": "supports SVG uploads",
+        "wrongScope": 0
+      },
+      {
+        "query": "draft",
+        "route": "/studio",
+        "hit": true,
+        "top": "Drafts are never indexed",
+        "wrongScope": 0
+      },
+      {
+        "query": "CAFÉ",
+        "route": "/museum",
+        "hit": true,
+        "top": "Café reservations open on Fridays",
+        "wrongScope": 0
+      },
+      {
+        "query": "audio guide",
+        "route": "/museum",
+        "hit": true,
+        "top": "Audio guides may need a deposit",
+        "wrongScope": 0
+      },
+      {
+        "query": "water taxi admission",
+        "route": "/harbor",
+        "hit": false,
+        "top": null,
+        "wrongScope": 0
+      }
+    ],
+    "entries": [
+      [
+        "b36bcca02df8d46884525e9e63d059013f9736e4f8e933f2d16dae6f38b0676c",
+        "8cb8c506-c434-4e72-877d-dc7b729bd5f1",
+        "/museum",
+        "INFERENCE",
+        "Audio guides may need a deposit"
+      ],
+      [
+        "fe50da635cd148cbe5e12c0cd3912db66ab728b76715fbccbe64f465960f96e4",
+        "8cb8c506-c434-4e72-877d-dc7b729bd5f1",
+        "/museum",
+        "ASSERTION",
+        "Café reservations open on Fridays"
+      ],
+      [
+        "77a2b9b6215b00a33ae03011bbd65896d06126f11498efc5a548003de0c80b35",
+        "99766d22-6766-4441-974a-9942487424fe",
+        "/studio",
+        "INFERENCE",
+        "I checked on Tuesday"
+      ],
+      [
+        "d953f6c950d6043812a2093b05c09d306b2a76f0c8021d5eff25e232433317b0",
+        "99766d22-6766-4441-974a-9942487424fe",
+        "/studio",
+        "ASSERTION",
+        "Drafts are never indexed"
+      ],
+      [
+        "114747302894a60ede7a84e40bbbf85b8732a6a6c70b717b709a41c928bb4df5",
+        "99766d22-6766-4441-974a-9942487424fe",
+        "/studio",
+        "ASSERTION",
+        "supports SVG uploads"
+      ],
+      [
+        "460674675f33010a7474d78d34149c03c25b36761da2016513355b5f5477b7d5",
+        "b60600a6-c888-4431-9d26-bbc94e006e0c",
+        "/field",
+        "ASSERTION",
+        "Trail maps are printed in Welsh"
+      ],
+      [
+        "84f1afd6da9c752de58ea72ae8008bfbbf7a29eabff2968e26d89442a9d62605",
+        "b60600a6-c888-4431-9d26-bbc94e006e0c",
+        "/field",
+        "ASSERTION",
+        "the boarding pass lasts until sunrise"
+      ],
+      [
+        "0b7cd2366ce2cd71f4a1a9f5afc89ff32d662e85a911a2203fc20283d0134723",
+        "a188c654-6531-4910-9501-2e15c5c0985b",
+        "/harbor",
+        "INFERENCE",
+        "Night crossings might require a guide"
+      ],
+      [
+        "0af019d31c03d26e42db60915601c398300ddb5d71dffcd1f5a943d307a5df4a",
+        "a188c654-6531-4910-9501-2e15c5c0985b",
+        "/harbor",
+        "ASSERTION",
+        "the boarding pass expires at sunset"
+      ]
+    ],
+    "successor": []
+  },
+  "work2": {
+    "reads": [
+      201,
+      57,
+      81,
+      46,
+      98,
+      76,
+      207,
+      47,
+      74
+    ],
+    "missing": [
+      [
+        "/harbor",
+        "Children travel free"
+      ]
+    ],
+    "extra": [
+      "I checked on Tuesday"
+    ],
+    "results": [
+      {
+        "query": "boarding passes",
+        "route": "/harbor",
+        "hit": true,
+        "top": "the boarding pass expires at sunset",
+        "wrongScope": 0
+      },
+      {
+        "query": "guide",
+        "route": "/harbor",
+        "hit": true,
+        "top": "Night crossings might require a guide",
+        "wrongScope": 0
+      },
+      {
+        "query": "Boarding pass",
+        "route": "/field",
+        "hit": true,
+        "top": "the boarding pass lasts until sunrise",
+        "wrongScope": 0
+      },
+      {
+        "query": "trailMap",
+        "route": "/field",
+        "hit": false,
+        "top": null,
+        "wrongScope": 0
+      },
+      {
+        "query": "DAM",
+        "route": "/studio",
+        "hit": true,
+        "top": "supports SVG uploads",
+        "wrongScope": 0
+      },
+      {
+        "query": "SVG uploads",
+        "route": "/studio",
+        "hit": true,
+        "top": "supports SVG uploads",
+        "wrongScope": 0
+      },
+      {
+        "query": "draft",
+        "route": "/studio",
+        "hit": true,
+        "top": "Drafts are never indexed",
+        "wrongScope": 0
+      },
+      {
+        "query": "CAFÉ",
+        "route": "/museum",
+        "hit": true,
+        "top": "Café reservations open on Fridays",
+        "wrongScope": 0
+      },
+      {
+        "query": "audio guide",
+        "route": "/museum",
+        "hit": true,
+        "top": "Audio guides may need a deposit",
+        "wrongScope": 0
+      },
+      {
+        "query": "water taxi admission",
+        "route": "/harbor",
+        "hit": false,
+        "top": null,
+        "wrongScope": 0
+      }
+    ],
+    "entries": [
+      [
+        "48265389f59150e0382cafa2a4dc59355b56d88979e769425ea552604528e5c6",
+        "ce77defa-19a2-4806-9551-fcbd6e2948e1",
+        "/museum",
+        "INFERENCE",
+        "Audio guides may need a deposit"
+      ],
+      [
+        "e16f0e9c8deee44f6408ff27a00f1e1a793658346d0397d8db0be79c49280787",
+        "ce77defa-19a2-4806-9551-fcbd6e2948e1",
+        "/museum",
+        "ASSERTION",
+        "Café reservations open on Fridays"
+      ],
+      [
+        "afbaf70c7862aeea3be841e88f52048eb395bc7e3fc825abfb5be24e89f06c29",
+        "3f03374b-b02f-401b-b66f-095f7281b528",
+        "/studio",
+        "INFERENCE",
+        "I checked on Tuesday"
+      ],
+      [
+        "fcad5a2c0f78db5945fbff82b673cb0290a9b9953d981b718d11f5411792f5cd",
+        "3f03374b-b02f-401b-b66f-095f7281b528",
+        "/studio",
+        "ASSERTION",
+        "Drafts are never indexed"
+      ],
+      [
+        "c60a09204eb6808cae044cee1e049e1df10681c16cfdb90fac60a4a53d8e5c55",
+        "3f03374b-b02f-401b-b66f-095f7281b528",
+        "/studio",
+        "ASSERTION",
+        "supports SVG uploads"
+      ],
+      [
+        "4bbd012e44d35770eddd8570c3df957a4824836bbbbc99901b3944adfa68da85",
+        "28c72ba6-cae2-492f-afbd-ffc860e7e749",
+        "/field",
+        "ASSERTION",
+        "Trail maps are printed in Welsh"
+      ],
+      [
+        "7142872bb91a30edba224e5beebb270391dfbfff19d867a4989d07dd19770ee3",
+        "28c72ba6-cae2-492f-afbd-ffc860e7e749",
+        "/field",
+        "ASSERTION",
+        "the boarding pass lasts until sunrise"
+      ],
+      [
+        "08234d7853ee9c358c7d85aac9ca5401ce7752127b0fa2889add7a25ed63a7a3",
+        "60646a7f-d034-462f-aa5a-f009a830ea29",
+        "/harbor",
+        "INFERENCE",
+        "Night crossings might require a guide"
+      ],
+      [
+        "c732bb85e2b4600f73c3d2c10b0c11dead477d92f7f243c334fedd8425b06dcc",
+        "60646a7f-d034-462f-aa5a-f009a830ea29",
+        "/harbor",
+        "ASSERTION",
+        "the boarding pass expires at sunset"
+      ]
+    ],
+    "successor": [
+      "86d3cdfa741d421f45fc966137b45cc7000850a640e2bf9c6b68ba781e99d187 7737abfdeed9992fe975ab67b2be7464e57912f7c07307013325ee1b4986844d 50cbe880-8c5e-4df1-b42c-07d41dfa7155"
+    ]
+  },
+  "work3": {
+    "reads": [
+      195,
+      102,
+      48,
+      78,
+      85,
+      169,
+      94,
+      47,
+      88
+    ],
+    "missing": [
+      [
+        "/harbor",
+        "Children travel free"
+      ]
+    ],
+    "extra": [
+      "I checked on Tuesday"
+    ],
+    "results": [
+      {
+        "query": "boarding passes",
+        "route": "/harbor",
+        "hit": true,
+        "top": "the boarding pass expires at sunset",
+        "wrongScope": 0
+      },
+      {
+        "query": "guide",
+        "route": "/harbor",
+        "hit": true,
+        "top": "Night crossings might require a guide",
+        "wrongScope": 0
+      },
+      {
+        "query": "Boarding pass",
+        "route": "/field",
+        "hit": true,
+        "top": "the boarding pass lasts until sunrise",
+        "wrongScope": 0
+      },
+      {
+        "query": "trailMap",
+        "route": "/field",
+        "hit": true,
+        "top": "Trail maps are printed in Welsh",
+        "wrongScope": 0
+      },
+      {
+        "query": "DAM",
+        "route": "/studio",
+        "hit": true,
+        "top": "supports SVG uploads",
+        "wrongScope": 0
+      },
+      {
+        "query": "SVG uploads",
+        "route": "/studio",
+        "hit": true,
+        "top": "supports SVG uploads",
+        "wrongScope": 0
+      },
+      {
+        "query": "draft",
+        "route": "/studio",
+        "hit": true,
+        "top": "Drafts are never indexed",
+        "wrongScope": 0
+      },
+      {
+        "query": "CAFÉ",
+        "route": "/museum",
+        "hit": true,
+        "top": "Café reservations open on Fridays",
+        "wrongScope": 0
+      },
+      {
+        "query": "audio guide",
+        "route": "/museum",
+        "hit": true,
+        "top": "Audio guides may need a deposit",
+        "wrongScope": 0
+      },
+      {
+        "query": "water taxi admission",
+        "route": "/harbor",
+        "hit": false,
+        "top": null,
+        "wrongScope": 0
+      }
+    ],
+    "entries": [
+      [
+        "72836d9eed8b86c81fb729ce2aca8d738a52558e9b4f88610c055aa90f8afb80",
+        "36ab5c0f-87c2-4063-87a2-b4bd47dd5a79",
+        "/museum",
+        "INFERENCE",
+        "Audio guides may need a deposit"
+      ],
+      [
+        "f24ab3231f61846902e434cb5bd47f6bd4a0152ee80b32fab6146c9fa8376084",
+        "36ab5c0f-87c2-4063-87a2-b4bd47dd5a79",
+        "/museum",
+        "ASSERTION",
+        "Café reservations open on Fridays"
+      ],
+      [
+        "02687b201f360332856793197f5494157c3ab6431279d88acd8bffce515c1a6d",
+        "52b7ab92-3ccb-4f09-8557-2fc02110704c",
+        "/studio",
+        "INFERENCE",
+        "I checked on Tuesday"
+      ],
+      [
+        "3c9caa2ab984eab169780eeca27c1e0b039b72c023298b1907651f3d4f9c0630",
+        "52b7ab92-3ccb-4f09-8557-2fc02110704c",
+        "/studio",
+        "ASSERTION",
+        "Drafts are never indexed"
+      ],
+      [
+        "12fb14f0ec5bdcea11d0cf08a6e055407dd25b8a34d3653c29d2b21259a3b63a",
+        "52b7ab92-3ccb-4f09-8557-2fc02110704c",
+        "/studio",
+        "ASSERTION",
+        "supports SVG uploads"
+      ],
+      [
+        "510741fa6011a1b72390a067e425fc933a4205ad757e6768983906b0c53b8af7",
+        "6a5d5971-fcbf-498c-8dbf-26948e4de47b",
+        "/field",
+        "ASSERTION",
+        "Trail maps are printed in Welsh"
+      ],
+      [
+        "cfc742b461b4b60a9427e2d20858ff29e8e28a84b1e39b95e64d859c68805248",
+        "6a5d5971-fcbf-498c-8dbf-26948e4de47b",
+        "/field",
+        "ASSERTION",
+        "the boarding pass lasts until sunrise"
+      ],
+      [
+        "33dba1fccac63695a6254bd22d08ec1cd03a2a2d892672511ee66839719b0c53",
+        "56067d6f-d933-456e-94bd-bb54d68af971",
+        "/harbor",
+        "INFERENCE",
+        "Night crossings might require a guide"
+      ],
+      [
+        "ce37e11957c4c6b71868f3712109a6efd5226dd8da20d49879c0344892d56a4c",
+        "56067d6f-d933-456e-94bd-bb54d68af971",
+        "/harbor",
+        "ASSERTION",
+        "the boarding pass expires at sunset"
+      ]
+    ],
+    "successor": [
+      "d80a4d1705fe9de9068603e3ecf98795f0f9a082b3ee1d9b32969745fc13b56b 72f88cb8da4a8ba64e22f05d22a217372fd6ead53140092b8f9c1355f4f82d41 c2b4ac1b-04a7-4d36-827a-781cd6a7f7ca"
+    ]
+  }
+}

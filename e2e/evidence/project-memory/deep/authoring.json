@@ -1,0 +1,15 @@
+{
+  "case": {
+    "previous": "0a8501d1bf84f12b8047d98fa9cff0748e5b77dfa6877a1a8fc526939c9cac96",
+    "linked": "86e727da9f5ecf92d0708f49e0fc53cb0e7aa92393600652869d655cda464fcb",
+    "active": "9623c5cc955edefe0ae7a062460cf115860bfac18d66001eeae403bba7779066"
+  },
+  "assertions": {
+    "project": "bb7fd47c-d82b-473a-80be-7dfd5a74ce80",
+    "other": "7ad114d5-171d-47e4-8a14-fb84aca9c34b",
+    "first": "dbbb1d2b47407b4b80c0d4bd07ec5592a6d1e608df482a6e890578d0a3565d74",
+    "second": "30a62ce57a54510fc369d3f0a1139ee8798a824e9957a35692172270596e0be4",
+    "latest": "5abe80a2964656839b838694a80bb5ebc74a820d917bada02713fb6124d1cf65",
+    "personalId": "f3c55690e70e2090cb0535e2a6ceea7da237a41e9e1d572227024312923f535d"
+  }
+}

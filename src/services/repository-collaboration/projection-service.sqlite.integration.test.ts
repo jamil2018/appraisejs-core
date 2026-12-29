@@ -12,6 +12,7 @@ import { connectCollaboration, updateCollaborationPolicy } from './binding-servi
 import { completeCollaborationFixtureCoverage } from './collaboration-coverage.test-fixture'
 import { mapCollaborationEnvironment } from './environment-mapping-service'
 import { applyCollaborationRecords } from './materialization-service'
+import { record, snapshot } from '../project-memory/ledger'
 import { projectAuthoredCollaborationSnapshot } from './projection-service'
 import {
   builtInStepDefinitions,
@@ -238,6 +239,42 @@ async function fixture(suffix: string) {
 }
 
 describe('authored collaboration projection', () => {
+  it('keeps personal memory local while sharing the authored case', async () => {
+    const { client, binding, environment } = await fixture('local')
+    const scope = { projectId: environment.targetProjectId! }
+    try {
+      const before = await projectAuthoredCollaborationSnapshot(binding.id, client)
+      expect(before.files.has('test-cases/case-payment.json')).toBe(true)
+      const id = await client.$transaction(async tx =>
+        record(
+          tx,
+          scope,
+          {
+            kind: 'ASSERTION',
+            subject: 'Fulfilment',
+            property: 'Display',
+            value: 'Courier column is optional',
+            sourceId: '',
+            environmentId: '',
+            route: '',
+            confirm: true,
+            predecessor: '',
+            binding: 'local',
+          },
+          await snapshot(tx, scope, true),
+        ),
+      )
+      const view = await snapshot(client, scope)
+      expect(view.entries.find(row => row.id === id)?.status).toBe('ESTABLISHED')
+      expect(view.entries.some(row => row.kind === 'TEST')).toBe(true)
+      const after = await projectAuthoredCollaborationSnapshot(binding.id, client)
+      expect(after.files).toEqual(before.files)
+      expect(after.snapshotHash).toBe(before.snapshotHash)
+    } finally {
+      await client.$disconnect()
+    }
+  }, 90000)
+
   it('reconstructs the same portable graph from databases with different local ids and excludes environment secrets', async () => {
     const first = await fixture('a')
     const second = await fixture('b')

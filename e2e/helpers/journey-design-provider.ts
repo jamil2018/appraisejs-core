@@ -6,6 +6,7 @@ const accountKey = 'a'.repeat(64)
 const model = 'gpt-6.1-sol'
 
 export async function readChatGptJourneyConnection() {
+  if (process.env.APPRAISE_E2E_MEMORY_OFFLINE) return undefined
   return { key: accountKey }
 }
 

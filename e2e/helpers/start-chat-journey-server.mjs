@@ -53,6 +53,7 @@ copyFileSync('e2e/helpers/journey-design-provider.ts', join(app, 'src/services/c
 
 if (process.argv[4] === '--memory') {
   if (!controlled) throw Error('Requires isolated provider')
+  copyFileSync('e2e/helpers/memory-corpus.ts', join(app, 'src/services/provider-connection/memory-corpus.ts'))
   copyFileSync(
     'e2e/helpers/memory-provider.ts',
     join(app, 'src/services/provider-connection/chatgpt-connection-service.ts'),

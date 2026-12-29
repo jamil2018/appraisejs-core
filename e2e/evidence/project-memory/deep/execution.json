@@ -1,0 +1,38 @@
+{
+  "runner": "APPRAISE_C26_REAL_RUNTIME=1, synthetic loopback",
+  "before": {
+    "testRunId": "d2388c32-ff47-4049-a0a7-26c46bb40750",
+    "scenario": "failed",
+    "attribution": {
+      "attempt": "FAILED",
+      "binding": "FAILED",
+      "status": "COMPLETED",
+      "result": "FAILED",
+      "output": true,
+      "integrity": "ready",
+      "receipt": true,
+      "selection": true,
+      "scenarioResults": [
+        "FAILED"
+      ],
+      "rows": [
+        [
+          "COMPLETED",
+          "FAILED"
+        ]
+      ]
+    },
+    "executionRevision": null
+  },
+  "after": [
+    {
+      "testRunId": "cb9e59c7-8f0a-452e-885d-658f4ac568c7",
+      "scenario": "passed"
+    },
+    {
+      "testRunId": "4dd0a880-0e46-42e2-b657-a319950bc0fc",
+      "scenario": "failed"
+    }
+  ],
+  "checks": "Both selected tests passed, including frozen revision equality. The failing case remained a provisional FAILED result."
+}

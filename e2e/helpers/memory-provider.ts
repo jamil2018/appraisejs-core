@@ -1,9 +1,11 @@
+import { scriptedCapture } from './memory-corpus'
 // Transport double in the disposable copy only. No Prisma, access to the shop, prior calls or expected amounts.
 const key = 'a'.repeat(64)
 export const isChatGptReviewMode = () => false
-export const isChatGptConnectionSupported = () => true
+export const isChatGptConnectionSupported = () => !process.env.APPRAISE_E2E_MEMORY_OFFLINE
 export const chatGptConnection = {
-  readLookupProfile: async () => ({ key, account: 'Synthetic engineer' }),
+  readLookupProfile: async () =>
+    process.env.APPRAISE_E2E_MEMORY_OFFLINE ? undefined : { key, account: 'Synthetic engineer' },
   readLookupAccessToken: async (account: string) => (account === key ? 'fixture' : undefined),
 }
 export async function openResponseTurn() {
@@ -189,6 +191,9 @@ function correct(body: {
 
 function ordinary(items: Item[], instructions: string) {
   const content = items.at(-1)?.content ?? ''
+  const facts = scriptedCapture(content)
+  if (facts?.length && instructions.includes('capture_chat_facts'))
+    return call('capture_chat_facts', { reply: 'Notes received.', facts })
   if (instructions.includes('capture_chat_facts') && content.startsWith('Atlas supports')) {
     const fact = (property: string, value: string, kind = 'ASSERTION') => ({
       kind,

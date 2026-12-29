@@ -1,0 +1,217 @@
+{
+  "scriptedProvider": true,
+  "project": "3b99111e-a1ed-4c10-91d2-aa57b55c137e",
+  "route": "/catalog",
+  "beforeDReview": [
+    {
+      "id": "331d402b8db96a3808c553890f9f459b00bac600c767ac6fd1daf81200c02c67",
+      "kind": "ASSERTION",
+      "sourceId": "a497e73b-870e-4be4-a5fb-a4a58b910606",
+      "sourceGroup": "a497e73b-870e-4be4-a5fb-a4a58b910606",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": "products",
+      "value": "products remain hidden until a curator publishes them"
+    },
+    {
+      "id": "21a2cc3b65a5a7ad2f267afbc21f5e6a914af2fbcb9ea7fbc36633d74197dd74",
+      "kind": "ASSERTION",
+      "sourceId": "a497e73b-870e-4be4-a5fb-a4a58b910606",
+      "sourceGroup": "a497e73b-870e-4be4-a5fb-a4a58b910606",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": "filters",
+      "value": "Filters preserve selected categories when sorting changes"
+    },
+    {
+      "id": "be0f611ec441049f262e1cf9785b3c0aad76ff7c888cb358a556bd12011851e0",
+      "kind": "ASSERTION",
+      "sourceId": "a497e73b-870e-4be4-a5fb-a4a58b910606",
+      "sourceGroup": "a497e73b-870e-4be4-a5fb-a4a58b910606",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": "collections",
+      "value": "Archived collections never appear in browse results"
+    },
+    {
+      "id": "48753b23688b5f0d6be17e979ad268fd02276edb7141d8bd045fb620aa3ace46",
+      "kind": "INFERENCE",
+      "sourceId": "a497e73b-870e-4be4-a5fb-a4a58b910606",
+      "sourceGroup": "a497e73b-870e-4be4-a5fb-a4a58b910606",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": "badge",
+      "value": "Regional availability might control the preview badge"
+    },
+    {
+      "id": "8f4558876d406dfd8b69a7e083ee6cf7da881d44b844e4cb5de9932e34067269",
+      "kind": "RETIREMENT",
+      "sourceId": "be0f611ec441049f262e1cf9785b3c0aad76ff7c888cb358a556bd12011851e0",
+      "sourceGroup": "be0f611ec441049f262e1cf9785b3c0aad76ff7c888cb358a556bd12011851e0",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": null,
+      "value": null
+    },
+    {
+      "id": "1d951f811464d6bdbfe8f68ff288c811465fb3b4913e1e1141aef5b92ac3438c",
+      "kind": "ASSERTION",
+      "sourceId": "a497e73b-870e-4be4-a5fb-a4a58b910606",
+      "sourceGroup": "a497e73b-870e-4be4-a5fb-a4a58b910606",
+      "authority": "DIRECT",
+      "predecessor": "be0f611ec441049f262e1cf9785b3c0aad76ff7c888cb358a556bd12011851e0",
+      "subject": "collections",
+      "value": "Archived collections never appear in browse results"
+    },
+    {
+      "id": "21021d17bc34aecca7d73f465e625f7eba5dbc6fa2d95bc4061e38356e896478",
+      "kind": "RETIREMENT",
+      "sourceId": "21a2cc3b65a5a7ad2f267afbc21f5e6a914af2fbcb9ea7fbc36633d74197dd74",
+      "sourceGroup": "21a2cc3b65a5a7ad2f267afbc21f5e6a914af2fbcb9ea7fbc36633d74197dd74",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": null,
+      "value": null
+    },
+    {
+      "id": "d29c6ce0959e8c19e68dd9936e421136afaaec939d4d6b198e1d49b10af44e10",
+      "kind": "ASSERTION",
+      "sourceId": "a497e73b-870e-4be4-a5fb-a4a58b910606",
+      "sourceGroup": "a497e73b-870e-4be4-a5fb-a4a58b910606",
+      "authority": "DIRECT",
+      "predecessor": "21a2cc3b65a5a7ad2f267afbc21f5e6a914af2fbcb9ea7fbc36633d74197dd74",
+      "subject": "filters",
+      "value": "Filters preserve selected categories when sorting changes"
+    },
+    {
+      "id": "aea33215315ba72c36a7f243808cf21e8e7fc37bda1fbff27f2833bdbac43798",
+      "kind": "ASSERTION",
+      "sourceId": "09809dd1-c411-410b-a22b-48527dd36b25",
+      "sourceGroup": "09809dd1-c411-410b-a22b-48527dd36b25",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": "Archive",
+      "value": "archived collections now appear only to curators"
+    },
+    {
+      "id": "3c1fd7b3779db1a1e041323618efa59b2b56b5684f11397756d543bcf48c3d13",
+      "kind": "ASSERTION",
+      "sourceId": "09809dd1-c411-410b-a22b-48527dd36b25",
+      "sourceGroup": "09809dd1-c411-410b-a22b-48527dd36b25",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": "Public visitors",
+      "value": "Public visitors still cannot see archived collections"
+    },
+    {
+      "id": "deff6a341372f21352bd311e08d8e619a166139b64cdb78fbef0572bee5d2b3f",
+      "kind": "INFERENCE",
+      "sourceId": "09809dd1-c411-410b-a22b-48527dd36b25",
+      "sourceGroup": "09809dd1-c411-410b-a22b-48527dd36b25",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": "Regional badge",
+      "value": "The preview badge may depend on region"
+    },
+    {
+      "id": "c010db0ad5bcb837f488bef9c8f691ef97481c5a478c198af7813437c16d8755",
+      "kind": "EXCEPTION",
+      "sourceId": "1d951f811464d6bdbfe8f68ff288c811465fb3b4913e1e1141aef5b92ac3438c",
+      "sourceGroup": "1d951f811464d6bdbfe8f68ff288c811465fb3b4913e1e1141aef5b92ac3438c",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": null,
+      "value": null
+    },
+    {
+      "id": "c413df84344863c092932b12021acf3de809494688dd51d0392323a7698f592b",
+      "kind": "RETIREMENT",
+      "sourceId": "1d951f811464d6bdbfe8f68ff288c811465fb3b4913e1e1141aef5b92ac3438c",
+      "sourceGroup": "1d951f811464d6bdbfe8f68ff288c811465fb3b4913e1e1141aef5b92ac3438c",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": null,
+      "value": null
+    },
+    {
+      "id": "20ac9840ab8862c1b84c3eeeb582d71378654a0107dfbb9a9665898fdde6eece",
+      "kind": "ASSERTION",
+      "sourceId": "09809dd1-c411-410b-a22b-48527dd36b25",
+      "sourceGroup": "09809dd1-c411-410b-a22b-48527dd36b25",
+      "authority": "DIRECT",
+      "predecessor": "1d951f811464d6bdbfe8f68ff288c811465fb3b4913e1e1141aef5b92ac3438c",
+      "subject": "collections",
+      "value": "archived collections now appear only to curators"
+    },
+    {
+      "id": "e71c834a01143f86ce8488c8e9debc1ea43ff46a8a5f8b211a20423968ae7623",
+      "kind": "RETIREMENT",
+      "sourceId": "aea33215315ba72c36a7f243808cf21e8e7fc37bda1fbff27f2833bdbac43798",
+      "sourceGroup": "aea33215315ba72c36a7f243808cf21e8e7fc37bda1fbff27f2833bdbac43798",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": null,
+      "value": null
+    },
+    {
+      "id": "1e2b8e508da28e42dde61197709e3c9826903c30a9d417e165a42956498a6aa8",
+      "kind": "ASSERTION",
+      "sourceId": "88a7c65e-3ba0-499f-ae81-1aeed2cdcc72",
+      "sourceGroup": "88a7c65e-3ba0-499f-ae81-1aeed2cdcc72",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": "Archivedcollections",
+      "value": "Archived collections now appear only to curator accounts"
+    },
+    {
+      "id": "36c13b70ec7c9d6a396470cd81f75a0e2d8d38dbc84f5a9cd56dcdfc28c3a360",
+      "kind": "ASSERTION",
+      "sourceId": "88a7c65e-3ba0-499f-ae81-1aeed2cdcc72",
+      "sourceGroup": "88a7c65e-3ba0-499f-ae81-1aeed2cdcc72",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": "Publicvisitors",
+      "value": "every public visitor still sees no archived collections"
+    },
+    {
+      "id": "a44636650d2f1cc2d73007ba591a14d5b818c69fb09508a256ddaf3ae3eddc8c",
+      "kind": "ASSERTION",
+      "sourceId": "88a7c65e-3ba0-499f-ae81-1aeed2cdcc72",
+      "sourceGroup": "88a7c65e-3ba0-499f-ae81-1aeed2cdcc72",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": "Blanketexclusion",
+      "value": "Our previous blanket exclusion rule is obsolete"
+    },
+    {
+      "id": "0676e8fab68beb21c0019054e0f9dd0b27cf806fabadc4de7035333102daaad5",
+      "kind": "DISMISSED",
+      "sourceId": "20ac9840ab8862c1b84c3eeeb582d71378654a0107dfbb9a9665898fdde6eece",
+      "sourceGroup": "20ac9840ab8862c1b84c3eeeb582d71378654a0107dfbb9a9665898fdde6eece",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": null,
+      "value": null
+    },
+    {
+      "id": "15cc9c0a7d8c95ae4c93596590dc1edb61fbd82492831049b9e34fe30aef3db6",
+      "kind": "ASSERTION",
+      "sourceId": "25d7d9d0-57d2-4168-b03f-21b5d57d3c9e",
+      "sourceGroup": "25d7d9d0-57d2-4168-b03f-21b5d57d3c9e",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": "Category settings",
+      "value": "selected categories now reset whenever the sorting changes"
+    },
+    {
+      "id": "f4a79feb2e53c1a5dd8d684f274ffefffd7118f16af08951cf33617f1667263a",
+      "kind": "CORRECTION",
+      "sourceId": "d29c6ce0959e8c19e68dd9936e421136afaaec939d4d6b198e1d49b10af44e10",
+      "sourceGroup": "d29c6ce0959e8c19e68dd9936e421136afaaec939d4d6b198e1d49b10af44e10",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": null,
+      "value": null
+    }
+  ]
+}
