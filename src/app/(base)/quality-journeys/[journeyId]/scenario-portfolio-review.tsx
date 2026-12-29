@@ -19,6 +19,7 @@ import type { DesignerView } from '@/lib/quality-journey/designer'
 import { designPinSchema } from '@/lib/quality-journey/designer-pin'
 import { AsksDuringRun, EvidenceLinks } from './designer-evidence'
 import { coverageSections, scenarioGaps, unresolvedStep } from '@/lib/quality-journey/scenario-clarification'
+import { useJourneyStatusFreshness } from './journey-status-observation'
 import { ScenarioClarification } from './scenario-clarification'
 import { ScenarioCoverage, type CoverageScope } from './scenario-coverage'
 import { ScenarioFlow, type ScenarioFlowStep } from './scenario-flow'
@@ -624,8 +625,10 @@ function ScenarioPortfolioReviewContent({
   const [dependenciesOpen, setDependenciesOpen] = useState(false)
   const hydrated = useHydrated()
   const [transitionPending, startTransition] = useTransition()
-  const isPending = !hydrated || transitionPending
+  const { newerVersionAvailable } = useJourneyStatusFreshness()
+  const isPending = !hydrated || transitionPending || newerVersionAvailable
   const actionIds = useRef<Record<string, { commandId: string; idempotencyKey: string }>>({})
+  const commentKeys = useRef(new Map<string, string>())
   const canReview = stage === 'SCENARIO_REVIEW' && Boolean(portfolio.reviewHash)
   const orderedScenarios = portfolio.scenarios.toSorted((left, right) => {
     const sequence = Number(read(left.layoutJson).sequence) - Number(read(right.layoutJson).sequence)
@@ -712,7 +715,17 @@ function ScenarioPortfolioReviewContent({
   }
   const addComment = (scenarioRevisionId?: string) => {
     if (!portfolio.reviewHash || !comment.trim()) return
-    const ids = nextIds(`comment:${scenarioRevisionId ?? 'portfolio'}:${comment}`)
+    // Keep the retry identity local. Only the opaque key belongs in the action's identifier field.
+    const request = JSON.stringify([
+      journeyId,
+      portfolio.artifactRevisionId,
+      portfolio.reviewHash,
+      scenarioRevisionId,
+      comment,
+      blocking,
+    ])
+    const idempotencyKey = commentKeys.current.get(request) ?? actionId('scenario-comment')
+    commentKeys.current.set(request, idempotencyKey)
     setError(null)
     startTransition(async () => {
       const response = await commentQualityJourneyScenarioPortfolioAction({
@@ -722,7 +735,7 @@ function ScenarioPortfolioReviewContent({
         ...(scenarioRevisionId ? { scenarioRevisionId } : {}),
         comment,
         blocking,
-        idempotencyKey: ids.idempotencyKey,
+        idempotencyKey,
       })
       if (!response.success) return fail(response.error ?? 'Unable to add the review comment.')
       setComment('')

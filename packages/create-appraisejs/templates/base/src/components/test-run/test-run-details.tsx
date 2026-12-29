@@ -25,11 +25,12 @@ import { RunCockpit } from './run-cockpit'
 
 type TestRunDetailsProps = {
   testRun: TestRunDetailsData
+  initialRunningTraceViewers?: string[]
 }
 
-export function TestRunDetails({ testRun: initialTestRun }: TestRunDetailsProps) {
+export function TestRunDetails({ testRun: initialTestRun, initialRunningTraceViewers }: TestRunDetailsProps) {
   const { testRun, loadingTraceViewer, runningTraceViewers, isCancelling, handleViewTrace, handleCancelRun } =
-    useTestRunDetails({ initialTestRun })
+    useTestRunDetails({ initialTestRun, initialRunningTraceViewers })
 
   const ownershipUnconfirmed = testRun.runSummary?.ownershipUnconfirmed
   const statusMeta = getTestRunStatusMeta(testRun.status, testRun.result)

@@ -18,6 +18,7 @@ const testCase = {
   testCaseId: 'case',
   testSuiteId: 'suite',
   testCase: { title: 'Checkout' },
+  reportTestCases: [],
   status: 'PENDING',
   result: 'UNTESTED',
 }
@@ -58,7 +59,14 @@ describe('readTestRunProgress', () => {
       ...run,
       status: 'COMPLETED',
       result: 'FAILED',
-      testCases: [{ ...testCase, status: 'COMPLETED', result: 'FAILED' }],
+      testCases: [
+        {
+          ...testCase,
+          status: 'COMPLETED',
+          result: 'FAILED',
+          reportTestCases: [{ reportScenario: { name: 'Guest checkout' } }],
+        },
+      ],
     })
     findReport.mockResolvedValue({
       reportScenario: {
@@ -69,7 +77,7 @@ describe('readTestRunProgress', () => {
     const progress = await readTestRunProgress('public-run', 'project', 'run-case')
     expect(progress).toMatchObject({
       result: 'FAILED',
-      cases: [{ state: 'FAILED' }],
+      cases: [{ state: 'FAILED', title: 'Guest checkout' }],
       selected: {
         source: 'report',
         steps: [{ index: 0, label: 'Confirm order', state: 'FAILED', error: 'Missing order ID' }],

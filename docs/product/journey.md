@@ -11,10 +11,11 @@ unsubmitted edits. Choose an active environment on an owned, disposable site whe
    catalog and see the Products heading. Do not change data.” Check the project, environment, provider,
    model and brief. **Start journey** confirms that brief and enables browser exploration. In Chat you can also type **Start journey**.
 2. In **Requirements**, inspect **Browser exploration**, answer open questions and approve the revised
-   criteria only if they describe success. Sign-in for exploration does not sign tests in.
+   criteria only if they describe success. Design checks and tests start signed out, even after you sign in for exploration.
    Ask questions in **Message the assistant**. Discussion leaves approval pending. Expand **Review criteria**
    below the reply and use **Request change** for edits or **Approve criteria** to accept that revision.
-   A Journey can cover up to eight pages of one site. Name them in the brief, such as “Check the cart at
+   A Journey can cover up to eight pages of one site. Give the full URL of the first page. A path alone
+   starts exploration at the environment URL. Add other paths from that site, such as “Check the cart at
    https://shop.example/cart, /cart/empty and /cart/full”. Each criterion names its page, and **Pages to
    check** lists them all before you approve. Each test starts on one page and takes one action, which can
    follow a link to another page. If the review lists criteria Appraise can’t check, choose **Ask for
@@ -22,10 +23,17 @@ unsubmitted edits. Choose an active environment on an owned, disposable site whe
 3. In **Scenario design**, compare each proposed action and assertion with the criteria. Resolve unclear
    questions and check exclusions. Approve only the scenarios you intend. A scenario that
    changes data, such as adding an item to a cart, says so. Design checks never send that change.
+   If a newer version is available, choose **Load latest Journey**. Review actions stay disabled
+   until you can see the current scenarios. Recheck the pending count before deciding.
+   Use **Comment** to leave a note with **Add comment** on a scenario or **Add portfolio comment**
+   for the whole set. Mark it as a **Blocking comment** if it must be addressed before approval.
    For a changing catalog, specify how to pick a record and what should match it. For example, search for
    the first visible product name and verify the same product appears. Supported searches and text filters
-   with this rule read the current page on each run. Missing records block the check. Older preparations
-   with literal examples keep those values.
+   with this rule read the current page when the tests run. Before a [selective retry](viewing-reports.md#retrying-a-selected-check),
+   discovery can stop if the original example is gone. Missing records block the check. Older preparations
+   with literal examples keep those values. For live filtering, say that results change while typing
+   without pressing Enter. For an empty result, ask for a term absent from current records. If you name
+   a specific search term, Appraise may ask you to confirm public examples before it checks the page.
 4. After preparation, choose **Review run permission**, or type it in the Journey's chat. Verify the environment, effects and prepared tests.
    If a binding changed, request a fresh review. Consent only to the reviewed selection.
    Ordinary steps run on their own. When a test is about to change data, the run pauses and shows the exact

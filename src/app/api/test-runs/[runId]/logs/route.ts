@@ -283,6 +283,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         }
       }
 
+      // The spawner retains each output line before emitting it. Count visible lines per
+      // channel in the same order on replay and live delivery, including identical lines.
+      const nextPosition = { stdout: 0, stderr: 0 }
       const sendFilteredProcessOutput = (type: 'stdout' | 'stderr', processName: string, data: string) => {
         if (errorOccurred || processName !== process.name) return
 
@@ -292,7 +295,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         })
 
         if (filteredLines.length > 0) {
-          sendSSE('log', JSON.stringify({ type, message: filteredLines.join('\n') }))
+          sendSSE('log', JSON.stringify({ type, message: filteredLines.join('\n'), position: nextPosition[type]++ }))
         }
       }
 
@@ -405,22 +408,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       // Send initial connection message
       sendSSE('connected', JSON.stringify({ message: 'Connected to log stream' }))
 
-      // Send any already captured output immediately (filter out event JSON)
-      if (process.output && (process.output.stdout.length > 0 || process.output.stderr.length > 0)) {
-        process.output.stdout.forEach(line => {
-          const trimmed = line.trim()
-          // Skip event JSON lines
-          if (trimmed && !isEventJson(trimmed)) {
-            sendSSE('log', JSON.stringify({ type: 'stdout', message: line }))
-          }
-        })
-        process.output.stderr.forEach(line => {
-          const trimmed = line.trim()
-          // Skip event JSON lines
-          if (trimmed && !isEventJson(trimmed)) {
-            sendSSE('log', JSON.stringify({ type: 'stderr', message: line }))
-          }
-        })
+      for (const type of ['stdout', 'stderr'] as const) {
+        process.output[type].forEach(line => sendFilteredProcessOutput(type, process.name, line))
       }
 
       // Check if process has already exited (race condition check after listeners are set up)

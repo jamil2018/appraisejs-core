@@ -1,6 +1,9 @@
 import type { StepDefinition } from '../../../../packages/cucumber-runtime/src/step-definitions/index'
 import { canonicalOperationJson as canonicalStepDefinitionJson } from '../../../../packages/cucumber-runtime/src/canonical-json'
-import { generateStepDefinitionContract } from '../../../../packages/cucumber-runtime/src/step-definitions/artifact-contract'
+import {
+  generateStepDefinitionContract,
+  generateStepDefinitionHandlerBoilerplate,
+} from '../../../../packages/cucumber-runtime/src/step-definitions/artifact-contract'
 
 export type DraftDefinition = StepDefinition
 
@@ -189,17 +192,4 @@ export function draftContractSource(definition: DraftDefinition) {
   return generateStepDefinitionContract(definition)
 }
 
-export function draftHandlerBoilerplate(definition: DraftDefinition) {
-  const outputs = definition.outputs.map(output => `${output.name}: undefined as never`).join(', ')
-  return [
-    "import type { StepHandler } from './contract.js'",
-    '',
-    'export const handler: StepHandler = async (input, context) => {',
-    '  void input',
-    '  context.signal.throwIfAborted()',
-    '  // Implement the reviewed behavior here.',
-    `  return { ${outputs} }`,
-    '}',
-    '',
-  ].join('\n')
-}
+export { generateStepDefinitionHandlerBoilerplate as draftHandlerBoilerplate }

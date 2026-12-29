@@ -346,7 +346,8 @@ export function DefinePhase({
           onChange={event => setDefinition(current => reconcileNamedInputs(current, event.target.value))}
         />
         <p className="text-xs text-muted-foreground">
-          Named placeholders such as {'{accountName}'} become stable typed inputs.
+          Use a different sentence for each published version. Named placeholders such as {'{accountName}'} become
+          stable typed inputs.
         </p>
       </Field>
       <div className="space-y-4">

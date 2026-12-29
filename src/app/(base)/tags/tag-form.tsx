@@ -7,6 +7,7 @@ import { getActionErrorMessage, getCreatedTag, tagFieldValidators, type TagFormS
 
 import type { Tag as PrismaTag } from '@prisma/client'
 import { useForm } from '@tanstack/react-form'
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { TanStackForm } from '@/lib/form/tanstack-form'
 
@@ -32,14 +33,22 @@ const TagForm = ({
   expectedUpdatedAt,
 }: TagFormProps) => {
   const { push } = useRouter()
+  const [unconfirmed, setUnconfirmed] = useState(false)
   const form = useForm({
     defaultValues: defaultValues ?? tagFormOpts.defaultValues,
     validators: tagFormOpts.validators,
     onSubmit: async ({ value }) => {
-      const res =
-        expectedUpdatedAt === undefined
-          ? await onSubmitAction(undefined, value, id)
-          : await onSubmitAction(undefined, value, id, expectedUpdatedAt)
+      setUnconfirmed(false)
+      let res
+      try {
+        res =
+          expectedUpdatedAt === undefined
+            ? await onSubmitAction(undefined, value, id)
+            : await onSubmitAction(undefined, value, id, expectedUpdatedAt)
+      } catch {
+        setUnconfirmed(true)
+        return
+      }
       if (res.status === 200) {
         if (onSuccess) {
           const createdTag = getCreatedTag(res.data)
@@ -64,14 +73,7 @@ const TagForm = ({
           push(redirectPath)
         }
       }
-      if (res.status === 400 || res.status === 409) {
-        toast({
-          title: 'Error',
-          description: getActionErrorMessage(res),
-          variant: 'destructive',
-        })
-      }
-      if (res.status === 500) {
+      if (res.status !== 200) {
         toast({
           title: 'Error',
           description: getActionErrorMessage(res),
@@ -108,6 +110,12 @@ const TagForm = ({
           />
         )}
       </form.Field>
+      {unconfirmed && (
+        <p role="alert" className="text-sm text-destructive lg:col-span-2">
+          Couldn’t confirm the save. Your entries are still here. Check your connection and the tag list before
+          retrying.
+        </p>
+      )}
       <div className="flex border-t border-border pt-4 lg:col-span-2">
         <form.Subscribe selector={formState => [formState.canSubmit, formState.isSubmitting]}>
           {([canSubmit, isSubmitting]) => (

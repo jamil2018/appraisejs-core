@@ -9,10 +9,15 @@ function contractType(value: StepContractValue) {
   return 'string'
 }
 
+function propertyName(name: string) {
+  return name.includes('-') ? JSON.stringify(name) : name
+}
+
 function contractFields(values: StepDefinition['inputs'] | StepDefinition['outputs']) {
   return values
     .map(
-      value => `  readonly ${value.name}${'required' in value && !value.required ? '?' : ''}: ${contractType(value)}`,
+      value =>
+        `  readonly ${propertyName(value.name)}${'required' in value && !value.required ? '?' : ''}: ${contractType(value)}`,
     )
     .join('\n')
 }
@@ -31,6 +36,21 @@ export function generateStepDefinitionContract(definition: StepDefinition) {
     '  readonly signal: AbortSignal',
     '}',
     'export type StepHandler = (input: StepInput, context: StepContext) => Promise<StepOutput>',
+    '',
+  ].join('\n')
+}
+
+export function generateStepDefinitionHandlerBoilerplate(definition: StepDefinition) {
+  const outputs = definition.outputs.map(output => `${propertyName(output.name)}: undefined as never`).join(', ')
+  return [
+    "import type { StepHandler } from './contract.js'",
+    '',
+    'export const handler: StepHandler = async (input, context) => {',
+    '  void input',
+    '  context.signal.throwIfAborted()',
+    '  // Implement the reviewed behavior here.',
+    `  return { ${outputs} }`,
+    '}',
     '',
   ].join('\n')
 }

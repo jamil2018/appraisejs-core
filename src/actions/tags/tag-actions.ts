@@ -28,9 +28,9 @@ export async function deleteTagAction(ids: string[]): Promise<ActionResponse> {
 
 export async function createTagAction(_prev: unknown, value: z.infer<typeof tagSchema>): Promise<ActionResponse> {
   return runProjectAction(async () => {
-    tagSchema.parse(value)
+    const input = tagSchema.parse(value)
     const project = await requireActiveProjectForMutation()
-    const newTag = await createTag(value, project.id)
+    const newTag = await createTag(input, project.id)
     revalidatePath('/tags')
     return {
       data: newTag,
@@ -54,9 +54,9 @@ export async function updateTagAction(
   expectedUpdatedAt?: string,
 ): Promise<ActionResponse> {
   return runProjectAction(async () => {
-    tagSchema.parse(value)
+    const input = tagSchema.parse(value)
     const project = await requireActiveProjectForMutation()
-    const updatedTag = await updateTag(id, value, project.id, expectedUpdatedAt)
+    const updatedTag = await updateTag(id, input, project.id, expectedUpdatedAt)
     revalidatePath('/tags')
     return {
       data: updatedTag,

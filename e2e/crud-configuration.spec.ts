@@ -23,6 +23,36 @@ test.describe('Configuration CRUD @crud', () => {
     await disconnectPrisma()
   })
 
+  test('tag saves trim both fields and reject a duplicate display name', async ({ page }) => {
+    const name = 'Release smoke'
+    await page.goto('/tags/create')
+    await page.getByLabel('Name', { exact: true }).fill('  Release smoke  ')
+    await page.getByLabel('Tag Expression', { exact: true }).fill(' @release-smoke ')
+    await saveForm(page)
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/tags')
+    expect(await findTagByName(name)).toMatchObject({ name, tagExpression: '@release-smoke' })
+
+    await page.goto('/tags/create')
+    await page.getByLabel('Name', { exact: true }).fill(' Release smoke ')
+    await page.getByLabel('Tag Expression', { exact: true }).fill('@different')
+    await saveForm(page)
+    await expect(page.getByText(/A tag with this name already exists/).first()).toBeVisible()
+    await expect(page.getByLabel('Tag Expression', { exact: true })).toHaveValue('@different')
+  })
+
+  test('legacy authoring links preserve the explicit project and template', async ({ page }) => {
+    const project = seededIds.targetProject
+    await page.goto('/template-steps?project=' + project)
+    expect(new URL(page.url()).pathname).toBe('/step-definitions')
+    expect(new URL(page.url()).searchParams.get('project')).toBe(project)
+    await page.goto('/test-cases/create-from-template/generate/' + seededIds.templateTestCase + '?project=' + project)
+    const destination = new URL(page.url())
+    expect(destination.pathname).toBe('/test-cases/create-from-template')
+    expect(destination.searchParams.get('project')).toBe(project)
+    expect(destination.searchParams.get('templateTestCaseId')).toBe(seededIds.templateTestCase)
+    await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('E2E Login Template')
+  })
+
   test('environment tag and locator entities support create edit and delete', async ({ page }) => {
     const environmentName = 'E2E Config Environment'
     const editedEnvironmentName = 'E2E Config Environment Edited'

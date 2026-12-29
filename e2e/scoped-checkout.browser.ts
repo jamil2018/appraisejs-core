@@ -296,8 +296,27 @@ async function rerunFromChat(page: Page, _source: string, targetProjectId: strin
   await expect
     .poll(() => prisma.testRun.findMany({ where: { targetProjectId, id: { not: testRunId } } }))
     .toMatchObject([{ status: 'COMPLETED', result: 'PASSED', evidenceHealth: 'valid' }])
-  await expect(rerun).toContainText('The rerun passed.')
+  const retry = await prisma.testRun.findFirstOrThrow({
+    where: { targetProjectId, id: { not: testRunId } },
+    select: { id: true, reports: { select: { id: true } } },
+  })
+  expect(retry.reports).toHaveLength(1)
+  const checkCard = async () => {
+    await expect(rerun).toContainText('The rerun passed.')
+    await expect(rerun.getByRole('link', { name: 'View rerun' })).toHaveAttribute(
+      'href',
+      `/test-runs/${retry.id}?project=${targetProjectId}`,
+    )
+    await expect(rerun.getByRole('link', { name: 'Open report' })).toHaveAttribute(
+      'href',
+      `/reports/${retry.reports[0].id}?project=${targetProjectId}`,
+    )
+  }
+  await checkCard()
   expect(reader.url()).toBe(chat)
+  await reader.reload()
+  await checkCard()
+  expect(await prisma.testRun.count({ where: { targetProjectId } })).toBe(2)
   await reader.close()
 }
 

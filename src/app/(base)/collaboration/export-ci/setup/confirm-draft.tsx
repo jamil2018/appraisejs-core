@@ -22,7 +22,7 @@ export function ConfirmDraft({
       <h2 className="text-lg font-semibold">GitHub draft pull request</h2>
       <p>
         Destination <code>{repository}</code>. Confirm to publish the reviewed files on a new setup branch and open a
-        draft pull request. The proposed workflow runs manually.
+        draft pull request. The workflow runs on every push, daily at 03:17 UTC and when you start it manually.
       </p>
       {result && 'number' in result ? (
         result.status === 'base-changed' ? (

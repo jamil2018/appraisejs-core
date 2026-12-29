@@ -148,7 +148,15 @@ export async function queryLocatorGraph(value: unknown, client: PrismaClient = p
     frontier = next
   }
   const candidates = graph.nodes.filter(node => reached.has(node.id) && (!query.toType || node.type === query.toType))
-  const offset = query.cursor ? Number.parseInt(query.cursor, 10) : 0
+  const { fromId, relation, toType, depth, cursor } = query
+  const cursorAt = (position: number) => {
+    const key = hash([journeyId, journeyTargetProjectId, graph.contentHash, fromId, relation, toType, depth, position])
+    return 'lg1.' + position + '.' + key
+  }
+  const offset = cursor ? Number(cursor.split('.')[1]) : 0
+  if (cursor && (offset >= candidates.length || cursor !== cursorAt(offset))) {
+    throw new ServiceError('The graph or traversal changed. Start again without a cursor.', 'VALIDATION')
+  }
   const nodes = candidates.slice(offset, offset + query.limit)
   const nodeIds = new Set(nodes.map(node => node.id))
   return {
@@ -156,7 +164,7 @@ export async function queryLocatorGraph(value: unknown, client: PrismaClient = p
     graphHash: graph.contentHash,
     nodes,
     edges: graph.edges.filter(edge => nodeIds.has(edge.fromId) && nodeIds.has(edge.toId)),
-    nextCursor: offset + nodes.length < candidates.length ? String(offset + nodes.length) : null,
+    nextCursor: offset + nodes.length < candidates.length ? cursorAt(offset + nodes.length) : null,
   }
 }
 

@@ -10,6 +10,14 @@ import type { ConversationJourneyEvidenceRun as Run } from '@/services/conversat
 import type { TriageInput } from '@/services/coordinator/quality-journey-triage-input'
 import { savedBrief, projectRequirements, readJourneyFinalReport } from '@/services/coordinator/journey-final-report'
 
+vi.mock('@/components/quality-journey/template-provenance', () => ({
+  TemplateProvenance: ({ projectId, journeyId }: { projectId: string; journeyId: string }) => (
+    <section aria-label="Journey configuration">
+      {projectId}/{journeyId}
+    </section>
+  ),
+}))
+
 function attempt(executionCycleId: string, revisionId: string, statement: string, selection: string[]) {
   const requirements = [
     { requirementId: 'confirmation', statement },
@@ -288,6 +296,7 @@ it('binds the exact closure instead of array order and isolates approval and evi
   })
   // Exercise the same server component with synthetic approved histories.
   render(await JourneyFinalReport({ projectId: scope.targetProjectId, journeyId: scope.journeyId }))
+  expect(screen.getByRole('region', { name: 'Journey configuration' })).toHaveTextContent('project/checkout')
   expect(screen.getByText('Original brief unavailable.')).toBeVisible()
   expect(screen.getByText(/3 runs started .*1 retry cycle started/)).toBeVisible()
   expect(screen.getByText('Summed runner time · 6.00 s')).toBeVisible()

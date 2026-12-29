@@ -60,6 +60,18 @@ it.each(['valid', 'missing'] as const)(
       const markup = renderToStaticMarkup(status)
       expect(cards.some(card => card.type === ChatRunRequest)).toBe(evidence === 'valid')
       expect(markup).toContain(`${evidence === 'valid' ? 1 : 0} of 1 approved scenarios ready to run.`)
+      if (evidence === 'valid') {
+        const embedded = await readJourneyChatFocus({
+          projectId,
+          journeyId,
+          savedConversationId: conversationId,
+          showPreparationStatus: false,
+        })
+        if (!isValidElement<{ children: React.ReactNode }>(embedded?.card)) throw new Error('Expected embedded cards')
+        const embeddedCards = Children.toArray(embedded.card.props.children).filter(isValidElement)
+        expect(embeddedCards.some(card => card.type === AutomationMaterializationStatus)).toBe(false)
+        expect(embeddedCards.filter(card => card.type === ChatRunRequest)).toHaveLength(1)
+      }
       if (evidence === 'missing') {
         expect(markup).toContain('New preparation is required.')
         expect(markup).toContain('Review the approved scenarios')

@@ -41,6 +41,17 @@ beforeEach(() => {
 })
 
 describe('target-project actions', () => {
+  it('explains read-only storage when registering a project', async () => {
+    mocks.registerTargetProject.mockRejectedValueOnce(new Error('SqliteError: attempt to write a readonly database'))
+    await expect(registerTargetProjectAction({ url: 'http://127.0.0.1:44545' })).resolves.toEqual({
+      status: 500,
+      success: false,
+      message:
+        'Project registration failed: The Appraise database is read-only. Check that the database file and its folder are writable, then try again.',
+    })
+    expect(cookieStore.set).not.toHaveBeenCalled()
+  })
+
   it('delegates managed workspace setup and selects the resulting project without requiring a path', async () => {
     const input = {
       managedWorkspaceId: 'cda41edd-044d-4aca-a7eb-0af0132e1420',

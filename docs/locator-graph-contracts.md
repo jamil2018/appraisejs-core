@@ -5,6 +5,11 @@ surfaces, groups and locators retain stable source IDs with typed prefixes, and 
 Use `GET /api/internal/coordinator/locator-graph`, MCP `locator_graph_query`, or
 `appraisejs locator-graph query --from-id <id>`. Page size is capped at 100 and traversal depth at four.
 
+For the next graph page, pass the returned `nextCursor` unchanged as `--cursor` or the API's `cursor`.
+Stop at `null`. Keep the Journey, starting node, relation, node type and depth the same. If the graph changes,
+you change the traversal, or you saved a numeric offset from an older build, start again without a cursor.
+This applies to graph traversal only. The separate locator search uses its own pagination.
+
 Journey-bound discovery uses `locator_search` with both the registered target reference and `journeyId`. It is bounded
 and cursor-paginated, and matches locator name and selector plus group, module, and route labels only after target
 visibility filtering after verifying the Journey target. `locator_graph_query` requires a concrete `fromId`; absent optional traversal fields are treated

@@ -184,6 +184,21 @@ describe('deleteEnvironments', () => {
     })
   })
 
+  it('counts repeated selections once and rejects a stale batch inside the transaction', async () => {
+    vi.clearAllMocks()
+    vi.mocked(prisma.environment.findFirst).mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+    vi.mocked(prisma.environment.deleteMany).mockResolvedValue({ count: 1 })
+    await deleteEnvironments(['env-1', 'env-1'], targetProjectId)
+    expect(prisma.environment.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['env-1'] }, targetProjectId, archivedAt: null, collaborationManaged: false },
+    })
+    await expect(deleteEnvironments(['env-1', 'removed'], targetProjectId)).rejects.toMatchObject({
+      statusCode: 409,
+      message: expect.stringContaining('Refresh the page'),
+    })
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2)
+  })
+
   it('does not destructively delete collaboration-managed environments', async () => {
     vi.clearAllMocks()
     vi.mocked(prisma.environment.findFirst).mockResolvedValueOnce({ id: 'env-1' } as never)

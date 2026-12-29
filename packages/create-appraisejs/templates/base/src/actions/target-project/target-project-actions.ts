@@ -51,7 +51,10 @@ const deletionSchema = z.object({ targetProjectId: z.guid() })
 function errorResponse(error: unknown, prefix: string): Pick<ActionResponse, 'status' | 'success' | 'message'> {
   const message = error instanceof Error ? error.message : String(error)
   const status = error instanceof ServiceError ? error.statusCode : 500
-  return { status, success: false, message: `${prefix}: ${message}` }
+  const detail = /attempt to write a readonly database/i.test(message)
+    ? 'The Appraise database is read-only. Check that the database file and its folder are writable, then try again.'
+    : message
+  return { status, success: false, message: `${prefix}: ${detail}` }
 }
 
 export async function registerTargetProjectAction(
