@@ -64,10 +64,12 @@ export async function readJourneyChatFocus({
   projectId,
   journeyId,
   savedConversationId,
+  showPreparationStatus = true,
 }: {
   projectId: string
   journeyId: string
   savedConversationId?: string
+  showPreparationStatus?: boolean
 }): Promise<JourneyChatFocusView | null> {
   const scope = { journeyId, targetProjectId: projectId }
   const journey = await getQualityJourney(scope).catch(error => {
@@ -278,16 +280,18 @@ export async function readJourneyChatFocus({
     return {
       observation,
       card: (
-        <>
-          <AutomationMaterializationStatus
-            context={
-              scenarioRevisionIds.length
-                ? { materializations: preparation, scenarioRevisionIds, incompletePreparation }
-                : null
-            }
-            projectId={projectId}
-            journeyId={journeyId}
-          />
+        <div className="space-y-3">
+          {showPreparationStatus && (
+            <AutomationMaterializationStatus
+              context={
+                scenarioRevisionIds.length
+                  ? { materializations: preparation, scenarioRevisionIds, incompletePreparation }
+                  : null
+              }
+              projectId={projectId}
+              journeyId={journeyId}
+            />
+          )}
           {ready ? (
             <ChatRunRequest
               conversationId={savedConversationId}
@@ -298,7 +302,7 @@ export async function readJourneyChatFocus({
           ) : (
             <JourneyFocusCard focus={focus} href={href} />
           )}
-        </>
+        </div>
       ),
     }
   }

@@ -1,9 +1,8 @@
 'use client'
 
-import { Badge } from '@/components/ui/badge'
+import { DateTimeCell, NameCell, TagBadgesCell } from '@/components/table/table-cells'
 import { createDataTableSelectionColumn } from '@/components/ui/data-table-selection-column'
 import { DataTableColumnHeader } from '@/components/ui/data-table-column-header'
-import { formatDateTime } from '@/lib/utils'
 import { TestCasePickerRow } from '@/types/test-case-picker'
 import { ColumnDef } from '@tanstack/react-table'
 
@@ -11,13 +10,13 @@ export const testCaseDataColumns: ColumnDef<TestCasePickerRow>[] = [
   {
     accessorKey: 'title',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Title" />,
-    cell: ({ row }) => <div className="min-w-[14rem] font-medium">{row.original.title}</div>,
+    cell: ({ row }) => <NameCell>{row.original.title}</NameCell>,
   },
   {
     accessorKey: 'description',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Description" />,
     cell: ({ row }) => (
-      <div className="max-w-xl whitespace-normal text-sm text-muted-foreground">
+      <div className="min-w-40 max-w-xl whitespace-normal text-sm text-muted-foreground">
         {row.original.description?.trim() || '-'}
       </div>
     ),
@@ -25,14 +24,7 @@ export const testCaseDataColumns: ColumnDef<TestCasePickerRow>[] = [
   {
     accessorKey: 'tags',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Tags" />,
-    cell: ({ row }) => {
-      const tags = row.original.tags || []
-      return (
-        <div className="flex flex-wrap gap-1">
-          {tags.length > 0 ? tags.map(tag => <Badge key={tag.id}>{tag.name}</Badge>) : '-'}
-        </div>
-      )
-    },
+    cell: ({ row }) => <TagBadgesCell tags={row.original.tags ?? []} />,
   },
   {
     accessorKey: 'steps',
@@ -42,12 +34,12 @@ export const testCaseDataColumns: ColumnDef<TestCasePickerRow>[] = [
   {
     accessorKey: 'createdAt',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Created At" />,
-    cell: ({ row }) => formatDateTime(row.original.createdAt),
+    cell: ({ row }) => <DateTimeCell value={row.original.createdAt} />,
   },
   {
     accessorKey: 'updatedAt',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Updated At" />,
-    cell: ({ row }) => formatDateTime(row.original.updatedAt),
+    cell: ({ row }) => <DateTimeCell value={row.original.updatedAt} />,
   },
 ]
 

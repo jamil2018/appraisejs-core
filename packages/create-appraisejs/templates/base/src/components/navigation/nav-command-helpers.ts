@@ -13,6 +13,10 @@ import {
   FolderKanban,
   GitPullRequestArrow,
   Puzzle,
+  Tags,
+  Group,
+  ListOrdered,
+  PanelsTopLeft,
   Route,
   Settings2,
   TestTubeDiagonal,
@@ -156,10 +160,10 @@ export function getSidebarNavigationSections(): NavigationSection[] {
   return [getControlSection(), getExecutionSection(), getLibrarySection(), getSystemSection()]
 }
 
-export function getNavigationCommandGroups(): NavigationCommandGroup[] {
+export function getNavigationCommandGroups(query = ''): NavigationCommandGroup[] {
   const [control, execution, library, system] = getSidebarNavigationSections()
 
-  return [
+  const groups = [
     {
       heading: control.label,
       items: [...control.items, { href: workspaceHistoryHref(), label: workspaceHistoryLabel, icon: MessagesSquare }],
@@ -171,15 +175,40 @@ export function getNavigationCommandGroups(): NavigationCommandGroup[] {
         ...execution.items,
         { href: '/test-runs/create', label: 'Create run', icon: ListChecks },
         { href: '/test-suites/create', label: 'Create Test Suite', icon: TestTubes },
-        { href: '/test-cases/create', label: 'Create scenario', icon: TestTubeDiagonal },
+        {
+          href: '/test-cases/create',
+          label: 'Create scenario',
+          icon: TestTubeDiagonal,
+          keywords: ['manual test case'],
+        },
       ],
     },
     {
       heading: library.label,
-      items: library.items,
+      items: [
+        ...library.items,
+        { href: '/tags', label: 'Tags', icon: Tags },
+        { href: '/locator-groups', label: 'Locator groups', icon: Group },
+        { href: '/step-definitions', label: 'Step definitions', icon: ListOrdered, keywords: ['steps'] },
+        {
+          href: '/template-test-cases',
+          label: 'Scenario templates',
+          icon: PanelsTopLeft,
+          keywords: ['test case templates'],
+        },
+      ],
     },
     { heading: system.label, items: system.items },
   ]
+
+  // Keep direct destinations ahead of fuzzy keyword matches when pressing Enter.
+  const term = query.trim().toLowerCase()
+  if (!term) return groups
+  const matches = groups.map(group => ({
+    ...group,
+    items: group.items.filter(item => item.label.toLowerCase().includes(term)),
+  }))
+  return matches.some(group => group.items.length) ? matches : groups
 }
 
 export const searchCommandItems: SearchCommandItem[] = [

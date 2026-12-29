@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { randomUUID } from 'node:crypto'
 import { notFound } from 'next/navigation'
+import { BackLink } from '@/components/navigation/back-link'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
 import { authoringHref, withAuthoringReturn } from '@/lib/authoring-location'
@@ -103,9 +104,7 @@ export default async function ScenarioDraftPage({
         <p role="alert">
           AppraiseJS could not verify that this scenario’s step and resource references can be copied into a draft.
         </p>
-        <Link href={back} className="app-focus inline-block text-sm text-info underline">
-          Back to Authoring
-        </Link>
+        <BackLink href={back}>Back to Authoring</BackLink>
       </div>
     )
   }
@@ -113,9 +112,7 @@ export default async function ScenarioDraftPage({
     const { caseId, version } = draft.publication
     return (
       <div className="space-y-4">
-        <Link href={back} className="app-focus inline-block text-sm text-info underline">
-          {selectedSuite ? 'Back to suite' : 'Back to Authoring'}
-        </Link>
+        <BackLink href={back}>{selectedSuite ? 'Back to suite' : 'Back to Authoring'}</BackLink>
         <PageHeader className="[overflow-wrap:anywhere]">{heading}</PageHeader>
         <p className="text-sm font-medium">Published · version {version}</p>
         {caseId ? (
@@ -147,9 +144,7 @@ export default async function ScenarioDraftPage({
 
   return (
     <div className="space-y-4">
-      <Link href={back} className="app-focus inline-block text-sm text-info underline">
-        {selectedSuite ? 'Back to suite' : 'Back to Authoring'}
-      </Link>
+      <BackLink href={back}>{selectedSuite ? 'Back to suite' : 'Back to Authoring'}</BackLink>
       <PageHeader className="[overflow-wrap:anywhere]">{heading}</PageHeader>
       <div className="space-y-1 [overflow-wrap:anywhere]">
         <p className="text-sm font-medium">Draft · Not runnable</p>

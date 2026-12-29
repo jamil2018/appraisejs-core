@@ -51,6 +51,15 @@ export async function readTestRunProgress(
           status: true,
           result: true,
           testCase: { select: { title: true } },
+          reportTestCases: {
+            where: {
+              report: { targetProjectId, testRun: { OR: [{ runId }, { id: runId }] } },
+              reportScenarioId: { not: null },
+            },
+            orderBy: [{ report: { createdAt: 'desc' } }, { id: 'desc' }],
+            take: 1,
+            select: { reportScenario: { select: { name: true } } },
+          },
         },
         orderBy: [{ testCase: { title: 'asc' } }, { id: 'asc' }],
       },
@@ -68,7 +77,7 @@ export async function readTestRunProgress(
     const state = caseState(item.status, item.result, Boolean(observed), run.status)
     return {
       id: item.id,
-      title: observed?.title || item.testCase.title,
+      title: item.reportTestCases[0]?.reportScenario?.name ?? (observed?.title || item.testCase.title),
       state,
       currentStep:
         state === 'RUNNING'

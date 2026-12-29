@@ -1,6 +1,7 @@
 import { ProjectMemory } from '@/components/project-memory/project-memory'
 import AuthoringLoadError from '@/components/data-state/authoring-load-error'
 import PageHeader from '@/components/typography/page-header'
+import { Button } from '@/components/ui/button'
 import React from 'react'
 import Link from 'next/link'
 import { scenarioDraftHref } from '@/lib/authoring-location'
@@ -19,7 +20,7 @@ import {
 } from '../test-case-route-resource-helpers'
 
 export const metadata: Metadata = {
-  title: 'Create Test Case',
+  title: 'Create scenario manually',
   description: 'Create a new test from scratch to execute against your application',
 }
 
@@ -31,7 +32,7 @@ const CreateTestCase = async () => {
   if (loadError) {
     return (
       <AuthoringLoadError
-        title="Create New Test Case"
+        title="Create scenario manually"
         listHref="/test-cases"
         listLabel="Back to test cases"
         message={loadError}
@@ -43,14 +44,12 @@ const CreateTestCase = async () => {
 
   return (
     <div>
-      <div className="mb-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <PageHeader>Create New Test Case</PageHeader>
-          <ProjectMemory context={{ projectId: project.id }} localOnly />
-        </div>
-        <Link className="app-focus text-sm text-info underline" href={scenarioDraftHref(project.id, 'new')}>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <PageHeader>Create scenario manually</PageHeader>
+        <ProjectMemory context={{ projectId: project.id }} localOnly />
+        <Button variant="outline" nativeButton={false} render={<Link href={scenarioDraftHref(project.id, 'new')} />}>
           New guided draft
-        </Link>
+        </Button>
       </div>
       <TestCaseForm
         defaultNodesOrder={{}}

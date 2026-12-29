@@ -1,10 +1,11 @@
 import prisma from '@/config/db-config'
 import { collaborationHash } from '@/lib/repository-collaboration/canonical'
-import { LandReviewBlocked, proposeLandReview, verifyLandCheckout } from '@/lib/repository-collaboration/land-review'
+import { LandReviewBlocked, prepareLandResolution, proposeLandReview } from '@/lib/repository-collaboration/land-review'
+import { createLocalLandResolution } from '@/lib/repository-collaboration/land-resolution-git'
 import type { ActiveProjectContext } from '@/services/target-project/target-project-service'
 
 import { observeLandPull } from './branch-changes'
-import { requestedLabel, reviewLabelResponse, syntheticLandAgent, type LandSelection } from './land-agent-contract'
+import { requestedLabel, type LandSelection } from './land-agent-contract'
 import type { LandProjection, StoredLandRevision } from './land-agent-store'
 import {
   landProposalJobsPath,
@@ -14,18 +15,27 @@ import {
   type LandJobState,
 } from './land-proposal-jobs'
 
-const LAND_REHEARSAL_RELEASED: boolean = false
 export function landRehearsalEnabled() {
-  return LAND_REHEARSAL_RELEASED && process.env.APPRAISE_LAND_FIXTURE_REVIEW === '1'
+  return process.env.APPRAISE_GITHUB_CLI_ENABLED === '1'
 }
 
 type JobView = { attempt: string; state: LandJobState }
 export type LandCard =
   | { state: 'held' }
   | { state: 'blocked'; message: string }
-  | { state: 'review'; scope: string; providerReady: boolean; history: StoredLandRevision[]; active: JobView | null }
+  | {
+      state: 'review'
+      scope: string
+      kind: 'test-case' | 'locator'
+      baseLabel: string
+      featureLabel: string
+      canResolve: boolean
+      history: StoredLandRevision[]
+      active: JobView | null
+    }
 export type LandAgentResult =
   | { status: 'ok'; card: Extract<LandCard, { state: 'review' }> }
+  | { status: 'resolved'; branch: string; commit: string; created: boolean }
   | { status: 'queued' | 'preparing' | 'retry' | 'stale' | 'clarify' | 'cancelled' | 'expired'; message: string }
 
 async function assess(project: ActiveProjectContext, selection: LandSelection = 'base') {
@@ -47,7 +57,7 @@ async function assess(project: ActiveProjectContext, selection: LandSelection = 
       binding.targetProject.canonicalIdentity !== project.canonicalIdentity
     )
       throw new LandReviewBlocked('The checkout has no verified AppraiseJS collaboration ownership.')
-    const pull = await observeLandPull(project, verifyLandCheckout)
+    const pull = await observeLandPull(project)
     if (!pull || pull.baseRef !== binding.trackedBranch)
       throw new LandReviewBlocked('The exact open pull request, feature tip, and project base could not be verified.')
     return {
@@ -64,10 +74,9 @@ async function assess(project: ActiveProjectContext, selection: LandSelection = 
     throw new LandReviewBlocked('The pull request changed during review. Open the latest state.')
   const { pull, head, base, mergeBase } = reviewed.evidence
   const scope = collaborationHash({ evidence: reviewed.evidence, intent: reviewed.validation.intent })
-  return { scope, proposal: { ...reviewed, evidence: { pull, head, base, mergeBase } } }
+  return { scope, identity, path, proposal: { ...reviewed, evidence: { pull, head, base, mergeBase } } }
 }
 
-const provider = () => syntheticLandAgent(process.env.APPRAISE_LAND_SYNTHETIC_AGENT)
 const projectKey = (project: ActiveProjectContext) => collaborationHash([project.id, project.canonicalIdentity])
 type Jobs = ReturnType<typeof openLandProposalJobs>
 async function withJobs<T>(operation: (jobs: Jobs) => T): Promise<T> {
@@ -78,12 +87,19 @@ async function withJobs<T>(operation: (jobs: Jobs) => T): Promise<T> {
     jobs.close()
   }
 }
-async function readCard(project: ActiveProjectContext, scope: string): Promise<Extract<LandCard, { state: 'review' }>> {
+async function readCard(
+  project: ActiveProjectContext,
+  current: Awaited<ReturnType<typeof assess>>,
+): Promise<Extract<LandCard, { state: 'review' }>> {
+  const { scope } = current
   const { history, active } = await withJobs(jobs => jobs.view({ project: projectKey(project), scope }))
   return {
     state: 'review',
     scope,
-    providerReady: Boolean(provider()),
+    kind: current.proposal.kind,
+    baseLabel: current.proposal.baseLabel,
+    featureLabel: current.proposal.featureLabel,
+    canResolve: process.env.APPRAISE_GITHUB_BRANCH_WRITE_ENABLED === '1',
     history,
     active: active ? { attempt: active.attempt, state: active.state } : null,
   }
@@ -91,8 +107,7 @@ async function readCard(project: ActiveProjectContext, scope: string): Promise<E
 export async function reviewLandRehearsal(project: ActiveProjectContext): Promise<LandCard> {
   if (!landRehearsalEnabled()) return { state: 'held' }
   try {
-    const { scope } = await assess(project)
-    return await readCard(project, scope)
+    return await readCard(project, await assess(project))
   } catch (error) {
     return {
       state: 'blocked',
@@ -110,7 +125,7 @@ const stale: LandAgentResult = {
 }
 const retry: LandAgentResult = {
   status: 'retry',
-  message: 'The provider response could not be verified. Retry this request.',
+  message: 'The local label choice could not be verified. Retry this request.',
 }
 const jobMessages = {
   queued: 'Proposal queued.',
@@ -127,8 +142,9 @@ async function describeJob(project: ActiveProjectContext, job: LandJob | null): 
   if (job.state !== 'ready') return { status: job.state, message: jobMessages[job.state] }
   // A recovered receipt belongs to the current observed review or stays historical.
   try {
-    if ((await assess(project)).scope !== job.scope) return stale
-    return { status: 'ok', card: await readCard(project, job.scope) }
+    const current = await assess(project)
+    if (current.scope !== job.scope) return stale
+    return { status: 'ok', card: await readCard(project, current) }
   } catch {
     return stale
   }
@@ -144,7 +160,6 @@ export async function requestLandAgent(
   input: { scope: string; previous: string | null; attempt: string; feedback: string | null },
 ): Promise<LandAgentResult> {
   if (!landRehearsalEnabled()) return stale
-  if (!provider()) return { status: 'retry', message: 'The synthetic proposal provider is unavailable.' }
   const job = await withJobs(jobs =>
     jobs.enqueue({
       ...keyFor(project, input.scope, input.attempt),
@@ -165,6 +180,129 @@ export async function cancelLandAttempt(project: ActiveProjectContext, scope: st
   return describeJob(project, await withJobs(jobs => jobs.cancel(keyFor(project, scope, attempt))))
 }
 
+function matchesReceipt(
+  entry: StoredLandRevision,
+  prepared: Awaited<ReturnType<typeof prepareLandResolution>>,
+  scope: string,
+) {
+  const latest = entry.proposal
+  const proposal = prepared.proposal
+  const digest = collaborationHash({ scope, prior: latest.previous, core: proposal.revision, feedback: entry.feedback })
+  return [
+    latest.revision === digest,
+    latest.kind === proposal.kind,
+    latest.label === proposal.label,
+    latest.baseLabel === proposal.baseLabel,
+    latest.featureLabel === proposal.featureLabel,
+  ].every(Boolean)
+}
+
+async function verifyResolutionCurrent(project: ActiveProjectContext, scope: string, latest: LandProjection) {
+  const refreshed = await assess(project, latest.selected)
+  if ([refreshed.scope !== scope, refreshed.proposal.validation.snapshot !== latest.validation.snapshot].some(Boolean))
+    throw new LandReviewBlocked('The pull request changed during resolution.')
+  const visible = await withJobs(jobs => jobs.view({ project: projectKey(project), scope }))
+  if ([Boolean(visible.active), visible.history.at(-1)?.proposal.revision !== latest.revision].some(Boolean))
+    throw new LandReviewBlocked('The reviewed choice changed during resolution.')
+}
+
+async function createReviewedResolution(project: ActiveProjectContext, scope: string, revision: string) {
+  const current = await assess(project)
+  if (current.scope !== scope) throw new LandReviewBlocked('The reviewed conflict changed.')
+  const { history, active } = await withJobs(jobs => jobs.view({ project: projectKey(project), scope }))
+  const entry = history.at(-1)
+  if (!entry) throw new LandReviewBlocked('The reviewed choice changed.')
+  if ([entry.proposal.revision !== revision, Boolean(active)].some(Boolean))
+    throw new LandReviewBlocked('The reviewed choice changed.')
+  const latest = entry.proposal
+  const prepared = await prepareLandResolution(current.path, current.identity, latest.selected, latest)
+  await verifyPreparedResolution(project, scope, entry, prepared)
+  return createLocalLandResolution(current.path, scope, latest.revision, prepared.proposal, prepared.files, () =>
+    verifyResolutionCurrent(project, scope, latest),
+  )
+}
+
+async function verifyPreparedResolution(
+  project: ActiveProjectContext,
+  scope: string,
+  entry: StoredLandRevision,
+  prepared: Awaited<ReturnType<typeof prepareLandResolution>>,
+) {
+  if (!matchesReceipt(entry, prepared, scope)) throw new LandReviewBlocked('The review receipt changed.')
+  await verifyResolutionCurrent(project, scope, entry.proposal)
+}
+
+function resolutionFailure(error: unknown): LandAgentResult {
+  return error instanceof LandReviewBlocked
+    ? stale
+    : { status: 'retry', message: 'The local resolution could not be verified. Reopen Changes and try again.' }
+}
+
+export async function resolveLandProposal(
+  project: ActiveProjectContext,
+  scope: string,
+  revision: string,
+): Promise<LandAgentResult> {
+  if (!landRehearsalEnabled()) return stale
+  if (process.env.APPRAISE_GITHUB_BRANCH_WRITE_ENABLED !== '1')
+    return { status: 'retry', message: 'The host must enable GitHub branch writes before creating a local resolution.' }
+  try {
+    return { status: 'resolved', ...(await createReviewedResolution(project, scope, revision)) }
+  } catch (error) {
+    return resolutionFailure(error)
+  }
+}
+
+type ClaimedLandJob = LandJob & { fence: string }
+type JobOutcome = { state: 'stale' | 'retry' | 'clarify' } | { state: 'ready'; proposal: LandProjection }
+
+function validPredecessor(latest: LandProjection | undefined, job: LandJob) {
+  return [(latest?.revision ?? null) === job.previous, (latest === undefined) === (job.feedback === null)].every(
+    Boolean,
+  )
+}
+
+function nextChoice(latest: LandProjection | undefined, feedback: string | null) {
+  const choice = feedback === null ? 'base' : requestedLabel(feedback)
+  return choice === latest?.selected ? undefined : choice
+}
+
+async function candidateForChoice(
+  project: ActiveProjectContext,
+  scope: string,
+  job: ClaimedLandJob,
+  key: LandJobKey,
+  choice: LandSelection,
+  intent: string,
+): Promise<JobOutcome> {
+  if (!(await withJobs(jobs => jobs.beginDispatch(key, job.fence)))) return { state: 'retry' }
+  const verified = await assess(project, choice)
+  if ([verified.scope !== scope, verified.proposal.validation.intent !== intent].some(Boolean))
+    return { state: 'stale' }
+  const candidate = verified.proposal
+  const revision = collaborationHash({ scope, prior: job.previous, core: candidate.revision, feedback: job.feedback })
+  return { state: 'ready', proposal: { ...candidate, revision, previous: job.previous } }
+}
+
+async function proposeJobChoice(
+  project: ActiveProjectContext,
+  scope: string,
+  job: ClaimedLandJob,
+  key: LandJobKey,
+): Promise<JobOutcome> {
+  const baseline = await assess(project)
+  const { history } = await withJobs(jobs => jobs.view(key))
+  const latest = history.at(-1)?.proposal
+  if ([baseline.scope !== scope, !validPredecessor(latest, job)].some(Boolean)) return { state: 'stale' }
+  const choice = nextChoice(latest, job.feedback)
+  if (!choice) return { state: 'clarify' }
+  return candidateForChoice(project, scope, job, key, choice, baseline.proposal.validation.intent)
+}
+
+function failedJob(error: unknown): JobOutcome {
+  return { state: error instanceof LandReviewBlocked ? 'stale' : 'retry' }
+}
+
 export async function advanceLandJob(
   project: ActiveProjectContext,
   scope: string,
@@ -172,46 +310,14 @@ export async function advanceLandJob(
 ): Promise<LandAgentResult> {
   if (!landRehearsalEnabled()) return stale
   const key = keyFor(project, scope, id)
-  const agent = provider()
-  if (!agent) return describeJob(project, await withJobs(jobs => jobs.read(key)))
   const claim = await withJobs(jobs => jobs.claim(key))
   if (!claim.claimed) return describeJob(project, claim.job)
   const job = claim.job
-  const finish = async (
-    result: { state: 'stale' | 'retry' | 'clarify' } | { state: 'ready'; proposal: LandProjection },
-  ) => describeJob(project, await withJobs(jobs => jobs.finish(key, job.fence, result)))
+  const finish = async (outcome: JobOutcome) =>
+    describeJob(project, await withJobs(jobs => jobs.finish(key, job.fence, outcome)))
   try {
-    const baseline = await assess(project)
-    if (baseline.scope !== scope) return await finish({ state: 'stale' })
-    const { history } = await withJobs(jobs => jobs.view(key))
-    const latest = history.at(-1)?.proposal
-    if ((latest?.revision ?? null) !== job.previous || (latest === undefined) !== (job.feedback === null))
-      return await finish({ state: 'stale' })
-    const choice = job.feedback === null ? 'base' : requestedLabel(job.feedback)
-    if (!choice || choice === latest?.selected) return await finish({ state: 'clarify' })
-    // Record the one-time dispatch before entering the provider. A later cancel still fences persistence.
-    if (!(await withJobs(jobs => jobs.beginDispatch(key, job.fence)))) return await finish({ state: 'retry' })
-    const selected = await reviewLabelResponse(
-      {
-        protocol: 'land-label-review/v1',
-        scope,
-        previous: job.previous,
-        attempt: id,
-        recordKind: baseline.proposal.kind,
-        feedback: job.feedback,
-        allowedChoice: choice,
-      },
-      agent,
-      AbortSignal.timeout(Math.max(1, job.deadline - Date.now())),
-    )
-    if (!selected) return await finish({ state: 'retry' })
-    const verified = await assess(project, selected)
-    if (verified.scope !== scope || verified.proposal.validation.intent !== baseline.proposal.validation.intent)
-      return await finish({ state: 'stale' })
-    const { proposal: candidate } = verified
-    const revision = collaborationHash({ scope, prior: job.previous, core: candidate.revision, feedback: job.feedback })
-    return await finish({ state: 'ready', proposal: { ...candidate, revision, previous: job.previous } })
+    return await finish(await proposeJobChoice(project, scope, job, key))
   } catch (error) {
-    return finish({ state: error instanceof LandReviewBlocked ? 'stale' : 'retry' })
+    return finish(failedJob(error))
   }
 }

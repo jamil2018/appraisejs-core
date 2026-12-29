@@ -16,7 +16,7 @@ describe('getSidebarNavigationSections', () => {
     ])
   })
 
-  it('keeps contextual tools out of the command palette and indexes Help aliases', () => {
+  it('indexes asset editors and Help aliases without expanding the sidebar', () => {
     const sections = getSidebarNavigationSections()
     const library = sections.find(section => section.label === 'Library')
     const items = getNavigationCommandGroups().flatMap(group => group.items)
@@ -33,10 +33,11 @@ describe('getSidebarNavigationSections', () => {
     ).toContain('/collaboration/ai-providers')
     expect(items.filter(item => item.href === '/collaboration/ai-providers')).toHaveLength(1)
     expect(items.map(item => item.href)).not.toContain('/collaboration/github')
-    expect(items.map(item => item.href)).not.toContain('/tags')
-    expect(items.map(item => item.href)).not.toContain('/locator-groups')
+    expect(items.map(item => item.href)).toEqual(
+      expect.arrayContaining(['/tags', '/locator-groups', '/step-definitions', '/template-test-cases']),
+    )
+    expect(getNavigationCommandGroups('tag').flatMap(group => group.items)[0]?.href).toBe('/tags')
     expect(items.map(item => item.href)).not.toContain('/environments')
-    expect(items.some(item => /^\/(?:step-definitions|template-test-cases)(?:\/|$)/.test(item.href))).toBe(false)
     expect(searchCommandItems.some(item => /template/i.test(item.label))).toBe(false)
   })
 })

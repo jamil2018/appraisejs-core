@@ -46,7 +46,15 @@ export default function FeatureChart({ config, data }: FeatureChartProps) {
             left: 5,
           }}
         >
-          <YAxis dataKey="feature" type="category" tickLine={false} tickMargin={10} axisLine={false} width={100} />
+          <YAxis
+            dataKey="feature"
+            type="category"
+            tickLine={false}
+            tickMargin={10}
+            axisLine={false}
+            width={132}
+            tickFormatter={(name: string) => (name.length > 20 ? `${name.slice(0, 19).trimEnd()}…` : name)}
+          />
           <XAxis
             dataKey="total"
             type="number"

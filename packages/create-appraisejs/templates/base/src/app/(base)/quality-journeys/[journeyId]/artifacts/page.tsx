@@ -1,8 +1,9 @@
 import type { Metadata } from 'next'
 import { artifactParameters } from './artifact-parameters'
 import Link from 'next/link'
-import { Archive, Download, ExternalLink } from 'lucide-react'
+import { Download, ExternalLink } from 'lucide-react'
 
+import { BackLink } from '@/components/navigation/back-link'
 import HeaderSubtitle from '@/components/typography/page-header-subtitle'
 import PageHeader from '@/components/typography/page-header'
 import { Badge } from '@/components/ui/badge'
@@ -56,26 +57,12 @@ export default async function QualityJourneyArtifactLibraryPage({ params, search
   return (
     <div className="space-y-4">
       <header className="space-y-3">
-        <Button
-          size="sm"
-          variant="ghost"
-          nativeButton={false}
-          render={
-            <Link
-              href={`/quality-journeys/${encodeURIComponent(journeyId)}?project=${encodeURIComponent(project.id)}`}
-            />
-          }
-        >
+        <BackLink href={`/quality-journeys/${encodeURIComponent(journeyId)}?project=${encodeURIComponent(project.id)}`}>
           Back to journey
-        </Button>
+        </BackLink>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-2">
-            <PageHeader>
-              <span className="flex items-center gap-3">
-                <Archive aria-hidden="true" className="size-7 text-primary sm:size-8" />
-                Artifact library
-              </span>
-            </PageHeader>
+            <PageHeader>Artifact library</PageHeader>
             <HeaderSubtitle>
               Durable authored history for this journey. Historical artifacts remain readable after closure.
             </HeaderSubtitle>
@@ -250,18 +237,24 @@ function ArtifactCard({
   return (
     <Card>
       <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="space-y-1">
-          <CardTitle className="text-base">{entry.title}</CardTitle>
-          <CardDescription className="break-all font-mono text-xs">{entry.entryId}</CardDescription>
+        <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+          <CardTitle className="text-base">
+            {entry.title.toLowerCase() === label(entry.kind).toLowerCase() ? label(entry.kind) : entry.title}
+          </CardTitle>
+          <CardDescription>{entry.createdAt.toLocaleString()}</CardDescription>
         </div>
-        <Badge variant="outline" className="w-fit">
-          {label(entry.kind)}
-        </Badge>
+        {entry.title.toLowerCase() !== label(entry.kind).toLowerCase() && (
+          <Badge variant="outline" className="w-fit">
+            {label(entry.kind)}
+          </Badge>
+        )}
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-        <p className="min-w-0 break-all text-muted-foreground">
-          {entry.sourceContentHash ?? 'No source content hash'} · {entry.createdAt.toLocaleString()}
-        </p>
+        <details className="min-w-0 text-xs text-muted-foreground">
+          <summary className="app-focus w-fit cursor-pointer">Identifiers and source hash</summary>
+          <p className="mt-2 break-all font-mono">{entry.entryId}</p>
+          <p className="break-all font-mono">{entry.sourceContentHash ?? 'No source content hash'}</p>
+        </details>
         <Button
           className="shrink-0"
           size="sm"

@@ -19,6 +19,7 @@ import type { DesignerView } from '@/lib/quality-journey/designer'
 import { designPinSchema } from '@/lib/quality-journey/designer-pin'
 import { AsksDuringRun, EvidenceLinks } from './designer-evidence'
 import { coverageSections, scenarioGaps, unresolvedStep } from '@/lib/quality-journey/scenario-clarification'
+import { useJourneyStatusFreshness } from './journey-status-observation'
 import { ScenarioClarification } from './scenario-clarification'
 import { ScenarioCoverage, type CoverageScope } from './scenario-coverage'
 import { ScenarioFlow, type ScenarioFlowStep } from './scenario-flow'
@@ -500,6 +501,7 @@ function PendingScenarioDecisionControls({
           onClick={() => onDecidePending('REJECTED')}
           size="sm"
           variant="outline"
+          className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-left"
         >
           Reject pending scenarios with feedback
         </Button>
@@ -518,8 +520,8 @@ function ScenarioCommentControls({
   review: ScenarioReviewState
 }) {
   return (
-    <>
-      <label className="text-sm font-medium" htmlFor="scenario-review-comment">
+    <div className="mt-2 space-y-3 border-t border-border/70 pt-4">
+      <label className="block text-sm font-medium" htmlFor="scenario-review-comment">
         Comment
       </label>
       <Textarea
@@ -565,7 +567,7 @@ function ScenarioCommentControls({
           {review.error}
         </p>
       ) : null}
-    </>
+    </div>
   )
 }
 
@@ -623,8 +625,10 @@ function ScenarioPortfolioReviewContent({
   const [dependenciesOpen, setDependenciesOpen] = useState(false)
   const hydrated = useHydrated()
   const [transitionPending, startTransition] = useTransition()
-  const isPending = !hydrated || transitionPending
+  const { newerVersionAvailable } = useJourneyStatusFreshness()
+  const isPending = !hydrated || transitionPending || newerVersionAvailable
   const actionIds = useRef<Record<string, { commandId: string; idempotencyKey: string }>>({})
+  const commentKeys = useRef(new Map<string, string>())
   const canReview = stage === 'SCENARIO_REVIEW' && Boolean(portfolio.reviewHash)
   const orderedScenarios = portfolio.scenarios.toSorted((left, right) => {
     const sequence = Number(read(left.layoutJson).sequence) - Number(read(right.layoutJson).sequence)
@@ -711,7 +715,17 @@ function ScenarioPortfolioReviewContent({
   }
   const addComment = (scenarioRevisionId?: string) => {
     if (!portfolio.reviewHash || !comment.trim()) return
-    const ids = nextIds(`comment:${scenarioRevisionId ?? 'portfolio'}:${comment}`)
+    // Keep the retry identity local. Only the opaque key belongs in the action's identifier field.
+    const request = JSON.stringify([
+      journeyId,
+      portfolio.artifactRevisionId,
+      portfolio.reviewHash,
+      scenarioRevisionId,
+      comment,
+      blocking,
+    ])
+    const idempotencyKey = commentKeys.current.get(request) ?? actionId('scenario-comment')
+    commentKeys.current.set(request, idempotencyKey)
     setError(null)
     startTransition(async () => {
       const response = await commentQualityJourneyScenarioPortfolioAction({
@@ -721,7 +735,7 @@ function ScenarioPortfolioReviewContent({
         ...(scenarioRevisionId ? { scenarioRevisionId } : {}),
         comment,
         blocking,
-        idempotencyKey: ids.idempotencyKey,
+        idempotencyKey,
       })
       if (!response.success) return fail(response.error ?? 'Unable to add the review comment.')
       setComment('')
@@ -818,12 +832,14 @@ function ScenarioPortfolioReviewContent({
           </p>
         </details>
         <details onToggle={event => setDependenciesOpen(event.currentTarget.open)}>
-          <summary className="cursor-pointer text-sm">Scenario dependencies and shared setup</summary>
+          <summary className="app-focus w-fit cursor-pointer rounded text-sm">
+            Scenario dependencies and shared setup
+          </summary>
           {dependenciesOpen && (
             <div
               aria-describedby="scenario-linear-dependency-view"
               aria-label="Visual scenario dependency graph. A keyboard-equivalent linear dependency view follows."
-              className="h-64 min-w-0 overflow-hidden rounded-lg border"
+              className="mt-3 h-64 min-w-0 overflow-hidden rounded-lg border bg-background"
               data-testid="scenario-readonly-flow"
               role="region"
               tabIndex={0}

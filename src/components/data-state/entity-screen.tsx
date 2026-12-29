@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
-import Link from 'next/link'
-import { ArrowLeft, Search } from 'lucide-react'
+import { Search } from 'lucide-react'
 
+import { BackLink } from '@/components/navigation/back-link'
 import PageHeader from '@/components/typography/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -22,25 +22,14 @@ export function EntityHeader({
 }) {
   return (
     <header className="flex min-w-0 flex-col gap-3 border-b border-border/70 pb-3">
-      {back && (
-        <Button
-          variant="ghost"
-          size="sm"
-          nativeButton={false}
-          render={<Link href={back.href} />}
-          className="-ml-2 w-fit px-2"
-        >
-          <ArrowLeft aria-hidden="true" data-icon="inline-start" />
-          {back.label}
-        </Button>
-      )}
-      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0">
-          {context && <p className="mb-0.5 break-words text-xs font-medium text-muted-foreground">{context}</p>}
-          <PageHeader className="break-words">{title}</PageHeader>
-          {description && <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{description}</p>}
+      {back && <BackLink href={back.href}>{back.label}</BackLink>}
+      <div className="min-w-0">
+        {context && <p className="mb-0.5 break-words text-xs font-medium text-muted-foreground">{context}</p>}
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <PageHeader className="min-w-0 [overflow-wrap:anywhere]">{title}</PageHeader>
+          {children && <div className="flex min-w-0 flex-wrap items-center gap-2">{children}</div>}
         </div>
-        {children && <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>}
+        {description && <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{description}</p>}
       </div>
     </header>
   )

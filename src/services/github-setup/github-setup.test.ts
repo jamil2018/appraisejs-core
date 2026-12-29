@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -22,7 +22,7 @@ describe('GitHub setup is a bounded, host-account read', () => {
   const check = (value: unknown = input, saved: GithubSetupPreference | null = null, executable = bin) =>
     checkGithubSetup(project, value, saved, { APPRAISE_GITHUB_CLI_ENABLED: '1', APPRAISE_GITHUB_CLI_PATH: executable })
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'appraise-gh-check-'))
+    dir = await realpath(await mkdtemp(join(tmpdir(), 'appraise-gh-check-')))
     bin = join(dir, 'gh')
     const checkout = join(dir, 'checkout')
     await mkdir(checkout)

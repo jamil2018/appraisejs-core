@@ -11,7 +11,7 @@ import { runStopReviewSchema } from '@/lib/conversation/run-stop-review'
 import { parseWorkspaceRequest } from '@/lib/conversation/workspace-request'
 import type { RunPermissionReview } from '@/lib/conversation/workspace-request'
 import { withProjectScope } from '@/lib/project-scope'
-import { readConversationCollaborationReview } from '@/services/conversation/conversation-collaboration-review'
+import { readConversationReviewDisplay } from '@/services/conversation/conversation-collaboration-review'
 import {
   readConversationProviderState,
   type ConversationReadAttempt,
@@ -110,7 +110,7 @@ export default async function ConversationPage({
     ),
     getLatestConversationJourney(serverScope),
     getLatestConversationCollaborationOperation(serverScope).then(id =>
-      id ? readConversationCollaborationReview(scope.id, undefined, id) : null,
+      id ? readConversationReviewDisplay(scope.id, id) : null,
     ),
   ])
   const journeyId = context?.kind === 'QUALITY_JOURNEY' ? context.id : savedJourney
@@ -155,7 +155,10 @@ export default async function ConversationPage({
       initialContext={context}
       analysisReview={journeyFocus?.analysisReview}
       scenarioReview={journeyFocus?.scenarioReview}
-      collaborationReview={collaborationReview ?? undefined}
+      collaborationReview={collaborationReview?.review}
+      collaborationSummary={
+        collaborationReview ? { projectName: scope.displayName, labels: collaborationReview.labels } : undefined
+      }
       analysisQuestion={journeyFocus?.analysisQuestion}
       runPermissionReview={runPermissionReview}
       runStopReview={runStopReview}

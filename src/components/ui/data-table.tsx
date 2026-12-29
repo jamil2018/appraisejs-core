@@ -53,7 +53,6 @@ export type DataTableProps<TData, TValue> = {
   filterColumn: string
   filterPlaceholder: string
   searchToolbar?: React.ReactNode
-  pinRowActions?: boolean
   tableLabel: string
   createLink?: string
   modifyLink?: string
@@ -158,7 +157,6 @@ export function DataTable<TData, TValue>({
   filterColumn,
   filterPlaceholder,
   searchToolbar,
-  pinRowActions,
   tableLabel,
   createLink,
   multiOptionCreateButton,
@@ -194,7 +192,10 @@ export function DataTable<TData, TValue>({
     onPaginationChange: update('pagination'),
     onRowSelectionChange: update('rowSelection'),
     onColumnVisibilityChange: update('columnVisibility'),
-    state: searchToolbar ? { ...state, columnFilters: [] } : state,
+    // Server search already filtered these rows. A fresh empty filter array
+    // on each render makes TanStack repeatedly reset pagination after polling.
+    manualFiltering: Boolean(searchToolbar),
+    state,
     getRowId: (row, index) => getResolvedRowId(row, index, getRowId),
   })
 
@@ -348,9 +349,7 @@ export function DataTable<TData, TValue>({
                       key={header.id}
                       className={cn(
                         'font-medium text-muted-foreground',
-                        pinRowActions &&
-                          header.column.id === 'actions' &&
-                          'sticky right-0 z-10 border-l border-border/70 bg-card sm:static sm:border-0 sm:bg-transparent',
+                        header.column.id === 'actions' && 'app-pinned-cell',
                       )}
                     >
                       {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
@@ -374,9 +373,7 @@ export function DataTable<TData, TValue>({
                         key={cell.id}
                         className={cn(
                           'group-data-[density=compact]/data-table:py-1.5',
-                          pinRowActions &&
-                            cell.column.id === 'actions' &&
-                            'sticky right-0 z-10 border-l border-border/70 bg-card sm:static sm:border-0 sm:bg-transparent',
+                          cell.column.id === 'actions' && 'app-pinned-cell',
                         )}
                       >
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}

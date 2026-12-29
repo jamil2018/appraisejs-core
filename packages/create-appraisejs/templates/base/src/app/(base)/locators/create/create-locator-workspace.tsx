@@ -172,10 +172,16 @@ export default function CreateLocatorWorkspace({
                 <Label htmlFor="picker-url">URL</Label>
                 <Input
                   id="picker-url"
+                  aria-describedby={canLaunch ? undefined : 'picker-url-hint'}
                   value={state.url}
                   onChange={event => setUrl(event.target.value)}
                   placeholder="https://example.com/login"
                 />
+                {!canLaunch && (
+                  <p id="picker-url-hint" className="text-sm text-muted-foreground">
+                    Enter a URL to enable Launch Chromium.
+                  </p>
+                )}
               </div>
             )}
 

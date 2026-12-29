@@ -54,6 +54,8 @@ it('previews exact additions, reports existing workflow names only and preserves
     })
     expect(result.workflows).toEqual(['.github/workflows/unrelated.yml'])
     expect(result.diff).toContain('+++ b/.github/workflows/appraise-playwright.yml')
+    expect(result.diff).toContain('+  push:')
+    expect(result.diff).toContain("+  schedule:\n+    - cron: '17 3 * * *'")
     expect(result.diff).toContain('+  workflow_dispatch:')
     expect(result.diff).not.toContain(text.trim())
     expect(result.proposedPaths).toEqual([...files.keys()].sort())

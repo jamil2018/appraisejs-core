@@ -77,7 +77,10 @@ export function NewScenarioForm({
 
   return (
     <section aria-label="New scenario" className="app-subtle-surface rounded-xl border p-4">
-      <h2 className="mb-3 font-semibold">New scenario</h2>
+      <h2 className="font-semibold">New scenario</h2>
+      <p className="mb-3 text-sm text-muted-foreground">
+        Save a draft, then add the steps and publish it to a suite before running it.
+      </p>
       <form onSubmit={submit} className="grid max-w-xl gap-3">
         {canChoose ? (
           <div className="grid gap-1.5">
@@ -165,9 +168,6 @@ export function NewScenarioForm({
           <Label htmlFor="scenario-description">What should this scenario check?</Label>
           <Textarea id="scenario-description" name="description" rows={2} maxLength={4000} />
         </div>
-        <p className="text-sm text-muted-foreground">
-          This draft won’t appear in test runs until it’s published to a suite.
-        </p>
         {error && (
           <p role="alert" className="text-sm text-danger">
             {error}

@@ -76,9 +76,7 @@ function createReport(): ReportDetailWithRelations {
 describe('report-detail helpers', () => {
   it('validates report shape and formats durations', () => {
     expect(isValidReportDetail(createReport())).toBe(true)
-    expect(formatDuration(new Date('2024-01-01T00:00:00.000Z'), new Date('2024-01-01T01:02:03.000Z'))).toBe(
-      '01h 02m 03s',
-    )
+    expect(formatDuration(new Date('2024-01-01T00:00:00.000Z'), new Date('2024-01-01T01:02:03.000Z'))).toBe('1h 2m 3s')
   })
 
   it('derives report metrics and chart datasets', () => {

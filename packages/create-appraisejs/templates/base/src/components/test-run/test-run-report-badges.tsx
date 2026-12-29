@@ -1,3 +1,5 @@
+import { getEvidenceHealthMeta, isTerminalTestRunStatus } from './test-run-details-status'
+import type { TestRunEvidenceHealth } from './test-run-details-types'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { TestRunResult, TestRunStatus } from '@prisma/client'
 import { AlertTriangle, CheckCircle, Clock, XCircle } from 'lucide-react'
@@ -17,6 +19,27 @@ export const testRunStatusPresentation = {
   [TestRunStatus.COMPLETED]: { label: 'Completed', tone: 'neutral', icon: <CheckCircle /> },
   [TestRunStatus.CANCELLED]: { label: 'Cancelled', tone: 'neutral', icon: <XCircle /> },
 } as const
+
+export function EvidenceWarning({
+  health,
+  status,
+  neverStarted,
+}: {
+  health: TestRunEvidenceHealth
+  status: TestRunStatus
+  neverStarted?: boolean
+}) {
+  if (!health || health === 'valid' || neverStarted || !isTerminalTestRunStatus(status)) return null
+  return (
+    <StatusBadge
+      label={
+        health === 'invalid_missing_report' ? 'Report file unavailable' : getEvidenceHealthMeta(health, status).label
+      }
+      tone="warning"
+      icon={<AlertTriangle />}
+    />
+  )
+}
 
 export function TestRunResultBadge({ result, className }: { result: TestRunResult; className?: string }) {
   return <StatusBadge {...testRunResultPresentation[result]} className={className} />

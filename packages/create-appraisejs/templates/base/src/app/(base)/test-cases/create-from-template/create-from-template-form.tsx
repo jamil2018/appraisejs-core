@@ -25,6 +25,7 @@ export function CreateFromTemplateForm({
   return (
     <TestCaseForm
       defaultNodesOrder={convertedTemplateData?.nodesOrder ?? {}}
+      defaultFlowBlocks={convertedTemplateData?.flowBlocks ?? []}
       {...resources}
       onSubmitAction={createTestCaseAction}
       returnPath={returnPath}

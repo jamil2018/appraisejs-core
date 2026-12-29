@@ -53,7 +53,7 @@ describe('patchPackageJsonScripts', () => {
   })
 })
 
-it('keeps an inherited database override out of automatic setup without changing the shell', async () => {
+it('isolates setup from the parent database and npm exec package without changing the shell', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'appraise-setup-'))
   try {
     await fs.writeJson(path.join(dir, 'package.json'), {
@@ -61,11 +61,13 @@ it('keeps an inherited database override out of automatic setup without changing
     })
     await fs.writeFile(
       path.join(dir, 'check.cjs'),
-      "if (Object.keys(process.env).some(key => key.toUpperCase() === 'DATABASE_URL')) process.exit(1)",
+      'if (Object.keys(process.env).some(key => /^(DATABASE_URL|npm_config_package)$/i.test(key))) process.exit(1)',
     )
     vi.stubEnv('DATABASE_URL', 'file:./other-app.db')
+    vi.stubEnv('npm_config_package', './create-appraisejs-1.0.0.tgz')
     await runSetup(dir, 'npm', [])
     expect(process.env.DATABASE_URL).toBe('file:./other-app.db')
+    expect(process.env.npm_config_package).toBe('./create-appraisejs-1.0.0.tgz')
   } finally {
     vi.unstubAllEnvs()
     await fs.remove(dir)

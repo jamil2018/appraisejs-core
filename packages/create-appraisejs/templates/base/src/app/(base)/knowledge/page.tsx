@@ -114,14 +114,14 @@ export default async function ProjectKnowledgePage({
       <EntityHeader
         title="Project knowledge"
         context={project.displayName}
-        description="Requirement revisions saved from Journeys."
+        description="Search the brief and primary analysis objectives of saved Journey revisions."
       >
         <Button nativeButton={false} render={<Link href={journeys} />}>
           Search Journeys
         </Button>
       </EntityHeader>
       <div className={entityToolbarClass}>
-        <EntitySearch action="/knowledge" params={{ project: project.id }} query={q} label="Search requirements" />
+        <EntitySearch action="/knowledge" params={{ project: project.id }} query={q} label="Search objectives" />
         {result && <EntityCount count={result.total} singular="revision" />}
       </div>
       {!result ? (
@@ -146,7 +146,7 @@ export default async function ProjectKnowledgePage({
       ) : result.entries.length === 0 ? (
         <CollectionEmpty
           title={q ? 'No matching requirements' : page > 1 ? 'No more requirement revisions' : 'No requirements yet'}
-          description={q ? 'Try a different Journey title or objective.' : undefined}
+          description={q ? 'Try a phrase from a brief or its first analysis objective.' : undefined}
           icon={<BookOpen />}
         >
           <Button

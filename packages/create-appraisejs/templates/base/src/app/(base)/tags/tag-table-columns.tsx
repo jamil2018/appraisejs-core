@@ -10,5 +10,6 @@ export const tagTableCols = namedResourceColumns<Tag>('/tags', deleteTagAction, 
   {
     accessorKey: 'tagExpression',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Tag Expression" />,
+    cell: ({ row }) => <code className="font-mono text-xs [overflow-wrap:anywhere]">{row.original.tagExpression}</code>,
   },
 ])

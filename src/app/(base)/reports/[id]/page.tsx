@@ -1,3 +1,4 @@
+import { BackLink } from '@/components/navigation/back-link'
 import { TemplateProvenance } from '@/components/quality-journey/template-provenance'
 import { entityQuery } from '@/lib/entity-search'
 import AuthoringLoadError from '@/components/data-state/authoring-load-error'
@@ -16,7 +17,7 @@ import { authoringReturnTo, withAuthoringReturn } from '@/lib/authoring-location
 import ReportMetricCard from '../report-metric-card'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { StatusBadge } from '@/components/ui/status-badge'
-import { TestRunResultBadge, TestRunStatusBadge } from '@/components/test-run/test-run-report-badges'
+import { EvidenceWarning, TestRunResultBadge, TestRunStatusBadge } from '@/components/test-run/test-run-report-badges'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { DurationChart, FeatureChart, OverviewChart } from '../report-charts'
 import ReportViewTable from '../report-view-table'
@@ -210,13 +211,9 @@ const ViewReport = async ({
           className="app-focus scroll-mt-20 space-y-3 rounded-xl border border-border bg-card p-4"
           tabIndex={-1}
         >
-          <Link
-            href={`${reportHref}#${returnAnchor}`}
-            prefetch={false}
-            className="app-focus block w-fit rounded-sm text-sm text-info underline underline-offset-4"
-          >
+          <BackLink href={`${reportHref}#${returnAnchor}`} prefetch={false}>
             Back to report
-          </Link>
+          </BackLink>
           <div className="space-y-1">
             <h2 id="step-evidence-heading" className="text-base font-semibold">
               Step evidence
@@ -300,6 +297,14 @@ const ViewReport = async ({
           <h2 id="report-outcome-heading" className="text-lg font-semibold">
             {outcome.title}
           </h2>
+          {currentEvidence?.reportByteVerification === 'mismatch' ? (
+            <span className="text-sm font-medium text-warning">Report file does not match the recorded run</span>
+          ) : (
+            <EvidenceWarning
+              health={currentEvidence?.evidenceHealth ?? testRun.evidenceHealth}
+              status={testRun.status}
+            />
+          )}
         </div>
         <p className="mt-1 text-sm text-muted-foreground">{outcome.description}</p>
         {failedCases.length > 0 ? (

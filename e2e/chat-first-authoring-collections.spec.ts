@@ -64,7 +64,7 @@ test.describe('Scoped authoring collections', () => {
       { path: 'modules', name: 'E2E Auth', id: seededIds.module, create: 'New module' },
       { path: 'tags', name: 'E2E Smoke', id: seededIds.tag, create: 'New tag' },
       { path: 'test-suites', name: 'E2E Auth Suite', id: seededIds.testSuite, create: 'New test suite' },
-      { path: 'test-cases', name: 'E2E seeded login works', id: seededIds.testCase, create: 'New test case' },
+      { path: 'test-cases', name: 'E2E seeded login works', id: seededIds.testCase, create: 'New scenario' },
       {
         path: 'template-test-cases',
         name: 'E2E Login Template',
@@ -99,7 +99,7 @@ test.describe('Scoped authoring collections', () => {
         await expect(page.getByRole('main').getByRole('button', { name: collection.create })).toBeVisible()
       } else if (collection.path === 'test-cases') {
         await page.getByRole('button', { name: collection.create }).click()
-        await expect(page.getByRole('menuitem', { name: 'Manual test case', exact: true })).toHaveAttribute(
+        await expect(page.getByRole('menuitem', { name: 'Create manually', exact: true })).toHaveAttribute(
           'href',
           `/test-cases/create?project=${secondProjectId}`,
         )

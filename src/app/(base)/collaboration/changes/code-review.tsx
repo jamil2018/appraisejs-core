@@ -28,6 +28,7 @@ function DiffNavigation({ projectId, view }: { projectId: string; view: 'staged'
       <div className="flex flex-wrap items-center gap-2">
         <nav aria-label="Diff view" className="inline-flex gap-0.5 rounded-lg border bg-muted/40 p-0.5">
           <Link
+            scroll={false}
             className={diffModeLink}
             prefetch={false}
             href={modeHref('working')}
@@ -36,6 +37,7 @@ function DiffNavigation({ projectId, view }: { projectId: string; view: 'staged'
             Working tree
           </Link>
           <Link
+            scroll={false}
             className={diffModeLink}
             prefetch={false}
             href={modeHref('staged')}
@@ -44,7 +46,12 @@ function DiffNavigation({ projectId, view }: { projectId: string; view: 'staged'
             Staged
           </Link>
         </nav>
-        <Button variant="ghost" size="sm" nativeButton={false} render={<a href={modeHref(view)} />}>
+        <Button
+          variant="ghost"
+          size="sm"
+          nativeButton={false}
+          render={<a href={modeHref(view) + '#local-code-review'} />}
+        >
           <RefreshCw className="size-3.5" aria-hidden="true" /> Refresh changes
         </Button>
       </div>
@@ -81,10 +88,17 @@ function ReviewGrouping({ href, scenario }: { href?: string; scenario: boolean }
       aria-label="Review grouping"
       className="inline-flex max-w-full flex-wrap gap-0.5 rounded-lg border bg-muted/40 p-0.5"
     >
-      <Link className={diffModeLink} href={href} prefetch={false} aria-current={!scenario ? 'page' : undefined}>
+      <Link
+        scroll={false}
+        className={diffModeLink}
+        href={href}
+        prefetch={false}
+        aria-current={!scenario ? 'page' : undefined}
+      >
         By file
       </Link>
       <Link
+        scroll={false}
         className={diffModeLink}
         href={href + '&group=scenario'}
         prefetch={false}
@@ -201,7 +215,7 @@ export async function LocalCodeReview({
           <p className="flex min-w-0 items-start gap-1.5 text-xs text-muted-foreground">
             <GitBranch className="size-3.5 shrink-0" aria-hidden="true" />
             <span className="[overflow-wrap:anywhere]">{snapshot.branch ?? 'Detached HEAD'}</span>
-            <span className="shrink-0">
+            <span role="status" className="shrink-0">
               · {snapshot.files.length} {snapshot.files.length === 1 ? 'reviewable file' : 'reviewable files'}
             </span>
           </p>

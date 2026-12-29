@@ -830,7 +830,7 @@ export default function AppSidebar({
                   )}
                 </>
               )}
-              {!chats && <NavCommand variant="icon" projectId={projectId} />}
+              <NavCommand variant="icon" projectId={projectId} />
               <SidebarToggle onToggle={toggleNavigation} />
             </div>
           </div>

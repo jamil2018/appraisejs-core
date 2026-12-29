@@ -51,7 +51,7 @@ test('Journey discards unsent edits when switching projects @smoke', async ({ pa
   await expect(page.getByText('Unsaved changes', { exact: true })).toHaveCount(0)
   expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId: source } })).toBe(0)
 
-  await page.getByRole('button', { name: 'Switch project (current: Source brief project)', exact: true }).click()
+  await page.getByRole('button', { name: 'Switch project: Source brief project', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Destination brief project', exact: true }).click()
   await expect(page).toHaveURL(`/quality-journeys/new?project=${destination}`)
   await expect(brief).toHaveValue('')
@@ -227,6 +227,8 @@ test('Journey returns without saving from guided setup by keyboard at a narrow v
   await page.keyboard.press('Tab')
   await expect(page.getByRole('button', { name: /Journey template:/ })).toBeFocused()
   await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: /^Autonomy:/ })).toBeFocused()
+  await page.keyboard.press('Tab')
   const settingsPicker = page.getByRole('button', { name: 'Model and effort settings' })
   await expect(settingsPicker).toBeFocused()
   await page.keyboard.press('Enter')
@@ -238,16 +240,21 @@ test('Journey returns without saving from guided setup by keyboard at a narrow v
   await expect(page.getByRole('button', { name: 'Start journey', exact: true })).toBeDisabled()
   await setup.focus()
   await expect(setup).toBeFocused()
+  const opened = context.waitForEvent('page')
   await page.keyboard.press('Enter')
-  await expect(page.getByText('Set up Codex', { exact: true })).toBeVisible()
+  const setupPage = await opened
+  await expect(setupPage.getByRole('heading', { name: 'Set up Codex' })).toBeVisible()
+  await expect(brief).toHaveValue('Check guest checkout.')
   const activeDraft = { targetProjectId, status: 'ACTIVE' as const }
   expect(await prisma.qualityJourneyDraft.count({ where: activeDraft })).toBe(0)
   const draftPath = `/quality-journeys/new?project=${targetProjectId}`
-  const returnLink = page.getByRole('link', { name: 'Return to your brief' }).first()
+  const returnLink = setupPage.getByRole('link', { name: 'Return to your brief' })
   await expect(returnLink).toHaveAttribute('href', draftPath)
   await returnLink.focus()
-  await page.keyboard.press('Enter')
-  await expect(brief).toHaveValue('')
+  await setupPage.keyboard.press('Enter')
+  await expect(setupPage.getByRole('textbox', { name: 'What do you want to validate?' })).toHaveValue('')
+  await setupPage.close()
+  await expect(brief).toHaveValue('Check guest checkout.')
   expect(await prisma.qualityJourney.count({ where: { targetProjectId } })).toBe(0)
   // The canonical fixture keeps the existing Journey surface checks independent of native sign-in.
   await createQualityJourneyDraft({
@@ -434,6 +441,11 @@ test('Journey stage map remains readable for incomplete lifecycle snapshots @smo
       data: { stage, status: stage === 'CLOSED' ? 'CLOSED' : 'ACTIVE' },
     })
     await page.goto(`/quality-journeys/${journey.journeyId}?project=${targetProjectId}`)
+    if (stage === 'CLOSED') {
+      await expect(page.getByRole('heading', { name: 'Journey Report' })).toBeVisible()
+      await page.getByRole('link', { name: 'View Journey timeline' }).click()
+      await expect(page).toHaveURL(/view=timeline/)
+    }
     // The timeline shows stages with activity. The brief is displayed separately above it.
     const header = page.getByRole('main').locator('header').first()
     await expect(header.getByRole('paragraph').first()).toHaveText(new RegExp(`^${label}(?: · .+)?$`))

@@ -54,6 +54,29 @@ function BranchLinks({ card, setupHref }: { card: BranchCard; setupHref: string 
   ) : null
 }
 
+function BranchIdentity({ card }: { card: BranchCard }) {
+  if (!card.branch || !card.repository || !card.tips) return null
+  return (
+    <div className="space-y-1 break-words text-sm">
+      <p className="font-medium">{card.repository}</p>
+      <p>
+        {card.branch} → {card.base}
+      </p>
+      <details className="text-muted-foreground">
+        <summary className="app-focus cursor-pointer">Reviewed commits</summary>
+        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+          <dt>Local</dt>
+          <dd className="break-all font-mono">{card.tips.local}</dd>
+          <dt>On GitHub</dt>
+          <dd className="break-all font-mono">{card.tips.remote ?? 'Unpublished'}</dd>
+          <dt>Base</dt>
+          <dd className="break-all font-mono">{card.tips.base}</dd>
+        </dl>
+      </details>
+    </div>
+  )
+}
+
 function BranchLimitations({ card }: { card: BranchCard }) {
   return (
     <>
@@ -61,7 +84,11 @@ function BranchLimitations({ card }: { card: BranchCard }) {
         <p className="text-sm">Uncommitted changes are present. Commit them in your checkout before pushing.</p>
       )}
       {card.blocked && <p className="text-sm">{blockedReason[card.blocked]}</p>}
-      {card.held && <p className="text-sm">Branch writes are unavailable for this connection.</p>}
+      {card.held && (
+        <p className="text-sm">
+          Branch actions are off on this host. Start AppraiseJS with APPRAISE_GITHUB_BRANCH_WRITE_ENABLED=1 to opt in.
+        </p>
+      )}
     </>
   )
 }
@@ -83,6 +110,10 @@ function ConfirmBranchChange({
   return (
     <form action={submit} className="space-y-2">
       <p className="text-sm">{description}</p>
+      <label className="flex items-start gap-2 text-sm">
+        <input className="mt-1" type="checkbox" required disabled={disabled} />
+        <span>I reviewed this branch, repository, and base, and authorize this GitHub action.</span>
+      </label>
       <Button type="submit" name="confirmation" value={next} disabled={disabled}>
         {pending ? 'Checking GitHub…' : label}
       </Button>
@@ -142,11 +173,7 @@ export function BranchChanges({
   return (
     <section aria-label="GitHub branch" className="space-y-2 border-b pb-4">
       <h3 className="text-sm font-medium">GitHub branch</h3>
-      {card.branch && (
-        <p className="break-words text-sm">
-          {card.branch} → {card.base}
-        </p>
-      )}
+      <BranchIdentity card={card} />
       <p role="status" className="text-sm">
         {branchStatus[card.state]}
       </p>

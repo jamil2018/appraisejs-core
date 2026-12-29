@@ -2,10 +2,20 @@
 
 ## Start locally
 
-Select your project in **Chats**. In an ordinary chat, type `/`, choose `/scenarios` and press Enter.
+Select your project in **Chats**. Send a message with the arrow button or Enter. Shift+Enter adds a line.
+Use Ctrl+K (⌘K on macOS) to open the command palette and find tags, locator groups, scenario templates or step definitions.
+
+In an ordinary chat, type `/`, choose `/scenarios` and press Enter.
 Compare the active count with your saved scenarios. A bare command works locally without a provider.
+Press Escape to hide command suggestions without clearing the draft. Editing the command shows suggestions again.
 Try `/runs` or `/report` for recent evidence. With **Ask agent**, adding a question sends that question
 and a validated summary to the selected provider. See [command data boundaries](../chat-project-tools.md#local-commands-and-agent-analysis).
+
+## Find an older conversation
+
+Open **Search chats and Journeys** and enter words from a title, a saved message or a Journey brief.
+Search stays in the selected project. Results show titles. Open a result to read the matching conversation.
+Use **Chats** or **Journeys** to narrow the list.
 
 ## Check a feature
 

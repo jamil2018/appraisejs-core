@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { z } from 'zod'
 import { Button } from '@/components/ui/button'
+import { NativeSelect } from '@/components/ui/native-select'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
@@ -187,7 +188,7 @@ export function TemplateEditor({
       {draft && (
         <div className="space-y-4 rounded-xl border p-4">
           <h3 className="font-medium">{draft.templateKey ? 'Template draft' : 'New template draft'}</h3>
-          <label className="block space-y-1 text-sm">
+          <label className="grid gap-1.5 text-sm">
             Template name
             <Input
               ref={nameInput}
@@ -197,7 +198,7 @@ export function TemplateEditor({
               onChange={event => update({ ...draft, name: event.target.value })}
             />
           </label>
-          <label className="block space-y-1 text-sm">
+          <label className="grid gap-1.5 text-sm">
             Description
             <Textarea
               value={draft.description}
@@ -245,13 +246,12 @@ export function TemplateEditor({
               <SheetTitle>{activeSlot?.label}</SheetTitle>
               {slot && activeSlot && (
                 <div className="space-y-3">
-                  <label className="block text-sm">
+                  <label className="grid gap-1.5 text-sm">
                     Published stage version
-                    <select
+                    <NativeSelect
                       disabled={!availableStages.length && !draft[slot]}
                       value={draft[slot] ?? ''}
                       onChange={event => update({ ...draft, [slot]: event.target.value || null })}
-                      className="app-focus mt-1 block w-full rounded-md border bg-background p-2"
                     >
                       <option value="">None</option>
                       {draft[slot] && !selected && <option value={draft[slot] ?? ''}>Unavailable version</option>}
@@ -260,7 +260,7 @@ export function TemplateEditor({
                           {label(stage.id)}
                         </option>
                       ))}
-                    </select>
+                    </NativeSelect>
                   </label>
                   {!availableStages.length && (
                     <p className="text-sm leading-relaxed text-muted-foreground">
@@ -270,19 +270,18 @@ export function TemplateEditor({
                   )}
                   {selected && finding && (
                     <div className="space-y-3">
-                      <label className="block text-sm">
+                      <label className="grid gap-1.5 text-sm">
                         Preview fixture
-                        <select
+                        <NativeSelect
                           value={fixture}
                           onChange={event => setFixture(event.target.value as JourneyStageFixture)}
-                          className="app-focus mt-1 block w-full rounded-md border bg-background p-2"
                         >
                           {activeSlot.fixtures.map(([value, title]) => (
                             <option key={value} value={value}>
                               {title}
                             </option>
                           ))}
-                        </select>
+                        </NativeSelect>
                       </label>
                       <p role="status" className="text-sm font-medium">
                         Decision · {decision === 'ALLOW' ? 'Allow' : decision === 'HOLD' ? 'Hold' : 'Advisory'}

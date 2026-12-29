@@ -9,6 +9,21 @@ function label(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1).toLowerCase().replaceAll('_', ' ')
 }
 
+/** An effect names its kind, then the exact operation when it has one. */
+function RunEffect({ action }: { action: string }) {
+  const [kind, ...operation] = action.split(':')
+  return (
+    <>
+      {label(kind)}
+      {operation.length > 0 && (
+        <code className="block font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          {operation.join(':')}
+        </code>
+      )}
+    </>
+  )
+}
+
 export function ChatRunPermissionCard({
   permission,
   projectId,
@@ -32,7 +47,7 @@ export function ChatRunPermissionCard({
       className="space-y-3 rounded-xl border border-border/35 bg-muted/30 p-3 sm:p-4"
     >
       <h3 className="text-xs font-semibold text-muted-foreground">Reviewed scope</h3>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
         <dt className="text-muted-foreground">Target</dt>
         <dd className="break-words">{permission.target ?? 'Selected project'}</dd>
         <dt className="text-muted-foreground">Environment</dt>
@@ -56,7 +71,15 @@ export function ChatRunPermissionCard({
         <dt className="text-muted-foreground">Prepared tests</dt>
         <dd>{permission.scope.preparedRuntimeCapsuleIds.length}</dd>
         <dt className="text-muted-foreground">Effects</dt>
-        <dd>{permission.scope.actions.map(label).join(', ')}</dd>
+        <dd className="min-w-0">
+          <ul className="space-y-1">
+            {permission.scope.actions.map(action => (
+              <li key={action}>
+                <RunEffect action={action} />
+              </li>
+            ))}
+          </ul>
+        </dd>
       </dl>
       <p className="pt-1 text-xs font-medium text-muted-foreground">Prepared tests</p>
       <ul aria-label="Approved tests" className="list-disc space-y-1 ps-5 text-sm [overflow-wrap:anywhere]">

@@ -23,21 +23,18 @@ vi.mock('@/services/test-run/test-run-service', () => ({
   getTestRunLogTailService: mockGetTestRunLogTailService,
 }))
 
-vi.mock('@/lib/test-run/process-manager', () => ({
-  processManager: {
-    get: vi.fn(),
-    size: vi.fn(() => 0),
-    getAllTestRunIds: vi.fn(() => []),
-  },
-}))
+vi.mock('@/lib/test-run/process-manager', async () => {
+  const { EventEmitter } = await import('node:events')
+  return { processManager: Object.assign(new EventEmitter(), { get: vi.fn() }) }
+})
 
-vi.mock('@/lib/process/task-spawner', () => ({
-  taskSpawner: {
-    on: vi.fn(),
-    off: vi.fn(),
-  },
-}))
+vi.mock('@/lib/process/task-spawner', async () => {
+  const { EventEmitter } = await import('node:events')
+  return { taskSpawner: new EventEmitter() }
+})
 
+import { processManager } from '@/lib/test-run/process-manager'
+import { taskSpawner } from '@/lib/process/task-spawner'
 import { GET } from './route'
 
 const logs = [
@@ -75,6 +72,37 @@ describe('test run logs route', () => {
       expect(mockGetTestRunLogsService).not.toHaveBeenCalled()
     },
   )
+
+  it('keeps one position per visible output line across live delivery and replay', async () => {
+    mockTestRunFindUnique.mockResolvedValue({ id: 'db-1', status: TestRunStatus.RUNNING })
+    const output = { stdout: ['repeat\n', '\n'], stderr: ['warning\n'] }
+    vi.mocked(processManager.get).mockReturnValue({ name: 'fixture', output, isRunning: true } as NonNullable<
+      ReturnType<typeof processManager.get>
+    >)
+    const connect = async () => {
+      const request = new NextRequest('http://localhost/api/test-runs/run-1/logs?targetProjectId=project-1', {
+        headers: { Accept: 'text/event-stream' },
+      })
+      const response = await GET(request, { params: Promise.resolve({ runId: 'run-1' }) })
+      const reader = response!.body!.getReader()
+      const read = async () => JSON.parse(new TextDecoder().decode((await reader.read()).value).split('data: ')[1])
+      await read()
+      return { read, close: () => reader.cancel() }
+    }
+    const live = await connect()
+    expect(await live.read()).toEqual({ type: 'stdout', position: 0, message: 'repeat' })
+    expect(await live.read()).toEqual({ type: 'stderr', position: 0, message: 'warning' })
+    output.stdout.push('repeat\n')
+    taskSpawner.emit('stdout', { processName: 'fixture', data: 'repeat\n' })
+    const next = await live.read()
+    expect(next).toEqual({ type: 'stdout', position: 1, message: 'repeat' })
+    await live.close()
+    const replay = await connect()
+    expect(await replay.read()).toEqual({ type: 'stdout', position: 0, message: 'repeat' })
+    expect(await replay.read()).toEqual(next)
+    expect(await replay.read()).toEqual({ type: 'stderr', position: 0, message: 'warning' })
+    await replay.close()
+  })
 
   it('returns only stderr entries for errorsOnly mode', async () => {
     const response = await GET(

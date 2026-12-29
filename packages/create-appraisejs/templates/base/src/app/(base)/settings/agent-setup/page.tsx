@@ -2,8 +2,10 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import PageHeader from '@/components/typography/page-header'
+import { BackLink } from '@/components/navigation/back-link'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
 import { requireActiveProject } from '@/lib/active-project'
 import { chatReplyProviderRoutes } from '@/lib/conversation/reply-selection'
 import { AI_PROVIDERS_PATH } from '@/lib/project-scope'
@@ -80,12 +82,10 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
 
   return (
     <div className="mx-auto flex min-w-0 max-w-2xl flex-col gap-4">
-      <Link className="app-focus w-fit text-sm text-muted-foreground underline" href={backHref}>
-        Return to {destination}
-      </Link>
+      {!selected.ready && <BackLink href={backHref}>Return to {destination}</BackLink>}
       <Card className="min-w-0">
         <CardHeader className="p-4 pb-3">
-          <CardTitle>Set up {name}</CardTitle>
+          <PageHeader>Set up {name}</PageHeader>
           <CardDescription>
             {selected.ready
               ? `${name} passed the setup check. Appraise checks again when work begins.`
@@ -148,11 +148,6 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
           })}
           {!selected.ready && readyAlternatives.length === 0 ? (
             <p className="text-sm text-muted-foreground">No assistant is ready for Journeys in this workspace yet.</p>
-          ) : null}
-          {!selected.ready ? (
-            <Button nativeButton={false} variant="outline" render={<Link href={backHref} />}>
-              Return to {destination}
-            </Button>
           ) : null}
         </CardContent>
       </Card>

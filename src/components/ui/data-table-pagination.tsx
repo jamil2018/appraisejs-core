@@ -30,7 +30,7 @@ export function DataTablePagination<TData>({ table, showSelectedRows }: DataTabl
               table.setPageSize(Number(value))
             }}
           >
-            <SelectTrigger aria-label="Rows per page" className="h-8 w-16">
+            <SelectTrigger aria-label="Rows per page" className="h-8 w-[4.5rem]">
               <SelectValue placeholder={table.getState().pagination.pageSize} />
             </SelectTrigger>
             <SelectContent side="top">

@@ -5,6 +5,10 @@
 Check the [saved scenario](creating-tests.md), target base URL and installed browser.
 Use a test environment where you have permission to perform every selected action.
 
+When deleting environments in **Settings → Environments**, refresh the page if a selected environment
+is no longer available. Appraise leaves the other environments in that selection intact. Review the updated
+list before deleting again.
+
 ## Choosing a run type
 
 For an independent run choose **By Test Suites** for an explicit suite selection or **By Tags**
@@ -25,29 +29,48 @@ You can also [ask for a run in Chat](chat.md#run-or-export-saved-tests).
 
 Open **Technical logs** on the run details page. For more than 500 lines, use **Earlier** and
 **Later** to move through the output. **Search run logs** filters all loaded messages regardless
-of capitalization. Choose **Latest** to follow new lines again. If the stream is interrupted,
-close and reopen **Technical logs** to reconnect.
+of capitalization. Choose **Latest** to follow new lines again. During a reconnect, loaded lines stay visible
+and new output appears when the connection returns. If the stream stays disconnected, close and
+reopen **Technical logs** to reconnect.
+
+For a failed case with a recorded trace, choose **View Trace** to open Playwright Trace Viewer.
+The button shows **Running** while that viewer is open, including after a page reload.
+Close the viewer to open the same trace again.
+
+## If a run cannot start
+
+**Start** checks each saved step before creating the run, even when several steps use the same definition.
+If a saved step is no longer available, the message identifies the scenario and step number.
+Open the scenario, replace that step and save. To run the other scenarios first, choose
+**By Test Suites** and select only the scenarios you want to run.
 
 ## Checkpoint
 
 Check the recorded selection and wait for the final result. The run captures its inputs.
 After editing the scenario, start a new run to exercise the change.
 
-## Run Journey tests outside AppraiseJS
+## Run saved tests outside AppraiseJS
 
-In **Integrations**, open **Export & CI** and select **Download tests**. The ZIP holds every approved and
-prepared Journey test in the project as a Playwright project. The page lists anything that still needs
-approval or preparation.
+Open **Integrations** → **Export & CI**. Review the listed tests, then select **Download tests**.
+The Playwright ZIP can include both approved, prepared Journey tests and tests you saved yourself,
+including a first test created from a web address. Journey tests still need their own approval and preparation.
+
+For a test you saved yourself, start with a step that opens a page and use supported built-in steps.
+If a test cannot be exported, look below the list for the test name and the reason it was left out.
+You can still download the other eligible tests. If the set changes while the page is open, refresh
+**Export & CI** and review the new list before downloading again.
 
 1. Unzip the file, open `appraise-playwright` and use Node.js 22.
 2. Run `npm ci`, then `npx --no-install playwright install chromium`.
 3. Set `APPRAISE_BASE_URL` to the site to test. Tests open their own pages on that site.
 4. Run `npm test`. A failure names the step, the expected result and what the browser saw.
 
-Exported tests use the example values you approved. Prepare and export again when the site's data changes.
+Exported Journey tests use the example values you approved. Prepare and export again when the site's data changes.
 They run without AppraiseJS's request checks, so point them at a test deployment. Nobody can be asked for
 permission there. Tests that change data are therefore skipped, with the reason in the report, until you set
-`APPRAISE_ALLOW_CHANGES=true`. For the exported GitHub Actions workflow, set it as a repository variable.
+`APPRAISE_ALLOW_CHANGES=true`. This also applies to tests you saved yourself that click or press keys,
+even when you expect those actions to leave data unchanged. For the exported GitHub Actions workflow,
+set the flag as a repository variable.
 
 ### Run them in GitHub Actions
 
@@ -64,13 +87,13 @@ timer only on the default branch and pauses it in a public repository after 60 d
 
 Each run saves an `appraise-playwright-results` artifact, also when a test fails. Anyone who can read the repository
 can download it. `cucumber-report.json` inside is a Cucumber JSON report. For a failed test it names the step and the
-expected and observed values, and holds a screenshot of the page at that moment.
+expected and observed values, with a screenshot when one was captured.
 
-Every test carries three tags in the report:
+Use the report tags to find the source in AppraiseJS.
 
-- `@appraise-brief:…` names the brief the test comes from.
+- `@appraise-brief:…` identifies the brief for Journey tests only.
 - `@appraise-test:…` names the test. It stays the same when you revise the test or export it again.
-- `@appraise-revision:…` names the exact approved version that ran.
+- `@appraise-revision:…` names the exact version that ran.
 
 A single test downloaded from **Test preparation**, for Playwright or Selenium, is one file without a workflow.
 

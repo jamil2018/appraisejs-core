@@ -797,6 +797,7 @@ describe('QualityJourneyDetailPage', () => {
           {
             id: 'execution-1',
             status: 'COMPLETED',
+            browserEngine: 'CHROMIUM',
             testRuns: [{ testRunId: 'run-1', runId: 'runtime-run-1', status: 'COMPLETED', result: 'PASSED' }],
             evidence: [{ id: 'receipt-1', receiptHash: digest('c') }],
           },
@@ -902,7 +903,7 @@ describe('QualityJourneyDetailPage', () => {
   it('links directly to saved results from the Journey header while triage is underway', async () => {
     mocks.getJourney.mockResolvedValue(journey({ stage: 'TRIAGE', unresolvedQuestionIds: [] }))
     mocks.getExecution.mockResolvedValue({
-      cycles: [{ id: 'cycle-1', status: 'COMPLETED', testRuns: [], evidence: [] }],
+      cycles: [{ id: 'cycle-1', status: 'COMPLETED', browserEngine: 'CHROMIUM', testRuns: [], evidence: [] }],
       consents: [],
       proposals: [],
     })
@@ -992,7 +993,7 @@ describe('QualityJourneyDetailPage', () => {
     const user = userEvent.setup()
     mocks.getJourney.mockResolvedValue(journey({ stage: 'TRIAGE', unresolvedQuestionIds: [] }))
     mocks.getScenarios.mockResolvedValue({ portfolio: { scenarios: [] } })
-    const cycle = (id: string) => ({ id, status: 'COMPLETED', testRuns: [], evidence: [] })
+    const cycle = (id: string) => ({ id, browserEngine: 'CHROMIUM', status: 'COMPLETED', testRuns: [], evidence: [] })
     mocks.getExecution.mockResolvedValue({
       cycles: [cycle('original-run'), cycle('rerun')],
       consents: [],

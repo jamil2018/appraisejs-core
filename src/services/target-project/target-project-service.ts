@@ -13,6 +13,7 @@ import {
   initializeNewTargetSharedResourceCoverage,
   prepareSharedResourceMutationInTransaction,
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
+import { serializeTargetProjectMarker } from '@/lib/target-project-marker'
 import { isSharedResourceId } from '@/lib/quality-journey/shared-resource-contract'
 import { normalizedLoopbackOrigin } from '@/services/environment/environment-origin-reservation'
 import { createEnvironmentInTransaction } from '@/services/environment/environment-service'
@@ -353,21 +354,7 @@ export async function writeTargetProjectMarker(
     await fs.mkdir(markerDirectory, { recursive: true })
     await fs.writeFile(
       markerPath,
-      `${JSON.stringify(
-        {
-          schema: 'appraise.target-project/v1',
-          hubFingerprint,
-          targetProjectId: targetProject.id,
-          targetProjectFingerprint: targetProject.fingerprint,
-          displayName: targetProject.displayName,
-          ...(targetProject.automationFramework ? { automationFramework: targetProject.automationFramework } : {}),
-          registeredAt: new Date().toISOString(),
-          guidance:
-            'Future AppraiseJS plans for this workspace should go through the registered Appraise hub. This marker only records routing metadata; it does not make the target workspace an Appraise hub.',
-        },
-        null,
-        2,
-      )}\n`,
+      serializeTargetProjectMarker(targetProject, hubFingerprint, new Date().toISOString()),
       'utf8',
     )
     return { status: existed ? 'refreshed' : 'written', path: markerPath }

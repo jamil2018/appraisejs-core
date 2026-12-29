@@ -1,6 +1,5 @@
 import PageHeader from '@/components/typography/page-header'
 import HeaderSubtitle from '@/components/typography/page-header-subtitle'
-import { Blocks } from 'lucide-react'
 import React from 'react'
 import TemplateTestCaseForm from '../template-test-case-form'
 import { createTemplateTestCaseAction } from '@/actions/template-test-case/template-test-case-actions'
@@ -27,12 +26,7 @@ const CreateTemplateTestCase = async () => {
   return (
     <>
       <div className="mb-4">
-        <PageHeader>
-          <span className="flex items-center">
-            <Blocks className="mr-2 size-8" />
-            {presentationVocabulary.caseTemplate.create}
-          </span>
-        </PageHeader>
+        <PageHeader>{presentationVocabulary.caseTemplate.create}</PageHeader>
         <HeaderSubtitle>Create a new template test case to quickly create test cases</HeaderSubtitle>
       </div>
       <TemplateTestCaseForm

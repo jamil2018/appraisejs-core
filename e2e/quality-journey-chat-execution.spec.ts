@@ -153,9 +153,12 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
     await leftResize.press('ArrowRight')
     await expect(leftResize).toHaveAttribute('aria-valuenow', String(initialLeftWidth + 16))
     const search = navigation.getByRole('button', { name: 'Search chats and Journeys' })
-    expect(await search.evaluate(element => element.nextElementSibling?.getAttribute('aria-label'))).toBe(
-      'Collapse sidebar',
+    const controlsAfterSearch = await search.evaluate(element =>
+      Array.from(element.parentElement!.children)
+        .slice(Array.from(element.parentElement!.children).indexOf(element) + 1)
+        .map(control => control.getAttribute('aria-label')),
     )
+    expect(controlsAfterSearch).toEqual(['Open Command Palette', 'Collapse sidebar'])
     await navigation.getByRole('button', { name: 'Collapse sidebar' }).click()
     await expect(navigation).toBeHidden()
     const expand = page.getByRole('button', { name: 'Expand sidebar' })

@@ -32,15 +32,15 @@ export default async function NewConversationPage({
   if (params.review !== undefined) return <ReviewChatDraft query={params} />
   const [project, projects] = await Promise.all([requireActiveProject(params.project), listProjectNavigationOptions()])
   const context = await loadChatAttachment(project.id, params)
-  const initialReplySelection =
+  const choices =
     !context && !isChatGptReviewMode()
-      ? sharedTaskProviderDefault(
-          await readCurrentManagedJourneyProviderChoices({
-            targetProjectId: project.id,
-            returnTo: withProjectScope('/conversations/new', project.id),
-          }),
-        )
+      ? await readCurrentManagedJourneyProviderChoices({
+          targetProjectId: project.id,
+          returnTo: withProjectScope('/conversations/new', project.id),
+        })
       : undefined
+  const initialReplySelection = choices && sharedTaskProviderDefault(choices)
+  const readiness = choices?.readiness[initialReplySelection?.provider ?? 'CHATGPT']
   const projectTools = (
     <div
       className={cn(
@@ -92,6 +92,7 @@ export default async function NewConversationPage({
               projectId={project.id}
               initialContext={context}
               initialReplySelection={initialReplySelection}
+              providerSetupNeeded={!!readiness && !readiness.ready && !choices?.refreshing}
               allowProviderReply={!context}
             />
             {!context && <div className="group-data-[chat-empty=false]/chat:hidden">{projectTools}</div>}

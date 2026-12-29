@@ -817,7 +817,20 @@ export class StepDefinitionRegistryService {
   }
 
   async publishDraft(input: PublishDraftInput) {
-    return this.database.$transaction(transaction => this.publishDraftInTransaction(transaction, input))
+    try {
+      return await this.database.$transaction(transaction => this.publishDraftInTransaction(transaction, input))
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const target = error.meta?.target
+        if (Array.isArray(target) && target.length === 1 && target[0] === 'signature') {
+          throw new StepDefinitionRegistryError(
+            'validation_failed',
+            'A published version already uses this sentence. Choose a different Gherkin sentence, then validate and review the draft again.',
+          )
+        }
+      }
+      throw error
+    }
   }
 
   private async publishDraftInTransaction(transaction: Prisma.TransactionClient, input: PublishDraftInput) {

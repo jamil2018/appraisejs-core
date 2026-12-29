@@ -96,7 +96,9 @@ for evaluation. Live provider qualification is still pending.
    records as unmet prerequisites. If an automation step cannot capture and reuse a value, flag the gap
    during design. For verified public searches and local text filters with a selection rule, each run
    reads the current page before typing. The selected record supplies the search expectation as well.
-   A missing record stops the check. Changing the records alone requires no new preparation.
+   A missing record stops the check. Before a selective retry, discovery checks the original example
+   again. If the example has disappeared, discovery can stop before the runner selects new data.
+   Check the last action, cancel the queued retry and review current examples before a new run.
    Earlier preparations with literal examples retain those values.
 
    One Journey can cover several pages of the same site. When a brief names more than one address, Appraise

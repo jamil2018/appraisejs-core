@@ -4,6 +4,7 @@ import {
   appendFlowNode,
   assertValidAuthoredFlow,
   createAuthoredFlowNode,
+  createTemplateAuthoredFlowNode,
   flowFromNodeOrder,
   insertFlowNode,
   nodeOrderFromFlow,
@@ -77,6 +78,27 @@ describe('authored flow model', () => {
     const updated = updateFlowInvocation([{ nodeId: 'node', node }], 'node', positionalDefinition, { url: '/' })
 
     expect(updated[0]?.node.gherkinStep).toBe('When I navigate to the / url')
+  })
+
+  it('keeps multiline values intact while describing each step on one Gherkin line', () => {
+    const text = '001\r\n"two"\rthree\nfour\u2028five\u2029雪'
+    const inputDefinition: StepDefinitionOption = {
+      ...definition,
+      signature: 'I enter {text}',
+      inputs: [{ name: 'text', type: 'string', required: true, defaultValue: text }],
+    }
+    const node = createAuthoredFlowNode(inputDefinition, 'node')
+    const template = createTemplateAuthoredFlowNode(inputDefinition, 'template')
+    const description = 'I enter 001↵"two"↵three↵four↵five↵雪'
+    expect(template.gherkinStep).toBe(`When ${description}`)
+    expect(template.parameters[0]?.defaultValue).toBe(text)
+    expect(node.invocation.inputs.text).toBe(text)
+    const edited = updateFlowInvocation([{ nodeId: 'node', node }], 'node', inputDefinition, { text: text + '\n007' })
+    expect(edited[0]?.node).toMatchObject({
+      gherkinStep: `When ${description}↵007`,
+      parameters: [{ value: text + '\n007' }],
+      invocation: { inputs: { text: text + '\n007' }, presentation: { description: `${description}↵007` } },
+    })
   })
 
   it('uses an optional node label as Gherkin presentation without changing operation identity', () => {
