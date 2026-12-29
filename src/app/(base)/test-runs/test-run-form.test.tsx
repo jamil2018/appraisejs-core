@@ -213,6 +213,53 @@ describe('TestRunForm', () => {
     expect(screen.queryByText(message)).not.toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled())
   })
+
+  it.each([
+    ['environment', 'name'],
+    ['name', 'environment'],
+  ])('explains why Start is disabled without the %s when the %s comes first', async missing => {
+    const user = userEvent.setup()
+    checkTestRunNameUniqueAction.mockResolvedValue({ status: 200, data: { isUnique: true } })
+    render(
+      <TestRunForm
+        projectId="north"
+        defaultValues={{
+          name: '',
+          environmentId: '',
+          tags: ['tag-1'],
+          testWorkersCount: 1,
+          browserEngine: BrowserEngine.CHROMIUM,
+          testSuites: [],
+        }}
+        successTitle="Test Run Created"
+        successMessage="Created"
+        testSuites={[]}
+        environments={[{ id: 'env-1', name: 'Staging' } as never]}
+        tags={[{ id: 'tag-1', name: 'Smoke' } as never]}
+        onSubmitAction={vi.fn()}
+      />,
+    )
+    const steps = {
+      name: () => user.type(screen.getByLabelText('Name'), 'Nightly'),
+      environment: async () => {
+        await user.click(screen.getByLabelText('Environment'))
+        await user.click(await screen.findByRole('option', { name: 'Staging' }))
+      },
+    }
+    const [message, first, last] =
+      missing === 'environment'
+        ? ['Environment is required', steps.name, steps.environment]
+        : ['Name is required', steps.environment, steps.name]
+    expect(screen.queryByText(message)).not.toBeInTheDocument()
+
+    await first()
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
+
+    await last()
+    expect(screen.queryByText(message)).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled())
+  })
 })
 
 it('requests a missing account for a selected credential step without adding secrets to test run data', async () => {
