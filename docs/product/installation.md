@@ -46,6 +46,14 @@ which includes a build. Running an unpinned `npx create-appraisejs` selects the 
 Verify the package revision before using these guides. Clear any inherited `DATABASE_URL` before
 scaffolding or running a generated project manually. Automatic setup uses the new project's local database.
 
+### Optional local agent tools
+
+With automatic npm setup, choose `--with-agent` to install the matching CLI and print MCP configuration.
+For an existing fresh generated app, run `npm run setup:agent -- --install` when that exact version is available.
+During [release rehearsal](../release-rehearsal.md), supply the matching local archive using
+`--with-agent=/absolute/path/to/appraisejs-1.0.0.tgz`. The web app works without this step or provider sign-in.
+Review the configuration and reconnect your client before checking actual capabilities.
+
 ## Open from a shortcut
 
 After production setup, opt in to a project shortcut in the Windows **Start menu** or the Mac's

@@ -1,5 +1,7 @@
 # Release Readiness
 
+Follow the [release rehearsal](release-rehearsal.md) for installed-package evidence and docs handoff.
+
 `config/release-readiness.json` is the machine-readable ledger for repository release findings A-01 through A-14.
 The ledger records the owner, current state, required evidence, and repository command that verifies each finding.
 
@@ -14,7 +16,7 @@ Allowed finding states are:
 - `waived`: temporary only, with `owner`, `rationale`, ISO `expiresOn`, and linked `review` metadata.
 
 Release acceptance requires every finding to be `verified`. A waiver keeps the exception visible but is not accepted
-as final release evidence for Appraise 0.5.
+as final release evidence for a release.
 
 The generic planning contract is checked separately by `npm run release:check:generic-planning`: the connected coding
 agent authors the project-specific graph, while Appraise validates schema, dependencies, scope, lifecycle, evidence,

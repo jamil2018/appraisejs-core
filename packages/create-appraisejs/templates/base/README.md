@@ -59,8 +59,13 @@ keep using `npm run start` until you back up your data and upgrade the applicati
 ## MCP and agent setup
 
 Run `npm run setup:agent` for the expected capability inventory and `npm run setup:mcp` for connection settings.
-Both commands print guidance offline. For stdio registration or `npm run dev:mcp`, install the separate `appraisejs`
-CLI on the client PATH. Use `npm run dev:web` for the web app alone. After registering a transport, reconnect
+Both commands print guidance offline. With npm, choose `--with-agent` during automatic setup or run
+`npm run setup:agent -- --install` afterward to install the matching local CLI and print MCP configuration.
+This requires the matching npm release. For a rehearsal, pass the verified CLI archive instead with
+`--with-agent=/absolute/path/to/appraisejs-1.0.0.tgz` or append the archive path after `--install`.
+Other package managers can add the exact matching `appraisejs` version locally with their own install command.
+No provider sign-in or client configuration change is made. Use `npm run start` or `npm run dev:web`
+without an agent. After registering a transport, reconnect
 your client and call `project_diagnostic` against the intended workspace to verify actual capabilities.
 
 ## Provider setup and Journey operation

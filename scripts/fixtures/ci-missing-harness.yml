@@ -25,6 +25,8 @@ jobs:
     steps:
       - run: npx playwright install --with-deps chromium
       - run: npm run validate:unit -- --shard=${{ matrix.shard }}/3
+  windows-providers: {}
+  verify-pair: {}
   appraisejs-package: {}
   create-appraisejs-package:
     steps:
@@ -43,6 +45,8 @@ jobs:
       [
         root-app,
         unit-tests,
+        windows-providers,
+        verify-pair,
         appraisejs-package,
         create-appraisejs-package,
         security-and-quality,

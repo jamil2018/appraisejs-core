@@ -100,6 +100,8 @@ jobs:
 
   appraisejs-package:
     name: appraisejs package
+    outputs:
+      artifact: ${{ steps.archive.outputs.artifact-id }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -113,10 +115,23 @@ jobs:
           cache-dependency-path: packages/appraisejs/package-lock.json
       - run: npm ci
       - run: npm test
-      - run: npm run build
+      # npm ci runs this package’s prepare build.
+      - name: Pack tested appraisejs
+        run: |
+          chmod +x dist/cli.js
+          npm pack --ignore-scripts --json --pack-destination "$RUNNER_TEMP" > "$RUNNER_TEMP/pack.json"
+      - uses: actions/upload-artifact@v7
+        id: archive
+        with:
+          name: cli-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/appraisejs-*.tgz
+          if-no-files-found: error
+          retention-days: 1
 
   create-appraisejs-package:
     name: create-appraisejs package
+    outputs:
+      artifact: ${{ steps.archive.outputs.artifact-id }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -131,7 +146,25 @@ jobs:
       - run: npm --prefix packages/create-appraisejs ci
       - run: npm --prefix packages/create-appraisejs test
       - run: npm --prefix packages/create-appraisejs run build
+        env:
+          APPRAISE_RELEASE_BUILD: '1'
       - run: npm --prefix packages/create-appraisejs run test:e2e
+      - name: Require a synchronized scaffold
+        run: |
+          git diff --exit-code -- packages/create-appraisejs/templates
+          test -z "$(git ls-files --others --exclude-standard -- packages/create-appraisejs/templates)"
+      - name: Pack tested create-appraisejs
+        run: |
+          cd packages/create-appraisejs
+          chmod +x dist/cli.js
+          npm pack --ignore-scripts --json --pack-destination "$RUNNER_TEMP" > "$RUNNER_TEMP/pack.json"
+      - uses: actions/upload-artifact@v7
+        id: archive
+        with:
+          name: installer-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/create-appraisejs-*.tgz
+          if-no-files-found: error
+          retention-days: 1
 
   security-and-quality:
     name: Security and quality ratchets
@@ -154,6 +187,7 @@ jobs:
       - run: npm run release:check:mcp-http
       - run: npm run release:check:capsule-cutover
       - run: npm run release:check:journey-cutover
+      - run: node --test scripts/tests/check-release-ci.test.mjs
       - run: npm run release:check:ci
       - run: npm run release:check:artifacts
       - run: npm run release:check:operation-drift
@@ -193,7 +227,50 @@ jobs:
         with:
           name: production-dependency-audits
           path: audit-*.txt
-      - run: npm run release:check:packages
+
+  verify-pair:
+    name: Verify built archives
+    needs: [appraisejs-package, create-appraisejs-package]
+    runs-on: ubuntu-latest
+    env:
+      CLI_ARTIFACT: ${{ needs.appraisejs-package.outputs.artifact }}
+      INSTALLER_ARTIFACT: ${{ needs.create-appraisejs-package.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ env.CLI_ARTIFACT }},${{ env.INSTALLER_ARTIFACT }}
+          merge-multiple: true
+          path: pair
+          digest-mismatch: error
+      - run: npm run release:check:packages -- --pair pair
+      - run: node --test scripts/release/*.test.mjs
+      - name: Retain PR inspection evidence
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: review-manifest-${{ github.run_id }}-${{ github.run_attempt }}
+          path: pair/release-manifest.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        id: pair
+        if: github.event_name == 'push' && github.ref == 'refs/heads/appraise-1.0'
+        with:
+          name: pair-${{ github.run_id }}-${{ github.run_attempt }}
+          path: pair/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Record selection inputs
+        if: steps.pair.outcome == 'success'
+        run: |
+          echo "Core $GITHUB_SHA • run $GITHUB_RUN_ID • attempt $GITHUB_RUN_ATTEMPT • artifact ${{ steps.pair.outputs.artifact-id }}" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum pair/release-manifest.json >> "$GITHUB_STEP_SUMMARY"
 
   release-check:
     name: Release check
@@ -202,6 +279,8 @@ jobs:
       [
         root-app,
         unit-tests,
+        windows-providers,
+        verify-pair,
         appraisejs-package,
         create-appraisejs-package,
         security-and-quality,

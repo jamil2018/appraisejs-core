@@ -20,3 +20,10 @@ describe('parseCliArgs', () => {
     )
   })
 })
+
+it('keeps agent installation opt-in and distinguishes a local archive', () => {
+  expect(parseCliArgs([]).withAgent).toBeUndefined()
+  expect(parseCliArgs(['--with-agent']).withAgent).toBe(true)
+  expect(parseCliArgs(['--with-agent=./cli.tgz']).withAgent).toBe('./cli.tgz')
+  expect(() => parseCliArgs(['--with-agent=latest'])).toThrow(/local CLI/)
+})

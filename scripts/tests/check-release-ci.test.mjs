@@ -81,3 +81,28 @@ for (const event of ['push', 'pull_request']) {
     })
   })
 }
+
+const actual = name => YAML.parse(fs.readFileSync(path.join(scriptsDir, '../.github/workflows', name), 'utf8'))
+for (const name of ['windows-providers', 'verify-pair']) {
+  test('release aggregate cannot omit or tolerate ' + name, () => {
+    const ci = actual('ci.yml')
+    ci.jobs['release-check'].needs = ci.jobs['release-check'].needs.filter(id => id !== name)
+    assert.throws(() => validateReleaseCiWorkflow(ci, dependabot), /does not require/)
+    ci.jobs['release-check'].needs.push(name)
+    ci.jobs[name]['continue-on-error'] = true
+    assert.throws(() => validateReleaseCiWorkflow(ci, dependabot), /optional job/)
+  })
+}
+test('rehearsal is manually selected, read-only and consumes both flavors', () => {
+  const workflow = actual('candidate.yml')
+  assert.deepEqual(Object.keys(workflow.on), ['workflow_dispatch'])
+  assert.deepEqual(workflow.permissions, { actions: 'read', contents: 'read' })
+  assert.deepEqual(workflow.jobs.consumer.strategy.matrix.flavor, ['starter', 'blank'])
+  assert.deepEqual(workflow.jobs['candidate-report'].needs, ['select', 'consumer'])
+  for (const job of Object.values(workflow.jobs)) {
+    assert.equal(job.permissions, undefined)
+    assert.equal(job.environment, undefined)
+    for (const step of job.steps)
+      assert.doesNotMatch(step.run ?? '', /npm (publish|dist-tag|pack)|gh release|git (push|tag)|npm run build/)
+  }
+})

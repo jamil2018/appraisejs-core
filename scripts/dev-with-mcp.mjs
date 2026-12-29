@@ -2,6 +2,7 @@
 
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import { projectCli } from './mcp-config.mjs'
 import path from 'node:path'
 
 import { ensureDevDatabaseReady } from './lib/dev-startup.mjs'
@@ -109,33 +110,21 @@ function inferredBaseUrl(args) {
   return `http://${host}:${port}`
 }
 
-function mcpCommand() {
+function cliInvocation() {
   const localCli = path.join(process.cwd(), 'packages', 'appraisejs', 'src', 'cli.ts')
-  if (fs.existsSync(localCli)) {
-    return {
-      command: process.execPath,
-      args: [
-        '--import',
-        'tsx',
-        localCli,
-        'mcp-http',
-        '--cwd',
-        process.cwd(),
-        '--base-url',
-        baseUrl,
-        '--host',
-        mcpHost,
-        '--port',
-        mcpPort,
-        '--path',
-        mcpPath,
-      ],
-    }
-  }
+  if (fs.existsSync(localCli)) return { command: process.execPath, args: ['--import', 'tsx', localCli] }
+  const project = projectCli(process.cwd())
+  if (!project) return { command: appraisejsCommand, args: [] }
+  if (!project.ready) throw new Error(project.guidance)
+  return { command: process.execPath, args: [project.entry] }
+}
 
+function mcpCommand() {
+  const { command, args } = cliInvocation()
   return {
-    command: appraisejsCommand,
+    command,
     args: [
+      ...args,
       'mcp-http',
       '--cwd',
       process.cwd(),

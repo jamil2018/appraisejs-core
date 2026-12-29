@@ -5,6 +5,10 @@ project. Reusable behavior is authored and published through the shared Step Def
 
 ## Install or upgrade the CLI
 
+Generated apps can install the matching CLI and print MCP settings with `npm run setup:agent -- --install`
+after publication. Append the absolute CLI tarball path for a rehearsal. Stdio configuration uses absolute
+paths to Node and the installed CLI. Refresh the configuration after moving the project.
+
 From a directory containing the verified 1.0 candidate, install it locally and check which CLI runs.
 
 ```bash

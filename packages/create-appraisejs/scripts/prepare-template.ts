@@ -552,6 +552,8 @@ async function seedTemplateDatabases(
     usedFallbackSeed = true
   }
 
+  if (usedFallbackSeed && process.env.APPRAISE_RELEASE_BUILD === '1')
+    throw new Error('Release requires a fresh template seed.')
   if (shouldAbortOnFallbackSeed(usedFallbackSeed, inputHash, previousMetadata)) {
     throw new Error(
       'Template inputs changed but the seeded database could not be regenerated. Run the template prep flow in an environment that can execute Prisma and sync scripts, then retry publish.',

@@ -1,0 +1,130 @@
+name: Candidate rehearsal
+on:
+  workflow_dispatch:
+    inputs:
+      core:
+        description: Current appraise-1.0 commit (40 hex)
+        required: true
+        type: string
+      run:
+        description: Successful push CI run ID
+        required: true
+        type: string
+      attempt:
+        description: Push CI attempt
+        required: true
+        type: string
+      artifact:
+        description: Verified pair artifact ID from that attempt
+        required: true
+        type: string
+      digest:
+        description: SHA-256 of release-manifest.json from CI summary
+        required: true
+        type: string
+      docs:
+        description: Current appraise-1.0-docs-release commit (40 hex)
+        required: true
+        type: string
+      preview:
+        description: Optional reviewed docs preview receipt JSON
+        required: false
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    outputs:
+      bundle: ${{ steps.bundle.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node scripts/release/candidate.mjs select receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUTS: ${{ toJSON(inputs) }}
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run }}
+          artifact-ids: ${{ inputs.artifact }}
+          path: pair
+          digest-mismatch: error
+      - run: node scripts/release/candidate.mjs handoff pair receipts
+      - uses: actions/upload-artifact@v7
+        id: bundle
+        with:
+          name: candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            pair/
+            receipts/
+          retention-days: 60
+          if-no-files-found: error
+
+  consumer:
+    needs: select
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [starter, blank]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.select.outputs.bundle }}
+          digest-mismatch: error
+      - run: node scripts/release/consumer.mjs pair "$DIGEST" "$FLAVOR" receipts
+        env:
+          DIGEST: ${{ inputs.digest }}
+          FLAVOR: ${{ matrix.flavor }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: consumer-${{ matrix.flavor }}-${{ github.run_attempt }}
+          path: receipts/${{ matrix.flavor }}.json
+          retention-days: 60
+          if-no-files-found: error
+
+  candidate-report:
+    needs: [select, consumer]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.select.outputs.bundle }}
+          digest-mismatch: error
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: consumer-*-${{ github.run_attempt }}
+          path: receipts
+          merge-multiple: true
+          digest-mismatch: error
+      - run: node scripts/release/candidate.mjs handoff pair receipts
+      - run: node scripts/release/rehearse.mjs receipts pair
+      - run: cat receipts/acceptance.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rehearsal-${{ github.run_id }}-${{ github.run_attempt }}
+          path: receipts/
+          retention-days: 60
+          if-no-files-found: error
