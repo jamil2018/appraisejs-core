@@ -1,4 +1,5 @@
 'use client'
+import { Dialog as FlowDialog } from '@base-ui/react/dialog'
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 
 import {
@@ -597,7 +598,7 @@ function DetailsStep({
         <div className="min-w-0">
           <Card className="app-surface">
             <CardHeader className="p-3">
-              <CardTitle className="text-sm font-semibold">Test Case Details</CardTitle>
+              <CardTitle className="text-sm font-semibold">Scenario details</CardTitle>
             </CardHeader>
             <CardContent className="p-3 pt-0">
               <div className="mb-4 flex flex-col gap-2">
@@ -784,6 +785,7 @@ type FlowStepProps = {
   errors: TestCaseFormErrors
   flowPanel: React.ReactNode
   immersiveFlowPanel: React.ReactNode
+  onExitImmersive: () => void
   onBack: () => void
   onSubmit?: () => void
 }
@@ -796,6 +798,7 @@ function FlowStep({
   errors,
   flowPanel,
   immersiveFlowPanel,
+  onExitImmersive,
   onBack,
   onSubmit,
 }: FlowStepProps) {
@@ -826,7 +829,21 @@ function FlowStep({
         <LayoutGroup id="test-case-flow-panel-layout">
           <div className="w-full min-w-0">
             {isFlowImmersive ? (
-              <div className="fixed inset-0 z-40 bg-background p-3 sm:p-4">{immersiveFlowPanel}</div>
+              <FlowDialog.Root
+                open
+                onOpenChange={open => {
+                  if (!open) onExitImmersive()
+                }}
+              >
+                <FlowDialog.Portal>
+                  <FlowDialog.Popup
+                    aria-label="Immersive flow editing"
+                    className="fixed inset-0 z-40 bg-background p-3 outline-none sm:p-4"
+                  >
+                    {immersiveFlowPanel}
+                  </FlowDialog.Popup>
+                </FlowDialog.Portal>
+              </FlowDialog.Root>
             ) : (
               flowPanel
             )}
@@ -852,6 +869,7 @@ type WizardStepContentProps = {
     isFlowImmersive: boolean
     flowPanel: React.ReactNode
     immersiveFlowPanel: React.ReactNode
+    onExitImmersive: () => void
     scenarioPreview: string
   }
   navigation: {
@@ -937,6 +955,7 @@ function WizardStepContent({ actions, details, errors, flow, navigation, templat
       errors={errors}
       flowPanel={flow.flowPanel}
       immersiveFlowPanel={flow.immersiveFlowPanel}
+      onExitImmersive={flow.onExitImmersive}
       onBack={actions.onDetailsBack}
       onSubmit={actions.draftOnly ? undefined : actions.handleSubmit}
     />
@@ -1503,6 +1522,7 @@ const TestCaseForm = ({
       isSaving,
       isFlowImmersive,
       flowPanel: <FlowPanel {...flowPanelProps} className="relative h-[max(22rem,calc(100dvh-12rem))]" />,
+      onExitImmersive: onToggleFlowImmersive,
       immersiveFlowPanel: <FlowPanel {...flowPanelProps} className="h-full bg-background" />,
       scenarioPreview,
     },

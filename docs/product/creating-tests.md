@@ -5,17 +5,45 @@
 Select the project and check the [target environment](quick-start.md). For the first run, use an empty
 suite so no unrelated tests run.
 
+In **Authoring**, **New scenario** saves a draft. Add steps and publish it to a suite before running it.
+Use **New guided draft** for guided authoring. The manual editor below lets you build the scenario directly.
+
 ## Step-by-step procedure
 
 1. Open **Modules** and create `Public pages`. In **Test Suites**, create `Home smoke` under that module.
-2. Open **Test scenarios → New test case → Manual test case**. Start without a Case Template.
+2. Open **Test scenarios → New scenario → Create manually**. Start without a Case Template.
    Enter `Home shows Welcome` as the title and describe the expected heading. Select **Home smoke**
    in **Test Suites**. Use **Filter Tags** if you want to run this scenario by tag later.
 3. Continue to the flow editor. Choose a published navigation step to open the site's home page.
    Use the environment base URL for a portable test. Add a locator for the heading, for example
    `h1` if there is exactly one. Confirm the locator matches the intended element on the target.
+   To pick it in Chromium, choose a saved environment or select **Direct URL** and enter the page URL.
+   **Launch Chromium** stays disabled until you provide a target.
 4. Add a text assertion on that locator with the expected heading, such as `Welcome`. Adapt the value
    to your site. Choose **Save** and reopen the scenario to check the order and inputs.
+
+## Reusing a Case Template
+
+To group consecutive steps in the graph, zoom out until both cards are fully visible. Hold Shift and
+drag a selection around them, then choose **Create flow block**, name it and select **Group selected nodes**.
+When you start a case from that template, the step order and flow blocks carry over. Edit the inputs
+in each new case and save it separately.
+
+## Editing and saving
+
+String inputs in the step editor accept multiple lines. Press Enter for a line break, then choose **Save step**
+to keep your text. Reopening the step preserves line breaks, quotes and leading zeros.
+The generated step description shows each line break as `↵`. The test uses the original text.
+Optional fields containing only whitespace are treated as blank.
+
+Press Escape in a step field to cancel unsaved edits and return to the control that opened the editor.
+If a picker is open, press Escape once to close the picker and again to cancel the edit.
+
+Choose **Enter immersive flow editing** to use the full window. Choose **Exit immersive flow editing**
+or press Escape to return to the form. If a step dialog is open, close it first.
+
+When you save a tag, Appraise trims spaces around its name and expression before checking for duplicates.
+If the connection drops during a save, the form keeps your entries. Check the tag list before retrying.
 
 ## Checkpoint
 

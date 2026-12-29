@@ -237,18 +237,24 @@ function ArtifactCard({
   return (
     <Card>
       <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="space-y-1">
-          <CardTitle className="text-base">{entry.title}</CardTitle>
-          <CardDescription className="break-all font-mono text-xs">{entry.entryId}</CardDescription>
+        <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+          <CardTitle className="text-base">
+            {entry.title.toLowerCase() === label(entry.kind).toLowerCase() ? label(entry.kind) : entry.title}
+          </CardTitle>
+          <CardDescription>{entry.createdAt.toLocaleString()}</CardDescription>
         </div>
-        <Badge variant="outline" className="w-fit">
-          {label(entry.kind)}
-        </Badge>
+        {entry.title.toLowerCase() !== label(entry.kind).toLowerCase() && (
+          <Badge variant="outline" className="w-fit">
+            {label(entry.kind)}
+          </Badge>
+        )}
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-        <p className="min-w-0 break-all text-muted-foreground">
-          {entry.sourceContentHash ?? 'No source content hash'} · {entry.createdAt.toLocaleString()}
-        </p>
+        <details className="min-w-0 text-xs text-muted-foreground">
+          <summary className="app-focus w-fit cursor-pointer">Identifiers and source hash</summary>
+          <p className="mt-2 break-all font-mono">{entry.entryId}</p>
+          <p className="break-all font-mono">{entry.sourceContentHash ?? 'No source content hash'}</p>
+        </details>
         <Button
           className="shrink-0"
           size="sm"

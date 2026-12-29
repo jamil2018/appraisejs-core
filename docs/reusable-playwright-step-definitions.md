@@ -22,6 +22,8 @@ The shared library lists human-authored drafts separately from immutable publish
 deleted with its exact optimistic revision. A human-authored published version can be modified only by creating a new
 version draft; source-owned definitions remain versioned through source registration. Deprecation removes a ready
 version from default discovery while preserving exact historical resolution. Published versions are never deleted.
+Give each new version a distinct readable Gherkin sentence. A deprecated version keeps its sentence and existing
+scenarios keep their exact reference. If a sentence is already in use, edit the draft, then validate and review it again.
 
 The human editor separates technical execution checks, exact publication review, and immutable publication into
 distinct actions. Untouched generated handler scaffolds cannot pass execution checks. A successful publication keeps
@@ -31,7 +33,10 @@ its version receipt visible until the user explicitly opens the library or start
 User-owned TypeScript handlers are edited in Monaco with the generated `contract.ts` loaded into the same virtual
 TypeScript workspace. Monaco provides syntax highlighting, completion, and immediate language diagnostics; Appraise
 compilation, static policy, and conformance remain the authoritative readiness gates. Server compilation diagnostics
-are also attached to the editor and retained in the verification phase.
+are also attached to the editor and retained in the verification phase. The server checks the handler against
+the generated input and output types before running examples, including when you use the plain text editor.
+A mismatched assignment shows its source line. If an example fails, Verify readiness shows its name and a
+short error message. Correct the handler or example and run the checks again before review.
 
 Behavioral examples run each handler in a separate Node process started with the permission model and
 `--disallow-code-generation-from-strings`, with no environment variables. The handler cannot read or write files,

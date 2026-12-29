@@ -19,7 +19,7 @@ import {
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { updateTestSuiteMetrics } from '@/lib/metrics/metric-calculator'
 import {
-  findMatchingTestRunTestCase,
+  independentScenarioMatcher,
   requiresFrozenJourneyMatching,
   validateFrozenJourneySelection,
   reconcileFrozenJourneyReport,
@@ -195,6 +195,7 @@ function prepareReportGraph(parsedReport: ParsedReport, testRun: ReportStorageTe
     if (!reconciled.ok) throw new ServiceError('Frozen Journey report scenarios refused.', 'CONFLICT', 409, reconciled)
     frozenLinks = reconciled.matches
   }
+  const matchIndependent = independentScenarioMatcher(testRun)
   let scenarioIndex = 0
   const executedTestCases: ExecutedTestCaseSets = {
     suiteIds: new Set<string>(),
@@ -236,7 +237,7 @@ function prepareReportGraph(parsedReport: ParsedReport, testRun: ReportStorageTe
         })
       const matched = frozenLinks
         ? frozenLinks[scenarioIndex]?.link
-        : findMatchingTestRunTestCase(testRun.testCases, {
+        : matchIndependent({
             scenarioName: scenario.name,
             scenarioTags: tags.map(tag => tag.name),
           })

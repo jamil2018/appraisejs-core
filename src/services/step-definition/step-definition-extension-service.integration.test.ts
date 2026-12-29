@@ -145,6 +145,58 @@ describe('StepDefinitionExtensionService', () => {
     )
   })
 
+  it('compiles hyphenated step inputs and outputs using their exact field names', async () => {
+    const step = definition()
+    step.inputs[0].name = 'account-name'
+    step.outputs[0].name = 'display-message'
+    step.human.signature = 'I greet {account-name}'
+    step.human.parameterBindings = [{ placeholder: 'account-name', input: 'account-name' }]
+    step.agent.examples[0].inputs = { 'account-name': 'Ada' }
+    expect(generateStepDefinitionHandlerBoilerplate(step)).toContain('"display-message": undefined as never')
+    const draft = await registry.createDraft(step)
+    await extensions.saveDraftArtifact(draft.id, draft.revision, {
+      handlerSource: [
+        "import type { StepHandler } from './contract.js'",
+        "export const handler: StepHandler = async input => ({ 'display-message': input['account-name'] })",
+      ].join('\n'),
+      examples: [{ name: 'Ada', inputs: { 'account-name': 'Ada' } }],
+    })
+    const result = await extensions.compileDraftArtifact(draft.id, draft.revision)
+    expect(result.diagnostics).toEqual([])
+    expect(result.conformance.passed).toBe(true)
+  })
+
+  it('reports incompatible handler types before running an otherwise passing example', async () => {
+    const draft = await registry.createDraft(definition())
+    const source = [
+      "import type { StepHandler } from './contract.js'",
+      'export const handler: StepHandler = async input => {',
+      '  const greeting: number = input.name',
+      '  return { message: String(greeting) }',
+      '}',
+    ].join('\n')
+    const save = (handlerSource: string) =>
+      extensions.saveDraftArtifact(draft.id, draft.revision, {
+        handlerSource,
+        examples: [{ name: 'Ada', inputs: { name: 'Ada' } }],
+      })
+    await save(source)
+    const mismatch = await extensions.compileDraftArtifact(draft.id, draft.revision)
+    expect(mismatch.diagnostics.join(' ')).toContain("Type 'string' is not assignable to type 'number'")
+    expect(mismatch.conformance.passed).toBe(false)
+    expect(mismatch.compiledHash).toBeNull()
+    expect(mismatch.revision).toBe(draft.revision)
+    expect(mismatch.conformance.checks.find(check => check.id === 'behavioral-examples')).toMatchObject({
+      passed: false,
+      examples: [],
+    })
+    await save(source.replace('greeting: number', 'greeting: string'))
+    const corrected = await extensions.compileDraftArtifact(draft.id, draft.revision)
+    expect(corrected.diagnostics).toEqual([])
+    expect(corrected.conformance.passed).toBe(true)
+    expect(corrected.compiledHash).toBeTruthy()
+  })
+
   it('binds compiled hashes, exact review, publication, and immutable reviewed bytes', async () => {
     const draft = await registry.createDraft(definition())
     const source =

@@ -64,7 +64,7 @@ test('opens scoped environments and changes to the Dashboard for the selected pr
   await expect(page).toHaveURL('/test-runs' + moduleScope)
   await page.goto('/dashboard?project=' + projectA)
 
-  await page.getByRole('button', { name: 'Active project', exact: true }).click()
+  await page.getByRole('button', { name: /^Active project: .+/ }).click()
   await page.getByRole('menuitem', { name: 'Other settings project', exact: true }).click()
   await expect(page).toHaveURL('/dashboard?project=' + projectB)
   await page.reload()
@@ -100,7 +100,7 @@ test('opens scoped environments and changes to the Dashboard for the selected pr
   await page.goto('/collaboration/export-ci/setup?project=' + projectA)
   await page.getByRole('button', { name: 'Open navigation menu' }).click()
   const navigation = page.getByRole('dialog', { name: 'Navigation menu' })
-  await navigation.getByRole('button', { name: 'Active project', exact: true }).click()
+  await navigation.getByRole('button', { name: /^Active project: .+/ }).click()
   await page.getByRole('menuitem', { name: 'Other settings project', exact: true }).click()
   await expect(page).toHaveURL('/collaboration/export-ci?project=' + projectB)
 

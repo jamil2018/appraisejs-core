@@ -5,6 +5,8 @@
 Open **Reports** in the project and select a closed Journey under **Journey Reports**. Closing or reopening
 the Journey also opens this report. Choose **View Journey timeline** to return to the conversation and approvals.
 Until a person approves closure, the results remain a draft.
+For a Journey that used a saved template, the report shows the original template and stage versions
+even after you archive the template.
 
 The **Original brief** shows the saved objective and context from brief revision 1. Follow **View full
 saved brief** for additional intake details. The approved requirements and their revision appear separately.
@@ -68,20 +70,27 @@ scenarios. The new cycle records its own checks and must match the reviewed acti
 
 You can also rerun a failed check without leaving Chat. Ask about the failure, then type **Rerun that check**. Appraise
 shows the approved steps, the environment and what happens next. Choose or type **Allow and rerun**. That one decision
-covers the page check and one run, and the result appears in the same chat. A general reply such as “Looks good” does
-not start it. A test that is about to change data still stops and asks, unless the Journey uses
+covers the page check and one run. Keep the chat open to see the result update automatically. Choose **Open report**
+to review the evidence. A general reply such as “Looks good” does not start the rerun.
+A test that is about to change data still stops and asks, unless the Journey uses
 [full autonomy](journey.md#choose-how-much-appraise-does-on-its-own). The failed run's page offers the same rerun under **Rerun this
 approved check**.
 
 If the pages no longer match the approved test, the test does not run. The chat says so and links to the Journey.
 
 If the environment, approval or permission is stale, cancel the queued run and review the scope again.
-If discovery stopped during an action, check its outcome before repeating it. A queued run supplies no
-test outcome. Open the final Journey Report to compare the original failure and the retry.
+Discovery rechecks the original example even when the test normally picks a current record. If that
+example is gone, discovery can stop before the tests start. Check the latest checkpoint and the outcome
+of any browser action. Choose **Cancel run** and review current examples before requesting fresh approval.
+If the discovery outcome is unknown, confirm what happened before taking another action.
+A queued run supplies no test outcome. Open the final Journey Report to compare the original failure and the retry.
 
 A rerun does not change the approved tests, so you can still export them afterwards.
 
 ## Report structure
+
+Renaming a case while an independent run is in progress keeps the result linked to the original case
+in its selected suite. The report shows the scenario that actually ran. Start a new run to test your edits.
 
 The run records the selection, environment, browser and overall outcome. Live progress can help you
 locate a slow step. The linked saved report supplies recorded step results and failure messages.
@@ -119,9 +128,16 @@ again. A test that broke and stayed broken is not flaky. The count updates the n
    before following the report link. Avoid relying on the newest report if several runs overlap.
 2. Find the suite and scenario. Check the navigation result, then the heading assertion.
    On failure, read the first failing step and compare the expected text with the observed page.
+   Choose **View Logs** to inspect the scenario. On a small screen, scroll the log panel to read long
+   errors. Choose **Expand** to inspect a captured failure screenshot, then **Close** to return to the logs.
+   A screenshot may be unavailable. If only a setup or cleanup hook failed, check the run logs for that hook.
+   A previous pass alone cannot tell you why a hook failed.
    A skipped check leaves that behavior unverified.
 3. If the report is missing, inspect the technical logs on the run details page. Record the run ID
    and any setup error. Treat missing evidence as unresolved. Preserve the original run when retesting.
+
+Recent case metrics cover the last seven days. After a run finishes, the case totals and failure rate
+refresh using its saved completion time.
 
 ## Checkpoint
 

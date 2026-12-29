@@ -1,6 +1,6 @@
 import prisma from '@/config/db-config'
 import {
-  findMatchingTestRunTestCase,
+  independentScenarioMatcher,
   requiresFrozenJourneyMatching,
   validateFrozenJourneySelection,
   reconcileFrozenJourneyReport,
@@ -143,11 +143,12 @@ function reconcileScenarioMatches(testRun: TestRunForEvidence, scenarios: Scenar
       })),
     )
   }
+  const matchIndependent = independentScenarioMatcher(testRun)
   const matchedExpectedIds = new Set<string>()
   let unmatchedScenarios = 0
 
   for (const scenario of scenarios) {
-    const match = findMatchingTestRunTestCase(testRun.testCases, {
+    const match = matchIndependent({
       scenarioName: scenario.name,
       scenarioTags: scenario.tags.map(tag => tag.name),
     })

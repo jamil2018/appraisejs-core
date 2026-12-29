@@ -65,7 +65,7 @@ it('returns to the exact scoped draft only when the selected Journey provider is
     }),
   )
   expect(screen.getByRole('link', { name: 'Continue your brief' })).toHaveAttribute('href', draftHref)
-  expect(screen.getByRole('link', { name: 'Return to your brief' })).toHaveAttribute('href', draftHref)
+  expect(screen.queryByRole('link', { name: 'Return to your brief' })).not.toBeInTheDocument()
   expect(mocks.readiness).toHaveBeenCalledWith({ targetProjectId: 'project-1', returnTo: draftHref }, 'CLAUDE_CODE')
   expect(mocks.cacheObservation).toHaveBeenCalledWith('CLAUDE_CODE', {
     ready: true,
@@ -151,7 +151,7 @@ it('refuses a cross-project return and keeps a safe project-scoped path', async 
       }),
     }),
   )
-  expect(screen.getAllByRole('link', { name: 'Return to your brief' })[0]).toHaveAttribute(
+  expect(screen.getByRole('link', { name: 'Return to your brief' })).toHaveAttribute(
     'href',
     '/quality-journeys/new?project=project-1',
   )
@@ -171,6 +171,6 @@ it.each([
 it('names the verified chat destination when returning from assistant setup', async () => {
   const returnTo = '/conversations/new?project=project-1'
   render(await AgentSetupPage({ searchParams: Promise.resolve({ project: 'project-1', provider: 'CODEX', returnTo }) }))
-  expect(screen.getByRole('link', { name: 'Return to chat' })).toHaveAttribute('href', returnTo)
+  expect(screen.queryByRole('link', { name: 'Return to chat' })).not.toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Continue chat' })).toHaveAttribute('href', returnTo)
 })

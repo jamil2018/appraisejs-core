@@ -141,7 +141,10 @@ export const locatorGraphQuerySchema = z.object({
   fromId: id,
   relation: locatorGraphRelationSchema.optional(),
   toType: locatorGraphNodeTypeSchema.optional(),
-  cursor: z.string().regex(/^\d+$/, 'Cursor must be a non-negative integer.').optional(),
+  cursor: z
+    .string()
+    .regex(/^lg1\.[1-9]\d{0,14}\.sha256:[a-f0-9]{64}$/, 'Restart the traversal and use its returned nextCursor.')
+    .optional(),
   limit: z.number().int().positive().max(LOCATOR_GRAPH_MAX_PAGE_SIZE).default(25),
   depth: z.number().int().positive().max(LOCATOR_GRAPH_MAX_DEPTH).default(1),
 })

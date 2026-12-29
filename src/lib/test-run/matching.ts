@@ -66,6 +66,59 @@ function extractTestCaseTitleFromScenarioName(scenarioName: string): string | nu
   return trimmedName.length > 0 ? trimmedName : null
 }
 
+function matchesCapsuleHashes(
+  manifest: RuntimeCapsuleManifest,
+  capsule: NonNullable<FrozenJourneyRun['runtimeCapsule']>,
+) {
+  return (
+    manifest.validationHash === capsule.validationHash && hashRuntimeCapsuleValue(manifest) === capsule.manifestHash
+  )
+}
+
+// An independent capsule emits database IDs and a validation ID from its
+// manifest. These differ from the catalog's generated identifier tags.
+function authoredSelection(run: Pick<FrozenJourneyRun, 'id' | 'runId' | 'targetProjectId' | 'runtimeCapsule'>) {
+  const capsule = run.runtimeCapsule
+  if (!capsule || capsule.manifestJson === undefined) return []
+  if (capsule.testRunId !== run.id || capsule.targetProjectId !== run.targetProjectId) return null
+  try {
+    const manifest = parseCanonicalRuntimeCapsuleManifest(capsule.manifestJson)
+    if (
+      manifest.projectId !== run.targetProjectId ||
+      manifest.runId !== run.runId ||
+      !matchesCapsuleHashes(manifest, capsule)
+    )
+      return null
+    return manifest.expectedCases
+  } catch {
+    return null
+  }
+}
+
+/** Use a fresh matcher for each live event or complete independent report. */
+export function independentScenarioMatcher<T extends MatchableRunTestCase>(
+  run: Pick<FrozenJourneyRun, 'id' | 'runId' | 'targetProjectId' | 'runtimeCapsule'> & { testCases: T[] },
+) {
+  const expected = authoredSelection(run)
+  const linked = new Set<string>()
+  return (scenario: ScenarioMatchInput): T | undefined => {
+    const tags = scenario.scenarioTags?.map(normalizeTagExpression) ?? []
+    if (!expected) return undefined
+    if (
+      !expected.some(item => item.validationId.startsWith('authored_')) &&
+      !tags.some(tag => tag.startsWith('@appraise_validation_authored_'))
+    )
+      return findMatchingTestRunTestCase(run.testCases, scenario)
+    const selected = selectedByRuntimeTags(expected, tags)
+    if (selected?.length !== 1) return undefined
+    const { suiteId, caseId } = selected[0]!
+    const matches = run.testCases.filter(row => row.testSuiteId === suiteId && row.testCase.id === caseId)
+    if (matches.length !== 1 || linked.has(matches[0]!.id)) return undefined
+    linked.add(matches[0]!.id)
+    return matches[0]
+  }
+}
+
 export function findMatchingTestRunTestCase<T extends MatchableRunTestCase>(
   testRunTestCases: T[],
   { scenarioName, scenarioTags = [] }: ScenarioMatchInput,
@@ -377,20 +430,27 @@ export function validateFrozenJourneySelection(
   }
 }
 
-export function matchFrozenJourneyScenario(
-  selection: FrozenJourneySelection,
-  scenarioTags: readonly string[] = [],
-): { ok: true; expectedCase: Readonly<FrozenExpectedCase> } | FrozenRefusal {
-  const prefixes = ['@appraise_validation_', '@ts_', '@tc_']
-  const reserved = prefixes.map(prefix => scenarioTags.filter(tag => tag.startsWith(prefix)))
-  if (reserved.some(tags => tags.length > 1)) return frozenRefusal('FROZEN_SCENARIO_AMBIGUOUS')
-  if (reserved.some(tags => tags.length !== 1)) return frozenRefusal('FROZEN_SCENARIO_UNMATCHED')
-  const matches = selection.expectedCases.filter(
+function selectedByRuntimeTags<T extends Pick<FrozenExpectedCase, 'validationId' | 'suiteId' | 'caseId'>>(
+  expected: readonly T[],
+  tags: readonly string[],
+) {
+  const reserved = ['@appraise_validation_', '@ts_', '@tc_'].map(prefix => tags.filter(tag => tag.startsWith(prefix)))
+  if (reserved.some(items => items.length > 1)) return null
+  if (reserved.some(items => items.length !== 1)) return []
+  return expected.filter(
     item =>
       reserved[0]![0] === `@appraise_validation_${item.validationId}` &&
       reserved[1]![0] === `@ts_${item.suiteId}` &&
       reserved[2]![0] === `@tc_${item.caseId}`,
   )
+}
+
+export function matchFrozenJourneyScenario(
+  selection: FrozenJourneySelection,
+  scenarioTags: readonly string[] = [],
+): { ok: true; expectedCase: Readonly<FrozenExpectedCase> } | FrozenRefusal {
+  const matches = selectedByRuntimeTags(selection.expectedCases, scenarioTags)
+  if (!matches) return frozenRefusal('FROZEN_SCENARIO_AMBIGUOUS')
   if (matches.length !== 1)
     return frozenRefusal(matches.length > 1 ? 'FROZEN_SCENARIO_AMBIGUOUS' : 'FROZEN_SCENARIO_UNMATCHED')
   return { ok: true, expectedCase: matches[0]! }

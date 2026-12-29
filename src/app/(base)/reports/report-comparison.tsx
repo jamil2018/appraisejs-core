@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { TestRunResultBadge, TestRunStatusBadge } from '@/components/test-run/test-run-report-badges'
+import { EvidenceWarning, TestRunResultBadge, TestRunStatusBadge } from '@/components/test-run/test-run-report-badges'
 import { getEvidenceHealthMeta, getTestCaseResultMeta } from '@/components/test-run/test-run-details-status'
 import type { TestRunTestCaseResult } from '@prisma/client'
 import { cn } from '@/lib/utils'
@@ -138,7 +138,11 @@ export async function ReportComparison({
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   <TestRunStatusBadge status={item.status} />
                   <TestRunResultBadge result={item.result} />
-                  <span>{getEvidenceHealthMeta(item.evidenceHealth, item.status).label}</span>
+                  {item.evidenceHealth === 'valid' || (item.status !== 'COMPLETED' && item.status !== 'CANCELLED') ? (
+                    <span>{getEvidenceHealthMeta(item.evidenceHealth, item.status).label}</span>
+                  ) : (
+                    <EvidenceWarning health={item.evidenceHealth} status={item.status} />
+                  )}
                 </div>
               </div>
             ))}

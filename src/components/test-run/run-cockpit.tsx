@@ -55,6 +55,7 @@ function runOutcome(progress: RunProgress) {
 function TestProgressBar({ cases }: { cases: RunProgress['cases'] }) {
   const counts = caseOrder.map(state => ({
     ...testStates[state],
+    state,
     count: cases.filter(item => item.state === state).length,
   }))
   const finished = cases.filter(item => item.state !== 'RUNNING' && item.state !== 'QUEUED').length
@@ -78,7 +79,11 @@ function TestProgressBar({ cases }: { cases: RunProgress['cases'] }) {
             {counts
               .filter(item => item.count > 0)
               .map(item => (
-                <span className={cn('h-full', item.color)} key={item.label} style={{ flex: item.count }} />
+                <span
+                  className={cn('h-full', item.state !== 'RUNNING' && item.state !== 'QUEUED' && item.color)}
+                  key={item.label}
+                  style={{ flex: item.count }}
+                />
               ))}
           </div>
           <ul aria-label="Test outcomes" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -173,7 +178,10 @@ function StepTimeline({
             role="progressbar"
           >
             {selected.steps.map(step => (
-              <span className={cn('h-full flex-1', stepStates[step.state].color)} key={step.index} />
+              <span
+                className={cn('h-full flex-1', step.state !== 'RUNNING' && stepStates[step.state].color)}
+                key={step.index}
+              />
             ))}
             {selected.totalSteps > selected.steps.length && (
               <span className="bg-muted" style={{ flex: selected.totalSteps - selected.steps.length }} />

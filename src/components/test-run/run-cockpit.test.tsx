@@ -115,6 +115,8 @@ describe('RunCockpit', () => {
     expect(screen.getByRole('region', { name: 'Active tests' })).toHaveTextContent('Confirm order number')
     const steps = screen.getByRole('region', { name: 'Test steps' })
     expect(steps).toHaveTextContent('1 of 2 steps reported')
+    expect(screen.getByRole('progressbar', { name: 'Completed tests' }).firstElementChild).not.toHaveClass('bg-info')
+    expect(within(steps).getByRole('progressbar').lastElementChild).not.toHaveClass('bg-info')
     expect(within(steps).getByText('Running')).toBeVisible()
 
     snapshot.progress = {

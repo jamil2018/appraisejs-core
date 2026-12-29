@@ -96,7 +96,9 @@ export default function ProjectSelector({
                 composer ? 'justify-start px-2 text-xs' : 'justify-between gap-1.5 px-2',
               )}
               aria-label={
-                composer ? `Switch project (current: ${activeProject?.displayName ?? 'none'})` : 'Active project'
+                composer
+                  ? `Switch project: ${activeProject?.displayName ?? 'Select project'}`
+                  : `Active project: ${activeProject?.displayName ?? 'Select project'}`
               }
             />
           }

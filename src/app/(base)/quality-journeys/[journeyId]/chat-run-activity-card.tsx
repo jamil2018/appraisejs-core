@@ -1,7 +1,8 @@
 import Link from 'next/link'
 
-import { StatusBadge } from '@/components/ui/status-badge'
 import type { getQualityJourneyExecution } from '@/services/coordinator/quality-journey-execution-service'
+import { retryDiscoveryState } from './retry-discovery-state'
+import { ExecutionBadge } from './execution-badge'
 import { JourneyRunCockpit } from './journey-run-cockpit'
 import { JourneyRerunProposalForm, JourneyRunObservationControls } from './journey-execution-controls'
 
@@ -30,7 +31,8 @@ export function ChatRunActivityCard({
   historyOnly?: boolean
 }) {
   const unknown = cycle.testRuns.some(run => run.diagnostic?.duplicateLaunchPrevented)
-  const launchUnobserved = !unknown && cycle.testRuns.some(run => run.bindingStatus === 'RESERVED')
+  const retry = unknown ? undefined : retryDiscoveryState(cycle.retryDiscovery)
+  const launchUnobserved = !unknown && !retry && cycle.testRuns.some(run => run.bindingStatus === 'RESERVED')
   const destination = historyOnly || journeyPaused ? 'history' : 'execution'
   const journeyHref = `/quality-journeys/${encodeURIComponent(journeyId)}?project=${encodeURIComponent(projectId)}#${destination}`
 
@@ -42,18 +44,7 @@ export function ChatRunActivityCard({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">Activity</h2>
-        <StatusBadge
-          label={unknown ? 'Needs attention' : label(cycle.status)}
-          tone={
-            cycle.status === 'FAILED'
-              ? 'danger'
-              : cycle.status === 'CANCELLING' || unknown
-                ? 'warning'
-                : ['RESERVED', 'RUNNING'].includes(cycle.status)
-                  ? 'info'
-                  : 'neutral'
-          }
-        />
+        <ExecutionBadge cycle={cycle} view="chat" />
       </div>
       <p className="text-xs text-muted-foreground">
         {cycle.browserEngine === 'CHROMIUM' ? 'Chromium' : label(cycle.browserEngine)} run in the selected environment.
@@ -73,7 +64,7 @@ export function ChatRunActivityCard({
           action.
         </p>
       )}
-      <JourneyRunCockpit projectId={projectId} runs={cycle.testRuns} />
+      {!retry && <JourneyRunCockpit projectId={projectId} runs={cycle.testRuns} />}
       {cycle.testRuns.length > 0 && (
         <section
           aria-label="Recorded test runs"

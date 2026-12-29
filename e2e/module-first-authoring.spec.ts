@@ -307,7 +307,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: 'Register project' })).toBeHidden()
   await expect(registerProject).toBeFocused()
-  await page.getByRole('button', { name: 'Active project', exact: true }).click()
+  await page.getByRole('button', { name: /^Active project: .+/ }).click()
   await expect(page.getByRole('menuitem', { name: 'Other authoring project' })).toContainText(
     'A separate disposable target.',
   )
@@ -321,7 +321,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
     .getByRole('list', { name: 'Orders', exact: true })
     .getByRole('link', { name: /^Test scenarios/ })
     .click()
-  await page.getByRole('button', { name: 'Active project', exact: true }).press('Enter')
+  await page.getByRole('button', { name: /^Active project: .+/ }).press('Enter')
   await page.getByRole('menuitem', { name: 'Other authoring project' }).press('Enter')
   await expect(page).toHaveURL('/authoring?project=' + otherId)
   await expect(main.getByRole('heading', { name: 'All scenarios' })).toBeVisible()
@@ -340,7 +340,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
 
   await page.goto('/reports/' + seededIds.report + '?project=' + projectId)
   await expect(main.getByRole('heading', { name: /Test Run Report/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Active project', exact: true }).press('Enter')
+  await page.getByRole('button', { name: /^Active project: .+/ }).press('Enter')
   await page.getByRole('menuitem', { name: 'Other authoring project' }).press('Enter')
   await expect(page).toHaveURL('/reports?project=' + otherId)
   await expect(main.getByRole('heading', { name: 'No completed-run reports yet' })).toBeVisible()

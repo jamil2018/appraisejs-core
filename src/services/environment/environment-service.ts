@@ -71,14 +71,27 @@ export async function listEnvironments(targetProjectId: string): Promise<Environ
 }
 
 export async function deleteEnvironments(ids: string[], targetProjectId: string): Promise<void> {
-  const managed = await prisma.environment.findFirst({
-    where: { id: { in: ids }, targetProjectId, collaborationManaged: true },
-    select: { id: true },
-  })
-  if (managed)
-    throw new ServiceError('Collaboration-managed environments must be archived, not deleted.', 'CONFLICT', 409)
-  await prisma.environment.deleteMany({
-    where: { id: { in: ids }, targetProjectId, archivedAt: null, collaborationManaged: false },
+  const requested = [...new Set(ids)]
+  if (!requested.length) return
+
+  await prisma.$transaction(async tx => {
+    const scope = { id: { in: requested }, targetProjectId }
+    const managed = await tx.environment.findFirst({
+      where: { ...scope, collaborationManaged: true },
+      select: { id: true },
+    })
+    if (managed)
+      throw new ServiceError('Collaboration-managed environments must be archived, not deleted.', 'CONFLICT', 409)
+    const deleted = await tx.environment.deleteMany({
+      where: { ...scope, archivedAt: null, collaborationManaged: false },
+    })
+    if (deleted.count !== requested.length) {
+      throw new ServiceError(
+        'The environment selection has changed. Refresh the page and select the environments again.',
+        'CONFLICT',
+        409,
+      )
+    }
   })
 }
 

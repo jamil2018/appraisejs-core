@@ -62,6 +62,7 @@ import { JourneyActivity, JourneyStageLabel, type ExecutionActivity } from './jo
 import { preparationMessages, executionMessages, browsers, inspectionOnly } from './journey-task-messages'
 import { JourneyStageTimeline } from './journey-stage-timeline'
 import { projectJourneyStageActivity } from '@/services/coordinator/journey-stage-activity'
+import { retryDiscoveryState } from './retry-discovery-state'
 import { JourneyExecutionStatus } from './journey-execution-status'
 import { JourneyRecoveryPanel } from './journey-recovery-panel'
 import { endedRequestHash } from '@/services/coordinator/app-managed-ended-request'
@@ -923,7 +924,10 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       executionActivity = 'attention'
     else if (activeRunStates.has('CANCELLING')) executionActivity = 'stopping'
     else if (activeRunStates.has('RUNNING')) executionActivity = 'running'
-    else if (activeRunStates.has('RESERVED')) executionActivity = 'reserved'
+    else if (activeRunStates.has('RESERVED')) {
+      const reserved = execution.cycles.find(cycle => cycle.status === 'RESERVED')
+      executionActivity = retryDiscoveryState(reserved?.retryDiscovery) ?? 'reserved'
+    }
   }
   const legacy = journey.journey.hostingMode === 'EXTERNAL_LEGACY'
   const paused = journey.journey.status === 'PAUSED'
@@ -963,7 +967,13 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
   const canReply = !paused && !legacy && !journey.blockers.length && !beforeOrdinal
   const chatExecution =
     canReply && thread && ['AUTOMATION', 'EXECUTION'].includes(stage)
-      ? await readJourneyChatFocus({ projectId: project.id, journeyId, savedConversationId: thread.conversation.id })
+      ? await readJourneyChatFocus({
+          projectId: project.id,
+          journeyId,
+          savedConversationId: thread.conversation.id,
+          // JourneyCurrentWork already includes the preparation count and recovery details.
+          showPreparationStatus: false,
+        })
       : null
   const showChatRun =
     chatExecution &&
@@ -1306,10 +1316,19 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           followRevision={stage + ':' + journey.journey.version}
           label="Journey conversation"
           followLatest={!beforeOrdinal}
+          reviewAnchor={
+            beforeOrdinal
+              ? undefined
+              : stage === 'REPORT_REVIEW'
+                ? 'triage'
+                : stage === 'ANALYSIS_REVIEW'
+                  ? 'analysis'
+                  : undefined
+          }
           journeyArtifacts={{ journeyId, projectId: project.id }}
           header={
             <header className="space-y-4 pb-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex flex-wrap items-end justify-between gap-3">
                 <div className="min-w-0 flex-[1_1_12rem] space-y-1">
                   <JourneyStageLabel
                     scenarioPending={scenarioPending}
@@ -1448,6 +1467,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
                 Boolean(detail.designer?.automatic && !detail.designer.permission) ||
                 detail.discoveryCaptureStatus === 'INSPECTING' ||
                 executionActivity === 'running' ||
+                executionActivity === 'retryChecking' ||
                 executionActivity === 'stopping'
               }
               unifiedDesign={Boolean(detail.designer)}

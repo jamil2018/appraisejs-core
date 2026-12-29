@@ -2,7 +2,7 @@
 
 import { Paperclip, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useEffect, useRef, useState, useTransition, type FormEvent } from 'react'
+import { useEffect, useRef, useState, useTransition, type FormEvent, type KeyboardEvent } from 'react'
 
 import { prepareChatReplySelection, readChatReplyCatalog } from '@/actions/conversation/chat-reply-catalog-actions'
 import { recoverSavedChat, submitConversationMessage } from '@/actions/conversation/conversation-actions'
@@ -141,6 +141,8 @@ export function ConversationComposer({
   rerunReview,
   journey,
   allowProviderReply = false,
+  providerSetupNeeded = false,
+  collaborationSummary,
   initialReplySelection,
   journeyAutonomy,
 }: {
@@ -149,6 +151,8 @@ export function ConversationComposer({
   initialContext?: ChatContext
   journey?: JourneyComposer
   allowProviderReply?: boolean
+  providerSetupNeeded?: boolean
+  collaborationSummary?: { projectName: string; labels: Record<string, string> }
   initialReplySelection?: ChatReplySelection
   /** The open Journey this conversation controls. */
   journeyAutonomy?: { journeyId: string; autonomy: JourneyAutonomy }
@@ -191,6 +195,7 @@ export function ConversationComposer({
     }
   }, [projectId, settingsOpen])
   const replyModels = catalog?.[replySelection.provider].models ?? []
+  const needsSetup = catalog ? !loadingCatalog && !replyModels.length : providerSetupNeeded
   const selectedLabel =
     replySelection.provider === 'CHATGPT' ? chatGptModelLabel(replySelection.model) : replySelection.model
   const [showProviderSetup, setShowProviderSetup] = useState(false)
@@ -232,9 +237,18 @@ export function ConversationComposer({
   }, [canSendPlainReply, projectId, replySelection])
   const command = parseChatCommand(content)
   const commandPrefix = canSendPlainReply && /^\/[^\s]*$/.test(content) ? content.toLowerCase() : ''
-  const suggestedCommands = commandPrefix
-    ? chatCommandSuggestions.filter(item => item.command.startsWith(commandPrefix))
-    : []
+  const [commandsDismissed, setCommandsDismissed] = useState(false)
+  const suggestedCommands =
+    !commandsDismissed && commandPrefix
+      ? chatCommandSuggestions.filter(item => item.command.startsWith(commandPrefix))
+      : []
+  function dismissCommands(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || event.nativeEvent.isComposing || !suggestedCommands.length) return
+    event.preventDefault()
+    event.stopPropagation()
+    setCommandsDismissed(true)
+    messageRef.current?.focus()
+  }
   const chatPath = withProjectScope(
     conversationId ? `/conversations/${conversationId}` : '/conversations/new',
     projectId,
@@ -540,8 +554,9 @@ export function ConversationComposer({
       >
         Stop
       </Button>
-    ) : canSendPlainReply ? null : (
+    ) : canSendPlainReply && !hasDraft ? null : (
       <ComposerSendButton
+        className={canSendPlainReply ? 'size-9 rounded-full [&_span]:hidden' : undefined}
         accessibleLabel={pending ? 'Saving…' : 'Send message'}
         label={pending ? 'Saving…' : 'Send'}
         hasDraft={hasDraft}
@@ -560,12 +575,18 @@ export function ConversationComposer({
       {collaborationReview && (
         <CollaborationReviewCard
           review={collaborationReview}
+          summary={collaborationSummary}
           pending={pending}
           onDecision={decision => submit(collaborationDecisionText[decision], 'collaboration')}
         />
       )}
       {suggestedCommands.length > 0 && (
-        <div aria-label="Chat commands" className="rounded-xl border border-border bg-card p-1.5">
+        <div
+          role="group"
+          onKeyDown={dismissCommands}
+          aria-label="Chat commands"
+          className="rounded-xl border border-border bg-card p-1.5"
+        >
           {suggestedCommands.map(item => (
             <div key={item.command} className="flex items-center justify-between gap-2">
               <button
@@ -650,9 +671,11 @@ export function ConversationComposer({
           onChange={event => {
             const text = event.target.value
             draft.current = text.trim() ? (draft.current ?? currentReview) : null
+            setCommandsDismissed(false)
             setContent(text)
           }}
           onKeyDown={event => {
+            if (event.key === 'Escape') return dismissCommands(event)
             if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
             event.preventDefault()
             event.currentTarget.form?.requestSubmit()
@@ -792,15 +815,17 @@ export function ConversationComposer({
         <>
           {errorMessage}
           <p className="px-2 text-xs text-muted-foreground">
-            {command
-              ? command.question
-                ? `${chatReplyProviderNames[replySelection.provider]} receives your question and a limited summary of this lookup.`
-                : 'Appraise runs this lookup locally. Add a question to share a limited summary with your selected agent.'
-              : replySelection.provider === 'CHATGPT'
-                ? 'ChatGPT receives this message, recent ChatGPT turns in this chat and limited project tool results.'
-                : `${chatReplyProviderNames[replySelection.provider]} receives this message and recent turns with this provider in this chat.`}{' '}
+            {needsSetup && !command
+              ? 'Provider setup needed for AI replies. Local commands still work.'
+              : command
+                ? command.question
+                  ? `${chatReplyProviderNames[replySelection.provider]} receives your question and a limited summary of this lookup.`
+                  : 'Appraise runs this lookup locally. Add a question to share a limited summary with your selected agent.'
+                : replySelection.provider === 'CHATGPT'
+                  ? 'ChatGPT receives this message, recent ChatGPT turns in this chat and limited project tool results.'
+                  : `${chatReplyProviderNames[replySelection.provider]} receives this message and recent turns with this provider in this chat.`}{' '}
             Workspace changes and approvals are handled in Appraise.
-            {showProviderSetup && (
+            {(showProviderSetup || needsSetup) && (
               <a
                 className="app-focus ml-2 rounded underline"
                 href={setupHref}
