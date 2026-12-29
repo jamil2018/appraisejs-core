@@ -4,19 +4,25 @@ Playwright UI tests run against a local Next.js server with an isolated SQLite d
 
 ## Commands
 
-- `npm run validate:e2e` — full suite (used in CI)
+- `npm run validate:e2e` — full suite, one group after another
+- `npm run validate:e2e -- --machine=1/2` — the half of the suite that one CI machine runs (`2/2` is the other)
 - `npm run validate:e2e:smoke` — smoke gate only (`@smoke` tag)
 - `E2E_GREP=@crud npx playwright test` — run a tagged subset locally
 
 ## CI and parallelism
 
-GitHub Actions runs `npm run validate:e2e` after `npm run build` with `DATABASE_URL=file:./e2e.db`
-and `CI=true`. The Playwright web server starts via `e2e/start-server.mjs`, which recreates the
-E2E database and applies migrations before serving the production build.
+Release CI runs every browser test on each pull request, split across two `browser-tests` machines after
+`npm run build`. Each machine runs two lanes side by side, each with its own port, server and database.
+`e2e/run-suite.mjs` defines the groups and lanes. A new spec file joins the `app` group unless another group
+names it. If one lane becomes much slower than the others, move a file to another group there.
+Failed runs keep their screenshots and videos as a `browser-test-failures` artifact for seven days.
+
+`e2e/start-server.mjs` recreates the group's database and applies migrations before serving the production
+build. The checkout pilot uses its own development server with a test provider.
 
 Keep `workers: 1` and `fullyParallel: false` in `playwright.config.ts` until each worker gets an
 isolated database. Spec files reset and seed the same SQLite file in `beforeEach`, so parallel
-workers cause unique-constraint and foreign-key failures in CI and locally.
+workers cause unique-constraint and foreign-key failures in CI and locally. Only whole groups may run side by side.
 
 ## Layout
 

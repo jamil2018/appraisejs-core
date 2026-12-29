@@ -25,6 +25,14 @@ jobs:
     steps:
       - run: npx playwright install --with-deps chromium
       - run: npm run validate:unit -- --shard=${{ matrix.shard }}/3
+  browser-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1/2, 2/2]
+    steps:
+      - run: npm run build
+      - run: npm run validate:e2e -- --machine=${{ matrix.machine }}
   appraisejs-package: {}
   create-appraisejs-package:
     steps:
@@ -43,6 +51,7 @@ jobs:
       [
         root-app,
         unit-tests,
+        browser-tests,
         appraisejs-package,
         create-appraisejs-package,
         security-and-quality,

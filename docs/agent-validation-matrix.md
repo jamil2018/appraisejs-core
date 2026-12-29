@@ -4,6 +4,8 @@ Linux CI starts Xvfb and sets `DISPLAY` before the root unit suite because disco
 
 On GitHub Actions the root Vitest suite is split across three `unit-tests` shards, and each shard runs at most two files concurrently to leave capacity for browser and supervisor processes. Local runs retain Vitest's default worker count. Keep source files stable during native qualification because each role verifies the captured input hashes.
 
+The Playwright suite runs in full on every pull request, split across two `browser-tests` machines with two lanes each. See the [E2E guide](../e2e/README.md#ci-and-parallelism) for the groups.
+
 Use the narrowest check that can catch likely regressions, then broaden when the touched surface is shared, packaged,
 or release-like.
 
@@ -29,7 +31,7 @@ before publishing changes to commit hooks or code quality gates.
 Release CI runs root, `appraisejs`, and `create-appraisejs` Fallow baselines independently. Existing findings are a
 ratchet, not an allowance: issue counts may decrease but cannot increase, and new inline suppressions fail the source
 patch guard. React Doctor remains scoped to React application source. The stable `Release check` job requires the root,
-both public packages, security/quality, dependency audit, and package-content jobs.
+unit test, browser test, both public package, security/quality, dependency audit, and package-content jobs.
 
 Jobs that invoke package build or test scripts install that package's lockfile first. In particular, the
 security/quality job installs `packages/appraisejs` dependencies before the MCP transport gates so package-local SDK
