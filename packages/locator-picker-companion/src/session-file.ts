@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto'
 import { access, appendFile, mkdir, readFile, rename, rm, unlink, writeFile } from 'fs/promises'
+import { homedir } from 'os'
 import path from 'path'
 import type { CompanionSessionFile } from './types.js'
 
@@ -42,6 +43,21 @@ export function getLocatorPickerRuntimeHomeDir(repoRoot = process.cwd()): string
   return path.join(getLocatorPickerRuntimeDir(repoRoot), 'home')
 }
 
+// Playwright looks for its browsers under the home and cache folders that the picker replaces.
+function getPlaywrightBrowsersPath(baseEnv: NodeJS.ProcessEnv): string {
+  if (baseEnv.PLAYWRIGHT_BROWSERS_PATH) return baseEnv.PLAYWRIGHT_BROWSERS_PATH
+
+  const home = homedir()
+  const cacheDir =
+    process.platform === 'win32'
+      ? baseEnv.LOCALAPPDATA || path.join(home, 'AppData', 'Local')
+      : process.platform === 'darwin'
+        ? path.join(home, 'Library', 'Caches')
+        : baseEnv.XDG_CACHE_HOME || path.join(home, '.cache')
+
+  return path.join(cacheDir, 'ms-playwright')
+}
+
 export function getLocatorPickerRuntimeEnv(
   repoRoot = process.cwd(),
   baseEnv: NodeJS.ProcessEnv = process.env,
@@ -56,6 +72,7 @@ export function getLocatorPickerRuntimeEnv(
 
   return {
     ...baseEnv,
+    PLAYWRIGHT_BROWSERS_PATH: getPlaywrightBrowsersPath(baseEnv),
     HOME: runtimeHomeDir,
     USERPROFILE: runtimeHomeDir,
     APPDATA: appDataDir,

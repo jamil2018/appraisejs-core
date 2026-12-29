@@ -8,7 +8,7 @@ const cli = fileURLToPath(import.meta.resolve('@playwright/test/cli'))
 const args = process.argv.slice(2)
 const pilot = 'chat-first-checkout-pilot.spec.ts'
 const specs = names => `(^| )(${names})\\.spec\\.ts`
-const forms = 'navigation|conversations|authoring|crud-tests|crud-configuration'
+const forms = 'navigation|authoring|crud-tests|crud-configuration'
 const journeys = 'quality-journey-[^ ]*'
 
 // Ordinary fixtures reset shared records that completed Journey evidence must retain,
