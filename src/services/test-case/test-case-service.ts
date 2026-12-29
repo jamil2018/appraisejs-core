@@ -31,7 +31,9 @@ import { resolveReadyExactStepDefinitions } from '@/services/shared/step-invocat
 import {
   contendSharedResourceDomainsForJourneyCreation,
   prepareSharedResourceMutationInTransaction,
+  readResourcesOutsideJourneys,
   type SharedResourceMutationKey,
+  type SharedResourceOrigin,
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 
 type Tx = Prisma.TransactionClient
@@ -410,16 +412,18 @@ async function createTestCaseFromSnapshotInTransaction(
   input: TestCaseInput,
   targetProjectId: string,
   id: string,
+  origin: SharedResourceOrigin = 'person',
 ) {
   const definitions = await validateTestCaseRelationships(tx, input, targetProjectId, { count: 0 })
   const prepared = prepareTestCaseWrites(input, definitions),
     existing = keys([], input.testSuiteIds)
   if (existing.length + 1 > sharedResourceBounds.keys) refuse('RESOURCE_BOUND')
-  await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
-    existing,
-    newRoots: [{ kind: 'TEST_CASE', resourceId: id }],
-    deleted: [],
-  })
+  await prepareSharedResourceMutationInTransaction(
+    tx,
+    targetProjectId,
+    { existing, newRoots: [{ kind: 'TEST_CASE', resourceId: id }], deleted: [] },
+    origin,
+  )
   return storePreparedCase(tx, input, targetProjectId, id, prepared)
 }
 
@@ -643,8 +647,19 @@ export async function publishFirstScenarioDraftV2(
 }
 
 /** Use the canonical guarded case writer inside a caller-owned transaction. */
-export async function createTestCaseFromInputInTransaction(tx: Tx, value: TestCaseInput, targetProjectId: string) {
-  return createTestCaseFromSnapshotInTransaction(tx, snapshot(value, targetProjectId), targetProjectId, randomUUID())
+export async function createTestCaseFromInputInTransaction(
+  tx: Tx,
+  value: TestCaseInput,
+  targetProjectId: string,
+  origin?: SharedResourceOrigin,
+) {
+  return createTestCaseFromSnapshotInTransaction(
+    tx,
+    snapshot(value, targetProjectId),
+    targetProjectId,
+    randomUUID(),
+    origin,
+  )
 }
 
 /** Keep the manual writer's validated input snapshot and generated identity before its first database await. */
@@ -1059,13 +1074,17 @@ export async function countSavedScenarios(targetProjectId: string) {
 }
 
 export async function listTestCases(targetProjectId: string): Promise<TestCasePickerRow[]> {
-  return prisma.testCase.findMany({
-    where: savedScenarios(targetProjectId),
-    include: {
-      steps: { select: { id: true } },
-      tags: { where: { archivedAt: null }, select: { id: true, name: true } },
-    },
-  })
+  const [cases, outside] = await Promise.all([
+    prisma.testCase.findMany({
+      where: savedScenarios(targetProjectId),
+      include: {
+        steps: { select: { id: true } },
+        tags: { where: { archivedAt: null }, select: { id: true, name: true } },
+      },
+    }),
+    readResourcesOutsideJourneys(prisma, targetProjectId, 'TEST_CASE'),
+  ])
+  return cases.map(testCase => ({ ...testCase, outsideJourneys: outside.has(testCase.id) }))
 }
 
 export async function getTestCaseByIdOrThrow(id: string, targetProjectId: string) {

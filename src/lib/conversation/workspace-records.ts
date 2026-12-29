@@ -48,6 +48,8 @@ export type ConversationRecord = Omit<WorkspaceRecord, 'kind'> & {
   rerunRole?: 'source' | 'successor'
   historicalRerun?: { reviewHash: string; scenarioRevisionId?: string; reportId?: string; reportStepId?: string }
   suitePrefill?: { name?: string }
+  /** A test this reply saved. The chat shows its steps. */
+  testPreview?: true
   /** Saved tests offered or started from this reply. */
   savedRun?: SavedRun
   /** The project export this reply described. Another export needs a new reply. */

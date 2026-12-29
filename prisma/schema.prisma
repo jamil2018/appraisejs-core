@@ -3273,6 +3273,8 @@ model QualityJourneySharedResourceGuard {
   resourceState   String                            @default("LIVE")
   deletedAt       DateTime?
   createdAt       DateTime                          @default(now())
+  /// Set when a person or Chat adds it outside a Journey. Journeys never use it, so it stays editable.
+  outsideJourneys Boolean                           @default(false)
   claims          QualityJourneySharedResourceClaim[]
 
   @@id([targetProjectId, kind, resourceId])

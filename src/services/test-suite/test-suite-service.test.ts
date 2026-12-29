@@ -104,7 +104,7 @@ describe('createTestSuiteFromInput', () => {
     expect(prepare).toHaveBeenCalledWith(tx, project, {
       existing: [{ kind: 'TEST_CASE', resourceId: 'case-new' }],
       newRoots: [{ kind: 'TEST_SUITE', resourceId: result.id }], deleted: [],
-    })
+    }, 'person')
     expect(events.indexOf('prepare')).toBeLessThan(events.indexOf('tag-create'))
     expect(events.slice(-3)).toEqual(['tag-create', 'suite-create', 'commit'])
     expect(tx.testSuite.create.mock.calls[0][0].data.tags.connect).toEqual([{ id: 'new-identifier' }, { id: 'filter-tag' }])

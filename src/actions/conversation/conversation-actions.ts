@@ -48,6 +48,7 @@ import {
   parseExactTagCreate,
   parseExactTagRename,
   parseRootModuleCreate,
+  isTestDraftRequest,
   parseJourneyTestRequest,
   isExplicitJourneyRequest,
   journeyOfferPrompt,
@@ -451,6 +452,13 @@ async function answerLocalWorkspaceRequest(
     case 'FIND_RECORDS':
       return answerWorkspaceRequest(targetProjectId, action.parameters)
   }
+  if (
+    preferProjectTools &&
+    isTestDraftRequest(content) &&
+    parseJourneyTestRequest(content) !== 'project' &&
+    !(conversationId && (await getLatestConversationJourney({ targetProjectId, conversationId })))
+  )
+    return undefined
   const localAnswer = (await answerAuthoringWorkspaceRequest(scope)) ?? (await answerProjectWorkspaceRequest(scope))
   if (localAnswer) return localAnswer
   if (!context && isExplicitJourneyRequest(content)) return { content: journeyTargetPrompt }

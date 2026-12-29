@@ -281,8 +281,15 @@ export async function answerSavedTestsElsewhere(
   return { content: `There isn’t one environment named “${environmentName}” in this project.`, records: [] }
 }
 
+const readRecords = (recordsJson: string | null | undefined) => JSON.parse(recordsJson ?? '[]') as ConversationRecord[]
+
 function readOffer(recordsJson: string | null | undefined) {
-  return (JSON.parse(recordsJson ?? '[]') as ConversationRecord[]).find(record => record.savedRun)
+  return readRecords(recordsJson).find(record => record.savedRun)
+}
+
+/** Change what the offer says about its run. The other records on the reply stay. */
+function withRun(recordsJson: string, savedRun: ConversationRecord['savedRun']) {
+  return readRecords(recordsJson).map(record => (record.savedRun ? { ...record, savedRun } : record))
 }
 
 async function readMessageOffer({ targetProjectId, conversationId, messageId }: MessageScope) {
@@ -299,10 +306,10 @@ async function readMessageOffer({ targetProjectId, conversationId, messageId }: 
 type MessageOffer = Awaited<ReturnType<typeof readMessageOffer>>
 
 /** Save the run on the reply before it exists, so a second click or tab cannot start another. */
-async function claim(scope: MessageScope, { recordsJson, record, savedRun }: MessageOffer, name: string) {
+async function claim(scope: MessageScope, { recordsJson, savedRun }: MessageOffer, name: string) {
   const testRunId = randomUUID()
   const claimed = JSON.stringify([
-    { ...record, savedRun: { environmentId: savedRun.environmentId, testRunId } },
+    ...withRun(recordsJson, { environmentId: savedRun.environmentId, testRunId }),
     { kind: 'TEST_RUN', id: testRunId, title: name.slice(0, 512) },
   ] satisfies ConversationRecord[])
   const { count } = await prisma.projectConversationMessage.updateMany({
@@ -312,12 +319,12 @@ async function claim(scope: MessageScope, { recordsJson, record, savedRun }: Mes
   return count === 1 ? { testRunId, claimed } : undefined
 }
 
-async function release(scope: MessageScope, claimed: string, { record, savedRun }: MessageOffer, error: unknown) {
+async function release(scope: MessageScope, claimed: string, { recordsJson, savedRun }: MessageOffer, error: unknown) {
   const failure = error instanceof ServiceError ? error.message.slice(0, 500) : 'Something went wrong. Try again.'
   await prisma.projectConversationMessage.updateMany({
     where: { id: scope.messageId, recordsJson: claimed },
     data: {
-      recordsJson: JSON.stringify([{ ...record, savedRun: { environmentId: savedRun.environmentId, failure } }]),
+      recordsJson: JSON.stringify(withRun(recordsJson, { environmentId: savedRun.environmentId, failure })),
     },
   })
 }

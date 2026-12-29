@@ -520,6 +520,10 @@
     {
       "name": "20261226120000_journey_autonomy",
       "checksum": "35afad5abf2c1ed72eb9ce2b0b093c6230bc892a50b31b4d49e8d12e9e74fa66"
+    },
+    {
+      "name": "20261229120000_resources_outside_journeys",
+      "checksum": "257c58f59527acac8e3ec21b53cb53f95a12d9bf0301aa660478026846a7a10c"
     }
   ]
 }

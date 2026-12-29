@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from '@prisma/client'
 
 import prisma from '@/config/db-config'
 import { ServiceError } from '@/services/shared/errors'
+import { readResourcesOutsideJourneys } from './quality-journey-shared-resource-guard-service'
 
 type Db = PrismaClient | Prisma.TransactionClient
 export type DiscoverySetupItem = 'environment' | 'module' | 'locator-group'
@@ -9,7 +10,7 @@ export type DiscoveryPrerequisites = { ready: boolean; missing: DiscoverySetupIt
 
 /** Use the same active project registry for preflight and the frozen Discovery scope. */
 export async function readDiscoveryRegistries(targetProjectId: string, db: Db) {
-  const [environments, modules, locatorGroups] = await Promise.all([
+  const [environments, modules, locatorGroups, outsideModules, outsideGroups] = await Promise.all([
     db.environment.findMany({
       where: { targetProjectId, archivedAt: null },
       select: { id: true, baseUrl: true, scopeVersion: true, discoveryAuthTransitPolicyJson: true },
@@ -22,8 +23,14 @@ export async function readDiscoveryRegistries(targetProjectId: string, db: Db) {
       where: { targetProjectId, archivedAt: null, module: { targetProjectId, archivedAt: null } },
       select: { id: true, route: true, moduleId: true },
     }),
+    readResourcesOutsideJourneys(db, targetProjectId, 'MODULE'),
+    readResourcesOutsideJourneys(db, targetProjectId, 'LOCATOR_GROUP'),
   ])
-  return { environments, modules, locatorGroups }
+  return {
+    environments,
+    modules: modules.filter(module => !outsideModules.has(module.id)),
+    locatorGroups: locatorGroups.filter(group => !outsideGroups.has(group.id) && !outsideModules.has(group.moduleId)),
+  }
 }
 
 export function discoveryPrerequisites(

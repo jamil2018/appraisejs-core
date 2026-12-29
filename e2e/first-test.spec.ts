@@ -11,6 +11,7 @@ import {
   computeStepReferenceHash,
 } from '../packages/cucumber-runtime/src/step-definitions/index.ts'
 import prisma from '../src/config/db-config'
+import { saveDraftedTests } from '../src/services/conversation/drafted-tests'
 import { deleteTargetProject } from '../src/services/target-project/target-project-service'
 import { ensureBuiltInStepDefinitionReadiness } from '../src/services/step-definition/built-in-readiness-service'
 
@@ -284,4 +285,47 @@ test('Chat runs and exports tests that are already saved, without a provider', a
   })
   await reply.getByRole('button', { name: 'Download tests' }).click()
   await expect(reply.getByRole('alert')).toContainText('Your tests changed')
+})
+
+test('tests that Chat drafts find their controls and wait for the page', async ({ page }) => {
+  test.setTimeout(90_000)
+  const host = await serveSite()
+  await page.goto('/projects')
+  await page.getByRole('button', { name: 'Register project', exact: true }).click()
+  const register = page.getByRole('dialog', { name: 'Register project' })
+  await register.getByLabel('Project name', { exact: true }).fill('Drafts')
+  await register.getByLabel('Local app URL (optional)').fill(`http://${host}`)
+  await register.getByRole('button', { name: 'Register project', exact: true }).click()
+  await expect(register).toBeHidden()
+  const { id } = await prisma.targetProject.findFirstOrThrow({ where: { displayName: 'Drafts' } })
+  const none = { element: 'none', name: '', value: '' } as const
+  await saveDraftedTests(id, {
+    suite: 'Drafted',
+    tests: [
+      {
+        title: 'An order is confirmed',
+        steps: [
+          { ...none, do: 'open', value: '/shop' },
+          { ...none, do: 'not_see_text', value: 'Thank you' },
+          { do: 'click', element: 'button', name: 'Order', value: '' },
+          { ...none, do: 'see_text', value: 'Thank you' },
+          { ...none, do: 'path_is', value: '/shop' },
+        ],
+      },
+      {
+        title: 'A slow page shows its heading',
+        steps: [
+          { ...none, do: 'open', value: '/late' },
+          { do: 'see', element: 'heading', name: lateHeading, value: '' },
+        ],
+      },
+    ],
+  })
+  await page.goto(`/conversations/new?project=${id}`)
+  const composer = page.getByRole('textbox', { name: 'Message the assistant' })
+  await composer.fill('Run the drafted suite')
+  await composer.press('Enter')
+  const reply = page.getByRole('list', { name: 'Messages' }).locator('li[data-role="APPRAISE"]').last()
+  await reply.getByRole('button', { name: 'Run 2 tests' }).click()
+  await expect(reply.getByRole('status')).toContainText('2 passed', { timeout: 60_000 })
 })

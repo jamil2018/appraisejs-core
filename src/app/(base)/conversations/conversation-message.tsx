@@ -16,6 +16,7 @@ import type { ConversationMessage } from '@/services/conversation/conversation-s
 
 import { ChatReplyMarkdown } from './chat-reply-markdown'
 import { ChatHistoricalRerunCard } from './chat-historical-rerun-card'
+import { ChatTestPreview } from './chat-test-preview'
 import { ChatSavedRunCard } from './chat-saved-run-card'
 import { ChatExportDownload } from './chat-export-download'
 import { ChatSuiteOffer } from './chat-suite-offer'
@@ -107,6 +108,7 @@ function RecordCards({
 }) {
   return (
     <>
+      {record.testPreview && <ChatTestPreview projectId={scope.projectId} testCaseId={record.id} />}
       {record.savedRun && <ChatSavedRunCard {...scope} record={record} savedRun={record.savedRun} />}
       {record.exportReview && <ChatExportDownload projectId={scope.projectId} review={record.exportReview} />}
       {record.kind === 'TEST_RUN' && record.historicalRerun && (

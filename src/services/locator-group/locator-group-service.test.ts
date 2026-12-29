@@ -174,7 +174,7 @@ describe('createLocatorGroup', () => {
     expect(prepare).toHaveBeenCalledExactlyOnceWith(tx, targetProjectId, {
       existing: expectedKeys([], ['loc-new']),
       newRoots: [{ kind: 'LOCATOR_GROUP', resourceId: created.id }], deleted: [],
-    })
+    }, 'person')
     expect(events.indexOf('parameter-read')).toBeLessThan(events.indexOf('prepare'))
     expect(prepare.mock.calls[0][2].existing).not.toContainEqual({ kind: 'LOCATOR_GROUP', resourceId: 'prior-group' })
     expect(events.slice(-3)).toEqual(['prepare', 'create', 'commit'])
@@ -188,7 +188,7 @@ describe('createLocatorGroup', () => {
     expect(created.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
     expect(prepare).toHaveBeenCalledExactlyOnceWith(tx, targetProjectId, {
       existing: [], newRoots: [{ kind: 'LOCATOR_GROUP', resourceId: created.id }], deleted: [],
-    })
+    }, 'person')
     expect(tx.locator.findMany).not.toHaveBeenCalled()
   })
   it('snapshots create scalars and connection IDs before the first asynchronous read', async () => {

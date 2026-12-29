@@ -501,11 +501,16 @@ describe('durable project conversations', () => {
         parentId: null,
         targetProjectId: 'module-project',
       })
-      expect(guard.prepare).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'module-project', {
-        existing: [],
-        newRoots: [{ kind: 'MODULE', resourceId: record.id }],
-        deleted: [],
-      })
+      expect(guard.prepare).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        'module-project',
+        {
+          existing: [],
+          newRoots: [{ kind: 'MODULE', resourceId: record.id }],
+          deleted: [],
+        },
+        'person',
+      )
       guard.prepare.mockClear()
       const replay = await appendConversationTurn(request, full)
       expect(replay.replayed).toBe(true)
@@ -705,11 +710,16 @@ describe('durable project conversations', () => {
         targetProjectId: 'suite-project',
       })
       expect(await full.tag.count({ where: { targetProjectId: 'suite-project', type: 'IDENTIFIER' } })).toBe(1)
-      expect(guard.prepare).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'suite-project', {
-        existing: [],
-        newRoots: [{ kind: 'TEST_SUITE', resourceId: record.id }],
-        deleted: [],
-      })
+      expect(guard.prepare).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        'suite-project',
+        {
+          existing: [],
+          newRoots: [{ kind: 'TEST_SUITE', resourceId: record.id }],
+          deleted: [],
+        },
+        'person',
+      )
       guard.prepare.mockClear()
       const replay = await appendConversationTurn(request, full)
       expect(replay.replayed).toBe(true)

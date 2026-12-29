@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
 import { EntityHeader } from '@/components/data-state/entity-screen'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { authoringReturnTo, scenarioDraftHref, withAuthoringReturn } from '@/lib/authoring-location'
@@ -10,7 +11,10 @@ import { journeyArtifactView } from '@/lib/quality-journey/artifact-viewer'
 import { withProjectScope } from '@/lib/project-scope'
 import { getTestCaseByIdOrThrow } from '@/services/test-case/test-case-service'
 import prisma from '@/config/db-config'
-import { hasTestCaseEditCoverage } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
+import {
+  hasTestCaseEditCoverage,
+  isOutsideJourneys,
+} from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { ServiceError } from '@/services/shared/errors'
 
 export const metadata = { title: 'Test Case' }
@@ -42,12 +46,14 @@ function TestCaseDetails({
   projectId,
   embedded,
   canEdit,
+  outsideJourneys,
   back,
 }: {
   testCase: TestCase
   projectId: string
   embedded: boolean
   canEdit: boolean
+  outsideJourneys: boolean
   back?: string
 }) {
   const id = testCase.id
@@ -91,6 +97,12 @@ function TestCaseDetails({
           </div>
         )}
       </EntityHeader>
+      {!embedded && outsideJourneys && (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <Badge variant="outline">Not reviewed</Badge>
+          <p>Journeys don’t use this test, so you can change it.</p>
+        </div>
+      )}
       {!embedded && !canEdit && (
         <p role="status" className="text-sm text-muted-foreground">
           Editing is unavailable because the required coverage and association checks could not be verified for this
@@ -134,12 +146,14 @@ export default async function TestCaseDetailPage({
   })
   const embedded = query.view === journeyArtifactView
   const canEdit = !embedded && (await hasTestCaseEditCoverage(prisma, project.id, testCase.id))
+  const outsideJourneys = await isOutsideJourneys(prisma, project.id, { kind: 'TEST_CASE', resourceId: testCase.id })
   return (
     <TestCaseDetails
       testCase={testCase}
       projectId={project.id}
       embedded={embedded}
       canEdit={canEdit}
+      outsideJourneys={outsideJourneys}
       back={authoringReturnTo(query.back, project.id)}
     />
   )

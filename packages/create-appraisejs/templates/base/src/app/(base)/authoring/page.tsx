@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { FileSearch, Files, Layers3, MoreHorizontal, Plus, ScanLine } from 'lucide-react'
 import { CollectionEmpty } from '@/components/data-state/collection-layout'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   EntityCount,
@@ -469,9 +470,12 @@ function ScenarioTable({
               data-active={selection.preview === row.id}
             >
               <TableCell className="@2xl/table:w-auto @2xl/table:min-w-48 w-40 whitespace-normal [overflow-wrap:anywhere]">
-                <Link className={rowLinkClass} href={recordHref('/test-cases', row.id, projectId, back)}>
-                  {row.title}
-                </Link>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <Link className={rowLinkClass} href={recordHref('/test-cases', row.id, projectId, back)}>
+                    {row.title}
+                  </Link>
+                  {row.outsideJourneys && <Badge variant="outline">Not reviewed</Badge>}
+                </div>
                 <CompactSuite suites={row.TestSuite} />
                 {!row._count.steps && <p className="text-xs text-muted-foreground">No steps yet</p>}
               </TableCell>

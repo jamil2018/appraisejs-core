@@ -5,6 +5,7 @@ import { isSharedResourceId, sharedResourceBounds } from '@/lib/quality-journey/
 import {
   prepareSharedResourceMutationInTransaction,
   type SharedResourceMutationKey,
+  type SharedResourceOrigin,
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { readLocatorDependentCases } from '@/services/shared/locator-dependent-cases'
 import { ServiceError } from '@/services/shared/errors'
@@ -282,10 +283,11 @@ export async function createLocatorGroupInTransaction(
   tx: Tx,
   value: z.infer<typeof locatorGroupSchema>,
   targetProjectId: string,
+  origin?: SharedResourceOrigin,
 ): Promise<LocatorGroup> {
   const requested = snapshot(value)
   const id = randomUUID()
-  return createLocatorGroupPreparedInTransaction(tx, requested, targetProjectId, id)
+  return createLocatorGroupPreparedInTransaction(tx, requested, targetProjectId, id, origin)
 }
 
 async function createLocatorGroupPreparedInTransaction(
@@ -293,16 +295,18 @@ async function createLocatorGroupPreparedInTransaction(
   requested: ReturnType<typeof snapshot>,
   targetProjectId: string,
   id: string,
+  origin: SharedResourceOrigin = 'person',
 ): Promise<LocatorGroup> {
   await validateModule(tx, requested.moduleId, targetProjectId)
   if (await checkUniqueName(tx, requested.name, targetProjectId)) throw duplicateName()
   const effects = await collectEffects(tx, targetProjectId, [], requested.locators ?? [])
   if (effects.existing.length + 1 > sharedResourceBounds.keys) refuse('KEYS_UNBOUNDED')
-  await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
-    existing: effects.existing,
-    newRoots: [{ kind: 'LOCATOR_GROUP', resourceId: id }],
-    deleted: [],
-  })
+  await prepareSharedResourceMutationInTransaction(
+    tx,
+    targetProjectId,
+    { existing: effects.existing, newRoots: [{ kind: 'LOCATOR_GROUP', resourceId: id }], deleted: [] },
+    origin,
+  )
   try {
     return await tx.locatorGroup.create({
       data: {
