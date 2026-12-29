@@ -40,7 +40,8 @@ export function checkPreview(preview, pins) {
   assert.deepEqual(preview.pins, pins, 'Preview must match both revisions, version and approved package digest')
   assert.equal(preview.state, 'reviewed')
   assert.equal(new URL(preview.url).protocol, 'https:')
-  for (const value of [preview.deployment, preview.reviewer]) assert(typeof value === 'string' && value.trim())
+  assert.match(preview.deployment, positive)
+  assert(typeof preview.reviewer === 'string' && preview.reviewer.trim())
   return { state: preview.state, url: preview.url, deployment: preview.deployment, reviewer: preview.reviewer }
 }
 

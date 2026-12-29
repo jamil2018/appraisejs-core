@@ -167,6 +167,7 @@ export function recordPair(dir, checkPaths) {
     template: json(join(base, '.appraise-template-meta.json')).inputHash,
     packages: names.map(name => inspect(dir, name, checkPaths)),
   }
+  for (const pkg of manifest.packages) console.log(pkg.filename, pkg.sha256, pkg.integrity)
   save(join(dir, 'release-manifest.json'), manifest)
   const { digest } = readPair(dir)
   console.log('Verified release-manifest.json SHA-256', digest)

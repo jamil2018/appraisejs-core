@@ -17,13 +17,13 @@ gh workflow run candidate.yml --ref appraise-1.0 \
   -f artifact="$ARTIFACT" -f digest="$DIGEST" -f docs="$DOCS"
 ```
 
-The optional `preview` input is a single JSON string. Omit it until a reviewer has actually checked the site. Supply only public, non-sensitive metadata. The workflow verifies the shape and exact pins of this human receipt. It cannot attest the deployment or the reviewer's identity. The docs owner follows the [site handoff](product-site-handoff.md) and records this format with real values.
+The optional `preview` input is a single JSON string. Omit it until a reviewer has actually checked the site. Supply only public, non-sensitive metadata. Use the numeric GitHub deployment ID for the docs repository and the corresponding immutable HTTPS preview origin. Starter checks the successful Preview deployment and its SHA against public GitHub metadata. Chromium follows the active homepage installation link, clicks Copy and reads the clipboard. It verifies the displayed and copied detached checkout, linked core revision and exact installer example. It never executes clipboard contents. A protected, inaccessible, stale or mismatched preview blocks a submitted review. Omit the input for a technical rehearsal with review pending. Reviewer identity remains a human attestation. The docs owner follows the [site handoff](product-site-handoff.md) and records this format with real values.
 
 ```json
 {
   "state": "reviewed",
-  "url": "https://example.invalid/preview",
-  "deployment": "deployment-id",
+  "url": "https://example.invalid",
+  "deployment": "123456789",
   "reviewer": "reviewer-name",
   "pins": {
     "version": "1.0.0",
@@ -41,7 +41,7 @@ The optional `preview` input is a single JSON string. Omit it until a reviewer h
 - **select** verifies the run and artifact metadata and independently rehashes the archives. **consumer** drives the installed CLI twice in parallel on Linux. Starter uses automatic npm setup with its matching local CLI tarball. Blank runs setup separately and runs a test without an agent before adding the CLI. Both use a loopback fixture, a new browser context to reopen the report, and an installed stdio MCP client handshake and diagnostic. Only third-party dependencies and Chromium need to be fetched. The app packages come from the pair. No provider account or registry login is needed.
 - **candidate-report** rechecks both branch heads, requires both receipts, simulates ordered operations and emits `acceptance.json`. A failed consumer blocks this job. Correct the underlying issue and start a fresh dispatch against the same verified pair for transient failures. Never combine different attempts. Core changes require a new successful push, new bytes and new review. Docs-only changes require a new docs pin and site review.
 
-One-day transfer artifacts feed the seven-day push pair. Selected candidates and report receipts request 60 days subject to repository limits. The candidate contains both original archives, `release-manifest.json`, `selection.json` and `candidate.json`. The manifest lists files, toolchain, version, proposed tag, producer IDs, lock, template, migration and schema hashes, SHA-256 and npm integrity for each archive. Preserve the candidate and report by immutable ID and digest in approved long-term storage before expiry. Never substitute another build under an existing approval.
+PRs retain a separate seven-day review manifest for the tested GitHub merge commit. Its source event disqualifies it from selection. One-day transfer artifacts feed the seven-day push pair. Selected candidates and report receipts request 60 days subject to repository limits. The candidate contains both original archives, `release-manifest.json`, `selection.json` and `candidate.json`. The manifest lists files, toolchain, version, proposed tag, producer IDs, lock, template, migration and schema hashes, SHA-256 and npm integrity for each archive. Preserve the candidate and report by immutable ID and digest in approved long-term storage before expiry. Never substitute another build under an existing approval.
 
 ## Local rehearsal and recovery
 

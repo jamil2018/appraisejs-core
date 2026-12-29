@@ -12,7 +12,10 @@ Use the [release rehearsal](release-rehearsal.md) candidate's version and full c
 `node scripts/step-reference.mjs "$CORE"` against the installed checkout, and reconcile the reference index,
 installation commands, displayed and copied landing commands, all eight guides and the older-project warning.
 Build with the reviewed site URL. Check media, video, navigation, fragments and mobile layout in preview.
-Record the exact site SHA, deployment ID, preview URL and reviewed pins. Any pin change invalidates that review.
+Follow the active Install AppraiseJS link from the landing page. In the installation guide, click Copy and
+compare the detached checkout and revision link to the full core SHA. Keep the npm example pinned to the
+candidate version and marked unavailable until published. Preserve historical recording credits at their
+original revisions. Record the exact site SHA, numeric GitHub deployment ID, preview origin and reviewed pins. Any pin change invalidates that review.
 Keep production unchanged until both package installs and the release have been independently approved.
 
 ## Additive dry run

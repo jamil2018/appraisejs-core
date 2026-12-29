@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { checkPreview, selectRun } from './candidate.mjs'
 import { acceptance, simulate, stages } from './rehearse.mjs'
+import { checkDeployment, checkInstructions } from './preview.mjs'
 import { save } from './pair.mjs'
 
 const input = {
@@ -67,11 +68,42 @@ test('a preview must bind both full pins, version and package identity', () => {
     pins,
     reviewer: 'fixture',
     url: 'https://example.invalid/preview',
-    deployment: 'preview-1',
+    deployment: '4312',
   }
   assert.equal(checkPreview(review, pins).state, 'reviewed')
   assert.equal(checkPreview(null, pins).state, 'pending')
   for (const field of Object.keys(pins)) assert.throws(() => checkPreview(review, { ...pins, [field]: 'other' }))
+})
+
+test('review evidence requires the successful preview for the exact docs deployment', () => {
+  const url = 'https://example.invalid'
+  const reviewed = { pins, docs: { preview: { deployment: '123', url } } }
+  const deployment = { id: 123, sha: pins.docs, environment: 'Preview' }
+  const status = { state: 'success', environment_url: url }
+  assert.equal(checkDeployment(reviewed, deployment, status), url)
+  for (const patch of [{ sha: input.core }, { id: 456 }, { environment: 'Production' }])
+    assert.throws(() => checkDeployment(reviewed, { ...deployment, ...patch }, status))
+  for (const patch of [{ state: 'inactive' }, { environment_url: 'https://different.invalid' }])
+    assert.throws(() => checkDeployment(reviewed, deployment, { ...status, ...patch }))
+})
+
+test('installation link, active clipboard checkout and npm example must agree', () => {
+  const repo = 'https://github.com/jamil2018/appraisejs-core'
+  const link = repo + '/tree/' + pins.core
+  const example = 'npx create-appraisejs@' + pins.version
+  const copy = [
+    'git clone --branch appraise-1.0 --single-branch ' + repo + '.git',
+    'cd appraisejs-core',
+    'git switch --detach ' + pins.core,
+    'npm ci',
+    'npm --prefix packages/appraisejs ci',
+    'npm --prefix packages/create-appraisejs ci',
+    'npm run setup-env',
+  ].join('\n')
+  assert.equal(checkInstructions(pins, [link], [example], copy).link, link)
+  assert.throws(() => checkInstructions(pins, [link], [example], copy.replace(pins.core, input.docs)))
+  assert.throws(() => checkInstructions(pins, [link + '0'], [example], copy))
+  assert.throws(() => checkInstructions(pins, [link], ['npx create-appraisejs@latest'], copy))
 })
 
 function workspace(t) {
@@ -105,6 +137,8 @@ test('acceptance requires matching consumer evidence and never grants publicatio
   assert(result.pending.includes('native Windows'))
   assert(result.pending.includes('docs preview review'))
   assert.equal(result.acceptedForPublication, false)
+  const reviewed = { ...record, docs: { preview: { state: 'reviewed', url: 'https://example.invalid' } } }
+  assert.throws(() => acceptance(dir, reviewed))
   assert.throws(() => acceptance(dir, { ...record, pins: { ...pins, manifestSha256: 'different' } }))
 })
 

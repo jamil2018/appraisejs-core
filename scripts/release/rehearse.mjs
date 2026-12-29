@@ -69,6 +69,13 @@ export function acceptance(directory, record) {
   })
   const pending = ['product QA', 'native macOS', 'native Windows', 'owner approval A', 'owner approval B']
   if (record.docs.preview.state !== 'reviewed') pending.unshift('docs preview review')
+  else {
+    const { preview } = checks[0]
+    assert.equal(preview.docs, record.pins.docs)
+    assert.equal(preview.guide, new URL('/getting-started/installation/', record.docs.preview.url).href)
+    assert.equal(preview.checkout, 'git switch --detach ' + record.pins.core)
+    assert.equal(preview.installer, 'npx create-appraisejs@' + record.pins.version)
+  }
   return {
     mode: record.mode,
     pins: record.pins,

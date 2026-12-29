@@ -250,6 +250,14 @@ jobs:
           digest-mismatch: error
       - run: npm run release:check:packages -- --pair pair
       - run: node --test scripts/release/*.test.mjs
+      - name: Retain PR inspection evidence
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: review-manifest-${{ github.run_id }}-${{ github.run_attempt }}
+          path: pair/release-manifest.json
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v7
         id: pair
         if: github.event_name == 'push' && github.ref == 'refs/heads/appraise-1.0'
