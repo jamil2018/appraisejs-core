@@ -210,6 +210,22 @@ describe('JourneyStatusObservationProvider polling', () => {
     expect(screen.getByRole('textbox', { name: 'Pending feedback' })).toHaveValue('Keep this draft')
   })
 
+  it('waits for the connection before loading a change that arrived offline', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    mocks.status.mockResolvedValue({
+      success: true,
+      data: snapshot({ lifecycle: { ...snapshot().lifecycle, version: 3, stateHash: 'sha256:revised' } }),
+    })
+    render(view('project-1', 2, true))
+    await act(async () => {})
+    expect(mocks.refresh).not.toHaveBeenCalled()
+
+    online.mockReturnValue(true)
+    await act(async () => window.dispatchEvent(new Event('online')))
+    expect(mocks.refresh).toHaveBeenCalledOnce()
+    online.mockRestore()
+  })
+
   it('refreshes runtime independently while preserving pending feedback and pinned content', async () => {
     renderProvider()
     await act(async () => {})
