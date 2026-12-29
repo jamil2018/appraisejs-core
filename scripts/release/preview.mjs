@@ -29,16 +29,23 @@ export async function deploymentOrigin(record) {
   return checkDeployment(record, await api(''), (await api('/statuses'))[0])
 }
 
-export function checkInstructions(pins, links, examples, copied) {
+function checkPackageVersion(version, examples, notice) {
+  const pinned = 'npx create-appraisejs@' + version
+  const stated = notice.match(/app, CLI and scaffolder in this checkout are version (\d+\.\d+\.\d+)\.(?:\s|$)/i)
+  if (stated) assert.equal(stated[1], version, 'Source package version differs from the candidate')
+  if (examples.length) assert.deepEqual(examples, [pinned], 'Expected the exact installer version')
+  else assert(stated, 'Missing source package version')
+}
+
+export function checkInstructions(pins, links, examples, copied, notice = '') {
   const link = repository + '/tree/' + pins.core
-  const installer = 'npx create-appraisejs@' + pins.version
   const checkout = 'git switch --detach ' + pins.core
   const lines = copied
     .trim()
     .split(/\r?\n/)
     .map(line => line.trim())
   assert.deepEqual(links, [link], 'Installation revision link must match the candidate')
-  assert.deepEqual(examples, [installer], 'Expected the exact installer version')
+  checkPackageVersion(pins.version, examples, notice)
   assert.equal(lines[0], 'git clone --branch appraise-1.0 --single-branch ' + repository + '.git')
   assert.equal(lines[1], 'cd appraisejs-core')
   assert.equal(lines[2], checkout, 'Copy must pin the approved core before installation')
@@ -48,7 +55,7 @@ export function checkInstructions(pins, links, examples, copied) {
     'npm --prefix packages/create-appraisejs ci',
     'npm run setup-env',
   ])
-  return { link, installer, checkout }
+  return { link, version: pins.version, checkout }
 }
 
 // Observe the active page and clipboard. Never execute commands supplied by the site.
@@ -76,7 +83,8 @@ export async function inspectGuide(browser, origin, pins) {
       .locator('a[href^="' + repository + '/tree/"]')
       .evaluateAll(nodes => nodes.map(a => a.href))
     const examples = await article.locator('code').filter({ hasText: 'npx create-appraisejs' }).allTextContents()
-    const expected = checkInstructions(pins, links, examples, copied)
+    const notice = await article.locator('aside').filter({ hasText: 'core revision' }).innerText()
+    const expected = checkInstructions(pins, links, examples, copied, notice.replace(/\s+/g, ' '))
     assert((await block.innerText()).includes(expected.checkout), 'Displayed checkout differs from the copied pin')
     return { ...expected, guide: page.url(), docs: pins.docs }
   } finally {

@@ -74,7 +74,7 @@ export function acceptance(directory, record) {
     assert.equal(preview.docs, record.pins.docs)
     assert.equal(preview.guide, new URL('/getting-started/installation/', record.docs.preview.url).href)
     assert.equal(preview.checkout, 'git switch --detach ' + record.pins.core)
-    assert.equal(preview.installer, 'npx create-appraisejs@' + record.pins.version)
+    assert.equal(preview.version, record.pins.version)
   }
   return {
     mode: record.mode,

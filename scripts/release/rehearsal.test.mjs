@@ -100,6 +100,11 @@ test('installation link, active clipboard checkout and npm example must agree', 
     'npm --prefix packages/create-appraisejs ci',
     'npm run setup-env',
   ].join('\n')
+  const notice = 'The app, CLI and scaffolder in this checkout are version 1.2.3. Recording at 4d56803.'
+  assert.equal(checkInstructions(pins, [link], [], copy, notice).version, pins.version)
+  assert.throws(() => checkInstructions(pins, [link], [], copy))
+  assert.throws(() => checkInstructions(pins, [link], [example], copy, notice.replace('1.2.3', '1.2.4')))
+  assert.throws(() => checkInstructions(pins, [link], ['npx create-appraisejs@latest'], copy, notice))
   assert.equal(checkInstructions(pins, [link], [example], copy).link, link)
   assert.throws(() => checkInstructions(pins, [link], [example], copy.replace(pins.core, input.docs)))
   assert.throws(() => checkInstructions(pins, [link + '0'], [example], copy))
