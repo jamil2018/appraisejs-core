@@ -1,3 +1,4 @@
+import { snapshot as readProjectMemory } from '@/services/project-memory/ledger'
 import { runSources } from '@/services/project-memory/sources'
 import * as nativePilot from '@/lib/runtime-capsule/journey-native-plan'
 import { pinRequiredStage } from '@/test/journey-stage-fixture'
@@ -758,6 +759,18 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
         await reconcileQualityJourneyExecutionRuntime({ executionCycleId }, value.client, appraiseRoot)
         const run = await value.client.testRun.findUniqueOrThrow({ where: { id: testRunId } })
         expect(run).toMatchObject({ status: 'COMPLETED', result: 'FAILED', evidenceHealth: 'valid' })
+        const capsule = await value.client.runtimeCapsule.findUniqueOrThrow({ where: { testRunId } })
+        // Mirror loadMemory on first open, then the read-only continuation.
+        const scope = { projectId: 'target-execution' }
+        await value.client.$transaction(tx => readProjectMemory(tx, scope, true))
+        const view = await readProjectMemory(value.client, scope)
+        expect(view.entries.find(row => row.group === testRunId)).toMatchObject({
+          kind: 'RESULT',
+          value: 'FAILED',
+          status: 'PROVISIONAL',
+          mode: 'UNKNOWN',
+          executionRevision: capsule.validationHash,
+        })
         const receipt = await value.client.qualityJourneyExecutionEvidenceReceipt.findFirstOrThrow({
           where: { executionCycleId },
         })

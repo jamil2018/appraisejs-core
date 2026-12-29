@@ -18,8 +18,11 @@ type Bound = { key: string; snapshot: string; receipt: string }
 
 function completedReceipt(run: Run) {
   const attempt = run.runtimeCapsuleExecutionAttempt
-  if (attempt?.state !== 'COMPLETED' || !attempt.outputCompletedAt || run.runtimeCapsule?.integrityState !== 'ready')
-    return
+  if (!attempt?.outputCompletedAt || run.runtimeCapsule?.integrityState !== 'ready') return
+  // A completed run with a failing scenario closes both the attempt and
+  // Journey binding as FAILED. The seal below still has to attest the result.
+  const state = run.result === 'FAILED' ? 'FAILED' : 'COMPLETED'
+  if (attempt.state !== state || run.qualityJourneyExecutionBinding?.status !== state) return
   return attempt.receiptHash
 }
 
