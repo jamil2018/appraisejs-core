@@ -10,7 +10,7 @@ function Table({
 }: React.ComponentProps<'table'> & { scrollLabel: string; scrollRef?: React.Ref<HTMLDivElement> }) {
   return (
     <div
-      className="app-focus @container/table relative w-full overflow-x-auto overscroll-x-contain rounded-lg focus-visible:outline-offset-[-2px]"
+      className="app-focus relative w-full overflow-x-auto overscroll-x-contain rounded-lg [container:table/inline-size] focus-visible:outline-offset-[-2px]"
       ref={scrollRef}
       tabIndex={0}
       role="region"

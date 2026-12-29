@@ -232,7 +232,10 @@ const TestRunForm = ({
                         emptyMessage="No tags available"
                         label="Test tags"
                       />
-                      <TestRunFieldErrors errors={field.state.meta.errors} isTouched={field.state.meta.isTouched} />
+                      {/* Once any field is touched, a missing selection disables Start, so show why. */}
+                      <form.Subscribe selector={state => state.isTouched}>
+                        {isTouched => <TestRunFieldErrors errors={field.state.meta.errors} isTouched={isTouched} />}
+                      </form.Subscribe>
                     </div>
                   )
                 }}
@@ -264,7 +267,9 @@ const TestRunForm = ({
                         }
                         onRefresh={() => refresh()}
                       />
-                      <TestRunFieldErrors errors={field.state.meta.errors} isTouched={field.state.meta.isTouched} />
+                      <form.Subscribe selector={state => state.isTouched}>
+                        {isTouched => <TestRunFieldErrors errors={field.state.meta.errors} isTouched={isTouched} />}
+                      </form.Subscribe>
                     </div>
                   )
                 }}

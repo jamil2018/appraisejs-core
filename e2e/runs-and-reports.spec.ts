@@ -29,6 +29,18 @@ test.describe('Runs and reports @runs', () => {
     await expect(page.getByText('E2E Queued Run', { exact: true }).first()).toBeVisible()
     await expect(page.getByText('E2E Running Run', { exact: true }).first()).toBeVisible()
 
+    const runningRow = page.getByRole('row').filter({ hasText: 'E2E Running Run' })
+    for (const width of [390, 844, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      const statusInName = runningRow
+        .getByRole('cell', { name: /E2E Running Run/ })
+        .getByText('Running', { exact: true })
+      const statusColumn = runningRow.getByRole('cell', { name: 'Running', exact: true })
+      // Phones scroll the Status column out of view, so the name cell repeats it there.
+      await expect(statusInName).toBeVisible({ visible: width === 390 })
+      if (width !== 390) await expect(statusColumn).toBeInViewport({ ratio: 1 })
+    }
+
     await page.goto('/test-runs?filter=recentFailed')
     await expect(page.getByText('E2E Failed Run', { exact: true }).first()).toBeVisible()
     await expect(page.getByText('E2E Completed Run', { exact: true }).first()).toBeHidden()
