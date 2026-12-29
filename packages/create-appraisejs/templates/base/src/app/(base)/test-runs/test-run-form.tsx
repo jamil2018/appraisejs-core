@@ -232,7 +232,7 @@ const TestRunForm = ({
                         emptyMessage="No tags available"
                         label="Test tags"
                       />
-                      {/* Once any field is touched, a missing selection disables Start, so show why. Same for suites and environment. */}
+                      {/* Once any field is touched, a missing selection disables Start, so show why. Same for suites, name and environment. */}
                       <form.Subscribe selector={state => state.isTouched}>
                         {isTouched => <TestRunFieldErrors errors={field.state.meta.errors} isTouched={isTouched} />}
                       </form.Subscribe>
@@ -301,17 +301,23 @@ const TestRunForm = ({
                   return (
                     <div className="flex min-w-0 flex-col gap-2">
                       <Label htmlFor={field.name}>Name</Label>
-                      <Input
-                        id={field.name}
-                        value={field.state.value}
-                        onChange={e => field.handleChange(e.target.value)}
-                        aria-invalid={field.state.meta.isTouched && field.state.meta.errors.length > 0}
-                        aria-describedby="test-run-name-errors"
-                        placeholder="Enter name for your test run"
-                      />
-                      <div id="test-run-name-errors" className="empty:hidden">
-                        <TestRunFieldErrors errors={field.state.meta.errors} isTouched={field.state.meta.isTouched} />
-                      </div>
+                      <form.Subscribe selector={state => state.isTouched}>
+                        {isTouched => (
+                          <>
+                            <Input
+                              id={field.name}
+                              value={field.state.value}
+                              onChange={e => field.handleChange(e.target.value)}
+                              aria-invalid={isTouched && field.state.meta.errors.length > 0}
+                              aria-describedby="test-run-name-errors"
+                              placeholder="Enter name for your test run"
+                            />
+                            <div id="test-run-name-errors" className="empty:hidden">
+                              <TestRunFieldErrors errors={field.state.meta.errors} isTouched={isTouched} />
+                            </div>
+                          </>
+                        )}
+                      </form.Subscribe>
                     </div>
                   )
                 }}

@@ -214,7 +214,10 @@ describe('TestRunForm', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled())
   })
 
-  it('explains why Start is disabled without an environment', async () => {
+  it.each([
+    ['environment', 'name'],
+    ['name', 'environment'],
+  ])('explains why Start is disabled without the %s when the %s comes first', async missing => {
     const user = userEvent.setup()
     checkTestRunNameUniqueAction.mockResolvedValue({ status: 200, data: { isUnique: true } })
     render(
@@ -236,15 +239,24 @@ describe('TestRunForm', () => {
         onSubmitAction={vi.fn()}
       />,
     )
-    const message = 'Environment is required'
+    const steps = {
+      name: () => user.type(screen.getByLabelText('Name'), 'Nightly'),
+      environment: async () => {
+        await user.click(screen.getByLabelText('Environment'))
+        await user.click(await screen.findByRole('option', { name: 'Staging' }))
+      },
+    }
+    const [message, first, last] =
+      missing === 'environment'
+        ? ['Environment is required', steps.name, steps.environment]
+        : ['Name is required', steps.environment, steps.name]
     expect(screen.queryByText(message)).not.toBeInTheDocument()
 
-    await user.type(screen.getByLabelText('Name'), 'Nightly')
+    await first()
     expect(await screen.findByText(message)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
 
-    await user.click(screen.getByLabelText('Environment'))
-    await user.click(await screen.findByRole('option', { name: 'Staging' }))
+    await last()
     expect(screen.queryByText(message)).not.toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled())
   })
