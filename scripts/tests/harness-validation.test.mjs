@@ -485,6 +485,7 @@ test('derives CI coverage from verified release findings and documented migratio
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
   const requirements = documentedCiRequirements(root)
   for (const command of [
+    'npm run release:check:packages -- --pair pair',
     'npm run release:check:artifacts',
     'npm run docs:check-links',
     'npx prisma generate',
