@@ -432,7 +432,7 @@ function LastRun({ row, projectId, back }: { row: AuthoringScenario; projectId: 
 
 function CompactSuite({ suites }: { suites: AuthoringScenario['TestSuite'] }) {
   return (
-    <p className="@2xl/table:hidden text-xs text-muted-foreground">
+    <p className="text-xs text-muted-foreground [@container_table_(min-width:28rem)]:hidden">
       {suites[0]?.name ?? 'Unassigned'}
       {suites.length > 1 && ` +${suites.length - 1}`}
     </p>
@@ -468,7 +468,7 @@ function ScenarioTable({
               className="scroll-mt-16"
               data-active={selection.preview === row.id}
             >
-              <TableCell className="@2xl/table:w-auto @2xl/table:min-w-48 w-40 whitespace-normal [overflow-wrap:anywhere]">
+              <TableCell className="w-40 whitespace-normal [overflow-wrap:anywhere] [@container_table_(min-width:42rem)]:w-auto [@container_table_(min-width:42rem)]:min-w-48">
                 <Link className={rowLinkClass} href={recordHref('/test-cases', row.id, projectId, back)}>
                   {row.title}
                 </Link>

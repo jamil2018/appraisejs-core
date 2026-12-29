@@ -65,9 +65,10 @@ export const testRunTableCols = (
     accessorKey: 'name',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Name" />,
     cell: ({ row }) => (
-      <div className="@sm/table:w-48 @4xl/table:w-auto @4xl/table:min-w-48 w-36 whitespace-normal">
+      <div className="w-36 whitespace-normal [@container_table_(min-width:36rem)]:w-48 [@container_table_(min-width:56rem)]:w-auto [@container_table_(min-width:56rem)]:min-w-48">
         <div className="font-medium [overflow-wrap:anywhere]">{row.original.name}</div>
-        <div className="@4xl/table:hidden my-1">
+        {/* Narrow tables scroll the Status column out of view. Wider ones already show it. */}
+        <div className="my-1 [@container_table_(min-width:31rem)]:hidden">
           <RunStatus run={row.original} />
         </div>
         <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]">

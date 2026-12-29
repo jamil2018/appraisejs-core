@@ -171,6 +171,48 @@ describe('TestRunForm', () => {
     expect(screen.getByText('Tags are required')).toBeInTheDocument()
     expect(onSubmitAction).not.toHaveBeenCalled()
   })
+
+  it.each(['name first', 'suite mode first'])('explains why Start is disabled without a suite (%s)', async order => {
+    const user = userEvent.setup()
+    checkTestRunNameUniqueAction.mockResolvedValue({ status: 200, data: { isUnique: true } })
+    render(
+      <TestRunForm
+        projectId="north"
+        defaultValues={{
+          name: '',
+          environmentId: 'env-1',
+          tags: [],
+          testWorkersCount: 1,
+          browserEngine: BrowserEngine.CHROMIUM,
+          testSuites: [],
+        }}
+        successTitle="Test Run Created"
+        successMessage="Created"
+        testSuites={[]}
+        environments={[{ id: 'env-1', name: 'Staging' } as never]}
+        tags={[]}
+        onSubmitAction={vi.fn()}
+      />,
+    )
+    const chooseSuites = () => user.click(screen.getByRole('radio', { name: 'By Test Suites' }))
+    const message = 'At least one test suite is required'
+
+    if (order === 'name first') {
+      await user.type(screen.getByLabelText('Name'), 'Nightly')
+      await chooseSuites()
+    } else {
+      await chooseSuites()
+      expect(screen.queryByText(message)).not.toBeInTheDocument()
+      await user.type(screen.getByLabelText('Name'), 'Nightly')
+    }
+
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: 'Pick test suites' }))
+    expect(screen.queryByText(message)).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled())
+  })
 })
 
 it('requests a missing account for a selected credential step without adding secrets to test run data', async () => {
