@@ -48,6 +48,7 @@ import {
   parseExactTagCreate,
   parseExactTagRename,
   parseRootModuleCreate,
+  isTestDraftRequest,
   parseJourneyTestRequest,
   isExplicitJourneyRequest,
   journeyOfferPrompt,
@@ -116,7 +117,8 @@ import { ServiceError, serviceErrorToActionResponse, unknownErrorToActionRespons
 import { resolveRegisteredTargetProjectByName } from '@/services/target-project/target-project-service'
 import { answerWorkspaceRequest } from '@/services/workspace-search/workspace-record-search'
 
-import { chatReplySelectionSchema } from '@/lib/conversation/reply-selection'
+import { chatReplySelectionSchema, type ChatReplySelection } from '@/lib/conversation/reply-selection'
+import { readCurrentManagedJourneyProviderChoices } from '@/services/coordinator/app-managed-journey-provider-cache'
 
 import { chatReplyProgress, reportChatActivity } from '@/services/conversation/chat-reply-progress'
 import { isChatGptReviewMode } from '@/services/provider-connection/chatgpt-connection-service'
@@ -168,10 +170,10 @@ async function verifyContext(projectId: string, reference: z.infer<typeof order>
 
 function requireRenameContext(context: Awaited<ReturnType<typeof verifyContext>>, shownTitle: string | undefined) {
   if (context?.kind !== 'TEST_CASE') {
-    throw new ServiceError('Attach a test case before renaming it in chat.', 'VALIDATION')
+    throw new ServiceError('Attach a test scenario before renaming it in chat.', 'VALIDATION')
   }
   if (shownTitle !== context.title) {
-    throw new ServiceError('The case name changed. Attach it again to review its current name.', 'CONFLICT')
+    throw new ServiceError('The test scenario name changed. Attach it again to review its current name.', 'CONFLICT')
   }
 }
 
@@ -257,7 +259,7 @@ async function answerReportRequest(
     ).length
     const displayResult = (value: string) => value.toLowerCase().replaceAll('_', ' ')
     return {
-      content: `The baseline recorded ${displayResult(baseline.result)} and the candidate recorded ${displayResult(candidate.result)}. ${changed} ${changed === 1 ? 'case changed' : 'cases changed'} outcome across both runs.`,
+      content: `The baseline recorded ${displayResult(baseline.result)} and the candidate recorded ${displayResult(candidate.result)}. ${changed} ${changed === 1 ? 'test scenario changed' : 'test scenarios changed'} outcome across both runs.`,
       records: [baseline, candidate].map(item => ({
         kind: 'REPORT',
         id: item.reportId,
@@ -313,11 +315,19 @@ async function answerRerunApproval(
   return rerunStartedReply(review.testRunId, started.successorRunId)
 }
 
+/** Without a connected provider nothing can draft the test, so the person gets the empty editor instead. */
+async function isProviderConnected(targetProjectId: string, provider: ChatReplySelection['provider']) {
+  const { readiness } = await readCurrentManagedJourneyProviderChoices({ targetProjectId })
+  const state = readiness[provider]?.state
+  return state !== 'install' && state !== 'sign_in'
+}
+
 async function answerLocalWorkspaceRequest(
   action: ReturnType<typeof recognizeWorkspaceAction>,
   scope: { targetProjectId: string; content: string; conversationId?: string },
   context: Awaited<ReturnType<typeof verifyContext>>,
-  preferProjectTools: boolean,
+  /** Set when the message may go on to this provider, which can then use project tools. */
+  provider?: ChatReplySelection['provider'],
 ): Promise<AppendConversationTurnInput['reply']> {
   const { targetProjectId, content, conversationId } = scope
   if (isRunPermissionApprovalRequest(content)) {
@@ -451,10 +461,18 @@ async function answerLocalWorkspaceRequest(
     case 'FIND_RECORDS':
       return answerWorkspaceRequest(targetProjectId, action.parameters)
   }
+  if (
+    provider &&
+    isTestDraftRequest(content) &&
+    parseJourneyTestRequest(content) !== 'project' &&
+    !(conversationId && (await getLatestConversationJourney({ targetProjectId, conversationId }))) &&
+    (await isProviderConnected(targetProjectId, provider))
+  )
+    return undefined
   const localAnswer = (await answerAuthoringWorkspaceRequest(scope)) ?? (await answerProjectWorkspaceRequest(scope))
   if (localAnswer) return localAnswer
   if (!context && isExplicitJourneyRequest(content)) return { content: journeyTargetPrompt }
-  const request = parseJourneyTestRequest(content, { preferProjectTools })
+  const request = parseJourneyTestRequest(content, { preferProjectTools: Boolean(provider) })
   if (!request) return unsupportedWorkspaceCommand(content)
   if (typeof request === 'object') return answerWorkspaceRequest(targetProjectId, request)
   if (request === 'advice')
@@ -593,7 +611,7 @@ export async function submitConversationMessage(input: unknown) {
     const previewCaseDeletion = Boolean(parseCaseDeletionRequest(content))
     if (isCaseDeletionRequest(content) && !previewCaseDeletion && !coverageRequest(content))
       throw new ServiceError(
-        'Name the test cases in quotes, separated by commas, to review the exact set.',
+        'Name the test scenarios in quotes, separated by commas, to review the exact set.',
         'VALIDATION',
         400,
       )
@@ -614,10 +632,14 @@ export async function submitConversationMessage(input: unknown) {
       throw new ServiceError(suiteRequestClarification(content), 'VALIDATION', 400)
     const createCaseFromTemplate = parseExactCaseFromTemplate(content)
     if (isCaseFromTemplateRequest(content) && !createCaseFromTemplate)
-      throw new ServiceError('Quote one new test case title and one exact template name.', 'VALIDATION', 400)
+      throw new ServiceError('Quote one new test scenario title and one exact template name.', 'VALIDATION', 400)
     const addNamedCasesToSuite = parseNamedCasesSuiteAdd(content)
     if (isNamedCasesSuiteAddRequest(content) && !addNamedCasesToSuite)
-      throw new ServiceError('Name two to eight distinct cases and one exact suite and module.', 'VALIDATION', 400)
+      throw new ServiceError(
+        'Name two to eight distinct test scenarios and one exact suite and module.',
+        'VALIDATION',
+        400,
+      )
     if (isProjectSwitchRequest(content) && !switchProjectName)
       throw new ServiceError('Quote one exact registered project name to switch projects.', 'VALIDATION', 400)
     const analysisReview =
@@ -772,7 +794,12 @@ export async function submitConversationMessage(input: unknown) {
             ? undefined
             : isRerunApprovalRequest(content)
               ? await answerRerunApproval(project.id, conversationId, result.data.rerunReview)
-              : await answerLocalWorkspaceRequest(workspaceAction, turn, context, toolEnabledChat)
+              : await answerLocalWorkspaceRequest(
+                  workspaceAction,
+                  turn,
+                  context,
+                  toolEnabledChat ? replySelection?.provider : undefined,
+                )
     if (
       replySelection &&
       !reply &&

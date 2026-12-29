@@ -394,7 +394,7 @@ function resolvePartialSuiteSelectionFilter(
 
   if (selectedTestCases.length === 0) {
     throw new ServiceError(
-      `Test suite "${selectedSuite.name}" requires at least one selected test case.`,
+      `Test suite "${selectedSuite.name}" requires at least one selected test scenario.`,
       'VALIDATION',
       400,
     )
@@ -403,7 +403,7 @@ function resolvePartialSuiteSelectionFilter(
   const testCaseTagExpressions = selectedTestCases.map(testCase => {
     const identifierTag = getIdentifierTagByPrefix(testCase.tags, 'tc_')
     if (!identifierTag) {
-      throw new ServiceError(`Test case "${testCase.title}" does not have an identifier tag.`, 'VALIDATION', 400)
+      throw new ServiceError(`Test scenario "${testCase.title}" does not have an identifier tag.`, 'VALIDATION', 400)
     }
 
     return identifierTag.tagExpression
@@ -537,11 +537,11 @@ async function updateTestRunTestCaseStatusFromScenario(
 
   if (!matchingTestCase) {
     console.log(
-      `[TestRunService] No matching test case found for scenario: ${scenario.scenarioName}. This is expected when scenarios run without corresponding test cases in this test run.`,
+      `[TestRunService] No matching test scenario found for scenario: ${scenario.scenarioName}. This is expected when scenarios run without corresponding test scenarios in this test run.`,
     )
     return {
       kind: 'no_match',
-      message: `Scenario "${scenario.scenarioName}" completed but has no corresponding test case in this test run`,
+      message: `Scenario "${scenario.scenarioName}" completed but has no corresponding test scenario in this test run`,
     }
   }
 
@@ -1023,8 +1023,8 @@ export async function createIndependentAuthoredCapsuleTestRun(input: Independent
     ...new Map(input.selections.map(item => [`${item.testSuiteId}:${item.testCaseId}`, item])).values(),
   ]
   if (new Set(selections.map(item => item.testCaseId)).size !== selections.length)
-    throw new ServiceError('Select each test case in only one suite.', 'VALIDATION', 400)
-  if (selections.length === 0) throw new ServiceError('Select at least one authored test case.', 'VALIDATION', 400)
+    throw new ServiceError('Select each test scenario in only one suite.', 'VALIDATION', 400)
+  if (selections.length === 0) throw new ServiceError('Select at least one authored test scenario.', 'VALIDATION', 400)
   const [environment, cases, targetProject] = await Promise.all([
     prisma.environment.findFirst({
       where: { id: input.environmentId, targetProjectId: input.targetProjectId, archivedAt: null },
@@ -1066,14 +1066,18 @@ export async function createIndependentAuthoredCapsuleTestRun(input: Independent
         400,
       )
     if (testCase.steps.length === 0)
-      throw new ServiceError(`Authored test case ${testCase.id} has no executable Step Invocations.`, 'VALIDATION', 400)
+      throw new ServiceError(
+        `Authored test scenario ${testCase.id} has no executable Step Invocations.`,
+        'VALIDATION',
+        400,
+      )
     for (const [index, step] of testCase.steps.entries()) {
       try {
         const invocation = stepInvocationSchema.parse(JSON.parse(step.invocationJson))
         invocations.push({ step: invocation.step, title: testCase.title, stepNumber: index + 1 })
       } catch {
         throw new ServiceError(
-          `Authored test case ${testCase.id} has an incomplete canonical Step Invocation.`,
+          `Authored test scenario ${testCase.id} has an incomplete canonical Step Invocation.`,
           'VALIDATION',
           400,
         )

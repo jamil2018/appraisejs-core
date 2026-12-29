@@ -22,7 +22,7 @@ export default function OverviewChart({ config, data }: OverviewChartProps) {
   const reduceMotion = useReducedMotion()
   return (
     <>
-      <p className="mt-2 text-center text-sm text-muted-foreground">Test case outcomes</p>
+      <p className="mt-2 text-center text-sm text-muted-foreground">Test scenario outcomes</p>
       <ChartContainer config={config} className="mx-auto aspect-square max-h-[250px]">
         <PieChart accessibilityLayer>
           <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel />} />
@@ -53,7 +53,7 @@ export default function OverviewChart({ config, data }: OverviewChartProps) {
           </Pie>
         </PieChart>
       </ChartContainer>
-      <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4" aria-label="Test case outcome totals">
+      <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4" aria-label="Test scenario outcome totals">
         {data.map(item => (
           <div key={item.result} className="rounded-md border border-border bg-muted p-2.5">
             <dt className="flex items-center gap-2 text-muted-foreground">

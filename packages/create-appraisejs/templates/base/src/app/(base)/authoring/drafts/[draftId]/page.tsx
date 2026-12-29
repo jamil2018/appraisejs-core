@@ -160,7 +160,7 @@ export default async function ScenarioDraftPage({
           href={withAuthoringReturn(withProjectScope('/test-cases/create-from-template', project.id), back)}
           className="app-focus inline-block text-sm text-info underline"
         >
-          Use an existing case template
+          Use an existing scenario template
         </Link>
       )}
       {requestedSuite && !selectedSuite ? (

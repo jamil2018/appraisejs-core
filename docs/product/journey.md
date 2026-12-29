@@ -2,7 +2,7 @@
 
 ## Before you begin
 
-Treat this workflow as a preview. [Connect a provider](chat.md) first. Leaving the composer can discard
+[Connect a provider](chat.md) first. Leaving the composer can discard
 unsubmitted edits. Choose an active environment on an owned, disposable site where page reads are safe.
 
 ## Review the work
@@ -82,7 +82,7 @@ effects paused. A chat reply or independent run cannot advance the Journey. Foll
 Enter your objective in New Journey. For a local Git project, Appraise checks for shared code changes
 while you type. For example, when Search and Checkout use the same changed component, you may see
 a Checkout test under **Additional regression coverage**. Expand the shared change to inspect the
-commit and both dependency paths. Use **Review test** to inspect the saved case.
+commit and both dependency paths. Use **Review test** to inspect the saved test scenario.
 
 Select the checks you want and choose **Include selected**, or choose **Keep original scope**.
 You can review the decision again before **Start journey**. Editing the objective resets the decision.
@@ -97,13 +97,13 @@ Missing history, unsupported imports or runtime-only connections can leave affec
 
 During app-managed Analysis approval, Appraise checks the brief, page route and any explicit Chat mapping against the active project modules. A page can serve multiple features. Journey reuses a locator group for the selected module or creates a separate group without moving the older one. A clear brief such as “Test the Billing feature” can create a missing module. An ambiguous match needs clarification. When no feature can be identified, the existing page, sole module or Journey checks fallback can still be used.
 
-Once an approved scenario becomes a saved test, **Coverage review** compares it with existing cases in the same module. Appraise can reuse an exact active binding. When a new test appears to replace one or more older cases, review each pair separately. The panel refreshes with the Journey. An omitted scenario or a failed run alone does not establish that a test is obsolete.
+Once an approved scenario becomes a saved test, **Coverage review** compares it with existing test scenarios in the same module. Appraise can reuse an exact active binding. When a new test appears to replace one or more older test scenarios, review each pair separately. The panel refreshes with the Journey. An omitted scenario or a failed run alone does not establish that a test is obsolete.
 
 - **Keep both** dismisses the current comparison until the evidence changes.
 - **Archive older test** requires a second confirmation. It keeps runs, reports and bindings intact. A later Journey that needs an archived exact binding stops for review.
 - **Mark superseded in coverage** is available when ownership checks prevent archival. Chat can recommend the replacement alongside older results. This option leaves the saved test active and runnable.
-- Active runs and collaboration ownership can prevent both changes. Confirmed replacement decisions protect the project and associated cases from permanent deletion. A dismissal alone does not.
+- Active runs and collaboration ownership can prevent both changes. Confirmed replacement decisions protect the project and associated test scenarios from permanent deletion. A dismissal alone does not.
 
-During automation and later stages, the panel also shows changes in the affected modules since each case last ran, even when there are no replacement candidates. Suggested retests include matching code edits and direct or transitive imports of shared modules, including imports removed after the test. These suggestions do not start tests or approve replacements. A new test without a run has no independent baseline. The registered checkout at launch may differ from the deployed application.
+During automation and later stages, the panel also shows changes in the affected modules since each test scenario last ran, even when there are no replacement candidates. Suggested retests include matching code edits and direct or transitive imports of shared modules, including imports removed after the test. These suggestions do not start tests or approve replacements. A new test without a run has no independent baseline. The registered checkout at launch may differ from the deployed application.
 
 See [Chat coverage review](chat.md#review-obsolete-tests) for repository evidence and project notes.

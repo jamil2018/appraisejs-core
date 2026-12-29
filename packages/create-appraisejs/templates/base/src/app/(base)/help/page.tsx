@@ -70,8 +70,8 @@ export default async function HelpPage({ searchParams }: { searchParams?: Promis
           </CardHeader>
           <CardContent className="space-y-3 p-4 pt-0 text-sm text-muted-foreground">
             <p>
-              Expert tools for reusable steps, Case Templates, test cases, suites, and independent runs. They do not
-              bypass Journey approvals.
+              Expert tools for reusable steps, Scenario Templates, test scenarios, suites, and independent runs. They do
+              not bypass Journey approvals.
             </p>
             <Button size="sm" variant="outline" render={<Link href={scoped('/test-cases')} />} nativeButton={false}>
               Open test design
@@ -114,7 +114,7 @@ export default async function HelpPage({ searchParams }: { searchParams?: Promis
               </dd>
             </div>
             <div>
-              <dt className="font-semibold">Case Template</dt>
+              <dt className="font-semibold">Scenario Template</dt>
               <dd className="text-muted-foreground">
                 A reusable starting point for authoring a scenario. Its creation and reuse are separate from a run
                 result.

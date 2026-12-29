@@ -45,7 +45,7 @@ See [opening and stopping a project](../../docs/product/installation.md#open-fro
 ## Existing projects
 
 The installer creates a new project. Installing a different CLI does not upgrade an existing app or
-migrate its database. Keep 0.4.0 reports with the original app. Recreate and review any cases you
+migrate its database. Keep 0.4.0 reports with the original app. Recreate and review any test scenarios you
 need under the correct 1.0 project and run them again.
 See the [upgrade procedure](../../docs/product/installation.md#upgrading-an-existing-installation).
 

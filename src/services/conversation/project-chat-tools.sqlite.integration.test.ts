@@ -123,7 +123,7 @@ it('returns exact, isolated read evidence and offers a real suite editor before 
     })
     const decision = { ...deletionScope, reviewHash: review.hash, decision: 'DELETE' as const }
     await expect(decideConversationCaseDeletion({ ...decision, targetProjectId: 'tool-beta' }, db)).rejects.toThrow(
-      /current case deletion/,
+      /current test scenario deletion/,
     )
     await expect(decideConversationCaseDeletion(decision, db)).rejects.toThrow(/expired/)
     await expect(decideConversationCaseDeletion({ ...decision, decision: 'KEEP' }, db)).resolves.toEqual({

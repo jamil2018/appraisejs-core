@@ -1774,6 +1774,11 @@ describe('R07/R08 fresh SQLite capture; no-invalidation substituted ONLY for res
     expect(json(vi.mocked(generateReviewedFeature).mock.calls)).toContain('Frozen case')
     expect(json(vi.mocked(generateReviewedFeature).mock.calls)).not.toContain('Current authored title')
     vi.mocked(generateReviewedFeature).mockClear()
+    // The editor saves a locator input as its ID. A person reads the run by name.
+    await f.db.testCaseStep.updateMany({
+      where: { testCaseId: f.testCase.id },
+      data: { gherkinStep: `Then ${f.locator.id} is visible` },
+    })
     const independent = await f.db.testRun.create({
       data: {
         id: f.id('independent-run'),
@@ -1789,6 +1794,7 @@ describe('R07/R08 fresh SQLite capture; no-invalidation substituted ONLY for res
       new RuntimeCapsuleMaterializer(f.db, f.directory).materializeAuthored({ testRunId: independent.id }),
     ).rejects.toThrow('SYNTHETIC_STOP_AFTER_PURE_COMPILER')
     expect(json(vi.mocked(generateReviewedFeature).mock.calls)).toContain('Current authored title')
+    expect(json(vi.mocked(generateReviewedFeature).mock.calls)).toContain(`Then ${f.locator.name} is visible`)
     await expect(loadJourneyCapsuleSource(f.db, independent.id)).rejects.toThrow()
   })
 

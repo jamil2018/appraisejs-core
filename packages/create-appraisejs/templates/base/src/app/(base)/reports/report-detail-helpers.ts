@@ -172,7 +172,7 @@ export function getReportOutcome(report: ReportDetailWithRelations) {
     default:
       return {
         title: 'Run result pending',
-        description: totalTests > 0 ? counts : 'No test case results are available yet.',
+        description: totalTests > 0 ? counts : 'No test scenario results are available yet.',
         tone: 'neutral' as const,
       }
   }

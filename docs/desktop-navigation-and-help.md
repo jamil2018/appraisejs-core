@@ -1,6 +1,6 @@
 # Desktop navigation and help
 
-AppraiseJS keeps existing route URLs stable while presenting one human-facing name for reusable test-case structures: **Case Templates**. Source and database identifiers may retain `TemplateTestCase` for compatibility.
+AppraiseJS keeps existing route URLs stable while presenting one human-facing name for reusable test scenario structures: **Scenario Templates**. Source and database identifiers may retain `TemplateTestCase` for compatibility.
 
 The command palette indexes Help under `help`, `setup`, `glossary`, `approvals`, and `recovery`. The Help page is explanatory only: viewing it does not create a record, connect an agent, approve a revision, or start work.
 

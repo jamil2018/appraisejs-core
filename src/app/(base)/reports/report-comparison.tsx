@@ -67,7 +67,7 @@ export async function ReportComparison({
           Compare two reports
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Compare recorded run and case outcomes within this project.
+          Compare recorded run and test scenario outcomes within this project.
         </p>
       </div>
       <form
@@ -147,10 +147,10 @@ export async function ReportComparison({
               </div>
             ))}
           </div>
-          <Table scrollLabel="Compared report case outcomes">
+          <Table scrollLabel="Compared report test scenario outcomes">
             <TableHeader>
               <TableRow>
-                <TableHead>Test case</TableHead>
+                <TableHead>Test scenario</TableHead>
                 <TableHead>Baseline</TableHead>
                 <TableHead>Candidate</TableHead>
               </TableRow>

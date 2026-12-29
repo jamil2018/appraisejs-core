@@ -76,7 +76,7 @@ export const reportTableCols = (moduleId?: string, q?: string): ColumnDef<Report
   {
     id: 'totalTestCases',
     accessorFn: row => row._count.testCases,
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Total Test Cases Executed" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Total Test Scenarios Executed" />,
     cell: ({ row }) => {
       return <div>{row.original._count.testCases}</div>
     },

@@ -10,7 +10,7 @@ thread an immediate local title. After the first substantive chat reply, the sam
 background request to name the chat. A Journey gets its suggested title during initial analysis. The original
 request stays in the thread. Viewing older threads does not send a naming request.
 
-Compatible scenarios share a run. Open the run to see each case result and select the scenario you want to
+Compatible scenarios share a run. Open the run to see each test scenario result and select the scenario you want to
 review for a rerun. Selecting a scenario opens its review without starting another execution.
 
 Start from one brief. Describe what should happen, choose a provider and model, and set its effort if you want
@@ -82,7 +82,7 @@ draft or a copied brief. Existing Journeys retain their recorded permissions and
 
 When upgrading, back up the database, run `npm run migrate-db` and install Chromium with
 `npx playwright install chromium`. Configure a provider before starting. Use an owned, disposable environment
-for evaluation. Live provider qualification is still pending.
+for evaluation.
 
 1. In project chat, describe the behavior, anonymous visitor, allowed effects and any fixed data requirements.
    Include a public starting URL if you already know it. Then select

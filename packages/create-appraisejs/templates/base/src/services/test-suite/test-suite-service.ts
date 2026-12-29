@@ -8,6 +8,7 @@ import { isSharedResourceId, sharedResourceBounds } from '@/lib/quality-journey/
 import {
   prepareSharedResourceMutationInTransaction,
   type SharedResourceMutationKey,
+  type SharedResourceOrigin,
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { ServiceError } from '@/services/shared/errors'
 import { authoringEditVersion, throwIfStaleAuthoringUpdate } from '@/services/shared/authoring-edit-version'
@@ -201,10 +202,11 @@ export async function createTestSuiteInTransaction(
   tx: Tx,
   value: z.infer<typeof testSuiteSchema>,
   targetProjectId: string,
+  origin?: SharedResourceOrigin,
 ) {
   const input = snapshot(value)
   const id = randomUUID()
-  return createTestSuitePreparedInTransaction(tx, input, targetProjectId, id)
+  return createTestSuitePreparedInTransaction(tx, input, targetProjectId, id, origin)
 }
 
 async function createTestSuitePreparedInTransaction(
@@ -212,15 +214,17 @@ async function createTestSuitePreparedInTransaction(
   input: z.infer<typeof testSuiteSchema>,
   targetProjectId: string,
   id: string,
+  origin: SharedResourceOrigin = 'person',
 ) {
   await suppliedRelationships(tx, input, targetProjectId)
   const existing = keys([], input.testCases ?? [])
   if (existing.length + 1 > sharedResourceBounds.keys) refuse('RESOURCE_BOUND')
-  await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
-    existing,
-    newRoots: [{ kind: 'TEST_SUITE', resourceId: id }],
-    deleted: [],
-  })
+  await prepareSharedResourceMutationInTransaction(
+    tx,
+    targetProjectId,
+    { existing, newRoots: [{ kind: 'TEST_SUITE', resourceId: id }], deleted: [] },
+    origin,
+  )
   const identifier = await createIdentifier(tx, targetProjectId)
   return tx.testSuite.create({
     data: {
@@ -376,7 +380,7 @@ async function addSelectedCasesToTestSuiteInTransaction(
     relationships()
   if (cases.some(row => row.title !== titles.get(row.id)))
     throw new ServiceError(
-      'A selected case changed. Review its current title before changing suite membership.',
+      'A selected test scenario changed. Review its current title before changing suite membership.',
       'CONFLICT',
       409,
     )

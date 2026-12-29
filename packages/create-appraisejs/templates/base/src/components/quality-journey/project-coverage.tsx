@@ -1,6 +1,6 @@
 import { Suspense } from 'react'
 import { readCoverageReview } from '@/services/reconciliation/coverage-review'
-import { coverageRequest, showCoverageReply, historyIntro } from '@/services/reconciliation/feature-knowledge'
+import { coverageRequest, showCoverageReply, historyReplyFeature } from '@/services/reconciliation/feature-knowledge'
 import { CoverageReview } from './coverage-review'
 
 type Props = { projectId: string; journeyId?: string; stage?: string; reply?: string; question?: string }
@@ -11,8 +11,7 @@ export function ProjectCoverage(props: Props) {
     (!props.journeyId || !['AUTOMATION', 'EXECUTION', 'TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(props.stage ?? ''))
   )
     return null
-  const prefix = historyIntro + ' Feature — '
-  const selected = props.reply?.startsWith(prefix) ? props.reply.slice(prefix.length).trim() : undefined
+  const selected = historyReplyFeature(props.reply ?? '')
   const request = coverageRequest(props.question ?? '')
   return (
     <Suspense

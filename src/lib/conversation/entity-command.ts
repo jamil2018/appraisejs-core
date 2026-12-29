@@ -33,9 +33,13 @@ export const lookupParameters = editorParameters
   .strict()
 export type EntityLookup = z.infer<typeof lookupParameters>
 
+// Saved chats and older guides say “test case” and “case template”. Keep understanding both.
+const currentNoun = (noun?: string) =>
+  noun?.replace(/^(?:test )?case template(s?)$/, 'scenario template$1').replace(/^test case(s?)$/, 'test scenario$1')
+
 export function parseEntityCommand(text: string) {
   const open = /^open (?:the )?(.+)$/i.exec(text)
-  const sectionName = open?.[1].toLowerCase()
+  const sectionName = currentNoun(open?.[1].toLowerCase())
   const section = sectionKinds.find(
     kind =>
       workspaceRecordPlural(kind).toLowerCase() === sectionName ||
@@ -46,7 +50,8 @@ export function parseEntityCommand(text: string) {
     text,
   )
   if (!parts) return
-  const [, verb, noun, selector, raw] = parts.map(part => part?.toLowerCase())
+  const [, verb, spokenNoun, selector, raw] = parts.map(part => part?.toLowerCase())
+  const noun = currentNoun(spokenNoun)!
   const kind = editableKinds.find(k => [workspaceRecordLabel(k).toLowerCase(), workspaceRecordPlural(k)].includes(noun))
   if (!kind) return
   if ((verb === 'create' || verb === 'add') && !selector)

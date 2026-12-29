@@ -27,7 +27,7 @@ export async function deleteTemplateTestCaseAction(id: string[]): Promise<Action
     const project = await requireActiveProjectForMutation()
     await deleteTemplateTestCases(id, project.id)
     revalidatePath('/template-test-cases')
-    return { message: 'Template test case(s) deleted successfully' }
+    return { message: 'Scenario template(s) deleted successfully' }
   }, unknownErrorToActionResponse)
 }
 
@@ -39,7 +39,7 @@ export async function createTemplateTestCaseAction(
     const project = await requireActiveProjectForMutation()
     const newTemplateTestCase = await createTemplateTestCase(value, project.id)
     revalidatePath('/template-test-cases')
-    return { message: 'Template test case created successfully', data: newTemplateTestCase }
+    return { message: 'Scenario template created successfully', data: newTemplateTestCase }
   })
 }
 
@@ -60,6 +60,6 @@ export async function updateTemplateTestCaseAction(
     const project = await requireActiveProjectForMutation()
     const templateTestCase = await updateTemplateTestCase(id, value, project.id, expectedUpdatedAt)
     revalidatePath('/template-test-cases')
-    return { message: 'Template test case updated successfully', data: templateTestCase }
+    return { message: 'Scenario template updated successfully', data: templateTestCase }
   })
 }

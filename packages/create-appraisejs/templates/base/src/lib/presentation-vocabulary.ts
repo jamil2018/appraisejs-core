@@ -1,8 +1,8 @@
 export const presentationVocabulary = {
   caseTemplate: {
-    singular: 'Case Template',
-    plural: 'Case Templates',
-    create: 'Create Case Template',
-    search: 'Search Case Templates',
+    singular: 'Scenario Template',
+    plural: 'Scenario Templates',
+    create: 'Create Scenario Template',
+    search: 'Search Scenario Templates',
   },
 } as const

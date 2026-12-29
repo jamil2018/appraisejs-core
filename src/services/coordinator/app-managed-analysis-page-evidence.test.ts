@@ -6,6 +6,7 @@ function client(baseUrls: string[]) {
   return {
     environment: { findMany: async () => baseUrls.map((baseUrl, index) => ({ id: String(index), baseUrl })) },
     module: { findMany: async () => [] },
+    qualityJourneySharedResourceGuard: { findMany: async () => [] },
     locatorGroup: {
       findMany: async () =>
         ['/checkout', '//external.example/checkout', '/checkout?secret', '/unrelated'].map(route => ({ route })),
@@ -69,6 +70,7 @@ it('bounds recorded paths and labels independently of the fetched URL', async ()
   const scopedClient = {
     environment: { findMany: async () => [{ id: 'one', baseUrl: 'https://shop.example/' }] },
     module: { findMany: async () => [] },
+    qualityJourneySharedResourceGuard: { findMany: async () => [] },
     locatorGroup: { findMany: async () => [{ route }] },
   } as unknown as PrismaClient
   const inspected = vi.fn(async (path: string) => {

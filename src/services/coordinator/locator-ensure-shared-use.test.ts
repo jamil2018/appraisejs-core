@@ -275,7 +275,8 @@ function fixture(options: { legacy?: boolean; existing?: number; ancestor?: bool
       findUnique: vi.fn(async ({ where }: GuardLookupArgs) => {
         const key = where.targetProjectId_kind_resourceId
         expect(key.targetProjectId).toBe(target.id)
-        return project(state.guards.get(guardKey(key.kind, key.resourceId)) ?? null)
+        const guard = state.guards.get(guardKey(key.kind, key.resourceId))
+        return project(guard ? { outsideJourneys: false, ...guard } : null)
       }),
       create: vi.fn(async ({ data }: CreateArgs<Row & { kind: string; resourceId: string }>) => {
         effect(`GUARD_INSERT:${data.kind}`)
@@ -610,12 +611,10 @@ describe('actual locator ENSURE shared Use owner', () => {
     expect([...f.state.groups.values()][0].name).toBe('Shared group')
   })
 
-  it('keeps all-reused legacy ENSURE independent of absent coverage and guard models without creating Use provenance', async () => {
+  it('keeps all-reused legacy ENSURE independent of coverage and guard rows without creating Use provenance', async () => {
     const f = fixture({ legacy: true, existing: 3 })
     f.state.coverage.clear()
     f.state.guards.clear()
-    delete (f.tx as Row).qualityJourneySharedResourceCoverage
-    delete (f.tx as Row).qualityJourneySharedResourceGuard
     const result = await f.ensure()
     expect(result.outcome).toBe('reused')
     expect(f.events).toEqual([])

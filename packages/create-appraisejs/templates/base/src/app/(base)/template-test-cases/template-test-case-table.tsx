@@ -14,11 +14,11 @@ export default function TemplateTestCaseTable({ rows }: { rows: TemplateTestCase
     <DataTable
       key={viewKey}
       viewKey={viewKey}
-      tableLabel="Case templates"
+      tableLabel="Scenario templates"
       columns={templateTestCaseTableCols}
       data={rows}
       filterColumn="name"
-      filterPlaceholder="Search case templates"
+      filterPlaceholder="Search scenario templates"
       modifyLink="/template-test-cases/modify"
       modifyLinkProjectId={projectId}
       deleteAction={deleteTemplateTestCaseAction}

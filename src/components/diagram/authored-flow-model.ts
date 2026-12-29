@@ -4,6 +4,7 @@ import type {
   TemplateTestCaseNodeData,
   TemplateTestCaseNodeOrderMap,
 } from '@/types/diagram/diagram'
+import { nameLocatorsInText } from '@/lib/locator-step-text'
 import type { StepDefinitionOption } from '@/types/step-definition-option'
 
 export type AuthoredFlowNode = NodeOrderMap[string] | TemplateTestCaseNodeOrderMap[string]
@@ -102,6 +103,26 @@ export function flowFromNodeOrder(nodeOrder: NodeOrder): AuthoredFlow {
   const items = Object.entries(nodeOrder).map(([key, node]) => ({ nodeId: node.nodeId ?? key, node }))
   assertValidAuthoredFlow(items)
   return items.sort((left, right) => left.node.order - right.node.order)
+}
+
+/** The same flow for reading, with locator names in place of the IDs that saved steps keep. Never save it. */
+export function flowWithLocatorNames(items: AuthoredFlow, names: ReadonlyMap<string, string>): AuthoredFlow {
+  return items.map(({ nodeId, node }) => ({
+    nodeId,
+    node: {
+      ...node,
+      gherkinStep: node.gherkinStep && nameLocatorsInText(node.gherkinStep, names),
+      invocation: {
+        ...node.invocation,
+        inputs: Object.fromEntries(
+          Object.entries(node.invocation.inputs).map(([name, value]) => [
+            name,
+            typeof value === 'string' ? (names.get(value) ?? value) : value,
+          ]),
+        ),
+      },
+    } as AuthoredFlowNode,
+  }))
 }
 
 export function nodeOrderFromFlow<T extends NodeOrder>(items: AuthoredFlow): T {

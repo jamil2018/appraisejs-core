@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation'
 import { withProjectScope } from '@/lib/project-scope'
 
 export const metadata: Metadata = {
-  title: 'Create Test Case From Template',
+  title: 'Create Test Scenario From Template',
   description: 'Create a new test from a template to execute against your application',
 }
 

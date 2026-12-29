@@ -1213,7 +1213,7 @@ export function PublishedStepSuccess({
           <Button
             variant="secondary"
             nativeButton={false}
-            render={<Link href="/test-cases">Use in a test case</Link>}
+            render={<Link href="/test-cases">Use in a test scenario</Link>}
           />
         </div>
       </CardContent>

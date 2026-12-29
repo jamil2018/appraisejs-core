@@ -109,7 +109,7 @@ test.describe('Runs and reports @runs', () => {
     await expect(page.getByText('E2E Completed Run', { exact: true }).first()).toBeVisible()
 
     await page.goto('/reports/test-cases?filter=repeatedlyFailing')
-    await expectPageHeading(page, 'Failing Test Cases Report')
+    await expectPageHeading(page, 'Failing Test Scenarios Report')
     await expect(page.getByText('E2E seeded login works', { exact: true }).first()).toBeVisible()
 
     await page.goto('/reports/test-cases?filter=flaky')
@@ -136,7 +136,7 @@ test.describe('Runs and reports @runs', () => {
       await checkbox.check()
       await page.getByRole('button', { name: 'Delete selected item(s)' }).click()
       const dialog = page.getByRole('dialog', { name: 'Delete Item', exact: true })
-      await expect(dialog).toContainText(`Delete the selected test ${kind}s from this project?`)
+      await expect(dialog).toContainText(`Delete the selected test ${isCase ? 'scenario' : kind}s from this project?`)
       await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
       await expect(dialog).toBeHidden()
       const deleted = isCase
@@ -225,7 +225,7 @@ test.describe('Runs and reports @runs', () => {
     const message = page.getByRole('textbox', { name: 'Message the assistant' })
     await message.fill(`Delete test case "${title}"`)
     await message.press('Enter')
-    const review = page.getByRole('region', { name: 'Case deletion review' })
+    const review = page.getByRole('region', { name: 'Test scenario deletion review' })
     await expect(review).toContainText(title)
     await prisma.$transaction(tx =>
       renameTestCaseTitleInTransaction(tx, {
@@ -235,18 +235,18 @@ test.describe('Runs and reports @runs', () => {
         nextTitle: changedTitle,
       }),
     )
-    const remove = review.getByRole('button', { name: 'Delete these cases' })
-    const keep = review.getByRole('button', { name: 'Keep these cases' })
+    const remove = review.getByRole('button', { name: 'Delete these test scenarios' })
+    const keep = review.getByRole('button', { name: 'Keep these test scenarios' })
     await remove.press('Enter')
-    await expect(review.getByRole('alert')).toContainText('The reviewed test cases changed')
+    await expect(review.getByRole('alert')).toContainText('The reviewed test scenarios changed')
     expect((await prisma.testCase.findUniqueOrThrow({ where: { id: scenario.id } })).title).toBe(changedTitle)
     expect(await prisma.testRun.count({ where: { targetProjectId: projectId } })).toBe(priorRunCount)
     await expect(remove).toBeDisabled()
     await expect(keep).toBeEnabled()
     await keep.press('Enter')
-    await expect(review.getByRole('status')).toHaveText('These cases were kept.')
+    await expect(review.getByRole('status')).toHaveText('These test scenarios were kept.')
     await page.reload()
-    await expect(review.getByRole('status')).toHaveText('These cases were kept.')
+    await expect(review.getByRole('status')).toHaveText('These test scenarios were kept.')
     const scenarioUrl = `/test-cases/${scenario.id}?project=${projectId}`
     await page.goto(`/authoring?project=${projectId}`)
     const link = page.getByRole('link', { name: changedTitle, exact: true })

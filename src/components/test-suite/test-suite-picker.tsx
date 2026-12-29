@@ -174,7 +174,7 @@ function TestSuitePicker({
         description={dialogDescription}
         searchValue={query}
         onSearchChange={value => dispatch({ type: 'setQuery', query: value })}
-        searchPlaceholder="Search suites, modules, tags, or child test cases..."
+        searchPlaceholder="Search suites, modules, tags, or child test scenarios..."
         summaryAside={`${totalSelectedSuites} suites selected`}
         onCancel={() => dispatch({ type: 'setOpen', open: false })}
         onSave={saveDraftSelection}
@@ -237,7 +237,9 @@ function TestSuitePicker({
                       <span className="text-sm font-semibold">{suite.name}</span>
                       <Badge variant="outline">{suite.module.name}</Badge>
                       <Badge variant={selection.runAll ? 'default' : 'secondary'}>
-                        {selection.runAll ? 'Full suite selected' : `${selectedChildren.length} test cases selected`}
+                        {selection.runAll
+                          ? 'Full suite selected'
+                          : `${selectedChildren.length} test scenarios selected`}
                       </Badge>
                     </div>
                     {!selection.runAll && selectedChildren.length > 0 && (

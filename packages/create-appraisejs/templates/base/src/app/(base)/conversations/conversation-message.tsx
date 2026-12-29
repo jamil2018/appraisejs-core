@@ -16,6 +16,7 @@ import type { ConversationMessage } from '@/services/conversation/conversation-s
 
 import { ChatReplyMarkdown } from './chat-reply-markdown'
 import { ChatHistoricalRerunCard } from './chat-historical-rerun-card'
+import { ChatTestPreview } from './chat-test-preview'
 import { ChatSavedRunCard } from './chat-saved-run-card'
 import { ChatExportDownload } from './chat-export-download'
 import { ChatSuiteOffer } from './chat-suite-offer'
@@ -82,7 +83,13 @@ function MessageRecord({
             `${conversationPath}?${new URLSearchParams({ kind: attachment.kind, record: attachment.id, ...(record.reportStepId && { step: record.reportStepId }) })}`,
             projectId,
           )}
-          title={record.kind === 'REPORT' ? 'Attach report' : record.kind === 'TEST_RUN' ? 'Attach run' : 'Attach case'}
+          title={
+            record.kind === 'REPORT'
+              ? 'Attach report'
+              : record.kind === 'TEST_RUN'
+                ? 'Attach run'
+                : 'Attach test scenario'
+          }
           aria-label={`Attach ${record.title}`}
           className="app-focus inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
         >
@@ -107,6 +114,7 @@ function RecordCards({
 }) {
   return (
     <>
+      {record.testPreview && <ChatTestPreview projectId={scope.projectId} testCaseId={record.id} />}
       {record.savedRun && <ChatSavedRunCard {...scope} record={record} savedRun={record.savedRun} />}
       {record.exportReview && <ChatExportDownload projectId={scope.projectId} review={record.exportReview} />}
       {record.kind === 'TEST_RUN' && record.historicalRerun && (

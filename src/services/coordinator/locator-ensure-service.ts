@@ -12,7 +12,7 @@ import {
 import { sharedResourceDigest } from '@/lib/quality-journey/shared-resource-contract'
 import { readJourneyBusinessEnrollmentKindInTransaction, withJourneyBusinessWriteJoinInTransaction } from './quality-journey-business-write-join'
 import { type E2BusinessScope } from './quality-journey-e2-retirement-service'
-import { prepareSharedResourceMutationInTransaction, type SharedResourceMutationKey } from './quality-journey-shared-resource-guard-service'
+import { isOutsideJourneys, prepareSharedResourceMutationInTransaction, type SharedResourceMutationKey } from './quality-journey-shared-resource-guard-service'
 import { resolveSharedResourceDescriptors } from './quality-journey-shared-resource-descriptor-service'
 import {
   createLocatorEnsureReceiptAndAcquireUseInBusinessGroupInTransaction,
@@ -190,6 +190,10 @@ async function ensureOnce(
   if (!retained && retainedUse) ensureUseConflict('ENSURE_ORPHAN_USE')
   const groupResolution = await resolveGroup(client, input.group, targetProjectId, allowCreate)
   const locatorResolution = await resolveLocator(client, input.locator, groupResolution.group, targetProjectId, allowCreate)
+  if (await isOutsideJourneys(client, targetProjectId, { kind: 'LOCATOR_GROUP', resourceId: groupResolution.group.id }) ||
+    await isOutsideJourneys(client, targetProjectId, { kind: 'MODULE', resourceId: groupResolution.module.id }) ||
+    await isOutsideJourneys(client, targetProjectId, { kind: 'LOCATOR', resourceId: locatorResolution.locator.id }))
+    throw new ServiceError('This name belongs to tests kept outside Journeys. Use another name.', 'CONFLICT')
   const newRoots: SharedResourceMutationKey[] = [
     ...(groupResolution.moduleNeedsCreate ? [{ kind: 'MODULE' as const, resourceId: groupResolution.module.id }] : []),
     ...(groupResolution.groupNeedsCreate ? [{ kind: 'LOCATOR_GROUP' as const, resourceId: groupResolution.group.id }] : []),

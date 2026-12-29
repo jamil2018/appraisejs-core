@@ -46,7 +46,7 @@ function existingCheckRequest(
   // Reuse the project-scoped workspace reader for typed record names and quoted titles.
   const record = parseWorkspaceRequest('Find ' + target)
   if (record) return rerun && !record.query ? 'rerun' : record
-  const suffix = /^(.+?)\s+(?:(?:test\s+)?(check|test|case|run|suite|report))s?$/i.exec(target)
+  const suffix = /^(.+?)\s+(?:(?:test\s+)?(check|test|case|run|suite|report)|test\s+scenario)s?$/i.exec(target)
   const kind = suffix?.[2]?.toLowerCase() ?? 'case'
   const name = (suffix?.[1] ?? target.replace(/^(?:checks?|tests?)\b(?:\s+(?:named|called|for|about))?\s*/i, ''))
     .replace(/^["“]|["”]$/g, '')
@@ -123,6 +123,20 @@ export function parseJourneyTestRequest(
   return 'brief'
 }
 
+/** “Write a test that opens /pricing” asks for the test itself. “Test pricing” asks to have it checked. */
+export function isTestDraftRequest(body: string) {
+  const request =
+    /^(?:please\s+)?(?:(?:can|could|would) you (?:please )?|(?:i|we)(?:['’]d like| want| need| would like) (?:you )?(?:to )?|let['’]?s )?(?:write|draft|create|add|make|generate|build)\s+(?:me\s+)?(?:(?:an?|the|some|new|more|another|two|three|four|five|\d|few|automated|playwright|regression|smoke|e2e|end-to-end|ui|test)\s+)*(?:tests?|(?:test\s+)?(?:cases?|scenarios?))\s+(\S[\s\S]*)$/i.exec(
+      body.trim(),
+    )
+  return (
+    !!request &&
+    !/^(?:(?:cases?|scenarios?)[.?!]*$|suites?|runs?|reports?|plans?|to (?:the |a |an )?(?:test )?suite)\b|\btemplate\b/i.test(
+      request[1]!,
+    )
+  )
+}
+
 /** A bare reply may pick a literal alternative in the immediately preceding target question. */
 export function isJourneyTargetChoice(request: string, answer: string) {
   if (parseJourneyTestRequest(request) !== 'target' || parseJourneyTestRequest('Test ' + answer) !== 'brief')
@@ -136,7 +150,9 @@ export function isJourneyTargetChoice(request: string, answer: string) {
 }
 
 export function parseAttachedCaseRename(body: string): string | undefined {
-  const request = /^(?:please\s+)?rename (?:this|the attached) (?:test )?case to (.+)$/i.exec(body.trim())
+  const request = /^(?:please\s+)?rename (?:this|the attached) (?:(?:test )?case|test scenario) to (.+)$/i.exec(
+    body.trim(),
+  )
   if (!request) return undefined
   const title = request[1].replace(/^(?:"(.*)"|“(.*)”)$/, '$1$2').trim()
   return title
@@ -145,7 +161,7 @@ export function parseAttachedCaseRename(body: string): string | undefined {
 /** Add only the attached case to one suite in one explicitly named module. */
 export function parseAttachedCaseSuiteAdd(body: string): { suiteName: string; moduleName: string } | undefined {
   const match =
-    /^(?:please\s+)?add\s+(?:this|the attached)\s+(?:test\s+)?case\s+to\s+(?:test\s+)?suite\s+(?:"([^"\r\n]+)"|“([^”\r\n]+)”)\s+in\s+module\s+(?:"([^"\r\n]+)"|“([^”\r\n]+)”)[.!]?$/i.exec(
+    /^(?:please\s+)?add\s+(?:this|the attached)\s+(?:(?:test\s+)?case|test\s+scenario)\s+to\s+(?:test\s+)?suite\s+(?:"([^"\r\n]+)"|“([^”\r\n]+)”)\s+in\s+module\s+(?:"([^"\r\n]+)"|“([^”\r\n]+)”)[.!]?$/i.exec(
       body.trim(),
     )
   if (!match) return undefined
@@ -165,7 +181,8 @@ export function parseAttachedCaseSuiteAdd(body: string): { suiteName: string; mo
 }
 
 export function isNamedCasesSuiteAddRequest(body: string): boolean {
-  return /^(?:please\s+)?add\s+cases\b/i.test(body.trim())
+  // “Add test scenarios for checkout” asks for new tests, so only quoted titles name saved ones.
+  return /^(?:please\s+)?add\s+(?:cases\b|test\s+scenarios\s+["“])/i.test(body.trim())
 }
 
 /** Require 2–8 distinct quoted case titles and one exact suite/module pair. */
@@ -173,7 +190,7 @@ export function parseNamedCasesSuiteAdd(
   body: string,
 ): { caseTitles: string[]; suiteName: string; moduleName: string } | undefined {
   const match =
-    /^(?:please\s+)?add\s+cases\s+(.+?)\s+to\s+(?:test\s+)?suite\s+(?:"([^"\r\n]+)"|“([^”\r\n]+)”)\s+in\s+module\s+(?:"([^"\r\n]+)"|“([^”\r\n]+)”)[.!]?$/i.exec(
+    /^(?:please\s+)?add\s+(?:cases|test\s+scenarios)\s+(.+?)\s+to\s+(?:test\s+)?suite\s+(?:"([^"\r\n]+)"|“([^”\r\n]+)”)\s+in\s+module\s+(?:"([^"\r\n]+)"|“([^”\r\n]+)”)[.!]?$/i.exec(
       body.trim(),
     )
   if (!match) return undefined
@@ -314,7 +331,7 @@ export function parseExactTagRename(
 
 const suiteCreateRequest = /^(?:please\s+)?create\s+a\s+(?:test\s+)?suite\s+named\b/i
 
-const caseFromTemplateRequest = /^(?:please\s+)?create\s+(?:a\s+)?test\s+case\b[\s\S]*\bfrom\s+template\b/i
+const caseFromTemplateRequest = /^(?:please\s+)?create\s+(?:a\s+)?test\s+(?:case|scenario)\b[\s\S]*\bfrom\s+template\b/i
 
 export function isCaseFromTemplateRequest(body: string): boolean {
   return caseFromTemplateRequest.test(body.trim())
@@ -323,7 +340,7 @@ export function isCaseFromTemplateRequest(body: string): boolean {
 /** A quoted title and exact template name; the template supplies every step without further choices. */
 export function parseExactCaseFromTemplate(body: string): { title: string; templateName: string } | undefined {
   const match =
-    /^(?:please\s+)?create\s+(?:a\s+)?test\s+case\s+(?:"([^"\r\n]+)"|“([^”\r\n]+)”)\s+from\s+template\s+(?:"([^"\r\n]+)"|“([^”\r\n]+)”)[.!]?$/i.exec(
+    /^(?:please\s+)?create\s+(?:a\s+)?test\s+(?:case|scenario)\s+(?:"([^"\r\n]+)"|“([^”\r\n]+)”)\s+from\s+template\s+(?:"([^"\r\n]+)"|“([^”\r\n]+)”)[.!]?$/i.exec(
       body.trim(),
     )
   if (!match) return undefined
@@ -569,9 +586,9 @@ export function parseExactEnvironmentRename(
 const verb = /^(?:please\s+)?(?:find|show|list|open|search for|look up)\s+/i
 const qualifier = /^(?:me\s+|my\s+|the\s+|recent\s+)+/i
 const prefixes: ReadonlyArray<[RegExp, WorkspaceRecordKind]> = [
-  [/^(?:test )?cases?\b/i, 'TEST_CASE'],
+  [/^(?:(?:test )?(?:case|scenario) )?templates?\b/i, 'CASE_TEMPLATE'],
+  [/^(?:(?:test )?cases?|test scenarios?)\b/i, 'TEST_CASE'],
   [/^(?:test )?suites?\b/i, 'TEST_SUITE'],
-  [/^(?:case )?templates?\b/i, 'CASE_TEMPLATE'],
   [/^(?:test )?runs?\b/i, 'TEST_RUN'],
   [/^reports?\b/i, 'REPORT'],
 ]

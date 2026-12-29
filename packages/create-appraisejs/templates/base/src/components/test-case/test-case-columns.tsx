@@ -1,6 +1,7 @@
 'use client'
 
 import { DateTimeCell, NameCell, TagBadgesCell } from '@/components/table/table-cells'
+import { Badge } from '@/components/ui/badge'
 import { createDataTableSelectionColumn } from '@/components/ui/data-table-selection-column'
 import { DataTableColumnHeader } from '@/components/ui/data-table-column-header'
 import { TestCasePickerRow } from '@/types/test-case-picker'
@@ -10,7 +11,16 @@ export const testCaseDataColumns: ColumnDef<TestCasePickerRow>[] = [
   {
     accessorKey: 'title',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Title" />,
-    cell: ({ row }) => <NameCell>{row.original.title}</NameCell>,
+    cell: ({ row }) => (
+      <NameCell>
+        <span>{row.original.title}</span>
+        {row.original.outsideJourneys && (
+          <Badge variant="outline" className="ml-2">
+            Not reviewed
+          </Badge>
+        )}
+      </NameCell>
+    ),
   },
   {
     accessorKey: 'description',

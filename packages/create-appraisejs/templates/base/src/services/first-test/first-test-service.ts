@@ -1,18 +1,16 @@
-import { StepIcon, type Prisma } from '@prisma/client'
+import type { Prisma } from '@prisma/client'
 
 import prisma from '@/config/db-config'
-import { createAuthoredFlowNode, updateFlowInvocation } from '@/components/diagram/authored-flow-model'
 import { ROOT_MODULE_UUID } from '@/constants/form-opts/module-form-opts'
+import { builtInStep } from '@/services/authoring/built-in-step'
 import { normalizedLoopbackOrigin } from '@/services/environment/environment-origin-reservation'
 import { createLocatorGroupInTransaction } from '@/services/locator-group/locator-group-service'
 import { createLocatorInTransaction } from '@/services/locator/locator-service'
 import { createModuleInTransaction } from '@/services/module/module-service'
 import { ServiceError } from '@/services/shared/errors'
-import { toStepDefinitionOption } from '@/services/step-definition/step-definition-option'
 import { createTestCaseFromInputInTransaction } from '@/services/test-case/test-case-service'
 import { createIndependentAuthoredCapsuleTestRun } from '@/services/test-run/test-run-service'
 import { createTestSuiteInTransaction } from '@/services/test-suite/test-suite-service'
-import { builtInStepDefinitions } from '../../../packages/cucumber-runtime/src/step-definitions/index.ts'
 import type { FirstTestPage } from './first-test-page'
 
 type Tx = Prisma.TransactionClient
@@ -48,16 +46,6 @@ export async function findFirstTestTarget(origin: string, projectId?: string): P
       409,
     )
   return null
-}
-
-function step(id: string, label: string, inputs: Record<string, unknown>, order: number) {
-  const icon = order === 1 ? StepIcon.NAVIGATION : StepIcon.VALIDATION
-  const definition = builtInStepDefinitions.find(item => item.identity.id === id && item.identity.version === '1')
-  if (!definition) throw new ServiceError(`The built-in step ${id} is unavailable.`, 'INTERNAL')
-  const option = toStepDefinitionOption(definition)
-  const node = createAuthoredFlowNode(option)
-  const [updated] = updateFlowInvocation([{ nodeId: node.nodeId!, node }], node.nodeId!, option, inputs, label)
-  return { ...(updated!.node as typeof node), gherkinStep: updated!.node.gherkinStep ?? '', icon, order }
 }
 
 async function headingLocator(tx: Tx, projectId: string, moduleId: string, path: string, selector: string) {
@@ -99,16 +87,16 @@ export async function saveFirstTest({ path, check }: FirstTestPage, projectId: s
       select: { id: true },
     })
     if (saved) return { testCaseId: saved.id, testSuiteId: suite.id, title }
-    const open = step('browser.navigation.goto', `the user opens ${path}`, { url: path }, 1)
+    const open = builtInStep('browser.navigation.goto', `the user opens ${path}`, { url: path }, 1)
     const verify =
       check.kind === 'title'
-        ? step(
+        ? builtInStep(
             'browser.browser.assertion.assert.page.title',
             `the page title is “${words}”`,
             { expected: check.text },
             2,
           )
-        : step(
+        : builtInStep(
             'browser.assertions.text',
             `the page heading contains “${words}”`,
             {

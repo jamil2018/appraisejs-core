@@ -69,7 +69,7 @@ test.describe('Scoped authoring collections', () => {
         path: 'template-test-cases',
         name: 'E2E Login Template',
         id: seededIds.templateTestCase,
-        create: 'New case template',
+        create: 'New scenario template',
       },
     ] as const
 

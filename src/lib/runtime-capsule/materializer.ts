@@ -8,6 +8,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { ServiceError } from '@/services/shared/errors'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
+import { locatorStepNames, nameLocatorsInText } from '@/lib/locator-step-text'
 import { frozenEnvironmentSnapshot, runtimeEnvironmentFromFrozenPacket } from './frozen-environment-snapshot'
 import { compiledCustomExtensionSchema } from '@/lib/validation-ast/custom-extension-compiler'
 import {
@@ -118,7 +119,7 @@ function authoredSelection(testRun: AuthoredPersistedTestRun): AuthoredSelection
     )
       throw new Error('Authored runtime selection must contain target-owned explicit suite/case links.')
     if (link.testCase.steps.length === 0)
-      throw new Error(`Authored test case ${link.testCaseId} has no executable Step Invocations.`)
+      throw new Error(`Authored test scenario ${link.testCaseId} has no executable Step Invocations.`)
     const steps = link.testCase.steps.map(step => ({
       id: step.id,
       order: step.order,
@@ -661,6 +662,14 @@ export class RuntimeCapsuleMaterializer {
     return { testRun, selected, sourceSnapshot, validationId }
   }
 
+  private async locatorNames(locators: Array<{ id: string; name: string; locatorGroupId: string | null }>) {
+    const groupIds = [...new Set(locators.flatMap(locator => locator.locatorGroupId ?? []))]
+    const groups = groupIds.length
+      ? await this.prisma.locatorGroup.findMany({ where: { id: { in: groupIds } }, select: { id: true, name: true } })
+      : []
+    return locatorStepNames(locators, groups)
+  }
+
   private async materializeSelected(
     input: { testRunId: string },
     captured?: {
@@ -693,6 +702,8 @@ export class RuntimeCapsuleMaterializer {
         where: { id: { in: [...locatorIds] }, targetProjectId: testRun.targetProjectId, archivedAt: null },
         select: { id: true, name: true, value: true, locatorGroupId: true, updatedAt: true, targetProjectId: true },
       }))
+    // Journey steps already have their approved wording. Saved tests keep locator IDs, which mean nothing in a report.
+    const locatorNames = captured ? new Map<string, string>() : await this.locatorNames(locators)
     if (locators.length !== locatorIds.size)
       throw new Error('Authored runtime selection references an unavailable or cross-project locator.')
     const snapshotWithLocators = {
@@ -716,7 +727,11 @@ export class RuntimeCapsuleMaterializer {
         })),
         testCases: selected.map(item => ({
           ...item.testCase,
-          steps: item.testCase.steps.map(step => ({ ...step, parameters: [] })),
+          steps: item.testCase.steps.map(step => ({
+            ...step,
+            gherkinStep: nameLocatorsInText(step.gherkinStep, locatorNames),
+            parameters: [],
+          })),
         })),
         locators: locators.map(locator => ({ ...locator, locatorGroupId: locator.locatorGroupId ?? 'unassigned' })),
       },

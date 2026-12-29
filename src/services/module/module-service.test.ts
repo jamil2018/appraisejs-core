@@ -117,7 +117,7 @@ describe('createModule', () => {
     expect(result).toEqual({ id: expect.any(String), name: 'Checkout', targetProjectId, parentId: null })
     expect(prepare).toHaveBeenCalledExactlyOnceWith(tx, targetProjectId, {
       existing: [], newRoots: [{ kind: 'MODULE', resourceId: result.id }], deleted: [],
-    })
+    }, 'person')
     expect(tx.module.create).toHaveBeenCalledExactlyOnceWith({ data: result })
     expect(tx.module.findFirst).not.toHaveBeenCalled()
     expect(collect).not.toHaveBeenCalled()

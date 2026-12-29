@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client'
+import { readResourcesOutsideJourneys } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import prisma from '@/config/db-config'
 import type { AuthoringLocation } from '@/lib/authoring-location'
 import {
@@ -137,6 +138,7 @@ export async function listAuthoringScenarios(
   const pages = Math.max(1, Math.ceil(total / scenarioPageSize))
   const page = Math.max(1, Math.min(pages, selection.page ?? 1))
   const offset = (page - 1) * scenarioPageSize
+  const outside = await readResourcesOutsideJourneys(client, projectId, 'TEST_CASE')
   const rows = await client.testCase.findMany({
     where: filteredIds ? { ...where, id: { in: filteredIds.slice(offset, offset + scenarioPageSize) } } : where,
     orderBy,
@@ -144,7 +146,12 @@ export async function listAuthoringScenarios(
     skip: filteredIds ? 0 : offset,
     take: scenarioPageSize,
   })
-  return { rows, total, pages, page }
+  return {
+    rows: rows.map(row => ({ ...row, outsideJourneys: outside.has(row.id) })),
+    total,
+    pages,
+    page,
+  }
 }
 
 export type AuthoringScenario = Awaited<ReturnType<typeof listAuthoringScenarios>>['rows'][number]

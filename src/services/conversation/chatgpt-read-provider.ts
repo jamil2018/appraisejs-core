@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { maxToolArguments } from './chat-catalogue'
 import { markChat, recordChatUsage } from './chat-reply-progress'
 
 import { chatReplyModels } from '@/lib/conversation/reply-selection-models'
@@ -42,7 +43,7 @@ export const chatGptFunctionCall = z.object({
   name: z.string().min(1).max(64),
   namespace: z.literal(chatGptToolNamespace).optional(),
   status: z.literal('completed').optional(),
-  arguments: z.string().max(2048),
+  arguments: z.string().max(maxToolArguments),
 })
 const toolCall = chatGptFunctionCall.extend({ name: z.literal(toolName), arguments: z.string().max(64) })
 

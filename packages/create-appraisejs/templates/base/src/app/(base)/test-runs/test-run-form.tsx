@@ -161,8 +161,8 @@ const TestRunForm = ({
           <CardHeader className="p-4">
             <CardTitle>Prepare tests before creating an independent run</CardTitle>
             <CardDescription>
-              A manual run needs a project-owned test case in a suite. Create missing prerequisites in a new tab so the
-              values entered here stay intact, then refresh the choices.
+              A manual run needs a project-owned test scenario in a suite. Create missing prerequisites in a new tab so
+              the values entered here stay intact, then refresh the choices.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2 p-4 pt-0">
@@ -172,7 +172,7 @@ const TestRunForm = ({
               render={<Link href={withProjectScope('/test-cases/create', projectId)} target="_blank" />}
               nativeButton={false}
             >
-              Create test case
+              Create test scenario
             </Button>
             <Button
               size="sm"
@@ -258,7 +258,7 @@ const TestRunForm = ({
                         onSave={value => field.handleChange(value)}
                         triggerPlaceholder="Select test suite(s)"
                         dialogTitle="Select Test Suites"
-                        dialogDescription="Browse suites, expand child test cases, and save the suite-scoped selection for this test run."
+                        dialogDescription="Browse suites, expand child test scenarios, and save the suite-scoped selection for this test run."
                         selectedLabel="Selected test suite(s)"
                         emptyActionHref={
                           moduleId

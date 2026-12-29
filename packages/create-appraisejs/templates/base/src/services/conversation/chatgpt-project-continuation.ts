@@ -183,9 +183,9 @@ export async function settleProjectChat(
             : { status: 'scope_unavailable' as const }
         if (execution.status === 'ok') {
           observations.push(execution.result.text.slice(0, maxObservationLength))
-          if (execution.requiresReview) {
+          if (execution.requiresReview || execution.saved) {
             reviewRecords = [...new Map(execution.result.records.map(record => [recordKey(record), record])).values()]
-            return settle(permission)
+            return settle(execution.saved ? undefined : permission)
           }
           for (const record of execution.result.records) {
             const key = recordKey(record)

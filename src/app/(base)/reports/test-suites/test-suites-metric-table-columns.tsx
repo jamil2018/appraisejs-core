@@ -34,7 +34,7 @@ export const testSuitesMetricTableCols: ColumnDef<
   },
   {
     accessorKey: 'testSuite.testCases.length',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Total Test Cases" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Total Test Scenarios" />,
     cell: ({ row }) => {
       const testSuite = row.original.testSuite
       return <div>{testSuite.testCases.length}</div>

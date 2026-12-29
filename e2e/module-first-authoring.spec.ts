@@ -143,7 +143,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   await expect(copyPage.getByText('Draft · Not runnable', { exact: true })).toBeVisible()
   await selectTestSuites(copyPage, 'Checkout / Smoke')
   await copyPage.getByRole('button', { name: /Continue/ }).click()
-  await expect(copyPage.getByRole('button', { name: 'Save test case' })).toHaveCount(0)
+  await expect(copyPage.getByRole('button', { name: 'Save test scenario' })).toHaveCount(0)
   await copyPage.getByRole('button', { name: 'Save draft' }).click()
   const copyEntry = copyPage
     .getByRole('region', { name: 'Scenario drafts' })
@@ -248,7 +248,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   await main.getByLabel('Search scenarios').fill(title)
   await main.getByRole('button', { name: 'Apply filters' }).click()
   await main.getByRole('link', { name: title, exact: true }).click()
-  await main.getByRole('link', { name: 'Edit test case' }).click()
+  await main.getByRole('link', { name: 'Edit test scenario' }).click()
   await main.getByRole('button', { name: /Continue/ }).click()
   await main.getByRole('tab', { name: 'Linear', exact: true }).click()
   const editorUrl = page.url()
@@ -270,7 +270,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   await expect(page).toHaveURL(editorUrl)
   await expect(stepEditor.getByText('Using created locator: Shared replacement receipt heading')).toBeVisible()
   await stepEditor.getByRole('button', { name: 'Save step' }).click()
-  await main.getByRole('button', { name: 'Save test case' }).click()
+  await main.getByRole('button', { name: 'Save test scenario' }).click()
   await expect(main.getByRole('heading', { name: 'Test scenarios' })).toBeVisible()
   const storedLocator = await prisma.locator.findFirstOrThrow({
     where: { targetProjectId: projectId, name: 'Shared replacement receipt heading' },
@@ -279,7 +279,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   expect(JSON.parse(currentStep.invocationJson).inputs[field]).toBe(storedLocator.id)
 
   await main.getByRole('link', { name: title, exact: true }).click()
-  await main.getByRole('link', { name: 'Edit test case' }).click()
+  await main.getByRole('link', { name: 'Edit test scenario' }).click()
   await main.getByRole('button', { name: /Continue/ }).click()
   await main.getByRole('tab', { name: 'Linear', exact: true }).click()
   await main
@@ -289,7 +289,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   await stepEditor.getByRole('combobox', { name: 'Locator', exact: true }).click()
   await page.getByRole('option', { name: 'E2E Sign In Button', exact: true }).click()
   await stepEditor.getByRole('button', { name: 'Save step' }).click()
-  await main.getByRole('button', { name: 'Save test case' }).click()
+  await main.getByRole('button', { name: 'Save test scenario' }).click()
   await expect(main.getByRole('heading', { name: 'Test scenarios' })).toBeVisible()
   const reboundStep = await prisma.testCaseStep.findFirstOrThrow({ where: { testCaseId: caseId } })
   expect(JSON.parse(reboundStep.invocationJson).inputs[field]).toBe(seededIds.locator)
@@ -373,7 +373,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
     '/projects?configure=1&project=' + projectId,
   )
   await expect(drawer.getByRole('button', { name: 'New project', exact: true })).toBeVisible()
-  await expect(drawer.getByRole('link', { name: 'Test case library', exact: true })).toBeHidden()
+  await expect(drawer.getByRole('link', { name: 'Test scenario library', exact: true })).toBeHidden()
   if (process.env.AUTHORING_MOBILE_SCREENSHOT) {
     await page.screenshot({ path: process.env.AUTHORING_MOBILE_SCREENSHOT, animations: 'disabled' })
   }
@@ -436,7 +436,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   await page.reload()
   await expect(main.getByRole('textbox', { name: 'Title' })).toHaveValue('Catalog row draft')
   await expect(main.getByText('Draft · Not runnable', { exact: true })).toBeVisible()
-  await expect(main.getByRole('button', { name: /save test case|publish|approve|export|start/i })).toHaveCount(0)
+  await expect(main.getByRole('button', { name: /save test scenario|publish|approve|export|start/i })).toHaveCount(0)
   const staleTab = await page.context().newPage()
   await staleTab.goto(oneOffUrl)
   await expect(staleTab.getByRole('textbox', { name: 'Title' })).toHaveValue('Catalog row draft')
@@ -475,7 +475,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   await main.getByRole('textbox', { name: 'Title' }).fill('Guided catalog draft')
   await main.getByRole('button', { name: /Continue/ }).click()
   await addStepDefinitionToFlow(page)
-  await expect(main.getByRole('button', { name: 'Save test case' })).toHaveCount(0)
+  await expect(main.getByRole('button', { name: 'Save test scenario' })).toHaveCount(0)
   await main.getByRole('button', { name: 'Save draft' }).click()
   await draftList.getByRole('link', { name: 'Guided catalog draft' }).click()
   await expect(main.getByRole('heading', { name: 'Guided catalog draft' })).toBeVisible()

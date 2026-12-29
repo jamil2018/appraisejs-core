@@ -13,6 +13,7 @@ import { isSharedResourceId, sharedResourceBounds } from '@/lib/quality-journey/
 import {
   prepareSharedResourceMutationInTransaction,
   type SharedResourceMutationKey,
+  type SharedResourceOrigin,
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 
 type Tx = Prisma.TransactionClient
@@ -340,14 +341,16 @@ export async function createLocatorInTransaction(
   tx: Tx,
   value: { name: string; value: string; locatorGroupId: string },
   targetProjectId: string,
+  origin: SharedResourceOrigin = 'person',
 ) {
   const id = randomUUID()
   const existing = await collectLocatorEffects(tx, targetProjectId, [], value.locatorGroupId)
-  await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
-    existing,
-    newRoots: [{ kind: 'LOCATOR', resourceId: id }],
-    deleted: [],
-  })
+  await prepareSharedResourceMutationInTransaction(
+    tx,
+    targetProjectId,
+    { existing, newRoots: [{ kind: 'LOCATOR', resourceId: id }], deleted: [] },
+    origin,
+  )
   return tx.locator.create({ data: { id, ...value, targetProjectId } })
 }
 
@@ -480,11 +483,12 @@ export async function savePickedLocatorFromRequest(
       })
       if (duplicate) return fail(400, `A locator named "${locatorName}" already exists in ${group.name}.`)
       const existing = await collectLocatorEffects(tx, targetProjectId, current ? [current] : [], selectedGroupId)
-      await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
-        existing,
-        newRoots: current ? [] : [{ kind: 'LOCATOR', resourceId: id }],
-        deleted: [],
-      })
+      await prepareSharedResourceMutationInTransaction(
+        tx,
+        targetProjectId,
+        { existing, newRoots: current ? [] : [{ kind: 'LOCATOR', resourceId: id }], deleted: [] },
+        'person',
+      )
       const data = { name: locatorName, value: selector, locatorGroupId: selectedGroupId, targetProjectId }
       const locator = current
         ? await tx.locator.update({ where: { id }, data })

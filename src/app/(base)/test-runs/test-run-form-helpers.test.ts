@@ -40,7 +40,7 @@ describe('test-run-form helpers', () => {
         [{ testSuiteId: 'suite-1', runAll: false, testCaseIds: [] }],
         testSelectionTypes.TEST_SUITES,
       ),
-    ).toBe('Partial suite selections must include at least one test case')
+    ).toBe('Partial suite selections must include at least one test scenario')
   })
 
   it('builds the success route from returned action data', () => {

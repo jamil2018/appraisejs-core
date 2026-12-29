@@ -110,7 +110,7 @@ function Scenario({
         </h4>
         <StatusBadge label={status.label} tone={status.tone} />
       </div>
-      {!generated && <p className="text-warning">Generated case mapping unavailable.</p>}
+      {!generated && <p className="text-warning">Generated test scenario mapping unavailable.</p>}
       <Observations s={s} />
       <ScenarioLinks {...{ s, req, attempt, generated }} />
     </div>

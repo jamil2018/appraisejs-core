@@ -3,13 +3,15 @@ import { z } from 'zod'
 import type { ConversationRecord } from '@/lib/conversation/workspace-records'
 
 export const coverageIntro = 'I checked the saved tests for possible replacements.'
-export const historyIntro = 'Here are the repository changes since the last test of each matching case.'
+export const historyIntro = 'Here are the repository changes since the last test of each matching test scenario.'
+// Saved chats keep the earlier sentence, and their review still opens from it.
+const historyIntros = [historyIntro, 'Here are the repository changes since the last test of each matching case.']
 const factPrefix = 'Saved a project coverage note.'
 export const normalized = (text: string) => text.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu, ' ')
 export function coverageRequest(text: string) {
   const input = normalized(text).replace(/[.!?]+$/, '')
   const impact =
-    /^(?:which|what) (?:features(?: and tests)?|tests|test cases|scenarios) (?:are (?:affected|impacted)|should (?:we|i) (?:retest|rerun|run))(?: by (?:these |the |recent |latest )*(?:code |repository |shared component )?changes)?(?: since (?:the )?last (?:test|run|journey))?(?: (?:in|for) (.+))?$/.exec(
+    /^(?:which|what) (?:features(?: and tests)?|tests|test cases|(?:test )?scenarios) (?:are (?:affected|impacted)|should (?:we|i) (?:retest|rerun|run))(?: by (?:these |the |recent |latest )*(?:code |repository |shared component )?changes)?(?: since (?:the )?last (?:test|run|journey))?(?: (?:in|for) (.+))?$/.exec(
       input,
     )
   if (impact) return { kind: 'review' as const, history: true, feature: impact[1] }
@@ -137,8 +139,16 @@ export async function readCoverageNotes(db: Prisma.TransactionClient, targetProj
   }
   return { modules, replacements }
 }
+/** The feature named by a saved history reply. */
+export function historyReplyFeature(content: string) {
+  const intro = historyIntros.find(value => content.startsWith(value + ' Feature — '))
+  return intro && content.slice(intro.length + ' Feature — '.length).trim()
+}
+
 export function showCoverageReply(content: string) {
   return (
-    content.startsWith(historyIntro) || content.startsWith(coverageIntro) || content.startsWith(factPrefix + ' Review')
+    historyIntros.some(value => content.startsWith(value)) ||
+    content.startsWith(coverageIntro) ||
+    content.startsWith(factPrefix + ' Review')
   )
 }

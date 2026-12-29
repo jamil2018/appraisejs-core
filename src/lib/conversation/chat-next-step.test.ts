@@ -4,7 +4,7 @@ import { chatActionGuidance, chatNextStep } from './chat-next-step'
 it.each([
   ['We need test the search feature of blogen.', 'QUALITY_JOURNEY'],
   ['Can we test search with no results?', 'QUALITY_JOURNEY'],
-  ['I want to draft a scenario for checkout', 'TEST_CASE'],
+  ['Create a test case', 'TEST_CASE'],
   ['Create a test suite for sign in', 'TEST_SUITE'],
   ['Set up a locator group', 'LOCATOR_GROUP'],
   ['Create a case template', 'CASE_TEMPLATE'],

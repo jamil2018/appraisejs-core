@@ -121,7 +121,7 @@ export const workspaceActionCatalog = {
     parameters: z.object({ query: z.string().max(160) }).strict(),
   },
   FIND_RECORDS: {
-    example: 'Find test cases named checkout',
+    example: 'Find test scenarios named checkout',
     scope: 'active-project',
     permission: 'read',
     parameters: z.object({ kind: z.enum(workspaceRecordKinds), query: z.string().max(160) }).strict(),
@@ -259,7 +259,7 @@ export function recognizeWorkspaceAction(
   }
   if (
     !providerScenarioInventory &&
-    /^how many (?:test )?(?:scenarios|test cases)(?: (?:do we (?:currently )?have|we (?:currently )?have|are (?:currently )?(?:available|saved)))?(?: (?:available|in (?:this|the current) project))?$/i.test(
+    /^how many (?:test )?(?:scenarios|cases)(?: (?:do we (?:currently )?have|we (?:currently )?have|are (?:currently )?(?:available|saved)))?(?: (?:available|in (?:this|the current) project))?$/i.test(
       text,
     )
   )

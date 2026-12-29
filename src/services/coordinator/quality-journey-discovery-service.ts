@@ -52,6 +52,7 @@ import {
   type BeforeJourneyBusinessWrite,
   type QueueAttemptTerminal,
 } from './quality-journey-business-write-join'
+import { readResourcesOutsideJourneys } from './quality-journey-shared-resource-guard-service'
 import {
   acquireSharedResourceUseInBusinessGroupInTransaction,
   resolveResourceResolutionUseRequestInTransaction,
@@ -171,7 +172,7 @@ async function compileFrozenScope(
   db: Db,
   target?: DiscoveryTargetBinding,
 ): Promise<FrozenScope> {
-  const [registry, allLocators, steps, ownerships] = await Promise.all([
+  const [registry, allLocators, steps, ownerships, outsideLocators] = await Promise.all([
     readDiscoveryRegistries(targetProjectId, db),
     db.locator.findMany({ select: { id: true, value: true, updatedAt: true, targetProjectId: true } }),
     db.stepDefinition.findMany({
@@ -179,6 +180,7 @@ async function compileFrozenScope(
       select: { id: true, version: true, definitionHash: true, provenanceJson: true },
     }),
     readVisibleResourceOwnerships(targetProjectId, ['locator-group', 'locator', 'step-definition'], db),
+    readResourcesOutsideJourneys(db, targetProjectId, 'LOCATOR'),
   ])
   const targetGroups = target ? [target.locatorGroupId, ...(target.otherLocatorGroupIds ?? [])] : []
   const selectedGroups = target ? registry.locatorGroups.filter(group => targetGroups.includes(group.id)) : []
@@ -199,7 +201,7 @@ async function compileFrozenScope(
     .filter(group => visible('locator-group', group.id))
     .sort((left, right) => left.id.localeCompare(right.id))
   const locators = allLocators
-    .filter(locator => visible('locator', locator.id, locator.targetProjectId))
+    .filter(locator => !outsideLocators.has(locator.id) && visible('locator', locator.id, locator.targetProjectId))
     .map(locator => ({
       id: `locator:${locator.id}`,
       kind: 'LOCATOR' as const,

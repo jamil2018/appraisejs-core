@@ -23,7 +23,7 @@ export function InlineTagCreationDialog({
       <DialogContent className="max-w-2xl gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b p-4">
           <DialogTitle>Create Filter Tag</DialogTitle>
-          <DialogDescription>Create a new filter tag without leaving the current test case.</DialogDescription>
+          <DialogDescription>Create a new filter tag without leaving the current test scenario.</DialogDescription>
         </DialogHeader>
 
         <div className="p-4">

@@ -80,7 +80,7 @@ export const reportViewTableCols: ColumnDef<ReportTestCaseWithRelations>[] = [
   {
     id: 'testCaseTitle',
     accessorFn: row => row.testRunTestCase.testCase.title || '',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Test Case Title" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Test Scenario Title" />,
     cell: ({ row }) => {
       return (
         <div className="min-w-48 [overflow-wrap:anywhere]">

@@ -31,7 +31,7 @@ export async function decideConversationCaseDeletion(
 ) {
   const { targetProjectId, conversationId, messageId, reviewHash: expectedHash, decision } = input
   if (decision !== 'DELETE' && decision !== 'KEEP')
-    throw new ServiceError('Choose whether to delete or keep the reviewed cases.', 'VALIDATION', 400)
+    throw new ServiceError('Choose whether to delete or keep the reviewed test scenarios.', 'VALIDATION', 400)
   const scope = { targetProjectId, conversationId, messageId }
   const status = decision === 'DELETE' ? 'DELETED' : 'KEPT'
   return client.$transaction(async tx => {
@@ -42,18 +42,24 @@ export async function decideConversationCaseDeletion(
     const raw = row?.caseDeletionReviewJson
     const reviewed = readCaseDeletionReview(raw)
     if (!reviewed || reviewed.hash !== expectedHash || reviewHash(scope, reviewed.cases) !== reviewed.hash)
-      throw new ServiceError('Open the current case deletion review before making a decision.', 'CONFLICT')
+      throw new ServiceError('Open the current test scenario deletion review before making a decision.', 'CONFLICT')
     if (reviewed.status === status) return { replayed: true }
     if (reviewed.status !== 'PENDING')
-      throw new ServiceError('This case deletion review already has a decision.', 'CONFLICT')
+      throw new ServiceError('This test scenario deletion review already has a decision.', 'CONFLICT')
     if (decision === 'DELETE' && (!row || !(Date.now() - row.createdAt.getTime() < 15 * 60_000)))
-      throw new ServiceError('This deletion review expired. Request a new review to delete these cases.', 'CONFLICT')
+      throw new ServiceError(
+        'This deletion review expired. Request a new review to delete these test scenarios.',
+        'CONFLICT',
+      )
     const updated = await tx.projectConversationMessage.updateMany({
       where: { id: messageId, conversationId, caseDeletionReviewJson: raw },
       data: { caseDeletionReviewJson: JSON.stringify({ ...reviewed, status }) },
     })
     if (updated.count !== 1)
-      throw new ServiceError('This case deletion review changed. Reopen it before making a decision.', 'CONFLICT')
+      throw new ServiceError(
+        'This test scenario deletion review changed. Reopen it before making a decision.',
+        'CONFLICT',
+      )
     if (decision === 'DELETE')
       await deleteReviewedTestCasesInTransaction(tx, { targetProjectId, reviewedCases: reviewed.cases })
     await tx.projectConversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } })

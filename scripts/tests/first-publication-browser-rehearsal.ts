@@ -215,7 +215,7 @@ async function exercise() {
       await page.getByRole('link', { name: 'View Report', exact: true }).click()
       await expect(page).toHaveURL(new RegExp('/reports/' + report.id))
       await page.reload()
-      await expect(page.getByRole('heading', { name: /test case|tests|check/i }).first()).toBeVisible()
+      await expect(page.getByRole('heading', { name: /test scenario|tests|check/i }).first()).toBeVisible()
       const bytes = await new TestRunArtifactAccessService().readBytes({
         kind: 'report',
         runId: saved.runId,

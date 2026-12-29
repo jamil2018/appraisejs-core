@@ -112,7 +112,7 @@ export const testRunTableCols = (
   },
   {
     accessorKey: 'testCaseCount',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Test Cases" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Test Scenarios" />,
     cell: ({ row }) => {
       return <div>{row.original.testCaseCount}</div>
     },

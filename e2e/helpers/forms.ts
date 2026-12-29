@@ -81,7 +81,7 @@ export async function createLocator(page: Page, name: string, selector: string, 
 
 export async function createTemplateTestCase(page: Page, name: string): Promise<void> {
   await page.goto('/template-test-cases/create')
-  await expectPageHeading(page, 'Create Case Template')
+  await expectPageHeading(page, 'Create Scenario Template')
   await page.getByLabel('Title').fill(name)
   await addStepDefinitionToFlow(page)
   await completeNamedCreate(page, name, /\/template-test-cases$/)
@@ -99,7 +99,7 @@ export async function createTestSuite(
   await page.getByRole('combobox', { name: 'Module', exact: true }).click()
   await page.getByRole('option', { name: moduleName }).click()
   if (testCaseTitle) {
-    await page.getByRole('button', { name: 'Select test case(s)' }).click()
+    await page.getByRole('button', { name: 'Select test scenario(s)' }).click()
     await page.getByPlaceholder('Search by title, description, or tag...').fill(testCaseTitle)
     await page
       .getByRole('row', { name: new RegExp(testCaseTitle) })
@@ -107,7 +107,7 @@ export async function createTestSuite(
       .click()
     await page.getByRole('button', { name: /^Save$/ }).click()
     await expect(page.getByRole('dialog')).toBeHidden()
-    await expect(page.getByText('Selected test case(s)')).toBeVisible()
+    await expect(page.getByText('Selected test scenario(s)')).toBeVisible()
   }
   await completeNamedCreate(page, name, /\/test-suites$/)
 }
@@ -125,7 +125,7 @@ export async function fillTestCaseDetails(
 }
 
 export async function saveTestCase(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Save test case' }).click()
+  await page.getByRole('button', { name: 'Save test scenario' }).click()
   await expect.poll(() => new URL(page.url()).pathname).toBe('/test-cases')
 }
 
@@ -133,7 +133,7 @@ export async function createTestCaseWithSeededStep(page: Page, title: string): P
   await page.goto('/test-cases/create')
   await expectPageHeading(page, 'Create scenario manually')
   await fillTestCaseDetails(page, title)
-  await expect(page.getByText('Test Case Flow', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('Test Scenario Flow', { exact: true }).first()).toBeVisible()
   await addStepDefinitionToFlow(page)
   await saveTestCase(page)
   await expect(page.getByText(title, { exact: true }).first()).toBeVisible()
