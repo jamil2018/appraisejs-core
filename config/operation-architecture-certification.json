@@ -2,9 +2,9 @@
   "schemaVersion": 3,
   "status": "certified",
   "hashes": {
-    "capabilityLedger": "sha256:18d317808cc8c584de0df9c8deee417b12327708cca9e296666e8310984b8479",
+    "capabilityLedger": "sha256:5e30921f7802fc4bb941434c28715c4b06a3055538b7caebd1e722105fe929ad",
     "stepDefinitionSource": "sha256:f1fea3b4ddaf4afa2689cce00ea747f4e5bb2b382603ddc3516ece2ed8f9e067",
-    "operationRegistry": "sha256:1e9d3d9f94bf645bdd5c5a2d386b2ef512bdebd594a42fd01b2466431625f8a9"
+    "operationRegistry": "sha256:a98b8d8ed14614a2fb16283d4c40f297e0820887951c6e3051677472f2d9ad90"
   },
   "counts": {
     "builtInStepDefinitions": 127,
@@ -30,7 +30,7 @@
       },
       {
         "suite": "src/services/step-definition/step-definition-registry-service.integration.test.ts",
-        "sourceHash": "sha256:22448608675b00a258b79dddd6a4fb260969af6aa6ed809e6c80b6ee2ea407c6"
+        "sourceHash": "sha256:4197b552222931b96de8945b21d3d933825b0ddfd7507552df7a1f792746300b"
       },
       {
         "suite": "src/services/coordinator/coordinator-step-definition-service.test.ts",
@@ -65,5 +65,5 @@
       "^packages\\/create-appraisejs\\/templates\\/base\\/scripts\\/certify-operation-architecture\\.ts$"
     ]
   },
-  "receiptHash": "sha256:78c36e929ac8d0f1bc5fe0716481eeda0379c8f7938a76340e1afc10137e46e4"
+  "receiptHash": "sha256:e9154967fd69668c281660572472e6eb7ed288ef0b0cd04996d1ec82b10cd491"
 }
