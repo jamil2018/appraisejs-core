@@ -62,7 +62,7 @@ describe('authoring workspace requests', () => {
       content: 'Create a test case for checkout',
     })
     expect(reply?.records).toEqual([
-      { kind: 'TEST_CASE', id: 'project-a', title: 'New test case', destination: 'create' },
+      { kind: 'TEST_CASE', id: 'project-a', title: 'New test scenario', destination: 'create' },
     ])
     expect(listModules).not.toHaveBeenCalled()
     expect(answerWorkspaceRequest).not.toHaveBeenCalled()

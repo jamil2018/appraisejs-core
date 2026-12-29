@@ -63,7 +63,7 @@ export type JourneyRecordReference = z.infer<typeof journeyRecordReferenceSchema
 export type JourneyRecordContext = z.infer<typeof recordContextSchema>
 
 export const journeyRecordLabels: Record<JourneyRecordReference['kind'], string> = {
-  'test-case': 'Test case',
+  'test-case': 'Test scenario',
   'test-run': 'Test run',
   report: 'Report',
 }

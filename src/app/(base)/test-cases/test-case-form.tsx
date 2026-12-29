@@ -293,7 +293,7 @@ function FlowPanel({
           <div className="flex items-center justify-between gap-3">
             <CardTitle className="flex items-center gap-2 text-sm font-semibold">
               <Workflow className="size-4 text-primary" aria-hidden />
-              Test Case Flow
+              Test Scenario Flow
             </CardTitle>
             <Button
               type="button"
@@ -375,20 +375,20 @@ function TemplateSelectionStep({
             <CardHeader className="p-4">
               <CardTitle className="text-base text-foreground">Template Selection</CardTitle>
               <CardDescription className="text-xs">
-                Choose the template that should seed the new test case
+                Choose the template that should seed the new test scenario
               </CardDescription>
             </CardHeader>
             <CardContent className="p-4 pt-0">
               <div className="flex flex-col gap-2">
-                <Label htmlFor="templateTestCaseId">Case Template</Label>
+                <Label htmlFor="templateTestCaseId">Scenario Template</Label>
                 <Select items={templateOptions} onValueChange={onTemplateChange} value={selectedTemplateId || null}>
                   <SelectTrigger
                     id="templateTestCaseId"
-                    aria-label="Case Template"
+                    aria-label="Scenario Template"
                     aria-invalid={Boolean(errors.templateTestCaseId?.length)}
                     aria-describedby="template-test-case-error"
                   >
-                    <SelectValue placeholder="Select a template test case" />
+                    <SelectValue placeholder="Select a scenario template" />
                   </SelectTrigger>
                   <SelectContent isEmpty={templateOptions.length === 0}>
                     {templateOptions.map(templateOption => (
@@ -808,9 +808,9 @@ function FlowStep({
       {!isFlowImmersive && onSubmit && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2">
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">{title.trim() || 'Untitled test case'}</p>
+            <p className="truncate text-sm font-semibold">{title.trim() || 'Untitled test scenario'}</p>
             <p role="status" className="text-xs text-muted-foreground">
-              {isSaving ? 'Saving test case…' : 'Save when ready'}
+              {isSaving ? 'Saving test scenario…' : 'Save when ready'}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -819,7 +819,7 @@ function FlowStep({
               <ArrowLeft className="size-4" aria-hidden />
               Back
             </Button>
-            <Button type="button" size="sm" onClick={onSubmit} disabled={isSaving} aria-label="Save test case">
+            <Button type="button" size="sm" onClick={onSubmit} disabled={isSaving} aria-label="Save test scenario">
               <Save className="size-4" aria-hidden />
               {isSaving ? 'Saving…' : 'Save'}
             </Button>
@@ -1007,7 +1007,7 @@ function useReusableStepNavigation({
         type: 'patchErrors',
         updater: current => ({
           ...current,
-          templateTestCaseId: ['Template test case not found'],
+          templateTestCaseId: ['Scenario template not found'],
         }),
       })
       return
@@ -1016,7 +1016,7 @@ function useReusableStepNavigation({
     if (resolution.status === 'conversion-error') {
       toast({
         title: 'Validation Error',
-        description: resolution.error || 'Invalid template test case',
+        description: resolution.error || 'Invalid scenario template',
         variant: 'destructive',
       })
       return
@@ -1054,7 +1054,7 @@ function showTestCaseSaveResult(response: ActionResponse, push: (path: string) =
   }
   toast({
     title: 'Error',
-    description: response.error ?? response.message ?? 'Could not save the test case. Please try again.',
+    description: response.error ?? response.message ?? 'Could not save the test scenario. Please try again.',
     variant: 'destructive',
   })
 }
@@ -1137,7 +1137,7 @@ function useTestCaseSubmitHandler({
     } catch {
       toast({
         title: 'Error',
-        description: 'Could not save the test case. Your changes are still here; try again.',
+        description: 'Could not save the test scenario. Your changes are still here; try again.',
         variant: 'destructive',
       })
     } finally {

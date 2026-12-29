@@ -4,7 +4,7 @@ import { workspaceRecordLabel, type ConversationRecord } from './workspace-recor
 // Derive navigation from the user's request. Provider Markdown cannot supply a URL or a command.
 const editors = [
   ['TEST_SUITE', /\b(?:test )?suite\b/i],
-  ['CASE_TEMPLATE', /\b(?:test )?case template\b/i],
+  ['CASE_TEMPLATE', /\b(?:test )?(?:case|scenario) template\b/i],
   ['TEST_CASE', /\b(?:test case|scenario)\b/i],
   ['LOCATOR_GROUP', /\blocator group\b/i],
   ['LOCATOR', /\blocator\b/i],

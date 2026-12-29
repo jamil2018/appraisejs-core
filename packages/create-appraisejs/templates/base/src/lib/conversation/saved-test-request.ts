@@ -23,7 +23,8 @@ export type SavedRun = z.infer<typeof savedRunSchema>
 
 const opening =
   /^(?:please\s+)?(?:(?:can|could|would) you (?:please )?|let['’]s |i(?:['’]d like| want| need) (?:you )?to )?/i
-const all = /^(?:all|every|each)?(?: ?of)? ?(?:(?:the|my|our) )?(?:saved )?(?:test|test case)s?(?: in this project)?$/i
+const all =
+  /^(?:all|every|each)?(?: ?of)? ?(?:(?:the|my|our) )?(?:saved )?(?:test|test case|test scenario)s?(?: in this project)?$/i
 // These words point at an earlier run or an unnamed record. Other requests handle them.
 const unnamed =
   /^(?:an?|another|new|any|some|last|latest|previous|recent|failed|failing|same|corrected|existing|approved|it|this|that|these|those|them)\b/i
@@ -53,10 +54,10 @@ function parseName(raw: string) {
 
 /** Split “the Checkout suite” or “suite Checkout” into the kind of record and its name. */
 function splitSubject(subject: string): [noun: string, value: string] {
-  const after = /^(.+?) (test suite|suite|test case|test|scenario|tests)$/i.exec(subject)
+  const after = /^(.+?) (test suite|suite|test case|test scenario|test|scenario|tests)$/i.exec(subject)
   if (after) return [after[2]!, after[1]!]
   const before =
-    /^(test suite|suite|test case|test|scenario) (?:(?:named|called) )?(.+)$/i.exec(subject) ??
+    /^(test suite|suite|test case|test scenario|test|scenario) (?:(?:named|called) )?(.+)$/i.exec(subject) ??
     /^(tests) (?:(?:named|called|for) )(.+)$/i.exec(subject)
   return before ? [before[1]!, before[2]!] : ['', subject]
 }
@@ -103,7 +104,7 @@ export function parseSavedTestRun(body: string): SavedTestRunRequest | undefined
 /** Run the test attached to this message. */
 export function parseAttachedTestRun(body: string): { environmentName?: string } | undefined {
   const match =
-    /^(?:please )?run (?:this|it|that|the attached)(?: (?:saved )?(?:test case|test|case|scenario))?(?: (?:on|against) (?:the )?(.+?)(?: environment)?)?[.!?]*$/i.exec(
+    /^(?:please )?run (?:this|it|that|the attached)(?: (?:saved )?(?:test case|test scenario|test|case|scenario))?(?: (?:on|against) (?:the )?(.+?)(?: environment)?)?[.!?]*$/i.exec(
       body.trim(),
     )
   if (!match) return undefined

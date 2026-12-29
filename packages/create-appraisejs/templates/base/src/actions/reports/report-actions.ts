@@ -59,7 +59,7 @@ export async function getAllTestCaseMetricsAction(filter: string): Promise<Actio
       data: testCaseMetrics,
     }
   } catch (error) {
-    return reportActionErrorResponse(error, '[ReportActions] Error fetching all test case metrics:')
+    return reportActionErrorResponse(error, '[ReportActions] Error fetching all test scenario metrics:')
   }
 }
 

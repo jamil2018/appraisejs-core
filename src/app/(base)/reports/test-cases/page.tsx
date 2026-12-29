@@ -10,7 +10,7 @@ import { requireActiveProject } from '@/lib/active-project'
 
 type ReportProps = { searchParams: Promise<{ filter?: string; project?: string }> }
 function reportTitle(filter?: string) {
-  return filter === 'flaky' ? 'Flaky Test Cases Report' : 'Failing Test Cases Report'
+  return filter === 'flaky' ? 'Flaky Test Scenarios Report' : 'Failing Test Scenarios Report'
 }
 export async function generateMetadata({ searchParams }: ReportProps): Promise<Metadata> {
   return { title: reportTitle((await searchParams).filter) }
@@ -28,8 +28,8 @@ const TestCasesMetricsReport = async ({ searchParams }: ReportProps) => {
         <PageHeader>{reportTitle(filter)}</PageHeader>
         <HeaderSubtitle>
           {filter === 'flaky'
-            ? 'Cases that failed, passed and failed again in the last 7 days. A case that broke and stayed broken is not listed.'
-            : 'Cases flagged for repeated failures. Check the consecutive failure count for each case.'}
+            ? 'Test scenarios that failed, passed and failed again in the last 7 days. A test scenario that broke and stayed broken is not listed.'
+            : 'Test scenarios flagged for repeated failures. Check the consecutive failure count for each test scenario.'}
         </HeaderSubtitle>
       </div>
       <Suspense fallback={<DataTableSkeleton />}>

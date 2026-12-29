@@ -337,7 +337,7 @@ export function RunCockpit({
                   onValueChange={setCaseId}
                   items={progress.cases.map(item => ({ value: item.id, label: item.title }))}
                 >
-                  <SelectTrigger aria-label="Choose test case" className="max-w-112">
+                  <SelectTrigger aria-label="Choose test scenario" className="max-w-112">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

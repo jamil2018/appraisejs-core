@@ -87,8 +87,8 @@ vi.mock('../test-case-form', () => ({
 import CreateTestCaseFromTemplate from './page'
 import { collectTemplateStepReferences } from './create-from-template-route-helpers'
 
-describe('Create Test Case From Template page', () => {
-  it('passes template options and the selected template defaults into the shared test case form', async () => {
+describe('Create Test Scenario From Template page', () => {
+  it('passes template options and the selected template defaults into the shared test scenario form', async () => {
     getAllTemplateTestCasesAction.mockResolvedValue({
       data: [
         {
@@ -217,7 +217,7 @@ describe('Create Test Case From Template page', () => {
       }),
     )
 
-    expect(screen.getByRole('heading', { name: 'Create Test Case From Template' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Create Test Scenario From Template' })).toBeInTheDocument()
     expect(screen.getByText('Mock Test Case Form')).toBeInTheDocument()
     expect(listReferencedStepDefinitionOptionsAction).toHaveBeenCalledWith([
       {

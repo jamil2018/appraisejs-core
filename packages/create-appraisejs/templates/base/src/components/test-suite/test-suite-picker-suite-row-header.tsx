@@ -58,7 +58,7 @@ export function TestSuitePickerSuiteRowHeader({
             <FolderTree className="size-3.5" />
             {testSuite.module.name}
           </Badge>
-          <Badge variant="secondary">{childCount} test cases</Badge>
+          <Badge variant="secondary">{childCount} test scenarios</Badge>
           {selectionCount > 0 && (
             <Badge variant={currentSelection?.runAll ? 'default' : 'secondary'}>
               {currentSelection?.runAll ? 'Full suite selected' : `${selectionCount} selected`}

@@ -157,15 +157,15 @@ export const TestSuiteForm = ({
               {field => {
                 return (
                   <div className="mb-4 flex min-w-0 flex-col gap-2">
-                    <Label htmlFor={field.name}>Test Cases</Label>
+                    <Label htmlFor={field.name}>Test Scenarios</Label>
                     <TestCasePicker
                       testCases={testCases}
                       selectedIds={field.state.value ?? []}
                       onSave={value => field.handleChange(value)}
-                      triggerPlaceholder="Select test case(s)"
-                      dialogTitle="Select Test Cases"
-                      dialogDescription="Search and select the test cases to include in this suite."
-                      selectedLabel="Selected test case(s)"
+                      triggerPlaceholder="Select test scenario(s)"
+                      dialogTitle="Select Test Scenarios"
+                      dialogDescription="Search and select the test scenarios to include in this suite."
+                      selectedLabel="Selected test scenario(s)"
                     />
                     {field.state.meta.errors.map(renderError)}
                   </div>

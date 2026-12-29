@@ -70,8 +70,8 @@ describe('TestRunForm', () => {
     )
 
     await user.type(screen.getByLabelText('Name'), 'Preserved run')
-    expect(screen.getByRole('link', { name: 'Create test case' })).toHaveAttribute('target', '_blank')
-    expect(screen.getByRole('link', { name: 'Create test case' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Create test scenario' })).toHaveAttribute('target', '_blank')
+    expect(screen.getByRole('link', { name: 'Create test scenario' })).toHaveAttribute(
       'href',
       '/test-cases/create?project=north',
     )

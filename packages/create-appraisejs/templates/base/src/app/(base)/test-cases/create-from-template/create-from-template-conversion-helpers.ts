@@ -19,7 +19,7 @@ export function getConvertedTemplateTestCaseData(templateTestCase: TemplateTestC
   if (!validation.isValid) {
     return {
       convertedData: null,
-      error: validation.errors[0] || 'Invalid test case',
+      error: validation.errors[0] || 'Invalid test scenario',
     }
   }
 

@@ -127,13 +127,13 @@ function useTemplateTestCaseFormState({
         handleTestCaseSaveResponse({ response, redirectPath: returnPath, push, toast })
       else
         toast({
-          title: 'Could not save case template',
+          title: 'Could not save scenario template',
           description: response.error ?? response.message ?? 'Reload this editor and try again.',
           variant: 'destructive',
         })
     } catch {
       toast({
-        title: 'Could not save case template',
+        title: 'Could not save scenario template',
         description: 'Your changes are still here; try again.',
         variant: 'destructive',
       })
@@ -183,7 +183,7 @@ function TemplateTestCaseMetadata({
       <div className="flex min-w-0 items-start justify-between gap-4">
         <div className="min-w-0">
           <h2 id="template-details-heading" className="text-base font-semibold text-foreground">
-            Case template details
+            Scenario template details
           </h2>
           <p className="mt-1 text-xs text-muted-foreground">Name this template before adding its steps.</p>
         </div>

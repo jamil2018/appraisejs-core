@@ -19,7 +19,7 @@ import {
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { ServiceError } from '@/services/shared/errors'
 
-export const metadata = { title: 'Test Case' }
+export const metadata = { title: 'Test Scenario' }
 
 type TestCase = Awaited<ReturnType<typeof getTestCaseByIdOrThrow>>
 type LocatorNames = Awaited<ReturnType<typeof readLocatorNames>>
@@ -27,7 +27,7 @@ type LocatorNames = Awaited<ReturnType<typeof readLocatorNames>>
 /** Saved steps refer to locators by ID, so look up the names of the ones this test uses. */
 function TestCaseSteps({ steps, locatorNames }: { steps: TestCase['steps']; locatorNames: LocatorNames }) {
   if (!steps.length)
-    return <p className="text-sm text-muted-foreground">No steps have been saved for this test case.</p>
+    return <p className="text-sm text-muted-foreground">No steps have been saved for this test scenario.</p>
   return (
     <ol className="space-y-2">
       {steps
@@ -85,7 +85,7 @@ function TestCaseDetails({
             ? undefined
             : {
                 href: back ?? withProjectScope('/test-cases', projectId),
-                label: back ? 'Back to Authoring' : 'Back to test cases',
+                label: back ? 'Back to Authoring' : 'Back to test scenarios',
               }
         }
       >
@@ -97,7 +97,7 @@ function TestCaseDetails({
               size="sm"
               variant="outline"
             >
-              Edit test case
+              Edit test scenario
             </Button>
             <Button nativeButton={false} render={<Link href={duplicate} />} size="sm" variant="outline">
               Duplicate as draft

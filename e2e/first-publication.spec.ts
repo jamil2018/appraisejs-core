@@ -48,7 +48,7 @@ test('fresh project saves a suite draft and refuses publication without qualifie
   await expect(main.getByRole('heading', { name: 'Catalog receipt is visible', exact: true })).toBeVisible()
   await page.reload()
   await expect(main.getByText('Draft · Not runnable', { exact: true })).toBeVisible()
-  await expect(main.getByRole('button', { name: /save test case|publish|approve|export/i })).toHaveCount(0)
+  await expect(main.getByRole('button', { name: /save test scenario|publish|approve|export/i })).toHaveCount(0)
 
   const suite = await prisma.testSuite.findFirstOrThrow({ where: { targetProjectId, name: 'Smoke' } })
   const drafts = await prisma.authoringScenarioDraft.findMany({ where: { targetProjectId } })

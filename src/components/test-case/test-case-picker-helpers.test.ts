@@ -35,6 +35,6 @@ describe('test-case-picker helpers', () => {
     expect(testCaseMatchesQuery(testCases[0], 'smoke')).toBe(true)
     expect(testCaseMatchesQuery(testCases[0], 'payment')).toBe(false)
     expect(getSavedTestCases(testCases, ['case-2'])).toEqual([testCases[1]])
-    expect(getSelectionSummaryLabel('Selected test case(s)')).toBe('test case(s)')
+    expect(getSelectionSummaryLabel('Selected test scenario(s)')).toBe('test scenario(s)')
   })
 })

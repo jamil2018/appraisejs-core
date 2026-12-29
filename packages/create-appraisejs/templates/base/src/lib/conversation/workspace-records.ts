@@ -80,9 +80,9 @@ export function isCreatableRecordKind(kind: ConversationRecordKind): kind is key
 }
 
 const records: Record<ConversationRecordKind, { label: string; plural: string; route: string }> = {
-  TEST_CASE: { label: 'Test case', plural: 'test cases', route: '/test-cases/modify' },
+  TEST_CASE: { label: 'Test scenario', plural: 'test scenarios', route: '/test-cases/modify' },
   TEST_SUITE: { label: 'Test suite', plural: 'test suites', route: '/test-suites/modify' },
-  CASE_TEMPLATE: { label: 'Case template', plural: 'case templates', route: '/template-test-cases/modify' },
+  CASE_TEMPLATE: { label: 'Scenario template', plural: 'scenario templates', route: '/template-test-cases/modify' },
   TEST_RUN: { label: 'Test run', plural: 'test runs', route: '/test-runs' },
   REPORT: { label: 'Report', plural: 'reports', route: '/reports' },
   MODULE: { label: 'Module', plural: 'modules', route: '/modules/modify' },

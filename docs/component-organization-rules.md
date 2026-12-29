@@ -50,7 +50,7 @@ on the Modules list and preserve the return destination.
 ## Visual Language Contract
 
 AppraiseJS defaults to a dark graphite palette, tinted toward the navy in the logo, and offers Light appearance from the desktop rail and Settings. The
-approved Journey walkthrough, a populated Test Cases table, and a Run Report are the reference screens for chat,
+approved Journey walkthrough, a populated Test scenarios table, and a Run Report are the reference screens for chat,
 form, table, and report density. Use shared semantic tokens for solid canvas, panels, fields, borders, text, focus,
 and interaction states. Keep dark foreground text soft rather than white. `app-surface` panels carry a faint top highlight and a short shadow
 that separate them from the canvas. Use the shared primary button variant for the main action. Measure label contrast on its rendered fill when
@@ -80,7 +80,7 @@ warnings and failures. Use distinct chart colors with readable data labels or su
   Keep local width limits for readable prose, compact controls, and secondary guidance. Use 16px between major
   sections in dense workspaces.
 - Keep the page heading visible when a collection is empty. Use a single primary action. Keep it in the title row
-  when it applies on populated and empty views, as in Test Cases. Use a compact panel for empty-state guidance.
+  when it applies on populated and empty views, as in Test scenarios. Use a compact panel for empty-state guidance.
 - For data tables, preserve table semantics and use a contained, keyboard-focusable horizontal scroll surface with a
   stable minimum width. Name scroll regions for the content they contain and row action menus for the record they
   operate on. Keep search, view controls, and actions on one toolbar when they fit. Let toolbars and pagination wrap
@@ -119,7 +119,7 @@ warnings and failures. Use distinct chart colors with readable data labels or su
 
 ## Entity screen comparison
 
-Start with the affected screen and one established reference, such as Test Cases, Runs, or Run Report. Inspect the
+Start with the affected screen and one established reference, such as Test scenarios, Runs, or Run Report. Inspect the
 local [Button](../src/components/ui/button.tsx), [Select](../src/components/ui/select.tsx),
 [Dialog](../src/components/ui/dialog.tsx), [toast](../src/components/ui/toast.tsx) and
 [collection layout](../src/components/data-state/collection-layout.tsx) before building a new control. The local

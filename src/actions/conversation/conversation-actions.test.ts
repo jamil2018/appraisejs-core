@@ -444,7 +444,7 @@ describe('conversation action boundaries', () => {
     ).toMatchObject({ success: true })
     const { reply } = mocks.append.mock.calls[0]![0]
     expect(reply.records).toEqual([
-      { kind: 'TEST_CASE', id: order.projectId, title: 'New test case', destination: 'create' },
+      { kind: 'TEST_CASE', id: order.projectId, title: 'New test scenario', destination: 'create' },
     ])
     expect(reply.offerJourneyBrief).toBeUndefined()
   })

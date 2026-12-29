@@ -14,7 +14,7 @@ export const testCasesMetricTableCols: ColumnDef<TestCaseMetrics & { testCase: T
   {
     id: 'testCase.title',
     accessorKey: 'testCase.title',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Test Case Title" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Test Scenario Title" />,
     cell: ({ row }) => {
       const testCase = row.original.testCase
       return <NameCell>{testCase.title}</NameCell>
@@ -22,7 +22,7 @@ export const testCasesMetricTableCols: ColumnDef<TestCaseMetrics & { testCase: T
   },
   {
     accessorKey: 'testCase.description',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Test Case Description" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Test Scenario Description" />,
     cell: ({ row }) => {
       const testCase = row.original.testCase
       return <div>{testCase.description}</div>
@@ -86,8 +86,8 @@ export const testCasesMetricTableCols: ColumnDef<TestCaseMetrics & { testCase: T
       const testCaseId = row.original.testCaseId
       return (
         <TableActions
-          deleteSubject="test case"
-          deleteActionText="Delete test case"
+          deleteSubject="test scenario"
+          deleteActionText="Delete test scenario"
           rowName={row.original.testCase.title}
           modifyLink={withProjectScope(
             `/test-cases/modify/${encodeURIComponent(testCaseId)}`,

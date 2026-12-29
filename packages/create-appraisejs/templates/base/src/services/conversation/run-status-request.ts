@@ -33,7 +33,7 @@ const terminalEvidence: Record<TestRunEvidenceHealth, string> = {
   valid: 'The current report is readable and matches the saved run selection.',
   invalid_missing_report: 'Report evidence is unavailable.',
   invalid_empty_run: 'The report contains no execution evidence.',
-  invalid_missing_test_cases: 'The report is missing expected test cases.',
+  invalid_missing_test_cases: 'The report is missing expected test scenarios.',
   invalid_unmatched_scenarios: 'The report does not match the expected scenarios.',
   invalid_placeholder_binary: 'Evidence is invalid because the runner used a placeholder binary.',
   invalid_stale_runtime: 'Evidence is invalid because the runtime is stale.',

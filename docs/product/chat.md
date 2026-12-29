@@ -31,7 +31,7 @@ Open the failed step to see the full evidence, including the approval and report
 
 ## Connect a provider
 
-Provider workflows are previews. Live qualification is pending. Use authorized test data only.
+Use authorized test data only.
 Ordinary provider messages can include recent eligible turns and project information. Keep secrets out of chat.
 
 Open **Integrations → AI providers** before writing a Journey brief. Choose a connection and finish sign-in
@@ -119,14 +119,14 @@ if a connection expires or the selected worker is unavailable.
 
 ## Review obsolete tests
 
-In the selected project, ask “Prune obsolete tests based on repo intelligence” or “Review obsolete tests for Billing”. Compare the linked cases before deciding. A message cannot authorize archiving a test.
+In the selected project, ask “Prune obsolete tests based on repo intelligence” or “Review obsolete tests for Billing”. Compare the linked test scenarios before deciding. A message cannot authorize archiving a test.
 
 For new terminology or renamed flows, record an explicit statement in an ordinary chat. Use exact, unique names in quotes.
 
 - `"Product discovery" belongs in "Search"` associates the phrase with an existing module for future Journey setup.
-- `"Pay in the cart" replaces "Pay at checkout"` proposes a replacement for review. Both cases must belong to the same module.
+- `"Pay in the cart" replaces "Pay at checkout"` proposes a replacement for review. Both test scenarios must belong to the same module.
 
-ChatGPT, Claude Code and Grok Build share this local review. Appraise rechecks saved test definitions, approved Journey records and recent project notes. Ask “What changed since we last tested Search?” to compare the registered local Git repository with each matching case’s last completed test. A later run of another feature or only part of the suite leaves the other baselines intact. Ask “Which tests are affected by these changes?” for a project-wide list of **Suggested retests**. Expand each case to see the run and commit range. Appraise compares the actual lines added and removed in JavaScript and TypeScript, including JSX and TSX. It traces directly imported JSON and stylesheets (CSS, SCSS and Less). It also looks for changes inside named functions and components and follows static imports back to the features that consume shared code. A change to a shared formatter can flag both Search and Checkout even if neither name appears in the commit.
+ChatGPT, Claude Code and Grok Build share this local review. Appraise rechecks saved test definitions, approved Journey records and recent project notes. Ask “What changed since we last tested Search?” to compare the registered local Git repository with each matching test scenario’s last completed test. A later run of another feature or only part of the suite leaves the other baselines intact. Ask “Which tests are affected by these changes?” for a project-wide list of **Suggested retests**. Expand each test scenario to see the run and commit range. Appraise compares the actual lines added and removed in JavaScript and TypeScript, including JSX and TSX. It traces directly imported JSON and stylesheets (CSS, SCSS and Less). It also looks for changes inside named functions and components and follows static imports back to the features that consume shared code. A change to a shared formatter can flag both Search and Checkout even if neither name appears in the commit.
 
 The panel shows a changed line or an import path for each source match. File names and commit subjects provide additional clues. Check **Other changes in this range** for indirect effects the analysis could not trace. The links are inferred from module, suite, test, step and locator names. A suggested retest indicates possible impact. It cannot establish that a test is obsolete or that a regression occurred.
 

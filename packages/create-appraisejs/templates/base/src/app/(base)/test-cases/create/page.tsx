@@ -33,7 +33,7 @@ const CreateTestCase = async () => {
       <AuthoringLoadError
         title="Create scenario manually"
         listHref="/test-cases"
-        listLabel="Back to test cases"
+        listLabel="Back to test scenarios"
         message={loadError}
       />
     )

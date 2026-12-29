@@ -12,11 +12,11 @@ The **Original brief** shows the saved objective and context from brief revision
 saved brief** for additional intake details. The approved requirements and their revision appear separately.
 If the original cannot be verified, the report marks it unavailable.
 
-The verdict band counts unique generated test cases in the closing scope. A scenario shared by two
+The verdict band counts unique generated test scenarios in the closing scope. A scenario shared by two
 requirements counts once. Pass and failure totals use verified results for this attempt only. Missing
 mappings and unverified results are flagged separately. Accepting risk does not turn a failure into a pass.
 
-**Requirements and tests** groups each approved expectation with its generated cases, observations,
+**Requirements and tests** groups each approved expectation with its generated test scenarios, observations,
 assertion links and original **Test Run Report**. Expand **Approved scope and history** for earlier
 revisions and their own evidence. Passing one test alone cannot establish requirement coverage.
 A failed assertion shows its own approved expectation when the recorded mapping identifies it.
@@ -89,7 +89,7 @@ A rerun does not change the approved tests, so you can still export them afterwa
 
 ## Report structure
 
-Renaming a case while an independent run is in progress keeps the result linked to the original case
+Renaming a test scenario while an independent run is in progress keeps the result linked to the original test scenario
 in its selected suite. The report shows the scenario that actually ran. Start a new run to test your edits.
 
 The run records the selection, environment, browser and overall outcome. Live progress can help you
@@ -136,7 +136,7 @@ again. A test that broke and stayed broken is not flaky. The count updates the n
 3. If the report is missing, inspect the technical logs on the run details page. Record the run ID
    and any setup error. Treat missing evidence as unresolved. Preserve the original run when retesting.
 
-Recent case metrics cover the last seven days. After a run finishes, the case totals and failure rate
+Recent test scenario metrics cover the last seven days. After a run finishes, the scenario totals and failure rate
 refresh using its saved completion time.
 
 ## Checkpoint

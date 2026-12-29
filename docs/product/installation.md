@@ -106,7 +106,7 @@ in a separate directory and check that an old report opens with the original app
 the original even if the copy works.
 
 To start using 1.0, install it in an empty folder with a separate database. Recreate and review the
-cases and environments you need under the correct project, then run them again. Keep the old reports
+test scenarios and environments you need under the correct project, then run them again. Keep the old reports
 with 0.4.0. Installing intermediate versions cannot establish the
 [missing ownership and revision history](../quality-journey-compatibility.md#published-040-workspaces).
 
@@ -114,7 +114,7 @@ For a compatible newer installation, rehearse the upgrade on an offline copy. Up
 from the matching release, preserving local data and customizations. Verify that `.env` and any shell
 `DATABASE_URL` point to the copy. For a generated app, run `npm run setup`, then `npm run start`.
 For a core checkout, follow the [checkout procedure](#step-by-step-procedure), including `npm run build`
-before startup. Check the original projects, cases and reports before switching over. On failure, stop the copy and return to the untouched application
+before startup. Check the original projects, test scenarios and reports before switching over. On failure, stop the copy and return to the untouched application
 and database together. Do not open upgraded storage with older binaries or edit migration history.
 
 ### Browser and storage checks

@@ -15,7 +15,7 @@ vi.mock('@prisma/client', () => ({
 
 describe('create-from-template helpers', () => {
   it('formats field errors and selection options for the route form', () => {
-    expect(getFieldErrorMessage('Template test case is required')).toBe('Template test case is required')
+    expect(getFieldErrorMessage('Scenario template is required')).toBe('Scenario template is required')
     expect(getFieldErrorMessage({ message: 'Missing selection' })).toBe('Missing selection')
 
     expect(
@@ -29,7 +29,7 @@ describe('create-from-template helpers', () => {
     ])
   })
 
-  it('narrows template test cases with steps and converts valid template data', () => {
+  it('narrows scenario templates with steps and converts valid template data', () => {
     const invocation = {
       step: {
         id: 'browser.form.fill',

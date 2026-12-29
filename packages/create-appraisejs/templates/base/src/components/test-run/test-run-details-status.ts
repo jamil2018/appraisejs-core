@@ -90,7 +90,7 @@ export function getEvidenceHealthMeta(
       }
     case 'invalid_missing_test_cases':
       return {
-        label: 'Missing expected cases',
+        label: 'Missing expected scenarios',
         icon: AlertTriangle,
         badgeClassName: 'border-danger-border bg-danger-surface text-danger',
       }

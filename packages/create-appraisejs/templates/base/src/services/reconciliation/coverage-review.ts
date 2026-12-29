@@ -190,7 +190,7 @@ function sameTitleReason(older: Case, next: Case) {
   if (older.steps !== next.steps) return 'The newer test has the same title with different steps.'
   return older.actions.length
     ? 'The same title and saved steps appear twice.'
-    : 'Both saved cases have the same title. Compare their descriptions before deciding.'
+    : 'Both saved test scenarios have the same title. Compare their descriptions before deciding.'
 }
 function compareTerms(older: Case, next: Case, repo: RepositorySignal) {
   const common = [...older.terms].filter(t => next.terms.has(t))

@@ -228,11 +228,12 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
           capsuleHash: capsules[0].capsuleHash,
         })
         const testCaseId = source.identity.testCaseId
-        if (preparedCaseIds.has(testCaseId)) throw new Error('Multiple active scenarios reference the same test case.')
+        if (preparedCaseIds.has(testCaseId))
+          throw new Error('Multiple active scenarios reference the same saved test scenario.')
         preparedCaseIds.add(testCaseId)
         if (!exactLiveCase(liveById.get(testCaseId), source.selection[0]))
           throw new ServiceError(
-            'The published case or suite differs from Preparation. Review and prepare the current case.',
+            'The published test scenario or suite differs from Preparation. Review and prepare the current test scenario.',
             'CONFLICT',
             409,
           )

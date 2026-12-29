@@ -10,11 +10,11 @@ export default function TestCaseTable({ rows }: { rows: TestCasePickerRow[] }) {
     <DataTable
       key={viewKey}
       viewKey={viewKey}
-      tableLabel="Test cases"
+      tableLabel="Test scenarios"
       columns={testCaseTableCols}
       data={rows}
       filterColumn="title"
-      filterPlaceholder="Search test cases"
+      filterPlaceholder="Search test scenarios"
       modifyLink="/test-cases/modify"
       modifyLinkProjectId={rows[0].targetProjectId}
       deleteAction={deleteTestCaseAction}

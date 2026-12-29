@@ -123,7 +123,7 @@ const workspaceAreas = {
   journeys: ['QUALITY_JOURNEY', 'Journeys'],
   runs: ['TEST_RUN', 'Test runs'],
   reports: ['REPORT', 'Reports'],
-  case_templates: ['CASE_TEMPLATE', 'Case templates'],
+  case_templates: ['CASE_TEMPLATE', 'Scenario templates'],
   environments: ['ENVIRONMENT', 'Environments'],
   locators: ['LOCATOR', 'Locators'],
   locator_groups: ['LOCATOR_GROUP', 'Locator groups'],
@@ -591,7 +591,7 @@ export function bindProjectChatTools(
       name: 'find_saved_workspace_records',
       kind: 'read',
       description:
-        'Find up to eight saved scenarios, suites, case templates, runs, or reports by literal name text, or list the most recent with an empty query. Returns names with scoped links for the user.',
+        'Find up to eight saved scenarios, suites, scenario templates, runs, or reports by literal name text, or list the most recent with an empty query. Returns names with scoped links for the user.',
       schema: z.object({ kind: z.enum(workspaceRecordKinds), query: z.string().trim().max(160) }).strict(),
       parameters: strictObject({ kind: { type: 'string', enum: workspaceRecordKinds }, query: { type: 'string' } }),
       projection: recordRefs,
@@ -724,7 +724,7 @@ export function bindProjectChatTools(
         const { features: savedFeatureCount, testCases: linkedTestCaseCount } = report._count
         return {
           evidence: { savedFeatureCount, linkedTestCaseCount },
-          text: `The saved report has ${savedFeatureCount} feature groups and ${linkedTestCaseCount} linked test cases. ${status.content}`,
+          text: `The saved report has ${savedFeatureCount} feature groups and ${linkedTestCaseCount} linked test scenarios. ${status.content}`,
           records: [{ kind: 'REPORT', id: report.id, title: 'Open exact report' }],
         }
       },

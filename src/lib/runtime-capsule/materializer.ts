@@ -119,7 +119,7 @@ function authoredSelection(testRun: AuthoredPersistedTestRun): AuthoredSelection
     )
       throw new Error('Authored runtime selection must contain target-owned explicit suite/case links.')
     if (link.testCase.steps.length === 0)
-      throw new Error(`Authored test case ${link.testCaseId} has no executable Step Invocations.`)
+      throw new Error(`Authored test scenario ${link.testCaseId} has no executable Step Invocations.`)
     const steps = link.testCase.steps.map(step => ({
       id: step.id,
       order: step.order,
