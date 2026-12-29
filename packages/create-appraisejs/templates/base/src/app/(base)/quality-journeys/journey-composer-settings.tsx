@@ -120,7 +120,11 @@ export function JourneyComposerSettings({
   return (
     <Popover onOpenChange={onOpenChange}>
       <PopoverTrigger
-        aria-label={supportsEffort ? 'Model and effort settings' : 'Provider and model settings'}
+        aria-label={
+          supportsEffort
+            ? `Model and effort settings: ${label}, ${effort ? effortLabels[effort] : 'Default'}`
+            : `Provider and model settings: ${label}`
+        }
         className={cn(
           'app-focus group inline-flex h-9 min-w-0 items-center gap-1.5 rounded-lg px-1.5 text-foreground transition-colors hover:bg-accent data-[popup-open]:bg-accent sm:gap-2 sm:px-2.5',
           mode === 'chat' && 'rounded-full px-2.5',

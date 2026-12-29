@@ -46,6 +46,14 @@ export type TestRunRow = TestRun & {
   environment: { name: string }
 }
 
+function RunStatus({ run }: { run: TestRunRow }) {
+  return run.runSummary?.ownershipUnconfirmed ? (
+    <span className="text-sm text-warning">Live status unconfirmed</span>
+  ) : (
+    <TestRunStatusBadge status={run.status} />
+  )
+}
+
 export const testRunTableCols = (
   moduleId?: string,
   filter?: string,
@@ -57,8 +65,11 @@ export const testRunTableCols = (
     accessorKey: 'name',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Name" />,
     cell: ({ row }) => (
-      <div className="min-w-36 sm:min-w-48">
+      <div className="@sm/table:w-48 @4xl/table:w-auto @4xl/table:min-w-48 w-36 whitespace-normal">
         <div className="font-medium [overflow-wrap:anywhere]">{row.original.name}</div>
+        <div className="@4xl/table:hidden my-1">
+          <RunStatus run={row.original} />
+        </div>
         <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {row.original.runSummary?.attempt ? `Attempt ${row.original.runSummary.attempt.id}` : 'No recorded attempt'}
         </div>
@@ -78,12 +89,7 @@ export const testRunTableCols = (
   {
     accessorKey: 'status',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
-    cell: ({ row }) =>
-      row.original.runSummary?.ownershipUnconfirmed ? (
-        <span className="text-sm text-warning">Live status unconfirmed</span>
-      ) : (
-        <TestRunStatusBadge status={row.original.status} />
-      ),
+    cell: ({ row }) => <RunStatus run={row.original} />,
   },
   {
     accessorKey: 'evidenceHealth',

@@ -52,7 +52,7 @@ test.describe('Navigation @navigation', () => {
     { path: '/step-definitions/create', heading: 'Create reusable step' },
     { path: '/template-test-cases/create', heading: 'Create Case Template' },
     { path: '/test-suites/create', heading: 'Create Test Suite' },
-    { path: '/test-cases/create', heading: 'Create New Test Case' },
+    { path: '/test-cases/create', heading: 'Create scenario manually' },
     { path: '/test-cases/create-from-template', heading: 'Create Test Case From Template' },
     { path: '/test-runs/create', heading: 'Create run' },
   ]
@@ -112,14 +112,14 @@ test.describe('Navigation @navigation', () => {
   test('test cases keep creation, search, and selection actions together', async ({ page }) => {
     await page.goto('/test-cases')
 
-    const create = page.getByRole('button', { name: 'New test case', exact: true })
+    const create = page.getByRole('button', { name: 'New scenario', exact: true })
     await expect(create).toHaveCount(1)
     await create.press('ArrowDown')
     await expect(page.getByRole('menuitem', { name: 'Guided scenario draft' })).toHaveAttribute(
       'href',
       `/authoring/drafts/new?project=${seededIds.targetProject}`,
     )
-    await expect(page.getByRole('menuitem', { name: 'Manual test case' })).toHaveAttribute(
+    await expect(page.getByRole('menuitem', { name: 'Create manually' })).toHaveAttribute(
       'href',
       `/test-cases/create?project=${seededIds.targetProject}`,
     )
@@ -482,10 +482,10 @@ test('empty libraries keep their heading and next action together on a narrow sc
   await page.goto('/test-cases')
   await expect(page.getByRole('heading', { name: 'Test scenarios', level: 1 })).toBeInViewport()
   await expect(page.getByRole('heading', { name: 'No test scenarios yet' })).toBeInViewport()
-  const create = page.getByRole('button', { name: 'New test case' })
+  const create = page.getByRole('button', { name: 'New scenario' })
   await expect(create).toBeInViewport()
   await create.click()
-  await expect(page.getByRole('menuitem', { name: 'Manual test case' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Create manually' })).toBeVisible()
   await page.keyboard.press('Escape')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 

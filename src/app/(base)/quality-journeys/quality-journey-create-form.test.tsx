@@ -153,7 +153,7 @@ describe('QualityJourneyCreateForm', () => {
       />,
     )
     expect(screen.queryByText(/saved model is unavailable/i)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Model and effort settings' })).toHaveTextContent('gpt-6.3-sol')
+    expect(screen.getByRole('button', { name: /^Model and effort settings: .+/ })).toHaveTextContent('gpt-6.3-sol')
     expect(screen.getByRole('button', { name: 'Start journey' })).toBeEnabled()
   })
 
@@ -231,8 +231,8 @@ describe('QualityJourneyCreateForm', () => {
     mocks.confirmDraft.mockResolvedValue({ success: true, data: { journeyId: 'journey-claude' } })
     const user = userEvent.setup()
     render(<QualityJourneyCreateForm projectId="project-1" />)
-    expect(screen.getByRole('button', { name: 'Provider and model settings' })).toBeVisible()
-    await user.click(screen.getByRole('button', { name: 'Provider and model settings' }))
+    expect(screen.getByRole('button', { name: /^Provider and model settings: .+/ })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: /^Provider and model settings: .+/ }))
     expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveTextContent('ChatGPT')
     await chooseOption(user, 'Provider', 'Claude Code')
     await chooseOption(user, 'Model', 'Claude Sonnet')
@@ -341,7 +341,7 @@ describe('QualityJourneyCreateForm', () => {
       />,
     )
     await user.type(screen.getByLabelText('What do you want to validate?'), 'Check checkout.')
-    await user.click(screen.getByRole('button', { name: 'Model and effort settings' }))
+    await user.click(screen.getByRole('button', { name: /^Model and effort settings: .+/ }))
     await user.click(screen.getByRole('combobox', { name: 'Provider' }))
     const grok = await screen.findByRole('option', { name: 'Grok Build' })
     expect(grok).toHaveAttribute('aria-disabled', 'true')
@@ -349,7 +349,7 @@ describe('QualityJourneyCreateForm', () => {
     expect(await screen.findByText('Set up Grok Build in Integrations → AI providers to use it.')).toBeVisible()
     await user.keyboard('{Escape}{Escape}')
     expect(screen.getByText('Claude Code needs your sign-in.')).toBeVisible()
-    expect(screen.getByText('Opening setup will discard unsent changes.')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Sign in to Claude Code' })).toHaveAttribute('target', '_blank')
     expect(screen.getByRole('link', { name: 'Sign in to Claude Code' })).toHaveAttribute(
       'href',
       '/settings/agent-setup?provider=CLAUDE_CODE',

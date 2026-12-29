@@ -1,38 +1,12 @@
 'use client'
 
-import { useState } from 'react'
+import { type ComponentProps, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Eye } from 'lucide-react'
 import { TestCaseLogsModal } from '@/components/reports/test-case-logs-modal'
-import { ReportScenario, StepStatus } from '@prisma/client'
-
-type ReportScenarioWithDetails =
-  | (ReportScenario & {
-      tags: Array<{ tagName: string }>
-      steps: Array<{
-        id: string
-        keyword: string
-        name: string
-        status: StepStatus
-        duration: string
-        errorMessage: string | null
-        errorTrace: string | null
-        screenshotPath?: string | null
-        order: number
-      }>
-      hooks: Array<{
-        id: string
-        keyword: string
-        status: StepStatus
-        duration: string
-        errorMessage: string | null
-        errorTrace: string | null
-      }>
-    })
-  | null
 
 interface ViewLogsButtonProps {
-  reportScenario: ReportScenarioWithDetails
+  reportScenario: ComponentProps<typeof TestCaseLogsModal>['reportScenario']
   targetProjectId: string
 }
 

@@ -69,7 +69,7 @@ export default function NavCommand({
     clearSearchMode,
     selectSearchMode,
   } = useNavCommand()
-  const navigationCommandGroups = getNavigationCommandGroups()
+  const navigationCommandGroups = getNavigationCommandGroups(searchQuery)
 
   const handleNavigate = (href: string) => {
     const destination = new URL(href, 'http://appraise.local')

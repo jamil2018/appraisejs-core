@@ -23,13 +23,13 @@ export function EntityHeader({
   return (
     <header className="flex min-w-0 flex-col gap-3 border-b border-border/70 pb-3">
       {back && <BackLink href={back.href}>{back.label}</BackLink>}
-      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0">
-          {context && <p className="mb-0.5 break-words text-xs font-medium text-muted-foreground">{context}</p>}
-          <PageHeader className="break-words">{title}</PageHeader>
-          {description && <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{description}</p>}
+      <div className="min-w-0">
+        {context && <p className="mb-0.5 break-words text-xs font-medium text-muted-foreground">{context}</p>}
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <PageHeader className="min-w-0 [overflow-wrap:anywhere]">{title}</PageHeader>
+          {children && <div className="flex min-w-0 flex-wrap items-center gap-2">{children}</div>}
         </div>
-        {children && <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>}
+        {description && <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{description}</p>}
       </div>
     </header>
   )

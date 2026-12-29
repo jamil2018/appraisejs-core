@@ -597,7 +597,7 @@ function DetailsStep({
         <div className="min-w-0">
           <Card className="app-surface">
             <CardHeader className="p-3">
-              <CardTitle className="text-sm font-semibold">Test Case Details</CardTitle>
+              <CardTitle className="text-sm font-semibold">Scenario details</CardTitle>
             </CardHeader>
             <CardContent className="p-3 pt-0">
               <div className="mb-4 flex flex-col gap-2">

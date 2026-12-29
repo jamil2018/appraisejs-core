@@ -19,7 +19,7 @@ import {
 } from '../test-case-route-resource-helpers'
 
 export const metadata: Metadata = {
-  title: 'Create Test Case',
+  title: 'Create scenario manually',
   description: 'Create a new test from scratch to execute against your application',
 }
 
@@ -31,7 +31,7 @@ const CreateTestCase = async () => {
   if (loadError) {
     return (
       <AuthoringLoadError
-        title="Create New Test Case"
+        title="Create scenario manually"
         listHref="/test-cases"
         listLabel="Back to test cases"
         message={loadError}
@@ -44,7 +44,7 @@ const CreateTestCase = async () => {
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <PageHeader>Create New Test Case</PageHeader>
+        <PageHeader>Create scenario manually</PageHeader>
         <Button variant="outline" nativeButton={false} render={<Link href={scenarioDraftHref(project.id, 'new')} />}>
           New guided draft
         </Button>

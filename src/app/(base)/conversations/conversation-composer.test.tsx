@@ -87,7 +87,7 @@ it('explains disabled providers without changing the chat selection', async () =
   })
   const user = userEvent.setup()
   render(<ConversationComposer projectId="project-1" allowProviderReply />)
-  await user.click(screen.getByRole('button', { name: 'Provider and model settings' }))
+  await user.click(screen.getByRole('button', { name: /^Provider and model settings: .+/ }))
   await user.click(screen.getByRole('combobox', { name: 'Provider' }))
   const claude = await screen.findByRole('option', { name: 'Claude Code' })
   expect(claude).toHaveAttribute('aria-disabled', 'true')
@@ -112,7 +112,7 @@ it('opts into one provider secondary model and clears a one-message primary over
   mocks.submit.mockResolvedValue({ success: true, conversationId: 'conversation-1' })
   const user = userEvent.setup()
   render(<ConversationComposer projectId="project-1" allowProviderReply />)
-  await user.click(screen.getByRole('button', { name: 'Provider and model settings' }))
+  await user.click(screen.getByRole('button', { name: /^Provider and model settings: .+/ }))
   const secondary = await screen.findByRole('combobox', { name: 'Secondary model' })
   const autoRoute = screen.getByRole('checkbox', { name: 'Automatically route known short tasks' })
   expect(autoRoute).toHaveAttribute('aria-disabled', 'true')
@@ -176,7 +176,7 @@ it('keeps the ordinary draft through reconnect and sends it with the chosen mode
       projectId="project-1"
     />,
   )
-  expect(screen.getByRole('button', { name: 'Provider and model settings' })).toHaveTextContent('GPT-6.1 Sol')
+  expect(screen.getByRole('button', { name: /^Provider and model settings: .+/ })).toHaveTextContent('GPT-6.1 Sol')
   const message = screen.getByRole('textbox', { name: 'Message the assistant' })
   await user.type(message, 'hello')
   await user.keyboard('{Enter}')
@@ -215,8 +215,7 @@ it.each([
     await user.type(message, 'Check{Shift>}{Enter}{/Shift}guest checkout')
     expect(message).toHaveValue('Check\nguest checkout')
     expect(stream).not.toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: 'Send message' })).not.toBeInTheDocument()
-    await user.keyboard('{Enter}')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
     const stop = await screen.findByRole('button', { name: 'Stop reply' })
     expect(screen.getByText('You')).toBeVisible()
     const progress = stream.mock.calls[0][2]
@@ -471,7 +470,7 @@ it('labels Grok Build Auto before discovery, then offers the account models and 
       initialReplySelection={{ provider: 'CURSOR', model: 'default[]' }}
     />,
   )
-  const trigger = screen.getByRole('button', { name: 'Provider and model settings' })
+  const trigger = screen.getByRole('button', { name: /^Provider and model settings: .+/ })
   expect(trigger).toHaveTextContent('Auto')
   await user.click(trigger)
   await user.click(await screen.findByRole('combobox', { name: 'Model' }))

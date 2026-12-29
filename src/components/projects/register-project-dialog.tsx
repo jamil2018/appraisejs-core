@@ -49,6 +49,7 @@ export default function RegisterProjectDialog(
   const [displayName, setDisplayName] = useState('')
   const [description, setDescription] = useState('')
   const [isPending, startTransition] = useTransition()
+  const [registrationError, setRegistrationError] = useState('')
   const [urlError, setUrlError] = useState('')
   const initialFocus = useRef<HTMLButtonElement>(null)
   const submitting = useRef(false)
@@ -57,6 +58,7 @@ export default function RegisterProjectDialog(
   function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (submitting.current) return
+    setRegistrationError('')
     if (targetKind === 'REMOTE_BLACK_BOX') {
       const url = URL.parse(targetLocation.trim())
       if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
@@ -85,7 +87,7 @@ export default function RegisterProjectDialog(
       }))
       submitting.current = false
       if (!response.success || !response.data) {
-        toast({ title: 'Project registration failed', description: response.message, variant: 'destructive' })
+        setRegistrationError(response.message || 'Project registration failed. Check the details and retry.')
         return
       }
       setTargetLocation('')
@@ -108,7 +110,9 @@ export default function RegisterProjectDialog(
     <Dialog
       open={open}
       onOpenChange={next => {
-        if (!submitting.current) setOpen(next)
+        if (submitting.current) return
+        setRegistrationError('')
+        setOpen(next)
       }}
     >
       {!props.hideTrigger && (
@@ -126,7 +130,7 @@ export default function RegisterProjectDialog(
           <DialogTitle>Register project</DialogTitle>
           <DialogDescription>Choose the type of app you want to test.</DialogDescription>
         </DialogHeader>
-        <form onSubmit={register}>
+        <form onSubmit={register} onChange={() => setRegistrationError('')}>
           <fieldset disabled={isPending} className="flex min-w-0 flex-col gap-4">
             <div role="group" className="flex flex-wrap gap-2" aria-label="Target kind">
               {targetKinds.map(({ value, label }) => (
@@ -139,6 +143,7 @@ export default function RegisterProjectDialog(
                   onClick={() => {
                     if (value !== targetKind) setTargetLocation('')
                     setUrlError('')
+                    setRegistrationError('')
                     setTargetKind(value)
                   }}
                 >
@@ -187,6 +192,7 @@ export default function RegisterProjectDialog(
                 <Input
                   id="project-environment-url"
                   type="url"
+                  aria-describedby={registrationError && environmentUrl.trim() ? 'registration-error' : undefined}
                   value={environmentUrl}
                   onChange={event => setEnvironmentUrl(event.target.value)}
                   placeholder="http://localhost:3000"
@@ -234,6 +240,19 @@ export default function RegisterProjectDialog(
                 Use Playwright for browser automation and standalone export for this project.
               </p>
             </fieldset>
+            {registrationError && (
+              <p
+                id="registration-error"
+                ref={node => {
+                  node?.focus()
+                }}
+                role="alert"
+                tabIndex={-1}
+                className="app-focus rounded-lg border border-danger-border bg-danger-surface p-3 text-sm text-danger"
+              >
+                {registrationError}
+              </p>
+            )}
             <DialogFooter>
               <Button type="button" variant="outline" disabled={isPending} onClick={() => setOpen(false)}>
                 Cancel

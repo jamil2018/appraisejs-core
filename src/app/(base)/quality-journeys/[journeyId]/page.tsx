@@ -1306,10 +1306,19 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           followRevision={stage + ':' + journey.journey.version}
           label="Journey conversation"
           followLatest={!beforeOrdinal}
+          reviewAnchor={
+            beforeOrdinal
+              ? undefined
+              : stage === 'REPORT_REVIEW'
+                ? 'triage'
+                : stage === 'ANALYSIS_REVIEW'
+                  ? 'analysis'
+                  : undefined
+          }
           journeyArtifacts={{ journeyId, projectId: project.id }}
           header={
             <header className="space-y-4 pb-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex flex-wrap items-end justify-between gap-3">
                 <div className="min-w-0 flex-[1_1_12rem] space-y-1">
                   <JourneyStageLabel
                     scenarioPending={scenarioPending}

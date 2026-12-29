@@ -17,7 +17,7 @@ export function NewTestCaseMenu({ projectId }: { projectId: string }) {
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button type="button" className="shrink-0 rounded-xl" />}>
         <Plus data-icon="inline-start" aria-hidden="true" />
-        New test case
+        New scenario
         <ChevronDown data-icon="inline-end" aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
@@ -29,7 +29,7 @@ export function NewTestCaseMenu({ projectId }: { projectId: string }) {
             render={<Link href={withProjectScope('/test-cases/create', projectId)} />}
             nativeButton={false}
           >
-            Manual test case
+            Create manually
           </DropdownMenuItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>

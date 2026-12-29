@@ -355,7 +355,9 @@ export async function JourneyFinalReport({ journeyId, projectId }: { journeyId: 
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-baseline gap-x-3">
           <h1 className="text-2xl font-semibold tracking-tight">Journey Report</h1>
-          <p className="font-medium text-muted-foreground">{data?.title || journeyId}</p>
+          <p className="line-clamp-2 font-medium text-muted-foreground [overflow-wrap:anywhere]">
+            {data?.title || data?.brief?.objective || journeyId}
+          </p>
         </div>
         {data && (
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

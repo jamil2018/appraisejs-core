@@ -147,8 +147,11 @@ const TestRunForm = ({
       form.setFieldValue('tags', [])
     }
 
-    form.validateField('tags', 'change')
-    form.validateField('testSuites', 'change')
+    // validateField marks both fields touched. Changing modes isn't an attempted selection.
+    for (const field of ['tags', 'testSuites'] as const) {
+      form.validateField(field, 'change')
+      form.setFieldMeta(field, meta => ({ ...meta, isTouched: false }))
+    }
   }
 
   return (
