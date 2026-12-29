@@ -23,6 +23,7 @@ import {
 import { TagType, type Prisma } from '@prisma/client'
 import type { z } from 'zod'
 import type { TestCasePickerRow } from '@/types/test-case-picker'
+import { archivedNow } from '@/services/shared/kept-history'
 import { ServiceError } from '@/services/shared/errors'
 import { createTestSuiteInTransaction } from '@/services/test-suite/test-suite-service'
 import { authoringEditVersion, throwIfStaleAuthoringUpdate } from '@/services/shared/authoring-edit-version'
@@ -344,19 +345,39 @@ async function removeChildren(tx: Tx, ids: string[], owned: Awaited<ReturnType<t
   if (owned.blockIds.length)
     await tx.testCaseFlowBlock.deleteMany({ where: { id: { in: owned.blockIds }, testCaseId: { in: ids } } })
 }
-async function deletionReferences(tx: Tx, ids: string[], targetProjectId: string, budget: Examined) {
-  // No historical source proof exists for erasure or a dangling bare Case identity.
+/** Cases whose identity something else still needs: past results, reviews, tickets or a Journey. */
+async function casesWithHistory(tx: Tx, ids: string[]) {
   const where = { testCaseId: { in: ids } },
-    select = { id: true }
-  if (
-    (await tx.testRunTestCase.findFirst({ where, select })) ||
-    (await tx.review.findFirst({ where, select })) ||
-    (await tx.linkedJiraTicket.findFirst({ where, select })) ||
-    (await tx.reportTestCase.findFirst({ where, select })) ||
-    (await tx.qualityJourneyAutomationMaterialization.findFirst({ where, select })) ||
-    (await tx.qualityJourneyAutomationTargetBinding.findFirst({ where, select }))
-  )
-    refuse('HISTORICAL_CASE_REFERENCE')
+    select = { testCaseId: true }
+  const references = [
+    await tx.testRunTestCase.findMany({ where, select, distinct: ['testCaseId'] }),
+    await tx.review.findMany({ where, select, distinct: ['testCaseId'] }),
+    await tx.linkedJiraTicket.findMany({ where, select, distinct: ['testCaseId'] }),
+    await tx.reportTestCase.findMany({ where, select, distinct: ['testCaseId'] }),
+    await tx.qualityJourneyAutomationMaterialization.findMany({ where, select, distinct: ['testCaseId'] }),
+    await tx.qualityJourneyAutomationTargetBinding.findMany({ where, select, distinct: ['testCaseId'] }),
+  ]
+  return new Set(references.flat().map(row => row.testCaseId))
+}
+async function hideCases(tx: Tx, ids: string[], targetProjectId: string, budget: Examined) {
+  if (!ids.length) return
+  const { suites } = await oldRelationships(tx, ids, targetProjectId, budget)
+  await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
+    existing: keys(
+      ids,
+      suites.map(row => row.id),
+    ),
+    newRoots: [],
+    deleted: [],
+  })
+  for (const id of ids)
+    await tx.testCase.update({
+      where: { id, targetProjectId, archivedAt: null, collaborationManaged: false },
+      data: { ...archivedNow(), TestSuite: { set: [] } },
+    })
+}
+async function validateMetrics(tx: Tx, ids: string[], targetProjectId: string, budget: Examined) {
+  const where = { testCaseId: { in: ids } }
   // Metrics are an excluded derived projection; validate its exact cascade scope.
   const metrics = scoped(
     await tx.testCaseMetrics.findMany({
@@ -1005,6 +1026,7 @@ export async function deleteReviewedTestCasesInTransaction(
   )
 }
 
+/** Cases that have run are hidden rather than erased, so their past results stay readable. */
 async function deleteTestCasesInTransaction(tx: Tx, requested: string[], targetProjectId: string): Promise<void> {
   const budget = { count: 0 }
   const cases = scoped(
@@ -1015,12 +1037,21 @@ async function deleteTestCasesInTransaction(tx: Tx, requested: string[], targetP
   if (cases.length !== requested.length || cases.some(row => !requested.includes(row.id))) refuse('CASE_SCOPE')
   if (cases.some(row => row.collaborationManaged))
     throw new ServiceError('Collaboration-managed test scenarios must be archived, not deleted.', 'CONFLICT', 409)
-  const activeIds = cases
+  const active = cases
     .filter(row => row.archivedAt === null)
     .map(row => row.id)
     .sort(compare)
+  if (!active.length) return
+  const kept = await casesWithHistory(tx, active)
+  await hideCases(
+    tx,
+    active.filter(id => kept.has(id)),
+    targetProjectId,
+    budget,
+  )
+  const activeIds = active.filter(id => !kept.has(id))
   if (!activeIds.length) return
-  await deletionReferences(tx, activeIds, targetProjectId, budget)
+  await validateMetrics(tx, activeIds, targetProjectId, budget)
   const cleanDecisions = await planDecisionCleanup(tx, targetProjectId, activeIds)
   const old = await oldRelationships(tx, activeIds, targetProjectId, budget)
   const owned = await children(tx, activeIds, targetProjectId, budget)

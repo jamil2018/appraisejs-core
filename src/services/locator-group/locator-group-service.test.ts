@@ -21,6 +21,7 @@ const { tx, root, KnownRequestError } = vi.hoisted(() => {
     root: { locatorGroup: delegates(), locator: delegates(), module: delegates(), $transaction: vi.fn() },
   }
 })
+vi.mock('@/services/shared/locators-in-use', () => ({ refuseWhileLocatorsAreInUse: vi.fn() }))
 vi.mock('@/config/db-config', () => ({ default: root }))
 vi.mock('@/services/coordinator/quality-journey-shared-resource-guard-service', () => ({
   prepareSharedResourceMutationInTransaction: vi.fn(),

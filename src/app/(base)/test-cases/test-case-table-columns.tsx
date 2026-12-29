@@ -5,7 +5,7 @@ import Link from 'next/link'
 
 import { deleteTestCaseAction } from '@/actions/test-case/test-case-actions'
 import { testCaseDataColumns, testCaseSelectionColumn } from '@/components/test-case/test-case-columns'
-import TableActions from '@/components/table/table-actions'
+import TableActions, { KEEPS_PAST_RUNS } from '@/components/table/table-actions'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { conversationContextHref } from '@/lib/conversation/chat-context'
 import { journeyRecordBriefHref } from '@/lib/quality-journey/record-context'
@@ -24,6 +24,7 @@ export const testCaseTableCols: ColumnDef<TestCasePickerRow>[] = [
       return (
         <TableActions
           rowName={testCase.title}
+          deleteNote={KEEPS_PAST_RUNS}
           modifyLink={withProjectScope(`/test-cases/modify/${testCase.id}`, testCase.targetProjectId)}
           deleteHandler={() => deleteTestCaseAction([testCase.id])}
         >

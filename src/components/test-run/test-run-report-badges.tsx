@@ -45,6 +45,8 @@ export function TestRunResultBadge({ result, className }: { result: TestRunResul
   return <StatusBadge {...testRunResultPresentation[result]} className={className} />
 }
 
-export function TestRunStatusBadge({ status }: { status: TestRunStatus }) {
+export function TestRunStatusBadge({ status, neverStarted }: { status: TestRunStatus; neverStarted?: boolean }) {
+  if (neverStarted && status === TestRunStatus.COMPLETED)
+    return <StatusBadge label="Not started" tone="neutral" icon={<XCircle />} />
   return <StatusBadge {...testRunStatusPresentation[status]} />
 }

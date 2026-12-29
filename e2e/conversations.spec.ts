@@ -63,6 +63,25 @@ test.describe('Project conversations', () => {
     await expect(result).toBeVisible()
   })
 
+  test('a long chat keeps following new messages, and holds still while reading back', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 600 })
+    await page.goto(`/conversations/new?project=${seededIds.targetProject}`)
+    const input = page.getByRole('textbox', { name: 'Message' })
+    const messages = page.locator('li[data-role]')
+    for (let sent = 1; sent <= 5; sent += 1) {
+      await input.fill(`Find test cases for seeded login, try ${sent}`)
+      await input.press('Enter')
+      await expect(messages).toHaveCount(sent * 2)
+      await expect(messages.last()).toBeInViewport({ ratio: 0.9 })
+      // Clicking a message used to stop the chat from following.
+      await messages.last().click({ position: { x: 4, y: 4 } })
+    }
+    await messages.last().hover()
+    await page.mouse.wheel(0, -400)
+    await expect(page.getByRole('button', { name: 'Jump to latest' })).toBeVisible()
+    await expect(messages.last()).not.toBeInViewport({ ratio: 0.9 })
+  })
+
   test('a case attaches its exact project record to a saved message', async ({ page }) => {
     await page.goto('/test-cases')
     await page.getByRole('button', { name: 'Actions for E2E seeded login works', exact: true }).click()

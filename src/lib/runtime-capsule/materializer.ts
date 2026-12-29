@@ -107,6 +107,26 @@ function withFrozenEnvironment<
   return { ...testRun, environment: runtimeEnvironmentFromFrozenPacket(testRun.environment as never, packet) }
 }
 
+/** Name the test and step, because the deleted locator's own name is gone. */
+function missingLocatorError(selected: AuthoredSelection[], found: Set<string>, needed: Set<string>) {
+  const missing = [...needed].filter(id => !found.has(id))
+  const uses = selected.flatMap(({ testCase }) =>
+    [...testCase.steps]
+      .sort((left, right) => left.order - right.order)
+      .flatMap((step, index) =>
+        Object.values(step.invocation.inputs).some(value => typeof value === 'string' && missing.includes(value))
+          ? [`step ${index + 1} of “${testCase.title}”`]
+          : [],
+      ),
+  )
+  const more = uses.length > 3 ? ` and ${uses.length - 3} more` : ''
+  return new ServiceError(
+    `This run can’t start because a locator was deleted. It is needed by ${uses.slice(0, 3).join(', ')}${more}. Edit the test scenario and choose another locator there.`,
+    'CONFLICT',
+    409,
+  )
+}
+
 function authoredSelection(testRun: AuthoredPersistedTestRun): AuthoredSelection[] {
   if (testRun.testCases.length === 0) throw new Error('Authored runtime capsules require at least one selected case.')
   return testRun.testCases.map(link => {
@@ -705,7 +725,7 @@ export class RuntimeCapsuleMaterializer {
     // Journey steps already have their approved wording. Saved tests keep locator IDs, which mean nothing in a report.
     const locatorNames = captured ? new Map<string, string>() : await this.locatorNames(locators)
     if (locators.length !== locatorIds.size)
-      throw new Error('Authored runtime selection references an unavailable or cross-project locator.')
+      throw missingLocatorError(selected, new Set(locators.map(row => row.id)), locatorIds)
     const snapshotWithLocators = {
       ...sourceSnapshot,
       locators: locators

@@ -1,3 +1,4 @@
+import { KEEPS_PAST_RUNS } from '@/components/table/table-actions'
 import { deleteTestSuiteAction } from '@/actions/test-suite/test-suite-actions'
 import { DataTable } from '@/components/ui/data-table'
 import { TestCase, Tag, TestSuiteMetrics, TestSuite } from '@prisma/client'
@@ -24,6 +25,7 @@ const TestSuitesMetricTable = async ({ filter, projectId }: { filter: 'notExecut
         filterColumn="testSuite.name"
         filterPlaceholder="Filter by name..."
         deleteAction={deleteTestSuiteAction}
+        deleteNote={KEEPS_PAST_RUNS}
         density="compact"
         viewKey={`report-suites:${projectId}:${filter}`}
       />

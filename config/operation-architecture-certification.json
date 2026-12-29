@@ -2,9 +2,9 @@
   "schemaVersion": 3,
   "status": "certified",
   "hashes": {
-    "capabilityLedger": "sha256:5e30921f7802fc4bb941434c28715c4b06a3055538b7caebd1e722105fe929ad",
+    "capabilityLedger": "sha256:28ef8b600548f12bf96914165e99046955b3d9cfb92214f892e2167591ce4dee",
     "stepDefinitionSource": "sha256:f1fea3b4ddaf4afa2689cce00ea747f4e5bb2b382603ddc3516ece2ed8f9e067",
-    "operationRegistry": "sha256:a98b8d8ed14614a2fb16283d4c40f297e0820887951c6e3051677472f2d9ad90"
+    "operationRegistry": "sha256:c320ab3c6a086c3d87bdab287d0f43f6aff450e174185838786ef7b98bbf4252"
   },
   "counts": {
     "builtInStepDefinitions": 127,
@@ -56,14 +56,12 @@
   "repositoryAbsence": {
     "passed": true,
     "matches": [],
-    "scannedRoots": [
-      "."
-    ],
+    "scannedRoots": ["."],
     "allowlist": [
       "^codex\\/development plan\\/.*\\.md$",
       "^scripts\\/certify-operation-architecture\\.ts$",
       "^packages\\/create-appraisejs\\/templates\\/base\\/scripts\\/certify-operation-architecture\\.ts$"
     ]
   },
-  "receiptHash": "sha256:e9154967fd69668c281660572472e6eb7ed288ef0b0cd04996d1ec82b10cd491"
+  "receiptHash": "sha256:7a12319e13beeb2ffbec1e829ab1ba66af2eb7eafa6497e483d0c78b1282da03"
 }

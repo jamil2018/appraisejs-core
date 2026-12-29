@@ -1,3 +1,4 @@
+import { KEEPS_PAST_RUNS } from '@/components/table/table-actions'
 import { deleteModuleAction } from '@/actions/modules/module-actions'
 import { DataTable } from '@/components/ui/data-table'
 
@@ -20,6 +21,7 @@ export default function ModuleTable({ rows }: { rows: ModuleTableRow[] }) {
       modifyLink="/modules/modify"
       modifyLinkProjectId={projectId}
       deleteAction={deleteModuleAction}
+      deleteNote={KEEPS_PAST_RUNS}
       density="compact"
       initialColumnVisibility={{ createdAt: false }}
     />

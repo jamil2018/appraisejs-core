@@ -7,6 +7,8 @@ import {
 import { collectSharedModuleMutationEffectsInTransaction } from '@/services/coordinator/quality-journey-shared-resource-module-mutation-effects-service'
 import { isSharedResourceId, sharedResourceBounds } from '@/lib/quality-journey/shared-resource-contract'
 import { moduleSchema, ROOT_MODULE_UUID } from '@/constants/form-opts/module-form-opts'
+import { archivedNow } from '@/services/shared/kept-history'
+import { refuseWhileLocatorsAreInUse } from '@/services/shared/locators-in-use'
 import { ServiceError } from '@/services/shared/errors'
 import { authoringEditVersion, throwIfStaleAuthoringUpdate } from '@/services/shared/authoring-edit-version'
 import type { Module } from '@prisma/client'
@@ -133,15 +135,14 @@ export async function deleteModules(ids: string[], targetProjectId: string): Pro
     const effects = await collectSharedModuleMutationEffectsInTransaction(tx, targetProjectId, activeIds)
     const physicalModules = await readExactModulesInTransaction(tx, effects.moduleIds, targetProjectId)
     if (physicalModules.some(row => row.collaborationManaged)) refuseManagedModule()
-    if (
+    await refuseWhileLocatorsAreInUse(tx, targetProjectId, effects.locatorIds, 'module')
+    const hasRun = Boolean(
       effects.testSuiteIds.length &&
       (await tx.testRunTestCase.findFirst({
         where: { testSuiteId: { in: [...effects.testSuiteIds] } },
         select: { id: true },
-      }))
-    ) {
-      throw new ServiceError('Modules with historical test run suite associations cannot be deleted.', 'CONFLICT', 409)
-    }
+      })),
+    )
     const modules = new Map(physicalModules.map(row => [row.id, row]))
     const active = new Set(activeIds)
     const roots = activeIds
@@ -160,12 +161,31 @@ export async function deleteModules(ids: string[], targetProjectId: string): Pro
       .sort(compareIds)
     // Cases survive both Suite membership and Locator deletion; guard their
     // changed descriptors without tombstoning those retained identities.
-    const deleted = effects.existing.filter(key => key.kind !== 'TEST_CASE')
+    // Past runs name their suites, so a module that has run keeps its modules and suites, hidden.
+    const deleted = effects.existing.filter(
+      key => key.kind === 'LOCATOR' || key.kind === 'LOCATOR_GROUP' || (!hasRun && key.kind !== 'TEST_CASE'),
+    )
     await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
       existing: effects.existing,
       newRoots: [],
       deleted,
     })
+    if (hasRun) {
+      await tx.locatorGroup.deleteMany({ where: { id: { in: [...effects.locatorGroupIds] }, targetProjectId } })
+      const live = { targetProjectId, archivedAt: null, collaborationManaged: false }
+      const suites = await tx.testSuite.findMany({
+        where: { id: { in: [...effects.testSuiteIds] }, ...live },
+        select: { id: true },
+      })
+      for (const { id } of suites)
+        await tx.testSuite.update({ where: { id }, data: { ...archivedNow(), testCases: { set: [] } } })
+      const hidden = await tx.module.updateMany({
+        where: { id: { in: [...effects.moduleIds] }, ...live },
+        data: archivedNow(),
+      })
+      if (hidden.count !== physicalModules.filter(row => row.archivedAt === null).length) refuseModuleScope()
+      return
+    }
     const result = await tx.module.deleteMany({
       where: { id: { in: roots }, targetProjectId, archivedAt: null, collaborationManaged: false },
     })

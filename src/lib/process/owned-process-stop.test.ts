@@ -171,6 +171,12 @@ describe.skipIf(process.platform === 'win32')('owned capsule process-group super
     await expect(stopOwnedProcessGroup(unclosed)).rejects.toMatchObject({ kind: 'exit_unverified' })
   })
 
+  it('stops a run cancelled before it asked for a browser', async () => {
+    const spawned = await launch('console.log("ready");setInterval(()=>{},1000)', [], {}, true)
+    for (let attempt = 0; attempt < 100 && !spawned.output.stdout.join('').includes('ready'); attempt++) await delay(20)
+    await expect(stopOwnedProcessGroup(spawned)).resolves.toMatchObject({ runtimeBrowserCleanup: 'NEVER_LAUNCHED' })
+  })
+
   it('observes a managed SIGTERM close only after the child acknowledges browser closure', async () => {
     const spawned = await launch(
       'const fs=require("node:fs");fs.writeSync(3,"appraise.browser.launch-intent.v1\\n");process.on("SIGTERM",()=>{fs.writeSync(3,"appraise.browser.closed.v1\\n");process.exit(143)});console.log("ready");setInterval(()=>{},1000)',

@@ -158,6 +158,13 @@ pending), so it can be started again. Journey runs keep their own `OWNERSHIP_LOS
 browser that fails to launch reports closure on the private resource pipe, so the run fails instead of waiting for a
 close acknowledgement that cannot arrive.
 
+A stop accepts one of two proofs from the supervisor: the browser reported closure, or the run never asked for a browser
+(`NEVER_LAUNCHED`: no launch intent on the resource pipe and the child exited). Cancel allows an opening browser 15 seconds
+to finish and close before the supervisor escalates.
+
+An independent run that is refused before launch is recorded as `COMPLETED` with result `CANCELLED` and
+infrastructure-failure evidence. The app shows it as **Not started**, leaves it out of failed totals and frees its name.
+
 ## Exact Journey launch and retained scenario identity
 
 Journey launch captures the retained run, cycle, prepared capsule, binding, intent, target and resource-use identity

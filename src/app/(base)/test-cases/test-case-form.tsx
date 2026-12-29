@@ -43,6 +43,7 @@ import { useRouter } from 'next/navigation'
 import { z } from 'zod'
 
 import ErrorMessage from '@/components/form/error-message'
+import { UnsavedChangesGuard, useHasChanged } from '@/components/form/unsaved-changes-guard'
 import { TestScenarioPreview } from '@/components/test-case/test-scenario-preview'
 import { flowFromNodeOrder, nodeOrderFromFlow, type AuthoredFlow } from '@/components/diagram/authored-flow-model'
 import {
@@ -1307,6 +1308,14 @@ const TestCaseForm = ({
     authoringView,
     errors,
   } = formState
+  const unsaved = useHasChanged({
+    title,
+    description,
+    selectedTestSuites,
+    selectedTags,
+    steps: buildScenarioSteps(nodesOrder),
+    flowBlocks,
+  })
   const shouldReduceMotion = useReducedMotion()
   const [previousStep, setPreviousStep] = useState(currentStep)
   const stepDirection = currentStep >= previousStep ? 1 : -1
@@ -1561,6 +1570,7 @@ const TestCaseForm = ({
 
   return (
     <div className="flex flex-col gap-4">
+      <UnsavedChangesGuard unsaved={unsaved} />
       {draftEditing && (
         <div className="flex flex-wrap items-center gap-3">
           <Button type="button" onClick={() => void saveDraft()} disabled={isSavingDraft}>

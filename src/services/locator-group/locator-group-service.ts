@@ -8,6 +8,7 @@ import {
   type SharedResourceOrigin,
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { readLocatorDependentCases } from '@/services/shared/locator-dependent-cases'
+import { refuseWhileLocatorsAreInUse } from '@/services/shared/locators-in-use'
 import { ServiceError } from '@/services/shared/errors'
 import type { LocatorGroup } from '@prisma/client'
 import { Prisma } from '@prisma/client'
@@ -446,6 +447,12 @@ export async function deleteLocatorGroups(ids: string[], targetProjectId: string
     const active = groups.filter(row => row.archivedAt === null)
     if (!active.length) return
     const effects = await collectEffects(tx, targetProjectId, active, [])
+    await refuseWhileLocatorsAreInUse(
+      tx,
+      targetProjectId,
+      effects.existing.filter(key => key.kind === 'LOCATOR').map(key => key.resourceId),
+      'locator group',
+    )
     await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
       existing: effects.existing,
       newRoots: [],

@@ -8,6 +8,8 @@ import { processManager } from '@/lib/test-run/process-manager'
 import { recoverOrphanedCapsuleAttempt } from '@/services/test-run/orphaned-run-recovery-service'
 
 type StopObservation = OwnedProcessStopObservation | { kind: 'never_started'; observedAt: string }
+// A cancel can land while the browser is still opening. It must finish opening before it can be closed.
+const BROWSER_LAUNCH_GRACE_MS = 15_000
 const terminalCallbacks = new Map<string, () => Promise<void>>()
 
 export function registerCapsuleTerminalCallback(testRunId: string, callback: () => Promise<void>): void {
@@ -31,7 +33,7 @@ function validStopObservation(receipt: Record<string, unknown>): boolean {
   return (
     receipt.kind === 'group_exit_observed' &&
     receipt.supervisorProtocol === 'appraise.owned-supervisor/v1' &&
-    receipt.runtimeBrowserCleanup === 'CLOSE_ACKNOWLEDGED' &&
+    (receipt.runtimeBrowserCleanup === 'CLOSE_ACKNOWLEDGED' || receipt.runtimeBrowserCleanup === 'NEVER_LAUNCHED') &&
     Number.isSafeInteger(receipt.groupId) &&
     Number(receipt.groupId) > 1
   )
@@ -242,7 +244,7 @@ async function stopActiveAttempt(
   if (!ownedProcess && (await recoverOrphanedCapsuleAttempt(client, input.testRunId))) return true
   if (!ownedProcess)
     throw new Error('Capsule process ownership is unavailable; cancellation remains pending until stop is observed.')
-  const observation = await stopOwnedProcessGroup(ownedProcess)
+  const observation = await stopOwnedProcessGroup(ownedProcess, { termWaitMs: BROWSER_LAUNCH_GRACE_MS })
   const committed = await persistObservedCapsuleStop(client, { ...input, observation })
   if (committed) return true
   const current = await client.testRun.findUniqueOrThrow({

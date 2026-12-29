@@ -50,7 +50,7 @@ function RunStatus({ run }: { run: TestRunRow }) {
   return run.runSummary?.ownershipUnconfirmed ? (
     <span className="text-sm text-warning">Live status unconfirmed</span>
   ) : (
-    <TestRunStatusBadge status={run.status} />
+    <TestRunStatusBadge status={run.status} neverStarted={run.runSummary?.neverStarted} />
   )
 }
 

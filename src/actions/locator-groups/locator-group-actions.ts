@@ -61,7 +61,7 @@ export async function deleteLocatorGroupAction(ids: string[]): Promise<ActionRes
     await deleteLocatorGroups(ids, project.id)
     revalidatePath('/locator-groups')
     return { data: ids, message: `${ids.length} locator group(s) deleted successfully` }
-  }, unknownErrorToActionResponse)
+  })
 }
 
 export async function checkLocatorGroupNameUniqueAction(name: string, excludeId?: string): Promise<ActionResponse> {

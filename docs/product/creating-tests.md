@@ -42,8 +42,20 @@ If a picker is open, press Escape once to close the picker and again to cancel t
 Choose **Enter immersive flow editing** to use the full window. Choose **Exit immersive flow editing**
 or press Escape to return to the form. If a step dialog is open, close it first.
 
+If you leave a scenario or scenario template with unsaved changes, Appraise asks first. Choose **Keep editing** to go
+back to your work or **Leave without saving** to discard it.
+
 When you save a tag, Appraise trims spaces around its name and expression before checking for duplicates.
 If the connection drops during a save, the form keeps your entries. Check the tag list before retrying.
+
+## Deleting
+
+Deleting a scenario, suite or module that has run removes it from your lists. Its past runs and reports stay.
+Deleting a suite keeps its scenarios. To run them again, add them to another suite.
+
+Appraise won't delete a locator, a locator group or a module while a saved scenario or scenario template uses one of its
+locators. The message names what uses it. Choose another locator in those steps, or delete that scenario or template
+first.
 
 ## Checkpoint
 

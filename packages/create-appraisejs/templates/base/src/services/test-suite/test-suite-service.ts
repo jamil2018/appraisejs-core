@@ -10,6 +10,7 @@ import {
   type SharedResourceMutationKey,
   type SharedResourceOrigin,
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
+import { archivedNow } from '@/services/shared/kept-history'
 import { ServiceError } from '@/services/shared/errors'
 import { authoringEditVersion, throwIfStaleAuthoringUpdate } from '@/services/shared/authoring-edit-version'
 import { TagType, type Prisma } from '@prisma/client'
@@ -483,6 +484,23 @@ export async function renameExactTestSuiteInTransaction(
   return { id: suite.id, name: nextName }
 }
 
+async function hideSuites(tx: Tx, ids: string[], targetProjectId: string) {
+  if (!ids.length) return
+  const caseIds = (await members(tx, ids, targetProjectId)).map(row => row.id)
+  await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
+    existing: keys(ids, caseIds),
+    newRoots: [],
+    deleted: [],
+  })
+  // The tests stay in the project, so they must not keep pointing at a suite nobody can see.
+  for (const id of ids)
+    await tx.testSuite.update({
+      where: { id, targetProjectId, archivedAt: null, collaborationManaged: false },
+      data: { ...archivedNow(), testCases: { set: [] } },
+    })
+}
+
+/** Suites that have run are hidden rather than erased, because past runs still name them. */
 export async function deleteTestSuitesByIds(ids: string[], targetProjectId: string): Promise<void> {
   if (!Array.isArray(ids) || ids.length > sharedResourceBounds.keys || ids.some(id => !isSharedResourceId(id)))
     refuse('REQUESTED_IDS')
@@ -496,15 +514,25 @@ export async function deleteTestSuitesByIds(ids: string[], targetProjectId: stri
     if (suites.length !== requested.length || suites.some(row => !requested.includes(row.id))) refuse('SUITE_SCOPE')
     if (suites.some(row => row.collaborationManaged))
       throw new ServiceError('Collaboration-managed test suites must be archived, not deleted.', 'CONFLICT', 409)
-    const active = suites.filter(row => row.archivedAt === null),
-      activeIds = active.map(row => row.id).sort(compare)
-    if (!activeIds.length) return
+    const active = suites.filter(row => row.archivedAt === null)
+    if (!active.length) return
     for (const suite of active) await validateOldModule(tx, suite.moduleId, targetProjectId)
-    const history = await tx.testRunTestCase.findFirst({
-      where: { testSuiteId: { in: activeIds } },
-      select: { id: true },
+    const runs = await tx.testRunTestCase.findMany({
+      where: { testSuiteId: { in: active.map(row => row.id) } },
+      select: { testSuiteId: true },
+      distinct: ['testSuiteId'],
     })
-    if (history) refuse('HISTORICAL_SUITE_REFERENCE')
+    const haveRun = new Set(runs.map(row => row.testSuiteId))
+    await hideSuites(
+      tx,
+      active.filter(row => haveRun.has(row.id)).map(row => row.id),
+      targetProjectId,
+    )
+    const activeIds = active
+      .filter(row => !haveRun.has(row.id))
+      .map(row => row.id)
+      .sort(compare)
+    if (!activeIds.length) return
     const oldMembers = await members(tx, activeIds, targetProjectId)
     const tags = await suiteTags(tx, activeIds, targetProjectId)
     const candidateIds = tags

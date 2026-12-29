@@ -20,7 +20,7 @@ export async function deleteLocatorAction(ids: string[]): Promise<ActionResponse
     const locator = await deleteLocators(ids, project.id)
     revalidatePath('/locators')
     return { data: locator }
-  }, unknownErrorToActionResponse)
+  })
 }
 
 export async function getLocatorByIdAction(id: string): Promise<ActionResponse> {

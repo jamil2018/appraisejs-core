@@ -71,7 +71,7 @@ export async function deleteTestRunAction(id: string[]): Promise<ActionResponse>
     return {
       message: 'Test run(s) deleted successfully',
     }
-  }, unknownErrorToActionResponse)
+  })
 }
 
 export async function getAllTestSuiteTestCasesAction(targetProjectId?: string): Promise<ActionResponse> {

@@ -2,7 +2,7 @@
 
 import { DataTableColumnHeader } from '@/components/ui/data-table-column-header'
 import { ColumnDef } from '@tanstack/react-table'
-import TableActions from '@/components/table/table-actions'
+import TableActions, { KEEPS_PAST_RUNS } from '@/components/table/table-actions'
 import { Tag, TestCase, TestSuite, TestSuiteMetrics } from '@prisma/client'
 import { DateTimeCell, NameCell } from '@/components/table/table-cells'
 import { createDataTableSelectionColumn } from '@/components/ui/data-table-selection-column'
@@ -57,6 +57,7 @@ export const testSuitesMetricTableCols: ColumnDef<
           deleteSubject="test suite"
           deleteActionText="Delete test suite"
           rowName={testSuite.name}
+          deleteNote={KEEPS_PAST_RUNS}
           modifyLink={withProjectScope(
             `/test-suites/modify/${encodeURIComponent(testSuite.id)}`,
             testSuite.targetProjectId,

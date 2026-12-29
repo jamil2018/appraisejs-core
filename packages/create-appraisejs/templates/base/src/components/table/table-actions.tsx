@@ -18,9 +18,13 @@ import { ActionResponse } from '@/types/form/actionHandler'
 import { toast } from '@/hooks/use-toast'
 import DeletePrompt from '../user-prompt/delete-prompt'
 
+/** Deleting a test, suite or module leaves the record of what already ran. */
+export const KEEPS_PAST_RUNS = 'Past runs and their reports are kept.'
+
 const TableActions = ({
   rowName,
   deleteSubject = 'item',
+  deleteNote,
   modifyLink,
   resolveConflictsHandler,
   deleteHandler,
@@ -41,6 +45,8 @@ const TableActions = ({
 }: {
   rowName: string
   deleteSubject?: string
+  /** What stays behind, shown before the person confirms. */
+  deleteNote?: string
   modifyLink?: string
   deleteHandler: () => Promise<ActionResponse>
   resolveConflictsHandler?: () => Promise<ActionResponse>
@@ -62,29 +68,25 @@ const TableActions = ({
   const [isCancelling, setIsCancelling] = useState(false)
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
 
+  // Closes either way: the dialog's backdrop would cover the reason for a refusal.
   const handleDelete = async () => {
     const res = await deleteHandler()
-    if (res.status === 200) {
+    if (res.status === 200) toast({ title: 'Item(s) deleted successfully' })
+    else
       toast({
-        title: 'Item(s) deleted successfully',
-      })
-      return true
-    } else {
-      toast({
-        title: `${res.message}`,
-        description: res.error,
+        title: `Couldn’t delete “${rowName}”`,
+        description: res.error || res.message,
         variant: 'destructive',
       })
-    }
-
-    return false
   }
 
   return (
     <>
       <DeletePrompt
         dialogTitle="Delete Item"
-        dialogDescription={`You’re deleting this ${deleteSubject} from the project.`}
+        dialogDescription={[`You’re deleting this ${deleteSubject} from the project.`, deleteNote]
+          .filter(Boolean)
+          .join(' ')}
         confirmationText={`Delete “${rowName}”?`}
         deleteHandler={handleDelete}
         open={isDeleteDialogOpen}
