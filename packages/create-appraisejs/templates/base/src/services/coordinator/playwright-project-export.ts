@@ -3,6 +3,7 @@ import type { Prisma, PrismaClient } from '@prisma/client'
 
 import prisma from '@/config/db-config'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
+import { locatorStepNames, nameLocatorsInText } from '@/lib/locator-step-text'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import { compileReviewedPortablePlaywright } from '@/lib/runtime-capsule/journey-export-plan'
 import { AuthoredExportError, compileAuthoredPortablePlaywright } from '@/lib/runtime-capsule/authored-export-plan'
@@ -104,16 +105,18 @@ async function readAuthoredCase(
   const { sealedDefinitions, locatorIds } = await resolveAuthoredDefinitions({ invocations, prisma: tx })
   const locators = await tx.locator.findMany({
     where: { id: { in: [...locatorIds] }, targetProjectId: projectId, archivedAt: null },
-    select: { id: true, name: true, value: true },
+    select: { id: true, name: true, value: true, locatorGroup: { select: { name: true } } },
   })
   const compiled = compileAuthoredPortablePlaywright({
     invocations,
     definitions: sealedDefinitions,
-    locators,
+    locators: locators.map(({ id, name, value }) => ({ id, name, value })),
     baseUrls,
   })
-  const gherkinSteps = steps.map(step => step.gherkinStep.trim() || step.label)
-  const contentHash = hashCanonical({ title, gherkinSteps, planHash: compiled.planHash })
+  const savedSteps = steps.map(step => step.gherkinStep.trim() || step.label)
+  const contentHash = hashCanonical({ title, gherkinSteps: savedSteps, planHash: compiled.planHash })
+  const names = locatorStepNames(locators.map(row => ({ ...row, groupName: row.locatorGroup?.name })))
+  const gherkinSteps = savedSteps.map(step => nameLocatorsInText(step, names))
   return { ...compiled, id, title, suite, gherkinSteps, contentHash, revisionId: id + ':' + contentHash.slice(7, 23) }
 }
 

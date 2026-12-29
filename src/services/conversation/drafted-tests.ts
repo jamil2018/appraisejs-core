@@ -4,6 +4,7 @@ import { z } from 'zod'
 import prisma from '@/config/db-config'
 import { ROOT_MODULE_UUID } from '@/constants/form-opts/module-form-opts'
 import type { ConversationRecord } from '@/lib/conversation/workspace-records'
+import { nameLocatorsInText } from '@/lib/locator-step-text'
 import { builtInStep } from '@/services/authoring/built-in-step'
 import {
   isOutsideJourneys,
@@ -12,6 +13,7 @@ import {
 import { createLocatorGroupInTransaction } from '@/services/locator-group/locator-group-service'
 import { createLocatorInTransaction } from '@/services/locator/locator-service'
 import { createModuleInTransaction } from '@/services/module/module-service'
+import { readLocatorNames } from '@/services/test-case/locator-names'
 import { createTestCaseFromInputInTransaction } from '@/services/test-case/test-case-service'
 import { createTestSuiteInTransaction } from '@/services/test-suite/test-suite-service'
 
@@ -408,14 +410,17 @@ export async function readTestPreview(targetProjectId: string, testCaseId: strin
       TestSuite: { where: active(targetProjectId), select: { name: true }, orderBy: { name: 'asc' } },
     },
   })
-  return (
-    test && {
-      reviewed: !(await isOutsideJourneys(prisma, targetProjectId, { kind: 'TEST_CASE', resourceId: testCaseId })),
-      suites: test.TestSuite.map(suite => suite.name),
-      steps: test.steps.map(step => ({
-        id: step.id,
-        words: sentence(step.gherkinStep.replace(/^(?:Given|When|Then|And|But)\s+/, '')),
-      })),
-    }
-  )
+  if (!test) return test
+  const [outside, names] = await Promise.all([
+    isOutsideJourneys(prisma, targetProjectId, { kind: 'TEST_CASE', resourceId: testCaseId }),
+    readLocatorNames(test.steps, targetProjectId),
+  ])
+  return {
+    reviewed: !outside,
+    suites: test.TestSuite.map(suite => suite.name),
+    steps: test.steps.map(step => ({
+      id: step.id,
+      words: sentence(nameLocatorsInText(step.gherkinStep.replace(/^(?:Given|When|Then|And|But)\s+/, ''), names)),
+    })),
+  }
 }

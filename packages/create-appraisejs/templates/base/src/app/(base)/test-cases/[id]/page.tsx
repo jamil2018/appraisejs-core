@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { authoringReturnTo, scenarioDraftHref, withAuthoringReturn } from '@/lib/authoring-location'
 import { requireActiveProject } from '@/lib/active-project'
+import { nameLocatorsInText } from '@/lib/locator-step-text'
+import { readLocatorNames } from '@/services/test-case/locator-names'
 import { journeyArtifactView } from '@/lib/quality-journey/artifact-viewer'
 import { withProjectScope } from '@/lib/project-scope'
 import { getTestCaseByIdOrThrow } from '@/services/test-case/test-case-service'
@@ -20,8 +22,10 @@ import { ServiceError } from '@/services/shared/errors'
 export const metadata = { title: 'Test Case' }
 
 type TestCase = Awaited<ReturnType<typeof getTestCaseByIdOrThrow>>
+type LocatorNames = Awaited<ReturnType<typeof readLocatorNames>>
 
-function TestCaseSteps({ steps }: { steps: TestCase['steps'] }) {
+/** Saved steps refer to locators by ID, so look up the names of the ones this test uses. */
+function TestCaseSteps({ steps, locatorNames }: { steps: TestCase['steps']; locatorNames: LocatorNames }) {
   if (!steps.length)
     return <p className="text-sm text-muted-foreground">No steps have been saved for this test case.</p>
   return (
@@ -33,7 +37,9 @@ function TestCaseSteps({ steps }: { steps: TestCase['steps'] }) {
             <span className="text-muted-foreground">{index + 1}</span>
             <div className="min-w-0">
               {step.label && <p className="font-medium">{step.label}</p>}
-              <p className="whitespace-pre-wrap text-muted-foreground">{step.gherkinStep}</p>
+              <p className="whitespace-pre-wrap text-muted-foreground">
+                {nameLocatorsInText(step.gherkinStep, locatorNames)}
+              </p>
             </div>
           </li>
         ))}
@@ -43,6 +49,7 @@ function TestCaseSteps({ steps }: { steps: TestCase['steps'] }) {
 
 function TestCaseDetails({
   testCase,
+  locatorNames,
   projectId,
   embedded,
   canEdit,
@@ -50,6 +57,7 @@ function TestCaseDetails({
   back,
 }: {
   testCase: TestCase
+  locatorNames: LocatorNames
   projectId: string
   embedded: boolean
   canEdit: boolean
@@ -124,7 +132,7 @@ function TestCaseDetails({
           <CardTitle className="text-sm">Test steps</CardTitle>
         </CardHeader>
         <CardContent className="p-4 pt-0">
-          <TestCaseSteps steps={testCase.steps} />
+          <TestCaseSteps steps={testCase.steps} locatorNames={locatorNames} />
         </CardContent>
       </Card>
     </div>
@@ -147,9 +155,11 @@ export default async function TestCaseDetailPage({
   const embedded = query.view === journeyArtifactView
   const canEdit = !embedded && (await hasTestCaseEditCoverage(prisma, project.id, testCase.id))
   const outsideJourneys = await isOutsideJourneys(prisma, project.id, { kind: 'TEST_CASE', resourceId: testCase.id })
+  const locatorNames = await readLocatorNames(testCase.steps, project.id)
   return (
     <TestCaseDetails
       testCase={testCase}
+      locatorNames={locatorNames}
       projectId={project.id}
       embedded={embedded}
       canEdit={canEdit}

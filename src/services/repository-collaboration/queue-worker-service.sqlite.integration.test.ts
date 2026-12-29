@@ -28,6 +28,7 @@ import {
   getCollaborationConnectionMode,
   getSanitizedCollaborationAssignment,
   heartbeatCollaborationWork,
+  recordCollaborationDirection,
   redeemCollaborationHandoffTicket,
   registerCollaborationWorker,
 } from './worker-service'
@@ -114,6 +115,11 @@ async function makeDurablyPreparedDivergence(client: PrismaClient, operationId: 
   })
 }
 
+async function makeDirectedDivergence(client: PrismaClient, bindingId: string, operationId: string) {
+  await makeDurablyPreparedDivergence(client, operationId)
+  await recordCollaborationDirection({ bindingId, operationId, direction: 'Keep the incoming name.' }, client)
+}
+
 async function handoffScope(client: PrismaClient, bindingId: string, operationId: string) {
   return { assignment: await getSanitizedCollaborationAssignment({ bindingId, operationId }, client) }
 }
@@ -127,7 +133,7 @@ describe('repository collaboration queue and workers', () => {
       expect(joined.id).toBe(first.id)
       expect(joined.idempotencyKey).toBe('burst-one')
       expect(joined.sourceRevision).toBe('two')
-      await makeDurablyPreparedDivergence(client, first.id)
+      await makeDirectedDivergence(client, binding.id, first.id)
 
       const registration = await registerCollaborationWorker(
         {
@@ -164,11 +170,46 @@ describe('repository collaboration queue and workers', () => {
     }
   })
 
+  it('leaves a reconciliation unclaimed until its direction is written', async () => {
+    const { client, binding } = await fixture()
+    try {
+      const operation = await scheduleCollaborationOperation(schedule(binding.id, 'undirected', 'one'), client)
+      await makeDurablyPreparedDivergence(client, operation.id)
+      const registration = await registerCollaborationWorker(
+        {
+          bindingId: binding.id,
+          workerIdentity: 'worker-a',
+          capabilities: ['proposal'],
+          trustedPrincipalId: 'local-user',
+          provenance: 'authenticated-host',
+          now: beginning,
+        },
+        client,
+      )
+      const claim = () =>
+        claimCollaborationWork(
+          {
+            bindingId: binding.id,
+            workerIdentity: 'worker-a',
+            sessionNonce: registration.sessionNonce,
+            now: new Date(beginning.getTime() + 2_000),
+          },
+          client,
+        )
+      expect(await claim()).toBeNull()
+      const direction = 'The threshold is $75.'
+      await recordCollaborationDirection({ bindingId: binding.id, operationId: operation.id, direction }, client)
+      expect(await claim()).toMatchObject({ operationId: operation.id, assignment: { direction } })
+    } finally {
+      await client.$disconnect()
+    }
+  })
+
   it('uses fencing tokens, expires leases, and never lets a worker complete a mutation', async () => {
     const { client, binding } = await fixture()
     try {
       const operation = await scheduleCollaborationOperation(schedule(binding.id, 'lease', 'one'), client)
-      await makeDurablyPreparedDivergence(client, operation.id)
+      await makeDirectedDivergence(client, binding.id, operation.id)
       const registration = await registerCollaborationWorker(
         {
           bindingId: binding.id,
@@ -266,7 +307,7 @@ describe('repository collaboration queue and workers', () => {
     const { client, binding } = await fixture()
     try {
       const operation = await scheduleCollaborationOperation(schedule(binding.id, 'exclusive', 'one'), client)
-      await makeDurablyPreparedDivergence(client, operation.id)
+      await makeDirectedDivergence(client, binding.id, operation.id)
       const first = await registerCollaborationWorker(
         {
           bindingId: binding.id,
@@ -333,7 +374,7 @@ describe('repository collaboration queue and workers', () => {
       ).rejects.toMatchObject({ code: 'VALIDATION' })
 
       const operation = await scheduleCollaborationOperation(schedule(binding.id, 'capability-mismatch', 'one'), client)
-      await makeDurablyPreparedDivergence(client, operation.id)
+      await makeDirectedDivergence(client, binding.id, operation.id)
       const registration = await registerCollaborationWorker(
         {
           bindingId: binding.id,
@@ -436,7 +477,7 @@ describe('repository collaboration queue and workers', () => {
     const { client, binding } = await fixture()
     try {
       const operation = await scheduleCollaborationOperation(schedule(binding.id, 'scheduler', 'one'), client)
-      await makeDurablyPreparedDivergence(client, operation.id)
+      await makeDirectedDivergence(client, binding.id, operation.id)
       const worker = await registerCollaborationWorker(
         {
           bindingId: binding.id,

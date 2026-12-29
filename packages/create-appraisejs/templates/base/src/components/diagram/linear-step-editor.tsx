@@ -5,12 +5,18 @@ import { useCallback, useMemo } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { locatorStepNames } from '@/lib/locator-step-text'
 import type { FlowBlock, NodeOrderMap, TemplateTestCaseNodeOrderMap } from '@/types/diagram/diagram'
 import type { StepDefinitionOption } from '@/types/step-definition-option'
 import type { Environment, Locator, LocatorGroup, Module } from '@prisma/client'
 import type { InlineLocatorSaveResult } from '@/app/(base)/locators/create/create-locator-workspace-helpers'
 
-import { flowFromNodeOrder, type AuthoredFlow, type AuthoredFlowItem } from './authored-flow-model'
+import {
+  flowFromNodeOrder,
+  flowWithLocatorNames,
+  type AuthoredFlow,
+  type AuthoredFlowItem,
+} from './authored-flow-model'
 import { FlowInvocationEditor, type FlowInvocationController } from './flow-invocation-controller'
 import { StepDefinitionPicker } from './step-definition-picker'
 
@@ -144,7 +150,10 @@ export function LinearStepEditor({
   invocationController,
   showReusableSteps,
 }: LinearStepEditorProps) {
-  const flow = useMemo(() => flowFromNodeOrder(nodeOrder), [nodeOrder])
+  const flow = useMemo(
+    () => flowWithLocatorNames(flowFromNodeOrder(nodeOrder), locatorStepNames(locators, locatorGroups)),
+    [locatorGroups, locators, nodeOrder],
+  )
   const editor = invocationController
   const addStep = useCallback(() => editor.startInserting(flow.at(-1)?.nodeId ?? null), [editor, flow])
 

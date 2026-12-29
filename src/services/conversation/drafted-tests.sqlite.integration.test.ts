@@ -90,6 +90,13 @@ it('saves drafted tests, previews them, and keeps the preview when the person ru
     'The page shows “Thank you”',
   ])
   expect((await words(first.records[1]!))![0]).toBe('The user opens /login?a=1')
+  // Steps edited later can hold a locator's ID, and the preview shows its name.
+  const button = await client.locator.findFirstOrThrow({ where: { value: { contains: 'role=button' } } })
+  await client.testCaseStep.updateMany({
+    where: { testCaseId: first.records[0]!.id, order: 2 },
+    data: { gherkinStep: `When the user clicks ${button.id}` },
+  })
+  expect((await words(first.records[0]!))![1]).toBe(`The user clicks ${button.name}`)
   // A password is taken from the environment and never stored in the test.
   expect(JSON.stringify(await client.testCaseStep.findMany({ include: { parameters: true } }))).not.toContain('hunter2')
 
