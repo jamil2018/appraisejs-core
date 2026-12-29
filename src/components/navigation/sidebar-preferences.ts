@@ -6,7 +6,7 @@ import {
 } from '@/lib/quality-journey/managed-worker-preferences'
 import { useSyncExternalStore } from 'react'
 
-export const navigationSidebarWidth = { min: 264, max: 360 }
+export const navigationSidebarWidth = { min: 296, max: 360 }
 export const artifactSidebarWidth = { min: 320, max: 672 }
 
 export type SidebarArchiveEntry = {
