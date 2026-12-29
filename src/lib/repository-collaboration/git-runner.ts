@@ -45,6 +45,7 @@ export type GitInvocation =
   | { kind: 'diff-names'; range?: string; cached?: boolean }
   | { kind: 'unmerged-paths' }
   | { kind: 'remote-url'; remote: string }
+  | { kind: 'remote-push-urls'; remote: string }
   | { kind: 'fetch'; remote: string; branch: string }
   | { kind: 'fetch-tracking-ref'; remote: string; branch: string }
   | { kind: 'fetch-operation-ref'; remote: string; branch: string; destinationRef: string }
@@ -109,6 +110,7 @@ const argumentBuilders: ArgumentBuilders = {
   ],
   'unmerged-paths': () => ['diff', '--name-only', '-z', '--diff-filter=U'],
   'remote-url': input => ['remote', 'get-url', input.remote],
+  'remote-push-urls': input => ['remote', 'get-url', '--push', '--all', input.remote],
   fetch: input => ['fetch', '--no-tags', input.remote, `refs/heads/${input.branch}`],
   // FETCH_HEAD belongs to the engineer's own Git commands, so a background check must not replace it.
   'fetch-tracking-ref': input => [

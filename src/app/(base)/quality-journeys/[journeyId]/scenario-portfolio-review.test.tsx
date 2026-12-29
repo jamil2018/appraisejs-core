@@ -4,7 +4,7 @@ import { ScenarioCoverage } from './scenario-coverage'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { renderToString } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./scenario-flow-canvas', () => ({
   ScenarioFlowCanvas: ({ items, onSelect }: { items: Array<{ title: string }>; onSelect: (index: number) => void }) =>
@@ -20,6 +20,8 @@ vi.mock('@xyflow/react', () => ({
   ReactFlow: ({ children }: { children: ReactNode }) => <div data-testid="flow">{children}</div>,
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
+const freshness = vi.hoisted(() => vi.fn(() => ({ newerVersionAvailable: false })))
+vi.mock('./journey-status-observation', () => ({ useJourneyStatusFreshness: freshness }))
 const actions = vi.hoisted(() => ({
   check: vi.fn(
     async (): Promise<{
@@ -32,7 +34,7 @@ const actions = vi.hoisted(() => ({
       controls: [{ role: 'searchbox', name: 'Search', region: 'header', enabled: true }],
     }),
   ),
-  comment: vi.fn(() => ({ success: true })),
+  comment: vi.fn<(input: { idempotencyKey: string }) => { success: boolean }>(() => ({ success: true })),
   decide: vi.fn(() => ({ success: true })),
   dispose: vi.fn(() => ({ success: true })),
   revision: vi.fn(() => ({ success: true })),
@@ -47,6 +49,10 @@ vi.mock('../quality-journey-actions', () => ({
 import { ScenarioPortfolioReview } from './scenario-portfolio-review'
 
 describe('ScenarioPortfolioReview', () => {
+  afterEach(() => {
+    freshness.mockReset()
+  })
+
   it('uses only linked goals and flagged actions when a saved rationale is full of internal references', async () => {
     const rationale = 'Covers req-store-1 with ACTIVE access (app-scout-0000) and frozen locator IDs.'
     render(
@@ -415,9 +421,31 @@ describe('ScenarioPortfolioReview', () => {
       expect(actions.decide).toHaveBeenCalledTimes(3)
       expect(actions.comment).toHaveBeenCalledTimes(1)
     })
+    expect(actions.comment.mock.calls[0][0]).toHaveProperty('scenarioRevisionId', 'scenario-r1')
+    const focusedKey = actions.comment.mock.calls[0][0].idempotencyKey
+    expect(focusedKey).toMatch(/^[A-Za-z0-9._:-]{1,200}$/)
+    const note = 'Check “Help” · café / FAQ? '.repeat(12).trim()
+    const post = async (count: number) => {
+      fireEvent.change(screen.getByLabelText('Comment'), { target: { value: note } })
+      const button = screen.getByRole('button', { name: 'Add portfolio comment' })
+      await waitFor(() => expect(button).toBeEnabled())
+      fireEvent.click(button)
+      await waitFor(() => expect(actions.comment).toHaveBeenCalledTimes(count))
+      return actions.comment.mock.calls[count - 1][0].idempotencyKey
+    }
+    actions.comment.mockReturnValueOnce({ success: false })
+    const portfolioKey = await post(2)
+    expect(portfolioKey).toMatch(/^[A-Za-z0-9._:-]{1,200}$/)
+    expect(portfolioKey).not.toEqual(focusedKey)
+    expect(actions.comment.mock.calls[1][0]).not.toHaveProperty('scenarioRevisionId')
+    expect(actions.comment).toHaveBeenLastCalledWith(expect.objectContaining({ comment: note, blocking: false }))
+    expect(await post(3)).toBe(portfolioKey)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Blocking comment' }))
+    expect(await post(4)).not.toBe(portfolioKey)
   })
 
-  it('targets only pending scenarios in a mixed carried-and-pending review', async () => {
+  it.each([false, true])('keeps mixed review decisions in sync with the newer version notice (%s)', async newer => {
+    freshness.mockReturnValue({ newerVersionAvailable: newer })
     render(
       <ScenarioPortfolioReview
         journeyId="journey-1"
@@ -466,6 +494,19 @@ describe('ScenarioPortfolioReview', () => {
     fireEvent.click(next)
     expect(screen.getByText('Scenario 2 of 2')).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: 'Approve exact scenario' })).toHaveLength(1)
+    if (newer) {
+      fireEvent.change(screen.getByLabelText('Review feedback'), {
+        target: { value: 'Please revise the cart example.' },
+      })
+      for (const name of [
+        'Approve exact scenario',
+        'Approve pending scenarios',
+        'Reject with feedback',
+        'Request changes',
+      ])
+        expect(screen.getByRole('button', { name })).toBeDisabled()
+      return
+    }
     fireEvent.click(screen.getByRole('button', { name: 'Approve pending scenarios' }))
     await waitFor(() =>
       expect(actions.decide).toHaveBeenLastCalledWith(

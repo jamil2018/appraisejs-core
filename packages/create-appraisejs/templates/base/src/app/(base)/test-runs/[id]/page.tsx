@@ -18,7 +18,8 @@ import { FirstTestNextSteps } from '@/components/first-test/first-test-next-step
 import { TestRunDetails } from '@/components/test-run/test-run-details'
 import { TestRunHeader } from '@/components/test-run/test-run-header'
 import { TestRunLiveProvider } from '@/components/test-run/test-run-live-provider'
-import { getTestRunDetailsData } from '@/components/test-run/test-run-details-helpers'
+import { isTraceViewerRunning } from '@/services/test-run/test-run-service'
+import { getTestRunDetailsData, getTraceViewerEligibleTestCases } from '@/components/test-run/test-run-details-helpers'
 import { TestRunLogPanel } from '@/components/test-run/test-run-log-panel'
 import { workspaceRecordHref } from '@/lib/conversation/workspace-records'
 import { journeyArtifactView } from '@/lib/quality-journey/artifact-viewer'
@@ -138,7 +139,13 @@ export default async function TestRunDetailPage({ params, searchParams }: TestRu
           </p>
         )}
         <TemplateProvenance projectId={testRun.targetProjectId} testRunId={testRun.id} />
-        <TestRunDetails testRun={testRun} />
+        <TestRunDetails
+          key={testRun.runId}
+          testRun={testRun}
+          initialRunningTraceViewers={getTraceViewerEligibleTestCases(testRun.testCases)
+            .map(item => item.id)
+            .filter(isTraceViewerRunning)}
+        />
         {choices.length > 0 && (
           <nav className="space-y-2 text-sm" aria-label="Scenario reruns">
             <h3 className="font-medium">Select a scenario to review a rerun</h3>

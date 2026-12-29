@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({ action: vi.fn(), refresh: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }))
 vi.mock('../quality-journey-execution-actions', () => ({ qualityJourneyExecutionAction: mocks.action }))
+import { JourneyExecutionStatus } from './journey-execution-status'
 import { JourneyExecutionStartForm, JourneyRunObservationControls } from './journey-execution-controls'
 afterEach(cleanup)
 beforeEach(() => {
@@ -69,4 +70,65 @@ it('waits for a deliberate discovery decision on a queued retry and never restar
   rerender(<JourneyRunObservationControls {...props} cycle={{ ...props.cycle, retryDiscovery: 'RUNNING' }} />)
   expect(screen.queryByRole('button', { name: 'Allow discovery and run retry' })).toBeNull()
   expect(mocks.action).toHaveBeenCalledTimes(1)
+})
+
+it.each(['PAUSED', 'UNKNOWN'])(
+  'explains %s discovery before a retry without requesting another launch',
+  retryDiscovery => {
+    render(
+      <JourneyRunObservationControls
+        journeyId="journey"
+        stateHash="hash"
+        cycle={{ id: 'retry', status: 'RESERVED', retryDiscovery }}
+      />,
+    )
+    const status = screen.getByRole('status')
+    if (retryDiscovery === 'PAUSED') {
+      expect(status).toHaveTextContent('Discovery stopped before the tests started.')
+      expect(status).toHaveTextContent('Cancel run')
+    } else {
+      expect(status).toHaveTextContent('Appraise cannot confirm whether discovery finished.')
+      expect(status).not.toHaveTextContent('Discovery stopped')
+    }
+    expect(screen.getByRole('button', { name: 'Cancel run' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Allow discovery and run retry' })).toBeNull()
+    expect(mocks.action).not.toHaveBeenCalled()
+  },
+)
+
+it.each([
+  [undefined, 'Reserved'],
+  ['READY', 'Permission needed'],
+  ['RUNNING', 'Checking pages'],
+  ['PAUSED', 'Discovery stopped'],
+  ['UNKNOWN', 'Discovery outcome unknown'],
+] as const)('shows the %s retry state in the full execution panel', (retryDiscovery, badge) => {
+  render(
+    <JourneyExecutionStatus
+      journeyId="journey"
+      targetProjectId="project"
+      stateHash="state"
+      stage="EXECUTION"
+      environments={[]}
+      capsuleIds={[]}
+      execution={{
+        consents: [],
+        proposals: [],
+        cycles: [
+          {
+            id: 'retry',
+            status: 'RESERVED',
+            retryDiscovery,
+            testRuns: [],
+            environmentId: 'local',
+            browserEngine: 'CHROMIUM',
+            evidence: [],
+          },
+        ],
+      }}
+    />,
+  )
+  expect(screen.getByText(badge)).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Cancel run' })).toBeEnabled()
+  expect(mocks.action).not.toHaveBeenCalled()
 })

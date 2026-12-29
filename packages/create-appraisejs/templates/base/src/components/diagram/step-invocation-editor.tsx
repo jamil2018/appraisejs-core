@@ -100,6 +100,18 @@ export function StepInvocationEditor({
     >
       <form
         noValidate
+        onKeyDown={event => {
+          if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return
+          // Portalled pickers and nested dialogs own their first Escape.
+          if (
+            !event.currentTarget.contains(event.target as Node) ||
+            event.currentTarget.querySelector('[aria-expanded="true"]')
+          )
+            return
+          event.preventDefault()
+          event.stopPropagation()
+          onCancel()
+        }}
         onSubmit={event => {
           event.preventDefault()
           submit()

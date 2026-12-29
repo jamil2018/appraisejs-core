@@ -279,7 +279,9 @@ test.describe('Test authoring @authoring', () => {
     const editor = page.getByRole('dialog', { name: 'Configure step parameters' })
     await expect(editor).toBeVisible()
     await expect(page.getByRole('textbox', { name: 'url' })).toBeFocused()
-    await page.getByRole('button', { name: 'Cancel' }).click()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: 'Close step details' })).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeFocused()
 
     await page.getByRole('button', { name: 'Enter immersive flow editing' }).click()
     await expect(page.getByRole('button', { name: 'Exit immersive flow editing' })).toBeVisible()
@@ -292,9 +294,12 @@ test.describe('Test authoring @authoring', () => {
     await expectNoAuthoringHorizontalOverflow(page)
     await page.getByRole('button', { name: 'Cancel' }).click()
     await expect(editor).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Close step details' })).toBeHidden()
     await expect(immersiveEditButton).toBeFocused()
 
     const exitImmersiveButton = page.getByRole('button', { name: 'Exit immersive flow editing' })
+    await exitImmersiveButton.click()
+    await page.getByRole('button', { name: 'Enter immersive flow editing' }).click()
     await exitImmersiveButton.focus()
     await expect(exitImmersiveButton).toBeFocused()
     await page.keyboard.press('Enter')

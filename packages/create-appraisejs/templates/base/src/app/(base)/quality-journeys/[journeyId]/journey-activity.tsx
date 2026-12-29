@@ -67,6 +67,10 @@ const executionLabels = {
   stopping: 'Stopping the test run',
   running: 'Running approved tests',
   reserved: 'Waiting for the test run to start',
+  retryPermission: 'Allow discovery to start the retry',
+  retryChecking: 'Checking the approved pages before the retry',
+  retryStopped: 'Discovery stopped before the tests started',
+  retryUnknown: 'Discovery outcome unknown. Check the latest checkpoint.',
 }
 export type ExecutionActivity = keyof typeof executionLabels
 
@@ -317,6 +321,9 @@ export function JourneyActivity(props: Activity) {
     needsProviderReconciliation ||
     message === agentSetupLabel ||
     currentState.executionActivity === 'attention' ||
+    currentState.executionActivity === 'retryStopped' ||
+    currentState.executionActivity === 'retryUnknown' ||
+    currentState.executionActivity === 'retryPermission' ||
     (!complete &&
       (stalled ||
         currentState.status === 'PAUSED' ||

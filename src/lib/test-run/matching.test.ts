@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { TagType, TestRunTestCaseStatus } from '@prisma/client'
-import { findMatchingTestRunTestCase } from '@/lib/test-run/matching'
+import { capsuleCommandHash as hash, runtimeCapsuleManifestClosureFixture } from '@/test/runtime-capsule-test-fixtures'
+import {
+  hashRuntimeCapsuleValue,
+  canonicalRuntimeCapsuleJson,
+  runtimeCapsuleManifestSchema,
+} from '@/lib/runtime-capsule/contracts'
+import { independentScenarioMatcher, findMatchingTestRunTestCase } from '@/lib/test-run/matching'
 
 const identifierTag = (tagExpression: string) => ({
   name: tagExpression.slice(1),
@@ -99,5 +105,78 @@ describe('findMatchingTestRunTestCase', () => {
         scenarioTags: ['@ts_checkout', '@tc_pay'],
       }),
     ).toBe(candidate)
+  })
+})
+
+describe('independent authored capsule results', () => {
+  const original = runTestCase({
+    id: 'original',
+    title: 'Revised title',
+    suiteTag: '@ts_saved',
+    testCaseTag: '@tc_saved',
+  })
+  const other = runTestCase({ id: 'other', title: 'Original title', suiteTag: '@ts_saved', testCaseTag: '@tc_other' })
+  const validationId = 'authored_' + 'a'.repeat(64)
+  const manifest = runtimeCapsuleManifestSchema.parse({
+    schemaVersion: '2',
+    projectId: 'project',
+    runId: 'run',
+    validationHash: hash,
+    operationHash: hash,
+    projectionHash: hash,
+    receiptHash: hash,
+    runtimeInputHash: hash,
+    source: { kind: 'AUTHORED_TEST_SNAPSHOT', sourceHash: hashRuntimeCapsuleValue({}), snapshot: {} },
+    commandReceipt: { path: 'command-receipt.json', hash },
+    generator: { id: 'appraise.validation-ast-capsule', version: '2' },
+    expectedCases: [{ validationId, suiteId: 'suite-1', caseId: 'case-original', scenarioId: 'scenario-1' }],
+    files: [{ path: 'command-receipt.json', role: 'command-receipt', hash, size: 2 }],
+    ...runtimeCapsuleManifestClosureFixture(),
+  })
+  const run = {
+    id: 'db',
+    runId: 'run',
+    targetProjectId: 'project',
+    testCases: [other, original],
+    runtimeCapsule: {
+      id: 'capsule',
+      testRunId: 'db',
+      targetProjectId: 'project',
+      validationHash: hash,
+      manifestJson: canonicalRuntimeCapsuleJson(manifest),
+      manifestHash: hashRuntimeCapsuleValue(manifest),
+    },
+  }
+  const scenario = {
+    scenarioName: 'Original title',
+    scenarioTags: ['@appraise_validation_' + validationId, '@ts_suite-1', '@tc_case-original'],
+  }
+
+  it('uses the saved IDs when another case has the old title and counts a report link once', () => {
+    const match = independentScenarioMatcher(run)
+    expect(match(scenario)).toBe(original)
+    expect(match(scenario)).toBeUndefined()
+  })
+
+  it('distinguishes an unreadable capsule from a legacy report without a capsule', () => {
+    const titleOnly = { scenarioName: scenario.scenarioName }
+    const unreadable = { ...run.runtimeCapsule, manifestJson: '' }
+    expect(independentScenarioMatcher({ ...run, runtimeCapsule: unreadable })(titleOnly)).toBeUndefined()
+    expect(independentScenarioMatcher({ ...run, runtimeCapsule: null })(titleOnly)).toBe(other)
+  })
+
+  it('does not use a title to fill in a missing, ambiguous or different selection', () => {
+    const match = independentScenarioMatcher(run)
+    const [tag, suite, tc] = scenario.scenarioTags
+    for (const scenarioTags of [
+      [suite!, tc!],
+      [],
+      [tag!, suite!],
+      [tag!, '@ts_suite-2', tc!],
+      [tag!, suite!, tc!, '@tc_case-other'],
+      ['@appraise_validation_authored_' + 'b'.repeat(64), suite!, tc!],
+    ]) {
+      expect(match({ ...scenario, scenarioTags })).toBeUndefined()
+    }
   })
 })

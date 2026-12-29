@@ -27,6 +27,24 @@ describe('TagForm', () => {
     toast.mockReset()
   })
 
+  it('keeps the draft after an interrupted response and clears the warning on a successful retry', async () => {
+    const user = userEvent.setup()
+    const save = vi.fn().mockRejectedValueOnce(new Error('transport detail')).mockResolvedValueOnce({ status: 200 })
+    render(<TagForm successTitle="Tag created" successMessage="Saved" onSubmitAction={save} />)
+    await user.type(screen.getByLabelText('Name'), 'Smoke')
+    await user.type(screen.getByLabelText('Tag Expression'), '@smoke')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t confirm the save')
+    expect(screen.getByLabelText('Name')).toHaveValue('Smoke')
+    expect(screen.getByLabelText('Tag Expression')).toHaveValue('@smoke')
+    expect(push).not.toHaveBeenCalled()
+    expect(toast).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/tags'))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(save).toHaveBeenCalledTimes(2)
+  })
+
   it('submits valid values, shows a toast, and navigates back to the tags list', async () => {
     const user = userEvent.setup()
     const onSubmitAction = vi.fn().mockResolvedValue({

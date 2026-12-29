@@ -47,7 +47,7 @@ it('classifies actual Git graph tips and keeps missing objects unknown', async (
   await expect(classifyGitTips(location, one, '--help')).resolves.toBe('unknown')
 })
 
-it('denies stock writes before inspecting any checkout, provider, or project callback', async () => {
+it('rejects malformed confirmation before inspecting any checkout, provider, or project callback', async () => {
   vi.stubEnv('APPRAISE_BRANCH_FIXTURE_WRITES', '1')
   vi.stubEnv('APPRAISE_GITHUB_CLI_ENABLED', '1')
   vi.stubEnv('APPRAISE_GITHUB_CLI_PATH', '/invalid/gh')
@@ -61,7 +61,7 @@ it('denies stock writes before inspecting any checkout, provider, or project cal
     source: 'url',
   }
   await expect(
-    confirmBranchChange(project, 'a'.repeat(64), 'push', async () => {
+    confirmBranchChange(project, 'invalid-review', 'push', async () => {
       throw new Error('Stock guard must return before project or provider access')
     }),
   ).resolves.toEqual({ status: 'stale' })

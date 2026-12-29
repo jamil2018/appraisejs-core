@@ -298,8 +298,9 @@ export function JourneyDesigner({
           )}
           {!view.interruptedPage && issues.some(issue => issue.kind === 'technical' || issue.kind === 'access') && (
             <p className="text-xs text-muted-foreground">
-              Check that the page loads in the selected environment and the control is available. If sign-in is
-              required, check the project’s browser access.
+              {issues.some(issue => issue.reason === 'SIGN_IN_REQUIRED')
+                ? 'Design checks start signed out. Signing in for exploration only helps with Requirements. Check that the page is available to signed-out visitors before retrying.'
+                : 'Check that the page loads in the selected environment and the control is available.'}
             </p>
           )}
           {!view.interruptedPage && (

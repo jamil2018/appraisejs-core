@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { StatusBadge } from '@/components/ui/status-badge'
+import { ExecutionBadge } from './execution-badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { getQualityJourneyExecution } from '@/services/coordinator/quality-journey-execution-service'
 import {
@@ -20,6 +20,58 @@ function permissionTarget(checkpoint: string, environments: Array<{ id: string; 
   if (!target) return checkpoint
   const environment = environments.find(item => item.id === target[1])
   return `${environment?.name ?? target[1]} · ${readable(target[2]!)}`
+}
+
+function CycleRunList({
+  cycle,
+  targetProjectId,
+  scenarioTitles,
+}: {
+  cycle: Execution['cycles'][number]
+  targetProjectId: string
+  scenarioTitles: Record<string, string>
+}) {
+  return (
+    <ul className="space-y-2">
+      {cycle.testRuns.map((run, index) => (
+        <li key={run.testRunId} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <Link
+            className="app-focus break-all rounded-sm text-info underline underline-offset-4 hover:text-foreground"
+            href={`/test-runs/${encodeURIComponent(run.testRunId)}?project=${encodeURIComponent(targetProjectId)}`}
+          >
+            {run.scenarioRevisionIds?.length
+              ? `View test run ${index + 1} · ${run.scenarioRevisionIds.length} scenarios`
+              : (scenarioTitles[run.scenarioRevisionId ?? ''] ?? `View test run ${index + 1} and evidence`)}
+          </Link>
+          <span>
+            {run.diagnostic
+              ? 'Termination unverified'
+              : readable(run.result && run.result !== 'PENDING' ? run.result : run.status)}
+          </span>
+          {run.diagnostic ? (
+            <p role="alert" className="w-full text-destructive">
+              Appraise cannot verify ownership of this process. A duplicate launch is blocked; inspect the live run
+              before retrying.
+            </p>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function CycleSummary({ cycle }: { cycle: Execution['cycles'][number] }) {
+  if (cycle.status !== 'COMPLETED' || cycle.testRuns.length === 0) return null
+  const runs = cycle.testRuns
+  const other = runs.filter(run => run.result !== 'PASSED' && run.result !== 'FAILED').length
+  return (
+    <p className="text-sm font-medium">
+      {runs.some(run => run.scenarioRevisionIds?.length) ? 'Test runs · ' : ''}
+      {runs.filter(run => run.result === 'PASSED').length} passed · {runs.filter(run => run.result === 'FAILED').length}{' '}
+      failed
+      {other ? ` · ${other} other outcomes` : ''}
+    </p>
+  )
 }
 
 export function JourneyExecutionStatus({
@@ -71,60 +123,14 @@ export function JourneyExecutionStatus({
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-medium">Test run</h3>
-              <StatusBadge
-                label={cycle.testRuns.some(run => run.diagnostic) ? 'Needs attention' : readable(cycle.status)}
-                tone={
-                  cycle.status === 'COMPLETED'
-                    ? 'success'
-                    : cycle.status === 'FAILED'
-                      ? 'danger'
-                      : cycle.status === 'CANCELLING'
-                        ? 'warning'
-                        : ['RESERVED', 'RUNNING'].includes(cycle.status)
-                          ? 'info'
-                          : 'neutral'
-                }
-              />
+              <ExecutionBadge cycle={cycle} />
             </div>
             <p className="text-xs text-muted-foreground">
               {environments.find(environment => environment.id === cycle.environmentId)?.name ?? 'Selected environment'}{' '}
               · {readable(cycle.browserEngine)}
             </p>
-            {cycle.status === 'COMPLETED' && cycle.testRuns.length > 0 ? (
-              <p className="text-sm font-medium">
-                {cycle.testRuns.some(run => run.scenarioRevisionIds?.length) ? 'Test runs · ' : ''}
-                {cycle.testRuns.filter(run => run.result === 'PASSED').length} passed ·{' '}
-                {cycle.testRuns.filter(run => run.result === 'FAILED').length} failed
-                {cycle.testRuns.some(run => run.result !== 'PASSED' && run.result !== 'FAILED')
-                  ? ` · ${cycle.testRuns.filter(run => run.result !== 'PASSED' && run.result !== 'FAILED').length} other outcomes`
-                  : ''}
-              </p>
-            ) : null}
-            <ul className="space-y-2">
-              {cycle.testRuns.map((run, index) => (
-                <li key={run.testRunId} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <Link
-                    className="app-focus break-all rounded-sm text-info underline underline-offset-4 hover:text-foreground"
-                    href={`/test-runs/${encodeURIComponent(run.testRunId)}?project=${encodeURIComponent(targetProjectId)}`}
-                  >
-                    {run.scenarioRevisionIds?.length
-                      ? `View test run ${index + 1} · ${run.scenarioRevisionIds.length} scenarios`
-                      : (scenarioTitles[run.scenarioRevisionId ?? ''] ?? `View test run ${index + 1} and evidence`)}
-                  </Link>
-                  <span>
-                    {run.diagnostic
-                      ? 'Termination unverified'
-                      : readable(run.result && run.result !== 'PENDING' ? run.result : run.status)}
-                  </span>
-                  {run.diagnostic ? (
-                    <p role="alert" className="w-full text-destructive">
-                      Appraise cannot verify ownership of this process. A duplicate launch is blocked; inspect the live
-                      run before retrying.
-                    </p>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
+            <CycleSummary cycle={cycle} />
+            <CycleRunList cycle={cycle} targetProjectId={targetProjectId} scenarioTitles={scenarioTitles} />
             {cycle.evidence.length ? (
               <details className="text-muted-foreground">
                 <summary className="cursor-pointer text-xs">Technical details and sealed evidence</summary>

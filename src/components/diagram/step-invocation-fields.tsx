@@ -290,6 +290,11 @@ function LocatorReferenceField({ input, id, value, error, onChange, resources }:
   )
 }
 
+const textFieldSizes = {
+  json: {},
+  string: { rows: 1, className: 'field-sizing-content max-h-48 min-h-9 resize-y' },
+}
+
 function StepInvocationFieldControl(props: FieldControlProps) {
   const { input, value, onChange } = props
   const attributes = inputAttributes(props)
@@ -310,9 +315,14 @@ function StepInvocationFieldControl(props: FieldControlProps) {
       </div>
     )
   }
-  if (input.type === 'json') {
+  if (input.type === 'json' || input.type === 'string') {
     return (
-      <Textarea {...attributes} value={displayValue(input, value)} onChange={event => onChange(event.target.value)} />
+      <Textarea
+        {...attributes}
+        {...textFieldSizes[input.type]}
+        value={displayValue(input, value)}
+        onChange={event => onChange(event.target.value)}
+      />
     )
   }
   if (input.type === 'locator') return <LocatorReferenceField {...props} />

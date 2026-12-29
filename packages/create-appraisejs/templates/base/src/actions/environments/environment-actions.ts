@@ -29,7 +29,7 @@ export async function deleteEnvironmentAction(ids: string[]): Promise<ActionResp
     await deleteEnvironments(ids, project.id)
     revalidatePath('/environments')
     return { message: 'Environments deleted successfully' }
-  }, unknownErrorToActionResponse)
+  })
 }
 
 export async function createEnvironmentAction(

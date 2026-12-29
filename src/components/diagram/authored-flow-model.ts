@@ -22,7 +22,7 @@ function presentationFor(definition: StepDefinitionOption, inputs: Record<string
   const description = definition.signature.replace(/\{([^}]+)\}/g, (_match, name: string) => {
     const input = definition.inputs[inputIndex++]
     const value = inputs[name] ?? (input ? inputs[input.name] : undefined)
-    return String(value ?? `{${name}}`)
+    return String(value ?? `{${name}}`).replace(/\r\n|[\r\n\u2028\u2029]/g, '↵')
   })
   return `${definition.keywordCompatibility[0] ?? 'When'} ${description}`
 }

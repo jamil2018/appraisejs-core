@@ -41,7 +41,7 @@ import { updateTestCaseMetrics, updateMetricsForTestRun } from '@/lib/metrics/me
 import { ensureTestSuiteIdentifierTags } from '@/lib/test-suite-identifier-service'
 import { getIdentifierTagByPrefix } from '@/lib/tag-filters'
 import {
-  findMatchingTestRunTestCase,
+  independentScenarioMatcher,
   requiresFrozenJourneyMatching,
   validateFrozenJourneySelection,
   matchFrozenJourneyScenario,
@@ -54,11 +54,7 @@ import {
 } from '@/services/test-run/test-run-artifact-context'
 import { readRuntimeCapsuleDiagnostic } from '@/services/test-run/runtime-capsule-diagnostics-service'
 import { spawnTraceViewerFromSnapshot } from '@/services/test-run/trace-viewer-snapshot-service'
-import {
-  persistRunEvidenceHealth,
-  summarizeRunEvidence,
-  type RunEvidenceSummary,
-} from '@/services/test-run/run-evidence-summary-service'
+import { persistRunEvidenceHealth, summarizeRunEvidence } from '@/services/test-run/run-evidence-summary-service'
 import {
   buildOrExpression,
   taggedCaseSelection,
@@ -77,7 +73,7 @@ import {
   type PageRequest,
 } from '@/lib/pagination'
 import { readLogTail } from '@/lib/test-run/log-tail-reader'
-import { spawnTask, waitForTask } from '@/lib/process/task-spawner'
+import { spawnTask, taskSpawner, waitForTask } from '@/lib/process/task-spawner'
 import { credentialRedactor, redactCucumberReport } from '@/lib/runtime-capsule/secret-redaction'
 import {
   computeStepReferenceHash,
@@ -534,7 +530,7 @@ async function updateTestRunTestCaseStatusFromScenario(
     })
   }
 
-  const matchingTestCase = findMatchingTestRunTestCase(testRun.testCases, {
+  const matchingTestCase = independentScenarioMatcher(testRun)({
     scenarioName: scenario.scenarioName,
     scenarioTags: scenario.scenarioTags,
   })
@@ -603,29 +599,6 @@ async function persistTestRunLogs(args: {
       create: { testRunId: runId, logs: formattedLogs },
       update: { logs: formattedLogs },
     })
-  }
-}
-
-async function reconcileFinalRunEvidence(args: {
-  testRunDbId: string
-  runId: string
-  client?: PrismaClient
-  appraiseRoot?: string
-}): Promise<RunEvidenceSummary> {
-  const { testRunDbId, runId, client = prisma } = args
-  const summary = await persistRunEvidenceHealth(runId, client, undefined, args.appraiseRoot)
-
-  try {
-    if (client !== prisma) return summary
-    await updateMetricsForTestRun(testRunDbId)
-  } catch (error) {
-    console.error(`[TestRunService] Error updating metrics for test run ${testRunDbId}:`, error)
-  }
-
-  return {
-    ...summary,
-    evidenceHealth: summary.evidenceHealth,
-    grade: summary.evidenceHealth === 'valid' ? 'valid' : summary.grade,
   }
 }
 
@@ -721,6 +694,18 @@ async function terminalizeTestRun(args: {
       throw new Error('Execution attempt terminal state changed before terminalization CAS.')
     }
   })
+  await refreshCommittedMetrics(client, testRunDbId, terminal.shouldPersist)
+}
+
+// Recent rates depend on completedAt. Refresh only after the owning transaction
+// commits, and never project a fixture into the default database.
+async function refreshCommittedMetrics(client: PrismaClient, testRunDbId: string, committed: boolean) {
+  if (!committed || client !== prisma) return
+  try {
+    await updateMetricsForTestRun(testRunDbId)
+  } catch (error) {
+    console.error(`[TestRunService] Error updating metrics for test run ${testRunDbId}:`, error)
+  }
 }
 
 async function storeReportAfterRunIfNeeded(
@@ -914,12 +899,7 @@ export async function scheduleTestRunCompletion(args: {
 
         if (executionAttempt) await redactManagedReportOutput(reportPath, environment, redactReport)
         await storeReportAfterRunIfNeeded(testRun.id, testRun.runId, reportPath, client, appraiseRoot)
-        const evidence = await reconcileFinalRunEvidence({
-          testRunDbId: testRun.id,
-          runId: testRun.runId,
-          client,
-          appraiseRoot,
-        })
+        const evidence = await persistRunEvidenceHealth(testRun.runId, client, undefined, appraiseRoot)
         if (executionAttempt)
           await markCapsuleOutputCompleted(client, {
             testRunId: testRun.id,
@@ -1087,9 +1067,10 @@ export async function createIndependentAuthoredCapsuleTestRun(input: Independent
       )
     if (testCase.steps.length === 0)
       throw new ServiceError(`Authored test case ${testCase.id} has no executable Step Invocations.`, 'VALIDATION', 400)
-    for (const step of testCase.steps) {
+    for (const [index, step] of testCase.steps.entries()) {
       try {
-        invocations.push(stepInvocationSchema.parse(JSON.parse(step.invocationJson)))
+        const invocation = stepInvocationSchema.parse(JSON.parse(step.invocationJson))
+        invocations.push({ step: invocation.step, title: testCase.title, stepNumber: index + 1 })
       } catch {
         throw new ServiceError(
           `Authored test case ${testCase.id} has an incomplete canonical Step Invocation.`,
@@ -1099,21 +1080,23 @@ export async function createIndependentAuthoredCapsuleTestRun(input: Independent
       }
     }
   }
-  const references = [...new Map(invocations.map(item => [`${item.step.id}@${item.step.version}`, item.step])).values()]
+  // Deduplicate database lookups only. Saved uses of the same version may have different snapshots.
+  const references = [...new Map(invocations.map(({ step }) => [`${step.id}@${step.version}`, step])).values()]
   const definitions = await prisma.stepDefinition.findMany({
     where: {
       OR: references.map(step => ({ id: step.id, version: step.version, status: { in: ['ready', 'deprecated'] } })),
     },
   })
-  const definitionByRef = new Map(definitions.map(row => [`${row.id}@${row.version}`, row]))
-  for (const reference of references) {
-    const row = definitionByRef.get(`${reference.id}@${reference.version}`)
-    if (
-      !row ||
-      computeStepReferenceHash(stepDefinitionSchema.parse(JSON.parse(row.definitionJson))) !== reference.definitionHash
-    )
+  const hashByReference = new Map(
+    definitions.map(row => [
+      `${row.id}@${row.version}`,
+      computeStepReferenceHash(stepDefinitionSchema.parse(JSON.parse(row.definitionJson))),
+    ]),
+  )
+  for (const { step, title, stepNumber } of invocations) {
+    if (hashByReference.get(`${step.id}@${step.version}`) !== step.definitionHash)
       throw new ServiceError(
-        'Authored selection contains a stale or unavailable exact Step Reference.',
+        `Step ${stepNumber} in “${title}” is no longer available. Replace the step and save the scenario, or exclude this scenario from the run.`,
         'VALIDATION',
         400,
       )
@@ -1362,6 +1345,7 @@ export async function cancelTestRunService(testRunId: string): Promise<CancelTes
         completedAt: new Date(),
       },
     })
+    await updateMetricsForTestRun(testRun.id)
     return { kind: 'cancelled_no_process' }
   }
 
@@ -1389,6 +1373,7 @@ export async function cancelTestRunService(testRunId: string): Promise<CancelTes
     },
   })
 
+  await updateMetricsForTestRun(testRun.id)
   return { kind: 'stopped' }
 }
 
@@ -1413,6 +1398,10 @@ async function resolveTraceViewerMembership(testRunId: string, testCaseId: strin
   return { kind: 'found' as const, testRun, testRunTestCase }
 }
 
+export function isTraceViewerRunning(testCaseId: string) {
+  return taskSpawner.getProcess(`trace-viewer-${testCaseId}`)?.isRunning ?? false
+}
+
 export async function checkTraceViewerStatusService(
   testRunId: string,
   testCaseId: string,
@@ -1425,8 +1414,7 @@ export async function checkTraceViewerStatusService(
   if (membership.kind !== 'found') return membership
 
   const processName = `trace-viewer-${testCaseId}`
-  const proc = processManager.get(processName)
-  const isRunning = proc?.isRunning ?? false
+  const isRunning = isTraceViewerRunning(testCaseId)
 
   return {
     kind: 'ok',

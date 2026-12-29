@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, realpath, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 import type { CollaborationRecord } from '@/lib/repository-collaboration/contracts'
@@ -70,6 +70,7 @@ function records(label: string, version: number, mode: Mode, mask: boolean): Col
 }
 
 export async function landRehearsalCheckout(home: string, mode: Mode = 'clean') {
+  home = await realpath(home)
   const checkout = join(home, 'checkout')
   const bare = join(home, 'bare.git')
   await mkdir(checkout)
