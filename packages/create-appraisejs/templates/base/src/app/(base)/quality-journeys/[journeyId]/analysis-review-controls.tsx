@@ -152,17 +152,19 @@ function PageApproval({
 }
 
 function ApprovalPages({ pages }: { pages: string[] }) {
+  const origins = [...new Set(pages.map(page => new URL(page).origin))]
+  const site = origins.length === 1 ? origins[0] : ''
   return (
-    <section aria-label="Pages to check" className="space-y-2 text-sm">
+    <section aria-label="Pages to check" className="space-y-2 text-sm [overflow-wrap:anywhere]">
       <h3 className="font-medium">Pages to check</h3>
-      <ul className="list-disc space-y-1 ps-5 [overflow-wrap:anywhere]">
+      <p className="text-muted-foreground">{site ? `${site}, signed out` : 'Opened signed out'}</p>
+      <ul className="flex flex-wrap gap-2">
         {pages.map(page => (
-          <li key={page}>{page}</li>
+          <li key={page} className="rounded-md bg-muted px-2 py-0.5">
+            {page.slice(site.length)}
+          </li>
         ))}
       </ul>
-      <p className="text-xs text-muted-foreground">
-        Each check opens its own page signed out. To change the pages, change the criteria that name them.
-      </p>
     </section>
   )
 }
@@ -432,7 +434,7 @@ export function AnalysisReviewControls({
         toast({ title: 'Approval failed', description: message, variant: 'destructive' })
         return
       }
-      toast({ title: 'Analysis approved', description: 'Appraise recorded the exact revision decision.' })
+      toast({ title: 'Criteria approved' })
       refresh()
     })
   }

@@ -92,6 +92,36 @@ function Points({ items }: { items: string[] }) {
   )
 }
 
+/** Which step proves each approved outcome. Shown on request, and only when no outcome is missing a check. */
+export function ScenarioProof({ scenarios, scope }: { scenarios: Plan[]; scope?: CoverageScope }) {
+  if (scope?.gaps?.length || !scope?.criteria?.length || !scenarios.some(s => s.coverageChecks?.length)) return null
+  return (
+    <section aria-label="How the scenarios verify the requirements" className="space-y-2">
+      <h3 className="font-medium">How the scenarios verify the requirements</h3>
+      <ul className="space-y-3">
+        {scenarios.flatMap(
+          (scenario, i) =>
+            scenario.coverageChecks?.map((check, j) => {
+              const action = scenario.steps[check.actionStepIndex]
+              const assertion = scenario.steps[check.assertionStepIndex]
+              const outcome = scope.criteria?.[check.criterionIndex]
+              if (!action || !assertion || !outcome) return null
+              return (
+                <li key={i + '-' + j}>
+                  <p className="font-medium text-foreground">{outcome}</p>
+                  <p>
+                    {scenario.title} · {action.action} → {assertion.expected}
+                  </p>
+                  <p>Would fail if {check.wouldFailIf}</p>
+                </li>
+              )
+            }) ?? [],
+        )}
+      </ul>
+    </section>
+  )
+}
+
 export function ScenarioCoverage({
   rationale,
   scenarios,
@@ -116,32 +146,6 @@ export function ScenarioCoverage({
           <h3 className="font-medium">Missing checks</h3>
           <Points items={scope.gaps} />
         </div>
-      ) : scope?.criteria?.length && scenarios.some(s => s.coverageChecks?.length) ? (
-        <details className="ml-6 text-muted-foreground">
-          <summary className="app-focus w-fit cursor-pointer rounded">
-            How the scenarios verify the requirements
-          </summary>
-          <ul className="mt-2 space-y-3">
-            {scenarios.flatMap(
-              (scenario, i) =>
-                scenario.coverageChecks?.map((check, j) => {
-                  const action = scenario.steps[check.actionStepIndex]
-                  const assertion = scenario.steps[check.assertionStepIndex]
-                  const outcome = scope.criteria?.[check.criterionIndex]
-                  if (!action || !assertion || !outcome) return null
-                  return (
-                    <li key={i + '-' + j}>
-                      <p className="font-medium text-foreground">{outcome}</p>
-                      <p>
-                        {scenario.title} · {action.action} → {assertion.expected}
-                      </p>
-                      <p>Would fail if {check.wouldFailIf}</p>
-                    </li>
-                  )
-                }) ?? [],
-            )}
-          </ul>
-        </details>
       ) : null}
       {unclear.length > 0 && (
         <div className="flex gap-2.5">

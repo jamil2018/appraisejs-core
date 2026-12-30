@@ -38,6 +38,7 @@ describe('Journey focus projection', () => {
     const focus = selectJourneyFocus({ stage: 'ANALYSIS_REVIEW', analysis, scenarioCount: 0 })
     expect(focus.kind).toBe('proposed-checks')
     expect(focus.details).toEqual([
+      'Test approach revision 3',
       'In scope Guest checkout',
       'In scope Order confirmation',
       'Review hash sha256:review-three',

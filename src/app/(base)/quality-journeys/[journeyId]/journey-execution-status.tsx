@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { ExecutionBadge } from './execution-badge'
+import { RunEffects } from './run-effects'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { getQualityJourneyExecution } from '@/services/coordinator/quality-journey-execution-service'
 import {
@@ -198,20 +199,19 @@ export function JourneyExecutionConsentControls({
               {consent.status === 'GRANTED' ? 'Permission granted' : 'Allow these tests to run?'}
             </h3>
             <p className="text-sm">{consent.reason}</p>
-            <dl className="space-y-1 text-xs">
-              <dt className="font-medium">Target</dt>
-              <dd className="break-all">
-                {permissionTarget(consent.scope.checkpoint, environments)}
-                {consent.scope.nativeTarget && ` · Native ${readable(consent.scope.nativeTarget)}`}
-                {consent.scope.nativePreflight && ' · Typed preflight v1'}
-              </dd>
-              <dt className="font-medium">Prepared scenarios</dt>
-              <dd>{consent.scope.preparedRuntimeCapsuleIds.length}</dd>
-              <dt className="font-medium">Effects</dt>
-              <dd className="[overflow-wrap:anywhere]">{consent.scope.actions.map(readable).join(', ')}</dd>
-            </dl>
+            <p className="break-words text-sm">
+              {consent.scope.preparedRuntimeCapsuleIds.length}{' '}
+              {consent.scope.preparedRuntimeCapsuleIds.length === 1 ? 'test' : 'tests'} on{' '}
+              {permissionTarget(consent.scope.checkpoint, environments)}
+            </p>
+            <RunEffects actions={consent.scope.actions} />
             <details>
-              <summary className="cursor-pointer text-xs">Permission details</summary>
+              <summary className="cursor-pointer text-xs">Details</summary>
+              <p className="text-xs">
+                {consent.scope.nativeTarget ? `Native ${readable(consent.scope.nativeTarget)}` : 'Cucumber'}
+                {consent.scope.nativePreflight && ' · Typed preflight v1'}
+              </p>
+              <p className="break-all text-xs">{consent.scope.actions.join(', ')}</p>
               <p className="break-all font-mono text-xs">{consent.scopeHash}</p>
               <p className="break-all text-xs">{consent.scope.preparedRuntimeCapsuleIds.join(', ')}</p>
             </details>

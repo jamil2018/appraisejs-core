@@ -123,7 +123,6 @@ export function AnalysisCriteriaReview({
               onClick={() => setEditing(key)}
             >
               <PencilLine aria-hidden="true" />
-              <span className="hidden sm:inline">Request change</span>
             </Button>
           ) : null}
         </div>
@@ -182,6 +181,21 @@ export function AnalysisCriteriaReview({
     previous?.obligations.filter(
       row => !analysis.obligations.some(current => current.obligationId === row.obligationId),
     ) ?? []
+  // A requirement that repeats a criterion adds nothing to read. The rest stay in Details.
+  const criteriaText = new Set(analysis.obligations.map(row => row.statement.trim()))
+  const requirements = analysis.requirements.filter(row => !criteriaText.has(row.statement.trim()))
+  const requirementsChanged = Boolean(
+    previous && requirements.some(row => priorRequirements.get(row.requirementId)?.statement !== row.statement),
+  )
+  const requirementList = requirements.length ? (
+    <section aria-label="Requirements review">
+      <h3 className="mb-3 text-sm font-semibold">Requirements</h3>
+      <ul className="space-y-3">
+        {requirements.map(row => criterion('requirement', row.requirementId, row.statement))}
+      </ul>
+    </section>
+  ) : null
+  const showRequirements = requirementsChanged || !analysis.obligations.length
   const criteria = (
     <>
       {analysis.obligations.length ? (
@@ -218,32 +232,27 @@ export function AnalysisCriteriaReview({
         </section>
       ) : null}
       {analysis.risks.length > 0 && <DocumentList title="Risks" items={analysis.risks} />}
-      {analysis.requirements.length ? (
-        <section aria-label="Requirements review">
-          <h3 className="mb-3 text-sm font-semibold">Requirements</h3>
-          <ul className="space-y-3">
-            {analysis.requirements.map(row => criterion('requirement', row.requirementId, row.statement))}
-          </ul>
-        </section>
-      ) : null}
+      {showRequirements && requirementList}
       {removedRequirements.length || removedObligations.length ? (
         <DocumentList
           title="Removed from this version"
           items={[...removedRequirements, ...removedObligations].map(row => row.statement)}
         />
       ) : null}
-      <details>
-        <summary className="cursor-pointer text-sm font-medium">Scope and context</summary>
-        <div className="mt-4 space-y-5">
-          <DocumentList title="Objectives" items={analysis.objectives} />
-          <DocumentList title="In scope" items={analysis.scope.included} />
-          <DocumentList title="Constraints" items={analysis.constraints} />
-          <DocumentList title="Assumptions" items={analysis.assumptions} />
-
-          <DocumentList title="How we will know it works" items={analysis.acceptanceSignals} />
-        </div>
-      </details>
     </>
+  )
+  const details = (
+    <details className="text-muted-foreground">
+      <summary className="app-focus w-fit cursor-pointer rounded text-xs">Details</summary>
+      <div className="mt-4 space-y-5 text-foreground">
+        {!showRequirements && requirementList}
+        <DocumentList title="Objectives" items={analysis.objectives} />
+        <DocumentList title="In scope" items={analysis.scope.included} />
+        <DocumentList title="Constraints" items={analysis.constraints} />
+        <DocumentList title="Assumptions" items={analysis.assumptions} />
+        <DocumentList title="How we will know it works" items={analysis.acceptanceSignals} />
+      </div>
+    </details>
   )
   return (
     <Card className="journey-chat-surface">
@@ -253,13 +262,13 @@ export function AnalysisCriteriaReview({
             Acceptance criteria
           </h2>
         </CardTitle>
-        <CardDescription>
-          {compact
-            ? `Revision ${analysis.revision} · Ready for review`
-            : previous
-              ? `Version ${analysis.revision}. Changes compared with version ${previous.revision}.`
-              : 'Check each step and its expected result before approving.'}
-        </CardDescription>
+        {(compact || previous) && (
+          <CardDescription>
+            {compact
+              ? `Revision ${analysis.revision} · Ready for review`
+              : `Changes since version ${previous?.revision} are marked.`}
+          </CardDescription>
+        )}
       </CardHeader>
       <CardContent className="space-y-5 p-4 pt-0">
         {compact ? (
@@ -275,6 +284,7 @@ export function AnalysisCriteriaReview({
         {/* Appraise doesn't compare the criteria with these lines, so keep them in view where a person approves. */}
         <DocumentList title="Excluded" items={analysis.scope.excluded} />
         {reviewAction}
+        {details}
       </CardContent>
     </Card>
   )

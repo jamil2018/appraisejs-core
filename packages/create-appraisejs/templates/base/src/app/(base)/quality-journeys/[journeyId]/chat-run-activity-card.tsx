@@ -46,9 +46,6 @@ export function ChatRunActivityCard({
         <h2 className="text-sm font-semibold">Activity</h2>
         <ExecutionBadge cycle={cycle} view="chat" />
       </div>
-      <p className="text-xs text-muted-foreground">
-        {cycle.browserEngine === 'CHROMIUM' ? 'Chromium' : label(cycle.browserEngine)} run in the selected environment.
-      </p>
       {journeyPaused && (
         <p className="text-sm text-warning">The Journey is paused. The recorded run status remains available below.</p>
       )}
@@ -70,7 +67,6 @@ export function ChatRunActivityCard({
           aria-label="Recorded test runs"
           className="space-y-2 rounded-xl border border-border/35 bg-muted/30 p-3"
         >
-          <h3 className="text-xs font-medium text-muted-foreground">Recorded test runs</h3>
           <ul className="space-y-2 text-sm">
             {cycle.testRuns.map((run, index) => (
               <li key={run.testRunId} className="flex flex-wrap items-center justify-between gap-2">

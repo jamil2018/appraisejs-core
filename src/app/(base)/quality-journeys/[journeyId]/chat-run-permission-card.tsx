@@ -1,7 +1,11 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 
+import type { JourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import type { readConversationExecution } from '@/services/conversation/conversation-execution-service'
+
+import { AsksDuringRun } from './designer-evidence'
+import { RunEffects } from './run-effects'
 
 type Permission = NonNullable<Awaited<ReturnType<typeof readConversationExecution>>['permission']>
 
@@ -9,31 +13,18 @@ function label(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1).toLowerCase().replaceAll('_', ' ')
 }
 
-/** An effect names its kind, then the exact operation when it has one. */
-function RunEffect({ action }: { action: string }) {
-  const [kind, ...operation] = action.split(':')
-  return (
-    <>
-      {label(kind)}
-      {operation.length > 0 && (
-        <code className="block font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
-          {operation.join(':')}
-        </code>
-      )}
-    </>
-  )
-}
-
 export function ChatRunPermissionCard({
   permission,
   projectId,
   journeyId,
+  autonomy,
   action,
   replacement,
 }: {
   permission: Permission
   projectId: string
   journeyId: string
+  autonomy?: JourneyAutonomy
   action?: ReactNode
   replacement?: ReactNode
 }) {
@@ -42,58 +33,41 @@ export function ChatRunPermissionCard({
 
   const stale = permission.stale || permission.expired
   const reviewedScope = (
-    <section
-      aria-label="Reviewed run scope"
-      className="space-y-3 rounded-xl border border-border/35 bg-muted/30 p-3 sm:p-4"
-    >
-      <h3 className="text-xs font-semibold text-muted-foreground">Reviewed scope</h3>
+    <section aria-label="Reviewed run scope" className="space-y-3">
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-        <dt className="text-muted-foreground">Target</dt>
-        <dd className="break-words">{permission.target ?? 'Selected project'}</dd>
         <dt className="text-muted-foreground">Environment</dt>
-        <dd className="break-all">{permission.environment?.name ?? checkpoint?.[1] ?? permission.scope.checkpoint}</dd>
-        {permission.environment?.baseUrl && (
-          <>
-            <dt className="text-muted-foreground">Site</dt>
-            <dd className="break-all">{permission.environment.baseUrl}</dd>
-          </>
-        )}
-        <dt className="text-muted-foreground">Browser</dt>
-        <dd>{label(permission.environment?.browserEngine ?? checkpoint?.[2] ?? '')}</dd>
-        <dt className="text-muted-foreground">Runner</dt>
-        <dd>{permission.scope.nativeTarget ? `Native ${label(permission.scope.nativeTarget)}` : 'Cucumber'}</dd>
-        {permission.scope.nativePreflight && (
-          <>
-            <dt className="text-muted-foreground">Preflight</dt>
-            <dd>Typed v1</dd>
-          </>
-        )}
-        <dt className="text-muted-foreground">Prepared tests</dt>
-        <dd>{permission.scope.preparedRuntimeCapsuleIds.length}</dd>
-        <dt className="text-muted-foreground">Effects</dt>
-        <dd className="min-w-0">
-          <ul className="space-y-1">
-            {permission.scope.actions.map(action => (
-              <li key={action}>
-                <RunEffect action={action} />
-              </li>
-            ))}
-          </ul>
+        <dd className="break-all">
+          {permission.environment?.name ?? checkpoint?.[1] ?? permission.scope.checkpoint}
+          {permission.environment?.baseUrl && (
+            <span className="block text-muted-foreground">{permission.environment.baseUrl}</span>
+          )}
         </dd>
       </dl>
-      <p className="pt-1 text-xs font-medium text-muted-foreground">Prepared tests</p>
-      <ul aria-label="Approved tests" className="list-disc space-y-1 ps-5 text-sm [overflow-wrap:anywhere]">
+      <RunEffects actions={permission.scope.actions} />
+      <ul aria-label="Approved tests" className="list-disc space-y-2 ps-5 text-sm [overflow-wrap:anywhere]">
         {permission.scenarios.map(scenario => (
           <li key={scenario.preparedRuntimeCapsuleId}>
             {scenario.title ?? scenario.scenarioRevisionId ?? scenario.preparedRuntimeCapsuleId}
+            <AsksDuringRun request={scenario.change} control={scenario.title ?? ''} autonomy={autonomy} />
           </li>
         ))}
       </ul>
-      <details className="border-t border-border/35 pt-3 text-xs text-muted-foreground">
+      <details className="text-xs text-muted-foreground">
         <summary className="app-focus w-fit cursor-pointer rounded-md transition-colors hover:text-foreground">
-          Exact reviewed scope
+          Details
         </summary>
         <dl className="mt-2 space-y-1">
+          <dt>Project</dt>
+          <dd className="break-words">{permission.target ?? 'Selected project'}</dd>
+          <dt>Browser</dt>
+          <dd>{label(permission.environment?.browserEngine ?? checkpoint?.[2] ?? '')}</dd>
+          <dt>Runner</dt>
+          <dd>
+            {permission.scope.nativeTarget ? `Native ${label(permission.scope.nativeTarget)}` : 'Cucumber'}
+            {permission.scope.nativePreflight && ' · Typed preflight v1'}
+          </dd>
+          <dt>Permitted operations</dt>
+          <dd className="break-all">{permission.scope.actions.join(', ')}</dd>
           <dt>Prepared test IDs</dt>
           <dd className="break-all">{permission.scope.preparedRuntimeCapsuleIds.join(', ')}</dd>
           <dt>Scope hash</dt>
@@ -101,6 +75,12 @@ export function ChatRunPermissionCard({
           <dt>Execution inputs hash</dt>
           <dd className="break-all font-mono">{permission.scope.executionInputsHash}</dd>
         </dl>
+        <Link
+          href={journeyHref}
+          className="app-focus mt-2 inline-block rounded-sm text-info underline underline-offset-4 hover:text-foreground"
+        >
+          Review run details
+        </Link>
       </details>
     </section>
   )
@@ -141,15 +121,7 @@ export function ChatRunPermissionCard({
       ) : (
         reviewedScope
       )}
-      <div className="flex flex-wrap items-center gap-3">
-        {action}
-        <Link
-          href={journeyHref}
-          className="app-focus rounded-sm text-sm text-info underline underline-offset-4 hover:text-foreground"
-        >
-          Review run details
-        </Link>
-      </div>
+      {action}
     </article>
   )
 }
