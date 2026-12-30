@@ -185,7 +185,7 @@ export async function exploreBeforeAnalysis(
         signedSession = current.id
       }
       const inspect = async () => {
-        const browser = await startJourneyObserver()
+        const browser = await startJourneyObserver({ ...scope, signedIn: !!signedSession || !!grant.sensitiveStart })
         try {
           return await inspectAnalysisPage(
             browser.page,

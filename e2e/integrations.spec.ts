@@ -121,8 +121,13 @@ test('reaches Git & CI by rail, mobile menu and keyboard, and manages providers 
 
   const project = await createProject('Scoped navigation fixture')
   await page.goto(hub + '?project=' + project.id)
-  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
-  await page.getByRole('combobox').fill('Repository')
+  const search = page.getByRole('combobox')
+  // The shortcut does nothing until the page has hydrated.
+  await expect(async () => {
+    if (!(await search.isVisible())) await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
+    await expect(search).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 15_000 })
+  await search.fill('Repository')
   const repositoryCommand = page.getByRole('option', { name: 'Repository', exact: true })
   await expect(repositoryCommand).toBeVisible()
   if ((await repositoryCommand.getAttribute('aria-selected')) !== 'true') await page.keyboard.press('ArrowDown')

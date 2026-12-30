@@ -298,7 +298,7 @@ export async function runDesignInspection(r: Reservation, client: PrismaClient) 
           })
         }
 
-        const browser = await startJourneyObserver().catch(() => null)
+        const browser = await startJourneyObserver({ journeyId, targetProjectId }).catch(() => null)
         if (!browser) {
           for (const probe of batch) await record(unresolvedCheck(probe, 'BROWSER_UNAVAILABLE'))
           continue

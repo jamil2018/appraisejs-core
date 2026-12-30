@@ -4,11 +4,9 @@ import type { AgentWork } from '@/components/agent-activity/agent-activity'
 import { StageWorking } from './stage-messages'
 import { useEffect, useState } from 'react'
 import type { DesignerView, DesignerCommand } from '@/lib/quality-journey/designer'
-import { BrowserState } from './designer-evidence'
 
 type Scope = { journeyId: string; projectId: string; version: number; status: DesignerView['status'] }
 type Preview = Scope & {
-  observation?: DesignerView['observations'][number]
   checkpoint?: DesignerView['checkpoints'][number]
 }
 
@@ -87,11 +85,5 @@ export function DesignerLivePreview({
   const [kind, label] = preview.checkpoint
     ? checkpointActivity(preview.checkpoint)
     : ['browser' as const, 'Inspecting the page']
-  return (
-    <aside aria-label="Live browser preview" className="space-y-2 rounded-xl border bg-card p-3">
-      <h3 className="text-sm font-medium">Browser preview</h3>
-      <StageWorking kind={kind}>{label}</StageWorking>
-      {preview.observation && <BrowserState observation={preview.observation} />}
-    </aside>
-  )
+  return <StageWorking kind={kind}>{label}</StageWorking>
 }

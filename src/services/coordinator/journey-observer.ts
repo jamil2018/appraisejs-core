@@ -36,6 +36,7 @@ import {
   type Sample,
 } from './journey-observer-document'
 import { guardObserverPage, requiredForVisibility } from './journey-observer-runtime'
+import { markJourneyElements } from './journey-live-view'
 export type * from './journey-observer-contract'
 
 type Capture = { sample: Sample; observation: ObserverObservation }
@@ -655,7 +656,16 @@ export async function observeJourney(
     probes[0].kind === 'empty' &&
     probes[0].expected === undefined &&
     !!probes[0].fieldName
-  const doc = await observerDocument(cdp, approved, scope.routes, false, discoverEmpty)
+  const reader = await observerDocument(cdp, approved, scope.routes, false, discoverEmpty)
+  const doc: DocumentReader = {
+    ...reader,
+    perform(sample, command) {
+      const ref = (command.kind === 'submit' && !command.pressEnter && command.submit) || command.ref
+      // Outline the control without holding up the action.
+      void markJourneyElements(page, [sample.tree.find(node => node.ref === ref)?.locator])
+      return reader.perform(sample, command)
+    },
+  }
   const state = captureState(doc, guard, page, scope, hooks, passive)
   let step = 0
   let reset = false
@@ -729,6 +739,7 @@ export async function observeJourney(
                 state,
                 act,
               })
+        await markJourneyElements(page, [check.bindings.result ?? check.bindings.field])
         await hooks.check(check)
         checks.push(check)
       }
@@ -829,6 +840,12 @@ export async function inspectAnalysisPage(
       )
         throw new Error('NO_PUBLIC_CONTROLS')
     }
+    await markJourneyElements(
+      page,
+      capture.sample.tree
+        .filter(node => !['banner', 'main', 'item', 'text'].includes(node.role))
+        .map(node => node.locator),
+    )
     return {
       controls,
       ...(examples.length && { examples }),
