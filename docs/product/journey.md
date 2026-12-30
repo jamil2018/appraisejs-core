@@ -21,7 +21,10 @@ model. They are the agent's notes, so check the saved criteria, scenarios and re
    model and brief. **Start journey** confirms that brief and enables browser exploration. In Chat you can also type **Start journey**.
    The Journey view opens straight away and shows that it is preparing. If the start fails, the view gives the reason, with
    **Try again** and **Edit brief**.
-2. In **Requirements**, inspect **Browser exploration**, answer open questions and approve the revised
+2. While Appraise explores, the Journey shows its browser live and outlines what the agent is looking at.
+   The picture stays in memory on your computer. It isn't saved or sent to the provider. Signed-in and account pages
+   stay covered until you choose **Show page**.
+   In **Requirements**, inspect **Browser exploration**, answer open questions and approve the revised
    criteria only if they describe success. Design checks and tests start signed out, even after you sign in for exploration.
    Ask questions in **Message the assistant**. Discussion leaves approval pending. Expand **Review criteria**
    below the reply and use **Request change** for edits or **Approve criteria** to accept that revision.
