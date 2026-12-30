@@ -237,22 +237,35 @@ describe('QualityJourneyCreateForm', () => {
     await chooseOption(user, 'Provider', 'Claude Code')
     await chooseOption(user, 'Model', 'Claude Fable')
     await chooseOption(user, 'Provider', 'Grok Build')
-    expect(screen.queryByRole('slider', { name: 'Effort' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Effort' })).not.toBeInTheDocument()
     await chooseOption(user, 'Model', 'Composer 2')
+  })
+
+  it('saves the selected ChatGPT effort with the Journey brief', async () => {
+    const user = userEvent.setup()
+    render(<QualityJourneyCreateForm projectId="project-1" />)
+    await chooseOption(user, 'Effort', 'Medium')
+    await user.type(screen.getByLabelText('What do you want to validate?'), 'Check checkout.')
+    await user.click(screen.getByRole('button', { name: 'Start journey' }))
+    await waitFor(() =>
+      expect(mocks.createDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ managedWorkerProvider: 'CHATGPT', managedWorkerEffort: 'medium' }),
+        'project-1',
+      ),
+    )
   })
 
   it('saves an explicit Claude Code selection with the brief before confirmation', async () => {
     mocks.confirmDraft.mockResolvedValue({ success: true, data: { journeyId: 'journey-claude' } })
     const user = userEvent.setup()
     render(<QualityJourneyCreateForm projectId="project-1" />)
-    expect(screen.getByRole('button', { name: /^Provider and model settings: .+/ })).toBeVisible()
-    await user.click(screen.getByRole('button', { name: /^Provider and model settings: .+/ }))
+    expect(screen.getByRole('button', { name: /^Model and effort settings: .+/ })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: /^Model and effort settings: .+/ }))
     expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveTextContent('ChatGPT')
     await chooseOption(user, 'Provider', 'Claude Code')
     await chooseOption(user, 'Model', 'Claude Sonnet')
-    const effort = screen.getByRole('slider', { name: 'Effort' })
-    fireEvent.change(effort, { target: { value: '3' } })
-    expect(effort).toHaveAttribute('aria-valuetext', 'High')
+    await chooseOption(user, 'Effort', 'High')
+    expect(screen.getByRole('combobox', { name: 'Effort' })).toHaveTextContent('High')
     await user.type(screen.getByLabelText('What do you want to validate?'), 'Check checkout.')
     await user.click(screen.getByRole('button', { name: 'Start journey' }))
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/journey-claude?project=project-1'))
@@ -393,7 +406,7 @@ describe('QualityJourneyCreateForm', () => {
       />,
     )
     await chooseOption(user, 'Model', 'Provider default')
-    await user.click(screen.getByRole('button', { name: 'Reset effort' }))
+    await chooseOption(user, 'Effort', 'Default')
     await user.click(screen.getByRole('button', { name: 'Start journey' }))
     await waitFor(() => expect(mocks.saveDraft).toHaveBeenCalled())
     expect(mocks.saveDraft).toHaveBeenLastCalledWith(
@@ -639,6 +652,7 @@ it('checks automatically while drafting and keeps extra tests out when declined'
   const user = userEvent.setup()
   render(<QualityJourneyCreateForm projectId="project-1" />)
   await user.type(screen.getByLabelText('What do you want to validate?'), 'Search')
+  expect(screen.queryByText(/Checking shared dependencies/)).toBeNull()
   await user.click(await screen.findByRole('button', { name: 'Keep original scope' }))
   await user.click(screen.getByRole('button', { name: 'Start journey' }))
   await waitFor(() => expect(mocks.confirmDraft).toHaveBeenCalledTimes(1))

@@ -2,14 +2,32 @@
 
 ## Start locally
 
-Select your project in **Chats**. Send a message with the arrow button or Enter. Shift+Enter adds a line.
+Select your project in **Chats**. On a blank start page, choose **Chat** or **Journey** at the top to
+switch composers in the same project. The switch carries your text, provider, model, effort and autonomy
+in either direction within the current tab, even before you type. Attachments stay specific to each mode. Reloading or switching projects clears the unsent draft and its choices.
+
+Codex is available only for Journeys. Chat shows its own provider when you switch from Codex. Return to
+Journey to resume with Codex, or pick a different provider or model in Chat to carry it back instead.
+
+In Chat, send a message with the arrow button or Enter. Shift+Enter adds a line.
 Use Ctrl+K (⌘K on macOS) to open the command palette and find tags, locator groups, scenario templates or step definitions.
 
-In an ordinary chat, type `/`, choose `/scenarios` and press Enter.
+In an empty chat composer, click **+** or type `/`, choose `/scenarios` and press Enter.
 Compare the active count with your saved scenarios. A bare command works locally without a provider.
 Press Escape to hide command suggestions without clearing the draft. Editing the command shows suggestions again.
 Try `/runs` or `/report` for recent evidence. With **Ask agent**, adding a question sends that question
 and a validated summary to the selected provider. See [command data boundaries](../chat-project-tools.md#local-commands-and-agent-analysis).
+
+## Choose a model and effort
+
+Open the model name in Chat or a Journey brief. For ChatGPT and Claude Code, choose **Default**, **Low**,
+**Medium** or **High** under **Effort**. Default leaves the choice to the provider. If a model rejects an
+effort level, switch back to Default. Grok Build includes effort in its model variants.
+
+In Chat, expand **Model routing** and pick a secondary model to see the automatic routing and delegation
+options. Both start off. Switching to Journey pauses Chat routing. Returning to Chat restores the
+secondary model, routing options, worker limit and any one-message override. Changing providers or
+making the secondary model primary clears incompatible routing. Effort applies to the primary model. [See which commands can use a secondary model](../chat-project-tools.md#optional-model-routing).
 
 ## Find an older conversation
 

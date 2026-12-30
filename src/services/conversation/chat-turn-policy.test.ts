@@ -11,6 +11,17 @@ import type { ProjectChatTools } from './project-chat-tools'
 const routing = { secondaryModel: 'haiku', autoRoute: true, delegate: true, maxWorkers: 2 as const }
 const selection = { provider: 'CLAUDE_CODE' as const, model: 'opus', routing }
 const scope = { project: 'p', conversation: 'c', selection }
+it('keeps effort on primary requests and restores it without applying it to secondary models', () => {
+  const primary = { ...selection, effort: 'high' as const }
+  expect(readChatReplySelection(JSON.stringify(primary))).toEqual(primary)
+  expect(resolveChatSelection(primary, '/runs summarize')).not.toHaveProperty('effort')
+  expect(
+    resolveChatSelection({ ...primary, routing: { ...routing, primaryOnly: true } }, '/runs summarize').effort,
+  ).toBe('high')
+  expect(chatReplySelectionSchema.safeParse({ ...primary, effort: 'invalid' }).success).toBe(false)
+  expect(chatReplySelectionSchema.safeParse({ provider: 'CURSOR', model: 'auto', effort: 'low' }).success).toBe(false)
+})
+
 it('routes only explicit summary operations and never retains a one-turn override', () => {
   for (const name of ['scenarios', 'report', 'runs', 'inventory']) {
     expect(resolveChatSelection(selection, '/' + name + ' summarize').model).toBe('haiku')

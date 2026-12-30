@@ -8,6 +8,7 @@ import { createClaudeCodeConnection } from '@/services/provider-connection/claud
 import type { CursorCli } from '@/services/provider-connection/cursor-cli'
 import { createCursorConnection } from '@/services/provider-connection/cursor-connection-service'
 
+import { chatTurnPolicy } from './chat-turn-policy'
 import { bindNativeChatReply, readNativeChatReplyModels } from './native-chat-reply-provider'
 
 const fixtures = vi.hoisted(() => ({
@@ -99,11 +100,17 @@ it('feeds Chat and Journey through the same Claude Code sign-in and checks the s
   const chat = await bindNativeChatReply('CLAUDE_CODE', model)
   const journey = await bindManagedJourneySender('CLAUDE_CODE', { managedWorkerModel: model })
   const chunks: string[] = []
-  await expect(chat('Fresh typed text', new AbortController().signal, text => chunks.push(text))).resolves.toEqual({
+  await expect(
+    chatTurnPolicy.run(
+      { project: 'p', conversation: 'c', selection: { provider: 'CLAUDE_CODE', model, effort: 'high' } },
+      () => chat('Fresh typed text', new AbortController().signal, text => chunks.push(text)),
+    ),
+  ).resolves.toEqual({
     status: 'completed',
     text: 'Chat fixture',
   })
   expect(chunks).toEqual(['Chat ', 'fixture'])
+  expect(native.mock.calls.find(([command]) => command === 'journey')?.[1]?.journeyEffort).toBe('high')
   await expect(journey.run('Journey evidence', { type: 'object' })).resolves.toEqual('{"role":"analysis"}')
   expect(native.mock.calls.filter(([command]) => command === 'login')).toHaveLength(1)
   expect(

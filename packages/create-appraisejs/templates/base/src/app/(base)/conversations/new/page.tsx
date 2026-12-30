@@ -1,6 +1,7 @@
 import { History } from 'lucide-react'
 import type { Metadata } from 'next'
 import Image from 'next/image'
+import { ComposerModeSwitch } from '@/components/navigation/composer-mode-switch'
 import { WorkspaceHistorySearch } from '@/components/navigation/workspace-history-search'
 
 import ProjectSelector from '@/components/navigation/project-selector'
@@ -81,7 +82,12 @@ export default async function NewConversationPage({
       <ConversationViewport
         label="Chat messages"
         header={<ChatThreadHeader projectName={project.displayName} />}
-        emptyContent={hero}
+        emptyContent={
+          <>
+            {!context && <ComposerModeSwitch current="Chat" projectId={project.id} />}
+            {hero}
+          </>
+        }
         composer={
           <div className="space-y-1.5">
             {context?.kind === 'QUALITY_JOURNEY' && <JourneyChatFocus projectId={project.id} journeyId={context.id} />}

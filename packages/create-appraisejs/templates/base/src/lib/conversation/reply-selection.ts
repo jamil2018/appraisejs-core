@@ -1,7 +1,11 @@
 import { z } from 'zod'
 
 import { journeyAutonomySchema } from '@/lib/quality-journey/autonomy'
-import { managedWorkerModelOptions, managedWorkerModelSchema } from '@/lib/quality-journey/managed-worker-preferences'
+import {
+  managedWorkerEffortSchema,
+  managedWorkerModelOptions,
+  managedWorkerModelSchema,
+} from '@/lib/quality-journey/managed-worker-preferences'
 
 import { isChatGptReplyModel } from './reply-selection-models'
 
@@ -20,7 +24,11 @@ const routingSchema = z
   .strict()
 
 /** The autonomy of Journeys started from this chat. Absent means asking at each step. */
-const shared = { routing: routingSchema.optional(), autonomy: journeyAutonomySchema.optional() }
+const shared = {
+  effort: managedWorkerEffortSchema.optional(),
+  routing: routingSchema.optional(),
+  autonomy: journeyAutonomySchema.optional(),
+}
 
 const openAiSelection = z
   .object({
@@ -40,7 +48,8 @@ export const chatReplySelectionSchema = z
         ({ provider, model }) => managedWorkerModelOptions(provider, [{ value: model, label: model }]).length > 0,
       ),
   ])
-  .refine(({ provider, model, routing }) => {
+  .refine(({ provider, model, routing, effort }) => {
+    if (provider === 'CURSOR' && effort) return false
     if (!routing) return true
     const value = routing.secondaryModel
     return (
@@ -65,7 +74,12 @@ export type ChatReplySelection = z.infer<typeof chatReplySelectionSchema>
 // Routing uses an exact operation. Prose following a command can still be complex.
 export function resolveChatSelection(selection: ChatReplySelection, content: string): ChatReplySelection {
   const routing = selection.routing
-  if (!routing || routing.primaryOnly) return { provider: selection.provider, model: selection.model }
+  if (!routing || routing.primaryOnly)
+    return {
+      provider: selection.provider,
+      model: selection.model,
+      ...(selection.effort && { effort: selection.effort }),
+    }
   if (routing.autoRoute && /^\/(?:report|runs|inventory|scenarios)\s+summarize$/i.test(content.trim()))
     return { provider: selection.provider, model: routing.secondaryModel }
   return selection

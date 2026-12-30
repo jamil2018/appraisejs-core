@@ -69,6 +69,15 @@ function chatGptFixture() {
   }
 }
 
+it('sends an explicit Journey effort and leaves the default unset', async () => {
+  const f = chatGptFixture()
+  const sender = await bindChatGptJourneySender('fixture', 'gpt-7-sol', undefined, 'medium')
+  await sender.run('Check', undefined, new AbortController().signal)
+  expect(f.requests[0]).toMatchObject({ reasoning: { effort: 'medium' } })
+  await (await f.bind()).run('Check', undefined, new AbortController().signal)
+  expect(f.requests[1]).not.toHaveProperty('reasoning')
+})
+
 it('reuses verified model availability across isolated assignments and reports actual stream events', async () => {
   const f = chatGptFixture()
   for (const role of ['scout', 'designer']) {

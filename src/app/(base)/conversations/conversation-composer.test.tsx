@@ -4,6 +4,9 @@ import { SavedChatActivities } from './chat-activity-log'
 import { webcrypto } from 'node:crypto'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { StrictMode, useState } from 'react'
+import { ComposerDraftProvider, useTransferComposerDraft } from '@/components/navigation/composer-draft'
+import { QualityJourneyCreateForm } from '../quality-journeys/quality-journey-create-form'
 import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
@@ -50,6 +53,24 @@ it('accepts keyboard input only once the project chat can handle it', () => {
   expect(container.querySelector('textarea')).toHaveAttribute('readonly')
   const { getByRole } = render(<ConversationComposer projectId="project-1" />, { container, hydrate: true })
   expect(getByRole('textbox', { name: 'Message the assistant' })).not.toHaveAttribute('readonly')
+})
+
+it('opens commands from the toolbar without inserting text or replacing a draft', async () => {
+  const user = userEvent.setup()
+  render(<ConversationComposer projectId="project-1" allowProviderReply />)
+  const message = screen.getByRole('textbox', { name: 'Message the assistant' })
+  const commands = screen.getByRole('button', { name: 'Chat commands' })
+  const send = screen.getByRole('button', { name: 'Send message' })
+  expect(send).toBeDisabled()
+  await user.click(commands)
+  expect(message).toHaveValue('')
+  expect(commands).toHaveAttribute('aria-expanded', 'true')
+  await user.click(screen.getByRole('button', { name: 'Ask agent about /runs' }))
+  expect(message).toHaveValue('/runs ')
+  expect(commands).toHaveAttribute('aria-expanded', 'false')
+  expect(commands).toBeDisabled()
+  expect(send).toBeEnabled()
+  expect(mocks.submit).not.toHaveBeenCalled()
 })
 
 it('keeps the draft when Escape dismisses commands from the message or a suggestion', async () => {
@@ -105,7 +126,7 @@ it('explains disabled providers without changing the chat selection', async () =
   })
   const user = userEvent.setup()
   render(<ConversationComposer projectId="project-1" allowProviderReply />)
-  await user.click(screen.getByRole('button', { name: /^Provider and model settings: .+/ }))
+  await user.click(screen.getByRole('button', { name: /^Model and effort settings: .+/ }))
   await user.click(screen.getByRole('combobox', { name: 'Provider' }))
   const claude = await screen.findByRole('option', { name: 'Claude Code' })
   expect(claude).toHaveAttribute('aria-disabled', 'true')
@@ -114,7 +135,31 @@ it('explains disabled providers without changing the chat selection', async () =
   expect(screen.getByRole('option', { name: 'ChatGPT' })).toHaveAttribute('aria-selected', 'true')
 })
 
-it('opts into one provider secondary model and clears a one-message primary override', async () => {
+function SwitchingComposer() {
+  const [mode, setMode] = useState<'Chat' | 'Journey'>('Chat')
+  const transfer = useTransferComposerDraft()
+  const next = mode === 'Chat' ? 'Journey' : 'Chat'
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          transfer?.('project-1', next)
+          setMode(next)
+        }}
+      >
+        Switch to {next}
+      </button>
+      {mode === 'Chat' ? (
+        <ConversationComposer projectId="project-1" allowProviderReply />
+      ) : (
+        <QualityJourneyCreateForm projectId="project-1" environments={[]} />
+      )}
+    </>
+  )
+}
+
+it('restores routing across Journey and consumes the primary override only on send', async () => {
   mocks.catalog.mockResolvedValue({
     refreshing: false,
     CHATGPT: {
@@ -129,24 +174,37 @@ it('opts into one provider secondary model and clears a one-message primary over
   })
   mocks.submit.mockResolvedValue({ success: true, conversationId: 'conversation-1' })
   const user = userEvent.setup()
-  render(<ConversationComposer projectId="project-1" allowProviderReply />)
-  await user.click(screen.getByRole('button', { name: /^Provider and model settings: .+/ }))
+  render(
+    <StrictMode>
+      <ComposerDraftProvider>
+        <SwitchingComposer />
+      </ComposerDraftProvider>
+    </StrictMode>,
+  )
+  await user.click(screen.getByRole('button', { name: /^Model and effort settings: .+/ }))
+  await user.click(screen.getByRole('combobox', { name: 'Effort' }))
+  await user.click(await screen.findByRole('option', { name: 'High' }))
+  expect(screen.getByRole('combobox', { name: 'Effort' })).toHaveTextContent('High')
+  expect(screen.getByText('Model routing').closest('details')).not.toHaveAttribute('open')
+  await user.click(screen.getByText('Model routing'))
   const secondary = await screen.findByRole('combobox', { name: 'Secondary model' })
-  const autoRoute = screen.getByRole('checkbox', { name: 'Automatically route known short tasks' })
-  expect(autoRoute).toHaveAttribute('aria-disabled', 'true')
-  await user.click(autoRoute)
-  expect(autoRoute).not.toBeChecked()
+  expect(screen.queryByRole('checkbox', { name: 'Automatically route known short tasks' })).toBeNull()
   await user.selectOptions(secondary, 'gpt-6.2-sol')
   await user.click(screen.getByRole('checkbox', { name: 'Automatically route known short tasks' }))
   await user.click(screen.getByRole('checkbox', { name: 'Allow primary model to delegate tasks' }))
   await user.selectOptions(screen.getByRole('combobox', { name: 'Maximum workers' }), '2')
   await user.click(screen.getByRole('checkbox', { name: 'Use primary model for next message' }))
+  await user.keyboard('{Escape}')
+  await user.click(screen.getByRole('button', { name: 'Switch to Journey' }))
+  expect(screen.getByLabelText('What do you want to validate?')).toHaveValue('')
+  await user.click(screen.getByRole('button', { name: 'Switch to Chat' }))
   const message = screen.getByRole('textbox', { name: 'Message the assistant' })
   await user.type(message, '/report summarize{Enter}')
   await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1))
   expect(mocks.submit.mock.calls[0][0].replySelection).toMatchObject({
     provider: 'CHATGPT',
     model: 'gpt-6.1-sol',
+    effort: 'high',
     routing: {
       secondaryModel: 'gpt-6.2-sol',
       autoRoute: true,
@@ -194,7 +252,7 @@ it('keeps the ordinary draft through reconnect and sends it with the chosen mode
       projectId="project-1"
     />,
   )
-  expect(screen.getByRole('button', { name: /^Provider and model settings: .+/ })).toHaveTextContent('GPT-6.1 Sol')
+  expect(screen.getByRole('button', { name: /^Model and effort settings: .+/ })).toHaveTextContent('GPT-6.1 Sol')
   const message = screen.getByRole('textbox', { name: 'Message the assistant' })
   await user.type(message, 'hello')
   await user.keyboard('{Enter}')

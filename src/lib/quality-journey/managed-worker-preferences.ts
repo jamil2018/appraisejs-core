@@ -82,7 +82,6 @@ export function parseManagedWorkerPreferences(
     input.managedWorkerEffort == null ? undefined : managedWorkerEffortSchema.parse(input.managedWorkerEffort)
   if (model && !supportsManagedWorkerModel(provider, model))
     throw new Error('The selected model is unavailable for this provider.')
-  if (provider === 'CHATGPT' && effort) throw new Error('ChatGPT Journeys use the selected model’s default effort.')
   if (provider === 'CURSOR' && effort) throw new Error('Grok Build chooses reasoning effort with its model.')
   return { managedWorkerModel: model, managedWorkerEffort: effort }
 }

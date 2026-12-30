@@ -1,3 +1,4 @@
+import { ComposerDraftProvider } from '@/components/navigation/composer-draft'
 import type { Metadata, Viewport } from 'next'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
@@ -171,7 +172,7 @@ export default async function RootLayout({
             >
               <div className="relative min-w-0">
                 <ProjectScopedContent hasProjects={projectOptions.length > 0} requiresProject={requiresProject}>
-                  {children}
+                  <ComposerDraftProvider>{children}</ComposerDraftProvider>
                 </ProjectScopedContent>
               </div>
             </main>

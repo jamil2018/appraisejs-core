@@ -80,7 +80,7 @@ export async function bindJourneyTemplate(
       orderBy: { version: 'desc' },
     }))
   if (!template || latest?.id !== template.id || template.archived)
-    throw new ServiceError('Choose a current template from this project, or use Standard Journey.', 'CONFLICT')
+    throw new ServiceError('Choose a current template from this project, or select Default.', 'CONFLICT')
   for (const stage of await referencedStages(tx, targetProjectId, template)) {
     await pinJourneyStageInTransaction(
       {

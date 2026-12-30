@@ -1,6 +1,6 @@
 'use client'
 
-import { Paperclip, X } from 'lucide-react'
+import { Paperclip, Plus, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, useTransition, type FormEvent, type KeyboardEvent } from 'react'
 
@@ -11,6 +11,7 @@ import { CollaborationReviewCard } from '@/components/collaboration/collaboratio
 import { AutonomyDial } from '@/components/quality-journey/autonomy-dial'
 import { Button } from '@/components/ui/button'
 import { ComposerSendButton } from '@/components/ui/composer-send-button'
+import { useComposerDraft, type ComposerModel } from '@/components/navigation/composer-draft'
 import { useAutoResizeTextarea } from '@/components/ui/use-auto-resize-textarea'
 import { useHydrated } from '@/hooks/use-hydrated'
 import type { ChatAnalysisQuestion, ChatAnalysisReview } from '@/lib/conversation/analysis-review'
@@ -48,7 +49,6 @@ import type { JourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import { AI_PROVIDERS_PATH, withProjectScope } from '@/lib/project-scope'
 import { briefFileAccept, readBriefFile } from '@/lib/quality-journey/read-brief-file'
 import type { BriefFile } from '@/lib/quality-journey/record-context'
-import { cn } from '@/lib/utils'
 
 import { defaultManagedWorkerModel, type ManagedWorkerProvider } from '@/lib/quality-journey/managed-worker-preferences'
 
@@ -173,6 +173,8 @@ export function ConversationComposer({
     initialReplySelection ?? { provider: 'CHATGPT', model: defaultManagedWorkerModel.CHATGPT },
   )
   const [autonomy, setAutonomy] = useState<JourneyAutonomy>(initialReplySelection?.autonomy ?? 'ASK')
+  // Chat requires a concrete model. Retain Journey-only choices until a new model is picked.
+  const [journeyModel, setJourneyModel] = useState<ComposerModel>()
   const [primaryOnly, setPrimaryOnly] = useState(false)
   const [catalog, setCatalog] = useState<ChatReplyCatalog>()
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -195,7 +197,9 @@ export function ConversationComposer({
     }
   }, [projectId, settingsOpen])
   const replyModels = catalog?.[replySelection.provider].models ?? []
-  const needsSetup = catalog ? !loadingCatalog && !replyModels.length : providerSetupNeeded
+  const needsSetup = catalog
+    ? !loadingCatalog && !replyModels.length
+    : providerSetupNeeded && replySelection.provider === (initialReplySelection?.provider ?? 'CHATGPT')
   const selectedLabel =
     replySelection.provider === 'CHATGPT' ? chatGptModelLabel(replySelection.model) : replySelection.model
   const [showProviderSetup, setShowProviderSetup] = useState(false)
@@ -224,6 +228,39 @@ export function ConversationComposer({
   const { newerVersionAvailable } = useJourneyStatusFreshness()
   const visibleContent = pending && live?.turn && live.turn.status !== 'interrupted' ? '' : content
   const messageRef = useAutoResizeTextarea(visibleContent, 144)
+  useComposerDraft(
+    projectId,
+    !conversationId && !initialContext && allowProviderReply ? 'Chat' : undefined,
+    messageRef,
+    {
+      autonomy,
+      chatRouting: replySelection.routing && {
+        provider: replySelection.provider,
+        routing: replySelection.routing,
+        primaryOnly,
+      },
+      selection: journeyModel ?? {
+        provider: replySelection.provider,
+        model: replySelection.model,
+        effort: replySelection.effort,
+      },
+    },
+    ({ text, selection, autonomy, chatRouting }) => {
+      setContent(text)
+      setAutonomy(autonomy)
+      const next = chatReplySelectionSchema.safeParse({
+        provider: selection.provider,
+        model: selection.model ?? selection.defaultModel,
+        effort: selection.effort,
+      })
+      const primary = next.success ? next.data : replySelection
+      if (chatRouting?.provider === primary.provider && chatRouting.routing.secondaryModel !== primary.model) {
+        setReplySelection({ ...primary, routing: chatRouting.routing })
+        setPrimaryOnly(chatRouting.primaryOnly)
+      } else if (next.success) setReplySelection(next.data)
+      if (!next.success || !selection.model) setJourneyModel(selection)
+    },
+  )
   const hasDraft = Boolean(content.trim() || attachedFile)
   const canSendPlainReply = allowProviderReply && !context && !journey && !collaborationReview
   useEffect(() => {
@@ -237,16 +274,17 @@ export function ConversationComposer({
   }, [canSendPlainReply, projectId, replySelection])
   const command = parseChatCommand(content)
   const commandPrefix = canSendPlainReply && /^\/[^\s]*$/.test(content) ? content.toLowerCase() : ''
-  const [commandsDismissed, setCommandsDismissed] = useState(false)
-  const suggestedCommands =
-    !commandsDismissed && commandPrefix
+  const [commandsOpen, setCommandsOpen] = useState<boolean | undefined>()
+  const matchingCommands =
+    canSendPlainReply && (!content || commandPrefix)
       ? chatCommandSuggestions.filter(item => item.command.startsWith(commandPrefix))
       : []
+  const suggestedCommands = (commandsOpen ?? Boolean(commandPrefix)) ? matchingCommands : []
   function dismissCommands(event: KeyboardEvent) {
     if (event.key !== 'Escape' || event.nativeEvent.isComposing || !suggestedCommands.length) return
     event.preventDefault()
     event.stopPropagation()
-    setCommandsDismissed(true)
+    setCommandsOpen(false)
     messageRef.current?.focus()
   }
   const chatPath = withProjectScope(
@@ -554,9 +592,9 @@ export function ConversationComposer({
       >
         Stop
       </Button>
-    ) : canSendPlainReply && !hasDraft ? null : (
+    ) : (
       <ComposerSendButton
-        className={canSendPlainReply ? 'size-9 rounded-full [&_span]:hidden' : undefined}
+        className="size-9 rounded-full [&_span]:hidden"
         accessibleLabel={pending ? 'Saving…' : 'Send message'}
         label={pending ? 'Saving…' : 'Send'}
         hasDraft={hasDraft}
@@ -593,6 +631,7 @@ export function ConversationComposer({
                 className="app-focus min-w-0 flex-1 truncate rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted"
                 type="button"
                 onClick={() => {
+                  setCommandsOpen(false)
                   setContent(item.command)
                   messageRef.current?.focus()
                 }}
@@ -605,6 +644,7 @@ export function ConversationComposer({
                 type="button"
                 aria-label={`Ask agent about ${item.command}`}
                 onClick={() => {
+                  setCommandsOpen(false)
                   setContent(`${item.command} `)
                   messageRef.current?.focus()
                 }}
@@ -635,12 +675,7 @@ export function ConversationComposer({
       <form
         id={chatComposerFormId}
         onSubmit={send}
-        className={cn(
-          'grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2',
-          canSendPlainReply
-            ? 'items-center rounded-3xl border border-border bg-card px-3.5 py-2 has-[textarea:focus]:bg-muted sm:grid-cols-[minmax(0,1fr)_auto] sm:rounded-[2rem] sm:pl-5'
-            : 'journey-chat-surface journey-composer',
-        )}
+        className="journey-composer grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2"
       >
         {context && !journey && (
           <AttachmentChip
@@ -665,13 +700,13 @@ export function ConversationComposer({
           rows={1}
           maxLength={8000}
           placeholder="Message the assistant"
-          className={cn('journey-composer-field', canSendPlainReply && 'text-base sm:text-sm')}
+          className="journey-composer-field"
           ref={messageRef}
           value={visibleContent}
           onChange={event => {
             const text = event.target.value
             draft.current = text.trim() ? (draft.current ?? currentReview) : null
-            setCommandsDismissed(false)
+            setCommandsOpen(undefined)
             setContent(text)
           }}
           onKeyDown={event => {
@@ -683,12 +718,25 @@ export function ConversationComposer({
           readOnly={!hydrated || pending}
         />
         {!canSendPlainReply && errorMessage}
-        <div
-          className={cn(
-            'flex min-w-0 items-center justify-end gap-1',
-            canSendPlainReply ? 'sm:max-w-md' : 'mt-1 flex-wrap',
+        <div className="flex min-w-0 items-center justify-end gap-1">
+          {canSendPlainReply && (
+            <Button
+              aria-label="Chat commands"
+              aria-expanded={suggestedCommands.length > 0}
+              className="size-9 shrink-0 rounded-full text-foreground [&_svg]:size-5"
+              disabled={!hydrated || pending || !matchingCommands.length}
+              onClick={() => {
+                setCommandsOpen(!suggestedCommands.length)
+                messageRef.current?.focus()
+              }}
+              size="icon"
+              title="Chat commands"
+              type="button"
+              variant="ghost"
+            >
+              <Plus aria-hidden="true" />
+            </Button>
           )}
-        >
           {journey && (
             <>
               <input
@@ -714,7 +762,7 @@ export function ConversationComposer({
               />
               <Button
                 aria-label="Attach file"
-                className="mr-auto"
+                className="shrink-0 rounded-full text-foreground [&_svg]:size-5"
                 disabled={!hydrated || pending || readingFile}
                 onClick={() => fileInput.current?.click()}
                 size="icon"
@@ -722,7 +770,7 @@ export function ConversationComposer({
                 type="button"
                 variant="ghost"
               >
-                <Paperclip aria-hidden="true" />
+                <Plus aria-hidden="true" />
               </Button>
             </>
           )}
@@ -735,6 +783,7 @@ export function ConversationComposer({
               scope="This applies to Journeys you start from this chat. Chat replies never change your app."
             />
           )}
+          {(canSendPlainReply || journey) && <div className="mr-auto" />}
           {canSendPlainReply && (
             <JourneyComposerSettings
               mode="chat"
@@ -760,12 +809,17 @@ export function ConversationComposer({
                   : [{ value: replySelection.model, label: selectedLabel, disabled: true }, ...replyModels]
               }
               model={replySelection.model}
-              effort={null}
-              onEffortChange={() => {}}
+              effort={replySelection.effort ?? null}
+              onEffortChange={effort => {
+                setReplySelection(current => ({ ...current, effort: effort ?? undefined }))
+                if (journeyModel?.provider === replySelection.provider)
+                  setJourneyModel({ ...journeyModel, effort: effort ?? undefined })
+              }}
               onProviderChange={(provider: ManagedWorkerProvider) => {
                 if (provider !== 'CODEX') {
                   const options = catalog?.[provider].models ?? []
                   if (options[0]) {
+                    setJourneyModel(undefined)
                     setReplySelection({ provider, model: options[0].value })
                     setPrimaryOnly(false)
                   }
@@ -777,10 +831,14 @@ export function ConversationComposer({
                   routing && routing.secondaryModel !== model ? { routing: { ...routing, primaryOnly: undefined } } : {}
                 const next = chatReplySelectionSchema.safeParse({
                   provider: replySelection.provider,
+                  effort: replySelection.effort,
                   model,
                   ...validRouting,
                 })
-                if (next.success) setReplySelection(next.data)
+                if (next.success) {
+                  setJourneyModel(undefined)
+                  setReplySelection(next.data)
+                }
                 setPrimaryOnly(false)
               }}
               chatSettings={
@@ -795,6 +853,7 @@ export function ConversationComposer({
                     const next = chatReplySelectionSchema.safeParse({
                       provider: replySelection.provider,
                       model: replySelection.model,
+                      effort: replySelection.effort,
                       ...(routing ? { routing } : {}),
                     })
                     if (next.success) setReplySelection(next.data)
@@ -815,6 +874,12 @@ export function ConversationComposer({
         <>
           {errorMessage}
           <p className="px-2 text-xs text-muted-foreground">
+            {journeyModel && journeyModel.provider !== replySelection.provider && (
+              <span role="status">
+                The Journey model is unavailable in Chat. Chat uses {chatReplyProviderNames[replySelection.provider]}
+                .{' '}
+              </span>
+            )}
             {needsSetup && !command
               ? 'Provider setup needed for AI replies. Local commands still work.'
               : command
