@@ -57,6 +57,8 @@ export async function checkExportReport(page: Page, project: string) {
   await page.getByRole('region', { name: 'Journey Reports' }).getByRole('link').first().click()
   await expect(page.getByRole('heading', { name: 'Journey Report', exact: true })).toBeVisible()
   await page.reload()
+  for (const name of ['Execution history', 'Changed files'])
+    await page.getByRole('region', { name, exact: true }).locator('summary').first().click()
   const exports = page.getByRole('region', { name: 'Project exports' })
   await expect(exports).toContainText('Added')
   await expect(exports).toContainText('Unchanged')
@@ -65,7 +67,7 @@ export async function checkExportReport(page: Page, project: string) {
   await expect(page.getByRole('region', { name: 'Execution history' })).toContainText('Passed')
   await expect(exports.getByRole('region', { name: 'Redacted file changes' }).first()).toBeVisible()
   await expect(exports).not.toContainText('later change')
-  await expect(page.getByRole('region', { name: 'Closing scope' })).toContainText('Product pass not established')
+  await expect(page.getByRole('region', { name: 'Result', exact: true })).toContainText('not confirmed')
   const report = page.locator('article').filter({ has: exports })
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 4500 })

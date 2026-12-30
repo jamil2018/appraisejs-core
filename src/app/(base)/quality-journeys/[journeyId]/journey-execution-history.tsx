@@ -1,8 +1,8 @@
-import { Activity } from 'lucide-react'
 import Link from 'next/link'
 import { withProjectScope } from '@/lib/project-scope'
 import type { readJourneyFinalReport } from '@/services/coordinator/journey-final-report'
 import { elapsed } from '@/services/coordinator/journey-run-history'
+import { stepLabel } from './journey-task-messages'
 import { StatusBadge } from '@/components/ui/status-badge'
 
 type Data = NonNullable<Awaited<ReturnType<typeof readJourneyFinalReport>>>
@@ -135,7 +135,7 @@ function RunLine({
             .filter(step => step.status === 'FAILED')
             .map(step => (
               <a key={step.id} className={link} href={step.reportHref}>
-                {step.label} · failed
+                {stepLabel(step.label)} · failed
               </a>
             )),
         )}
@@ -193,12 +193,8 @@ export function ExecutionHistory({ data, projectId }: { data: Data; projectId: s
   const s = data.summary
   const longest = Math.max(0, ...s.history.flatMap(e => e.records.map(r => milliseconds(r) ?? 0)))
   return (
-    <section aria-label="Execution history" className="min-w-0 overflow-hidden rounded-xl border bg-card">
-      <header className="space-y-3 border-b p-4 sm:p-5">
-        <h2 className="flex items-center gap-2 text-base font-semibold">
-          <Activity className="size-4 text-info" />
-          Execution history
-        </h2>
+    <div className="min-w-0">
+      <header className="space-y-2 border-b p-4 sm:px-5">
         <p className="font-medium">
           {invocations(s)} · {s.started ? count(s.retries, 'retry cycle') + ' started' : 'Retries unconfirmed'}
         </p>
@@ -212,7 +208,7 @@ export function ExecutionHistory({ data, projectId }: { data: Data; projectId: s
           <Cycle key={entry.cycle.id} {...{ entry, projectId, longest }} />
         ))}
       </ol>
-    </section>
+    </div>
   )
 }
 

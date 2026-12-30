@@ -788,7 +788,7 @@ test('one Journey checks four pages of a shop, from its brief to its results and
     ])
     await photo('4-report')
     await page.getByRole('button', { name: 'Approve report and close journey' }).click()
-    await expect(page.getByText('All approved requirements passed')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'All 4 requirements passed' })).toBeVisible()
     await photo('5-results')
     // Exploring, design checks and the run never sent the page's own write.
     expect(site.visits).toEqual([])
