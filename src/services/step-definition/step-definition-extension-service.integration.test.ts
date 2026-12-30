@@ -1,4 +1,6 @@
 import { promises as fs } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -67,6 +69,34 @@ function definition(): StepDefinition {
   }
 }
 
+function browserDefinition(): StepDefinition {
+  const step = definition()
+  return {
+    ...step,
+    intent: { ...step.intent, capabilities: ['browser'] },
+    execution: { ...step.execution, runtime: 'browser' } as StepDefinition['execution'],
+  }
+}
+
+async function startShop() {
+  const server = createServer((_request, response) => {
+    response.setHeader('content-type', 'text/html')
+    response.end('<title>Shop</title><ul><li>Desk lamp $42</li></ul>')
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  const project = await prisma.targetProject.create({
+    data: { displayName: 'Shop', canonicalIdentity: 'shop', kind: 'LOCAL_WORKSPACE', fingerprint: 'shop' },
+  })
+  const environment = await prisma.environment.create({
+    data: {
+      name: 'Local',
+      baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      targetProjectId: project.id,
+    },
+  })
+  return { server, target: { projectId: project.id, environmentId: environment.id, path: '/products' } }
+}
+
 beforeEach(async () => {
   workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'appraise-step-extension-'))
   const databasePath = path.join(workspace, 'appraise.db')
@@ -84,7 +114,7 @@ afterEach(async () => {
 describe('StepDefinitionExtensionService', () => {
   it('generates deterministic contracts without replacing user source', () => {
     expect(generateStepDefinitionContract(definition())).toContain('readonly name: string')
-    expect(generateStepDefinitionHandlerBoilerplate(definition())).toContain('Implement the reviewed behavior here.')
+    expect(generateStepDefinitionHandlerBoilerplate(definition())).toContain('Your code goes here.')
   })
 
   it('rejects undeclared imports and forbidden globals', async () => {
@@ -102,6 +132,93 @@ describe('StepDefinitionExtensionService', () => {
         'Global "process" is not allowed.',
       ]),
     )
+  })
+
+  it.each([
+    "import { chromium } from '@playwright/test'\nexport const handler = async () => chromium.launch()",
+    "import * as playwright from '@playwright/test'\nexport const handler = async () => playwright.firefox.launch()",
+    "export * from 'node:fs'\nexport const handler = async () => ({})",
+  ])('keeps code from importing anything that opens a browser or a file: %s', async handlerSource => {
+    const draft = await registry.createDraft(browserDefinition())
+    await extensions.saveDraftArtifact(draft.id, draft.revision, { handlerSource, examples: [] })
+    const result = await extensions.compileDraftArtifact(draft.id, draft.revision)
+    expect(result.compiledHash).toBeNull()
+    expect(result.diagnostics.join(' ')).toMatch(/Only expect and types|is not allowed/)
+  })
+
+  it('checks code that uses the page, then needs a passing try on a real page before review', async () => {
+    const { server, target } = await startShop()
+    try {
+      const draft = await registry.createDraft(browserDefinition())
+      const save = (price: number) =>
+        extensions.saveDraftArtifact(draft.id, draft.revision, {
+          handlerSource: [
+            "import { expect, type Page } from '@playwright/test'",
+            "import type { ActionHandler } from './contract.js'",
+            'const card = (page: Page, name: string) => page.getByRole("listitem").filter({ hasText: name })',
+            'export const handler: ActionHandler = async ({ name }, { page }) => {',
+            `  await expect(card(page, name)).toContainText('$${price}', { timeout: 300 })`,
+            "  return { message: (await card(page, name).textContent()) ?? '' }",
+            '}',
+          ].join('\n'),
+          examples: [{ name: 'Lamp', inputs: { name: 'Desk lamp' } }],
+        })
+
+      await save(18)
+      const checked = await extensions.compileDraftArtifact(draft.id, draft.revision)
+      expect(checked.diagnostics).toEqual([])
+      expect(checked.compiledHash).toBeTruthy()
+      expect(checked.conformance.passed).toBe(false)
+      await expect(registry.issueHumanReviewReceipt(draft.id, checked.revision)).rejects.toThrow(/conformance blockers/)
+      await expect(extensions.tryDraftArtifact(draft.id, checked.revision, null)).rejects.toThrow(
+        /Choose an environment/,
+      )
+      await expect(
+        extensions.tryDraftArtifact(draft.id, checked.revision, { ...target, projectId: 'another-project' }),
+      ).rejects.toThrow(/environment of this project/)
+
+      const failed = await extensions.tryDraftArtifact(draft.id, checked.revision, target)
+      expect(failed.conformance.passed).toBe(false)
+      expect(failed.tries).toMatchObject([{ name: 'Lamp', passed: false, line: 5 }])
+
+      draft.revision = failed.revision
+      await save(42)
+      const passed = await extensions.tryDraftArtifact(draft.id, draft.revision, target)
+      expect(passed.tries).toMatchObject([{ passed: true, output: { message: 'Desk lamp $42' } }])
+      expect(passed.conformance.checks.at(-1)).toMatchObject({
+        triedOn: { environment: 'Local', url: expect.stringMatching(/\/products$/) },
+      })
+      await registry.issueHumanReviewReceipt(draft.id, passed.revision)
+      await expect(
+        registry.publishDraft({ draftId: draft.id, expectedRevision: passed.revision }),
+      ).resolves.toBeTruthy()
+    } finally {
+      server.close()
+    }
+  })
+
+  it('drops the result of a try when the code changed while it ran', async () => {
+    const { server, target } = await startShop()
+    try {
+      const draft = await registry.createDraft(browserDefinition())
+      const save = (extra: string) =>
+        extensions.saveDraftArtifact(draft.id, draft.revision, {
+          handlerSource: `import type { ActionHandler } from './contract.js'\nexport const handler: ActionHandler = async (_input, { page }) => {\n  await page.waitForTimeout(500)\n  return { message: '${extra}' }\n}`,
+          examples: [{ name: 'Lamp', inputs: { name: 'Desk lamp' } }],
+        })
+      await save('old')
+      const running = extensions.tryDraftArtifact(draft.id, draft.revision, target)
+      const outcome = expect(running).rejects.toMatchObject({ code: 'CONFLICT' })
+      await new Promise(resolve => setTimeout(resolve, 100))
+      await save('new')
+      await outcome
+      await expect(extensions.readDraftArtifact(draft.id)).resolves.toMatchObject({
+        compiledHash: null,
+        conformance: null,
+      })
+    } finally {
+      server.close()
+    }
   })
 
   it('blocks a handler that escapes the static check through constructor.constructor', async () => {
@@ -279,7 +396,7 @@ describe('StepDefinitionExtensionService', () => {
         expect.objectContaining({
           id: 'behavioral-examples',
           passed: false,
-          examples: [expect.objectContaining({ error: 'Timed out after 1000ms.' })],
+          examples: [expect.objectContaining({ error: 'Stopped after 1 s, because the action didn’t finish.' })],
         }),
       ]),
     )
@@ -300,7 +417,7 @@ describe('StepDefinitionExtensionService', () => {
       expect.arrayContaining([
         expect.objectContaining({
           id: 'behavioral-examples',
-          examples: [expect.objectContaining({ error: 'Conformance was cancelled.' })],
+          examples: [expect.objectContaining({ error: 'The check was cancelled.' })],
         }),
       ]),
     )

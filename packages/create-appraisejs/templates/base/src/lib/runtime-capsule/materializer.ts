@@ -16,7 +16,6 @@ import {
   hashRuntimeCapsuleBytes,
   hashRuntimeCapsuleValue,
   runtimeCapsuleManifestSchema,
-  runtimeCapsuleSegmentSchema,
   type RuntimeCapsuleManifest,
 } from './contracts'
 import { canonicalCapsuleCommandReceipt, hashCapsuleCommandReceipt } from './command-receipt-contract'
@@ -28,7 +27,10 @@ import { ManagedProjectManifestRepository } from './project-manifest'
 import { generateCucumberConfig, generateReviewedFeature, generateSupportFiles } from './file-generator'
 import { generateExecutableBindings } from './binding-generator'
 import { resolveAuthoredDefinitions, type SealedRuntimeStepDefinition } from './step-definition-closure'
-import { stepDefinitionContentHash } from '../../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
+import {
+  stepDefinitionContentHash,
+  stepDefinitionIdSchema,
+} from '../../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
 import { createCustomExtensionPolicy } from '@/lib/validation-ast/extension-policy'
 import { defaultOperationDefinitions } from '@/lib/operation-catalog/default-operation-registry'
 import {
@@ -297,7 +299,7 @@ function buildReviewedRuntimeCapsuleFiles(input: {
     .map(artifact => runtimeExtensionArtifact(artifact, input.verifiedExtensionArtifacts === true))
     .sort((left, right) => `${left.id}@${left.version}`.localeCompare(`${right.id}@${right.version}`))
     .map(extension => {
-      const extensionId = runtimeCapsuleSegmentSchema.parse(extension.id)
+      const extensionId = stepDefinitionIdSchema.parse(extension.id)
       if (!/^\d+(?:\.\d+){0,2}$/.test(extension.version))
         throw new Error('Reviewed extension version is not a safe portable path token.')
       return {
@@ -393,7 +395,7 @@ function compiledRuntimeExtensionArtifact(
 ): RuntimeExtensionArtifact | undefined {
   if (!compiled.success) return undefined
   const artifact = compiled.data
-  runtimeCapsuleSegmentSchema.parse(artifact.extension.id)
+  stepDefinitionIdSchema.parse(artifact.extension.id)
   if (!/^\d+(?:\.\d+){0,2}$/.test(artifact.extension.version))
     throw new Error('Reviewed extension version is not a safe portable path token.')
   if (
@@ -413,7 +415,7 @@ function compiledRuntimeExtensionArtifact(
 function runtimeExtensionArtifact(value: unknown, allowVerifiedCompact = false): RuntimeExtensionArtifact {
   const compact = runtimeExtensionArtifactSchema.safeParse(value)
   if (allowVerifiedCompact && compact.success) {
-    runtimeCapsuleSegmentSchema.parse(compact.data.id)
+    stepDefinitionIdSchema.parse(compact.data.id)
     if (!matchesExtensionByteHash(compact.data.compiledSource, compact.data.compiledHash))
       throw new Error('Runtime capsules require an exact reviewed extension compiled hash.')
     return compact.data

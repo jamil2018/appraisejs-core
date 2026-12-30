@@ -2,9 +2,9 @@
   "schemaVersion": 3,
   "status": "certified",
   "hashes": {
-    "capabilityLedger": "sha256:28ef8b600548f12bf96914165e99046955b3d9cfb92214f892e2167591ce4dee",
+    "capabilityLedger": "sha256:4cc590cd7643a4302a2e0927ff0a3941675dfd69149fa77967ee89485b0e1b5b",
     "stepDefinitionSource": "sha256:f1fea3b4ddaf4afa2689cce00ea747f4e5bb2b382603ddc3516ece2ed8f9e067",
-    "operationRegistry": "sha256:c320ab3c6a086c3d87bdab287d0f43f6aff450e174185838786ef7b98bbf4252"
+    "operationRegistry": "sha256:dfaa45b70c54de751a08cf63ebf670f2f6a1980c780e07abf44131f5824f6db6"
   },
   "counts": {
     "builtInStepDefinitions": 127,
@@ -26,7 +26,7 @@
     "suites": [
       {
         "suite": "packages/cucumber-runtime/src/step-definitions/dispatcher.test.ts",
-        "sourceHash": "sha256:0d04bcb4efcb9ed02e1bf886ce5a9d720db676d22e364ba306efd1e7dcf3faa4"
+        "sourceHash": "sha256:08b7d9a49740c8071c68f58a30cc05a4090f72d258d7af905a19537c784f2501"
       },
       {
         "suite": "src/services/step-definition/step-definition-registry-service.integration.test.ts",
@@ -65,5 +65,5 @@
       "^packages\\/create-appraisejs\\/templates\\/base\\/scripts\\/certify-operation-architecture\\.ts$"
     ]
   },
-  "receiptHash": "sha256:7a12319e13beeb2ffbec1e829ab1ba66af2eb7eafa6497e483d0c78b1282da03"
+  "receiptHash": "sha256:f9ea45543c9bd0b43f421bc02960086b0a1c78f4db412edfbe5938ae2f055df9"
 }

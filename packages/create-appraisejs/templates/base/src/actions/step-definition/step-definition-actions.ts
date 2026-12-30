@@ -10,6 +10,7 @@ import {
 } from '@/services/step-definition/step-definition-registry-service'
 import { StepDefinitionExtensionService } from '@/services/step-definition/step-definition-extension-service'
 import { coordinatorStepDefinitionService } from '@/services/coordinator/coordinator-step-definition-service'
+import { listActionTryEnvironments } from '@/services/environment/environment-service'
 import type { ActionResponse } from '@/types/form/actionHandler'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
@@ -26,6 +27,7 @@ const exactStepReferenceSchema = readyStepReferenceSchema.extend({
   definitionHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
 })
 const deprecationReasonSchema = z.string().trim().min(1).max(1_000)
+const tryTargetSchema = z.object({ environmentId: z.string().min(1).max(200), path: z.string().max(2_000) })
 const registry = new StepDefinitionRegistryService(prisma)
 const extensions = new StepDefinitionExtensionService(prisma)
 
@@ -213,6 +215,29 @@ export async function compileStepDefinitionDraftArtifactAction(input: {
   return respond(() =>
     extensions.compileDraftArtifact(draftIdSchema.parse(input.draftId), revisionSchema.parse(input.expectedRevision)),
   )
+}
+
+/** Where the editor offers to try an action: the environments of the active project, or none without a project. */
+export async function listActionTryEnvironmentsAction(): Promise<ActionResponse> {
+  return respond(async () => listActionTryEnvironments((await requireActiveProjectForMutation()).id))
+}
+
+/** "Try it" for the editor. The agent in Chat calls StepDefinitionExtensionService.tryDraftArtifact the same way. */
+export async function tryStepDefinitionDraftAction(input: {
+  draftId: string
+  expectedRevision: number
+  /** Needed when the action uses the page. The environment must belong to the active project. */
+  target?: { environmentId: string; path: string }
+}): Promise<ActionResponse> {
+  return respond(async () => {
+    const target = tryTargetSchema.optional().parse(input.target)
+    const { tries, diagnostics, conformance, revision } = await extensions.tryDraftArtifact(
+      draftIdSchema.parse(input.draftId),
+      revisionSchema.parse(input.expectedRevision),
+      target ? { ...target, projectId: (await requireActiveProjectForMutation()).id } : null,
+    )
+    return { tries, diagnostics, conformance, revision }
+  })
 }
 
 export async function reviewStepDefinitionDraftAction(input: {
