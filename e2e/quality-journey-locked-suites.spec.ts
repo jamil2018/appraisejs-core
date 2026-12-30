@@ -7,7 +7,7 @@ import { builtInStepDefinitions, computeStepReferenceHash } from '../packages/cu
 import prisma from '../src/config/db-config'
 import { hashQualityJourneyExecutionValue as hash } from '../src/lib/quality-journey'
 import { createQualityJourney } from '../src/services/coordinator/quality-journey-service'
-import { ensureBuiltInStepDefinitionReadiness } from '../src/services/step-definition/built-in-readiness-service'
+import { StepDefinitionRegistryService } from '../src/services/step-definition/step-definition-registry-service'
 import { createTargetProjectFixture } from '../src/test/migrated-test-database'
 
 test('Create run offers and runs suites that a Journey has locked', async ({ page, context, baseURL }) => {
@@ -21,7 +21,6 @@ test('Create run offers and runs suites that a Journey has locked', async ({ pag
   try {
     const address = site.address()
     if (!address || typeof address === 'string') throw new Error('Missing local test site')
-    await ensureBuiltInStepDefinitionReadiness(prisma)
     const targetProjectId = randomUUID()
     await createTargetProjectFixture(prisma, {
       id: targetProjectId,
@@ -40,6 +39,7 @@ test('Create run offers and runs suites that a Journey has locked', async ({ pag
     })
     // A Journey saves its suites and scenarios without identifier tags.
     const goto = builtInStepDefinitions.find(item => item.identity.id === 'browser.navigation.goto')!
+    await new StepDefinitionRegistryService(prisma).registerBuiltIn(goto, 'e2e-locked-suites')
     const invocation = {
       step: { id: goto.identity.id, version: goto.identity.version, definitionHash: computeStepReferenceHash(goto) },
       inputs: { url: '/' },
