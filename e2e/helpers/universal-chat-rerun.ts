@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext } from '@playwright/test'
 import prisma from '../../src/config/db-config'
+import { formatDateTime } from '../../src/lib/utils'
 
 export async function verifyHistoricalRunFromProjectChat(
   context: BrowserContext,
@@ -34,7 +35,7 @@ export async function verifyHistoricalRunFromProjectChat(
     expect(originalAttempt.startedAt).not.toBeNull()
     await expect(statusAnswer).toContainText('The execution attempt was recorded as failed.')
     await expect(statusAnswer).toContainText(
-      `Runner start was recorded at ${originalAttempt.startedAt!.toISOString()}.`,
+      `Runner start was recorded at ${formatDateTime(originalAttempt.startedAt)}.`,
     )
     await expect(statusAnswer).toContainText('The current report bytes match the sealed run evidence.')
     await expect(statusAnswer.getByRole('link', { name: /^Test run /i })).toHaveAttribute('href', runHref)
@@ -42,7 +43,7 @@ export async function verifyHistoricalRunFromProjectChat(
     await expect(reportLink).toHaveAttribute('href', `/reports/${reportId}?project=${projectId}`)
     const savedStatus = statusAnswer.locator('p').first()
     const observed = await savedStatus.innerText()
-    expect(observed).toMatch(/Observed \d{4}-\d{2}-\d{2}T/)
+    expect(observed).toMatch(/Checked \d{2}\/\d{2}\/\d{4}, \d{2}:\d{2} [AP]M\./)
     await tab.reload()
     await expect(savedStatus).toHaveText(observed)
     await reportLink.click()
