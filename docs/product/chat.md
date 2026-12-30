@@ -21,6 +21,23 @@ Use **Chats** or **Journeys** to narrow the list.
 
 Select the project, then ask “Check the latest test results for password reset”. Use a saved module, suite or scenario name for the most precise match. Chat shows matching test counts separately from the whole run and links to available records. A newer pending run can appear before an older completed run. A title-only match cannot establish a feature pass. See [feature results](../chat-project-tools.md#feature-results).
 
+## Ask about your project
+
+With a provider connected, ask in your own words. The provider looks up what it needs, then writes the answer, and
+the records it used are linked underneath so you can check it. For example:
+
+- “How many scenarios passed in the latest run?” and then “Which ones failed, and why?”
+- “What is our pass rate on Staging this month?”
+- “Which tests fail most often?” or “Which tests have never been run?”
+- “What does the Guest checkout test do?”
+
+To answer, the provider can receive names, results, times, addresses, test steps, error text and run logs from the
+selected project. Errors and logs can contain text from your pages. Appraise removes the passwords your environments
+use, and text that looks like a password, cookie or sign-in token. It cannot recognize every secret, so use test data.
+Looking something up never runs or changes a test. Without a provider, use the commands above.
+
+If you ask “What happened to the run?”, Chat answers about the run you were discussing, or else the newest one.
+
 ## Ask why a run failed
 
 Ask “Why did it fail?” in the Journey’s own chat. Appraise answers from that Journey’s latest finished run, so you do
@@ -32,7 +49,7 @@ Open the failed step to see the full evidence, including the approval and report
 ## Connect a provider
 
 Use authorized test data only.
-Ordinary provider messages can include recent eligible turns and project information. Keep secrets out of chat.
+Ordinary provider messages can include recent eligible turns and [project data](#ask-about-your-project). Keep secrets out of chat.
 
 Open **Integrations → AI providers** before writing a Journey brief. Choose a connection and finish sign-in
 in the provider window. Return to Appraise and wait for the connection and model list.

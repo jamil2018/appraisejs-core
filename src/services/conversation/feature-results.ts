@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { coverageSuccessors } from '@/services/reconciliation/coverage-review'
 import prisma from '@/config/db-config'
+import { formatDateTime } from '@/lib/utils'
 import type { ConversationRecord } from '@/lib/conversation/workspace-records'
 import { summarizeRunEvidence } from '@/services/test-run/run-evidence-summary-service'
 
@@ -250,7 +251,7 @@ export async function answerFeatureResults(
   )
   const step = failure?.reportScenario?.steps[0]
   async function summarize() {
-    const lines = [`Latest match for ${label} · ${run.startedAt.toISOString()}`]
+    const lines = [`Latest match for ${label} · ${formatDateTime(run.startedAt)}`]
     if (partial) lines.push('Partial results. Narrow the feature name to see a smaller set.')
     if (cases.length) {
       lines.push(

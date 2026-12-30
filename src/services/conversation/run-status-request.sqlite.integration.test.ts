@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/lib/utils'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -104,7 +105,7 @@ describe('current run status from project chat', () => {
     const diagnostic = vi.spyOn(evidence, 'summarizeRunEvidence')
     const result = await read(query)
     expect(result.content).toContain(message)
-    expect(result.content).toMatch(/Observed \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z\./)
+    expect(result.content).toMatch(/Checked \d\d\/\d\d\/\d{4}, \d\d:\d\d [AP]M\.$/)
     expect(result.content).not.toContain('private-test-owner')
     expect(result.records).toEqual([expect.objectContaining({ kind: 'TEST_RUN', id })])
     expect(diagnostic).toHaveBeenCalledTimes(id === 'missing' ? 1 : 0)
@@ -171,7 +172,7 @@ describe('current run status from project chat', () => {
     try {
       const answer = await read('run-claimed')
       expect(answer.content).toContain(
-        'The execution attempt was recorded as running. Runner start was recorded at 2026-01-02T04:10:00.000Z.',
+        `The execution attempt was recorded as running. Runner start was recorded at ${formatDateTime('2026-01-02T04:10:00.000Z')}.`,
       )
       expect(answer.content).not.toContain('Browser')
     } finally {

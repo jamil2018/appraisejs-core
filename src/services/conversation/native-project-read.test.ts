@@ -153,3 +153,55 @@ it('refuses several direct reads instead of running the first', async () => {
   expect(await read.resolve(answer, signal)).toContain('No lookup ran')
   expect(execute).not.toHaveBeenCalled()
 })
+
+it('sends each result back so the provider can look further and write the answer', async () => {
+  const names = ['list_test_runs', 'read_test_run']
+  const execute = vi
+    .fn<ProjectChatTools['execute']>()
+    .mockResolvedValueOnce({
+      status: 'ok',
+      result: { text: 'Found 1 run.', records: [record] },
+      projection: { status: 'ok', data: { runId: 'run-1' } },
+      requiresReview: false,
+      shared: true,
+    })
+    .mockResolvedValueOnce({
+      status: 'ok',
+      result: { text: '4 of 6 scenarios passed.', records: [] },
+      projection: { status: 'ok', data: { error: 'Cart total was 0' } },
+      requiresReview: false,
+      shared: true,
+    })
+  const tools = {
+    execute,
+    capabilities: names.map(name => ({ name, kind: 'read', output: 'local only' })),
+    definitions: names.map(name => ({ type: 'function', name, description: name, parameters: {}, strict: true })),
+  } as unknown as ProjectChatTools
+  const command = (name: string) => `APPRAISE_TOOL:{"name":"${name}","arguments":{}}`
+  const read = nativeProjectRead(tools, 'Why did checkout fail?')
+  expect(read.prompt).toContain('list_test_runs')
+  const send = vi
+    .fn<(prompt: string) => Promise<string>>()
+    .mockResolvedValueOnce(command('read_test_run'))
+    .mockResolvedValueOnce('The cart total was 0.')
+  expect(await read.resolveWithDiscovery(command('list_test_runs'), signal, send)).toEqual({
+    text: 'The cart total was 0.',
+    records: [record],
+    lookup: true,
+  })
+  expect(send.mock.calls[0]![0]).toContain('run-1')
+  expect(send.mock.calls[1]![0]).toContain('Cart total was 0')
+
+  // Without a usable answer, the person still sees what was read.
+  execute.mockReset().mockResolvedValue({
+    status: 'ok',
+    result: { text: 'Found 1 run.', records: [] },
+    projection: { status: 'ok', data: {} },
+    requiresReview: false,
+    shared: true,
+  })
+  const lost = await nativeProjectRead(tools, 'Runs?').resolveWithDiscovery(command('list_test_runs'), signal, () =>
+    Promise.reject(new Error('Disconnected')),
+  )
+  expect(lost).toEqual({ text: 'Found 1 run.', records: [] })
+})

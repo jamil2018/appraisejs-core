@@ -167,22 +167,7 @@ async function bindChatGptReply(model: string, targetProjectId: string, onAccoun
       'CONFLICT',
     )
   })
-  const projectTools = bindProjectChatTools(targetProjectId, {
-    approvedMinimalTools: [
-      'saved_scenario_inventory',
-      'open_workspace_collection',
-      'find_saved_workspace_records',
-      'read_saved_scenario_outline',
-      'read_saved_report_summary',
-      'find_published_stage_versions',
-      'find_saved_changes_reviews',
-      'find_editable_workspace_records',
-      'find_current_journey_templates',
-      'read_saved_run_evidence',
-      'find_saved_report_steps',
-      'read_saved_report_assertion',
-    ],
-  })
+  const projectTools = bindProjectChatTools(targetProjectId, { shareResults: true })
   const bound = await binding
   if (bound.status === 'connect') throw new ServiceError(connect, 'CONFLICT')
   if (bound.status === 'model_unavailable')

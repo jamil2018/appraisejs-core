@@ -114,7 +114,10 @@ it('enforces the call cap even if the final response ignores tool choice', async
     text: expect.stringContaining('tool limit was reached'),
   })
   expect(execute).toHaveBeenCalledTimes(projectChatToolLimit)
-  expect(continuation.mock.calls.map(([, allowTools]) => allowTools)).toEqual([true, true, true, false])
+  expect(continuation.mock.calls.map(([, allowTools]) => allowTools)).toEqual([
+    ...Array.from({ length: projectChatToolLimit - 1 }, () => true),
+    false,
+  ])
 })
 
 it('keeps completed local observations when a continuation times out or the account changes', async () => {
@@ -205,7 +208,13 @@ it('batches only independent, verified empty reads and preserves call order acro
 
 it('finishes the reply when a discovery uses the last call', async () => {
   const { createChatCatalogue } = await import('./chat-catalogue')
-  const names = ['saved_scenario_inventory', 'latest_saved_report', 'recent_run_outcomes']
+  const names = [
+    'saved_scenario_inventory',
+    'latest_saved_report',
+    'recent_run_outcomes',
+    'read_studio_inventory',
+    'read_project_overview',
+  ]
   const execute = vi.fn<ProjectChatTools['execute']>().mockImplementation(async name => reply(name))
   const tools: ProjectChatTools = {
     execute,
@@ -219,9 +228,8 @@ it('finishes the reply when a discovery uses the last call', async () => {
     })),
   }
   const steps = [
-    [call('2', names[1])],
-    [call('3', names[2])],
-    [call('4', 'discover_tools', '{"categories":["reports"]}')],
+    ...names.slice(1).map((name, index) => [call(String(index + 2), name)]),
+    [call('6', 'discover_tools', '{"categories":["reports"]}')],
     [message('done')],
   ]
   const continuation = vi.fn<(input: unknown[], allowTools: boolean) => Promise<unknown[] | undefined>>(async () =>
@@ -239,7 +247,7 @@ it('finishes the reply when a discovery uses the last call', async () => {
     createChatCatalogue(tools),
   )
   expect(result).toMatchObject({ status: 'grounded', text: names.join('\n\n') })
-  expect(continuation.mock.calls.map(([, allowTools]) => allowTools)).toEqual([true, true, true, false])
+  expect(continuation.mock.calls.map(([, allowTools]) => allowTools)).toEqual([true, true, true, true, true, false])
 })
 
 it('accepts a repeated discovery of a group that is already open', async () => {
@@ -300,4 +308,41 @@ it('lets ChatGPT correct or drop a follow-up with invalid arguments', async () =
   const first = setup()
   first.execute.mockResolvedValueOnce({ status: 'invalid' })
   expect(await first.run([call('first', 'lookup')])).toEqual({ status: 'invalid_tool' })
+})
+
+it('answers in the words ChatGPT wrote from the results, unless a lookup was kept from it', async () => {
+  const run1: ConversationRecord = { kind: 'TEST_RUN', id: 'run-1', title: 'Checkout' }
+  const seen = {
+    ...reply('Result: failed.', [run1]),
+    projection: { status: 'ok' as const, data: { passed: 4, total: 6 } },
+    shared: true,
+  }
+  const both = setup()
+  both.execute.mockResolvedValueOnce(seen)
+  both.continuation.mockResolvedValueOnce([message('4 of 6 scenarios passed.')])
+  expect(await both.run([call('first', 'read_test_run')])).toEqual({
+    status: 'completed',
+    text: '4 of 6 scenarios passed.',
+    records: [run1],
+    lookup: true,
+  })
+  expect(JSON.stringify(both.continuation.mock.calls[0]![0])).toContain('passed')
+
+  const mixed = setup()
+  mixed.execute.mockResolvedValueOnce(seen).mockResolvedValueOnce(reply('Kept in Appraise.'))
+  mixed.continuation
+    .mockResolvedValueOnce([call('second', 'review_feature_history')])
+    .mockResolvedValueOnce([message('I saw everything.')])
+  expect(await mixed.run([call('first', 'read_test_run')])).toMatchObject({
+    status: 'grounded',
+    text: 'Result: failed.\n\nKept in Appraise.',
+  })
+
+  const silent = setup()
+  silent.execute.mockResolvedValueOnce(seen)
+  silent.continuation.mockResolvedValueOnce(undefined)
+  expect(await silent.run([call('first', 'read_test_run')])).toMatchObject({
+    status: 'grounded',
+    text: expect.stringContaining('Result: failed.'),
+  })
 })

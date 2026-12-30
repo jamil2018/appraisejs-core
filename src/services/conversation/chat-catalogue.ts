@@ -5,6 +5,16 @@ import type { ProjectChatTools } from './project-chat-tools'
 /** Long enough for five drafted tests. Every other tool has its own smaller limits. */
 export const maxToolArguments = 8_192
 
+/** Offered on every message, because most questions about a project need one of them. */
+export const insightTools: ReadonlySet<string> = new Set([
+  'read_project_overview',
+  'list_test_runs',
+  'read_test_run',
+  'read_run_log',
+  'list_test_scenarios',
+  'read_test_scenario',
+])
+
 // Deliberately closed. Adding a registry handler cannot silently grant it to a provider.
 const categories = {
   scenarios: [
@@ -94,7 +104,8 @@ const recent = new Map<string, { keys: Category[]; expires: number }>()
 // Grant only definitions, never execution authority. The scoped registry validates
 // every call again. Discovery state belongs to a single send, including retries.
 export function createChatCatalogue(tools: ProjectChatTools, scope?: string) {
-  const names = new Set(independentProjectReads(tools).map(item => item.name))
+  const insight = tools.definitions.filter(tool => insightTools.has(tool.name))
+  const names = new Set([...independentProjectReads(tools), ...insight].map(item => item.name))
   const allowed = (name: string) => names.has(name)
   function discover(request: string[], restoring = false) {
     if (
@@ -136,6 +147,7 @@ export function createChatCatalogue(tools: ProjectChatTools, scope?: string) {
   const remembered = cached && cached.expires > Date.now() ? discover(cached.keys, true) : undefined
   if (scope && cached && !remembered) recent.delete(scope)
   return {
+    insight,
     remembered,
     summary,
     discover,

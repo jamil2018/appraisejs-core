@@ -9,6 +9,7 @@ import { CollaborationOperationState, TestRunEvidenceHealth, TestRunStatus, Test
 import { z } from 'zod'
 
 import { coverageIntro, historyIntro, normalized } from '@/services/reconciliation/feature-knowledge'
+import { formatDateTime } from '@/lib/utils'
 import { answerFeatureResults } from './feature-results'
 import prisma from '@/config/db-config'
 import { workspaceRecordKinds, type ConversationRecord } from '@/lib/conversation/workspace-records'
@@ -38,10 +39,19 @@ import { countSavedScenarios, getTestCaseByIdOrThrow } from '@/services/test-cas
 import { answerEntityLookup, answerWorkspaceRequest } from '@/services/workspace-search/workspace-record-search'
 
 import { locatorEditorPrefill, moduleEditorPrefill, scenarioEditorPrefill, stepEditorPrefill } from './editor-handoff'
-import { maxToolArguments } from './chat-catalogue'
+import { insightTools, maxToolArguments } from './chat-catalogue'
 import { draftedTestsParameters, draftedTestsSchema, saveDraftedTests } from './drafted-tests'
 import { answerConversationReportRequest } from './conversation-report-requests'
 import { answerProjectRunStats } from './project-run-stats'
+import {
+  listTestRuns,
+  listTestScenarios,
+  readProjectOverview,
+  readRunLog,
+  readTestRun,
+  readTestScenario,
+} from './project-insight'
+import { projectDataForProvider } from './shared-project-data'
 import { answerHistoricalRerun } from './historical-rerun-request'
 import { answerRunStatus } from './run-status-request'
 import { answerSavedTestRun } from './saved-test-run'
@@ -50,6 +60,12 @@ import { answerSuiteCreation } from './suite-creation'
 import { suitePrefillSchema } from './suite-prefill'
 
 const toolActivity = new Map<string, CompletedChatActivity>([
+  ['read_project_overview', 'searching'],
+  ['list_test_runs', 'outcomes'],
+  ['read_test_run', 'run'],
+  ['read_run_log', 'run'],
+  ['list_test_scenarios', 'searching'],
+  ['read_test_scenario', 'scenario'],
   ['saved_scenario_inventory', 'counting'],
   ['review_feature_history', 'searching'],
   ['investigate_feature_results', 'searching'],
@@ -258,6 +274,34 @@ const assertionText: Record<z.infer<typeof assertionProjection>['state'], string
   incomplete: 'Appraise has no completed, sealed observation for this step.',
   stale: 'Appraise could not verify this step against the retained report bytes and exact approval.',
 }
+/** Chat opens a panel for these replies, which it recognizes by their opening words. */
+const panelReplies = new Set(['review_superseded_tests', 'review_feature_history'])
+const filterText = z.string().trim().max(160)
+const runResults = z.enum(['ANY', 'PASSED', 'FAILED', 'BLOCKED', 'CANCELLED', 'PENDING'])
+const runFilter = z
+  .object({
+    days: z.number().int().min(0).max(3650),
+    result: runResults,
+    environment: filterText,
+    test: filterText,
+    limit: z.number().int().min(1).max(25),
+  })
+  .strict()
+const scenarioStatus = z.enum(['any', 'last_failed', 'never_run', 'sometimes_fails'])
+const scenarioSort = z.enum(['name', 'most_failures', 'recently_run'])
+const scenarioFilter = z
+  .object({
+    name: filterText,
+    suite: filterText,
+    status: scenarioStatus,
+    sort: scenarioSort,
+    limit: z.number().int().min(1).max(50),
+  })
+  .strict()
+const logPart = z.enum(['end', 'errors'])
+const requiredText = z.string().trim().min(1).max(512)
+const optionalFilter = (what: string) => ({ type: 'string', description: what + ' Empty string for all.' })
+const whichRun = { type: 'string', description: 'A run ID, its exact name, or latest for the newest run.' }
 const reviewId = z.object({ runId: qualityJourneyIdentifierSchema }).strict()
 
 function strictObject(properties: object = {}) {
@@ -283,17 +327,86 @@ function defineTool<T extends z.ZodTypeAny>(tool: {
 }
 
 /**
- * App-side registry. The caller supplies the current server-resolved project. The
- * result stays local unless a trusted policy explicitly enables a named minimal schema.
+ * App-side registry. The caller supplies the current server-resolved project. With shareResults, the
+ * provider receives what each lookup read, without sign-in secrets, and writes the answer from it.
+ * Otherwise the result stays local unless the policy enables a named minimal schema.
  * This module has no transport and does not approve, launch, publish, or edit records.
  * Its only write saves the tests Chat drafted as new tests.
  */
 export function bindProjectChatTools(
   targetProjectId: string,
-  policy: { approvedMinimalTools?: readonly MinimalTool[] } = {},
+  policy: { approvedMinimalTools?: readonly MinimalTool[]; shareResults?: boolean } = {},
 ) {
   const approved = new Set(policy.approvedMinimalTools)
   const tools = [
+    defineTool({
+      name: 'read_project_overview',
+      kind: 'read',
+      description:
+        'Read this project’s suites, environments, newest Journeys, and how many saved scenarios and runs it has.',
+      schema: z.object({}).strict(),
+      parameters: strictObject(),
+      run: () => readProjectOverview(targetProjectId),
+    }),
+    defineTool({
+      name: 'list_test_runs',
+      kind: 'read',
+      description:
+        'List test runs, newest first, with result, environment, start, duration and how many scenarios passed or failed. Also totals every matching run. Use for pass rates, comparisons and history.',
+      schema: runFilter,
+      parameters: strictObject({
+        days: { type: 'integer', description: 'Only runs started in this many past days. 0 for all time.' },
+        result: { type: 'string', enum: runResults.options },
+        environment: optionalFilter('Part of an environment name.'),
+        test: optionalFilter('Part of a run, scenario or suite name.'),
+        limit: { type: 'integer', description: 'How many runs to list, 1 to 25.' },
+      }),
+      run: filter => listTestRuns(targetProjectId, filter),
+    }),
+    defineTool({
+      name: 'read_test_run',
+      kind: 'read',
+      description:
+        'Read one run: every scenario’s result, and for failures the failed step, error text and likely cause. Use for which scenarios passed or failed and why.',
+      schema: z.object({ run: requiredText }).strict(),
+      parameters: strictObject({ run: whichRun }),
+      run: ({ run }) => readTestRun(targetProjectId, run),
+    }),
+    defineTool({
+      name: 'read_run_log',
+      kind: 'read',
+      description:
+        'Read the raw runner log of one run. Use when the results of read_test_run do not explain what happened.',
+      schema: z.object({ run: requiredText, part: logPart }).strict(),
+      parameters: strictObject({
+        run: whichRun,
+        part: { type: 'string', enum: logPart.options, description: 'The end of the log, or only error output.' },
+      }),
+      run: ({ run, part }) => readRunLog(targetProjectId, run, part),
+    }),
+    defineTool({
+      name: 'list_test_scenarios',
+      kind: 'read',
+      description:
+        'List saved test scenarios with their suites, last result, and how often each passed or failed. Use for tests in a suite, never-run tests, and tests that fail most.',
+      schema: scenarioFilter,
+      parameters: strictObject({
+        name: optionalFilter('Part of a scenario title.'),
+        suite: optionalFilter('Part of a suite name.'),
+        status: { type: 'string', enum: scenarioStatus.options },
+        sort: { type: 'string', enum: scenarioSort.options },
+        limit: { type: 'integer', description: 'How many scenarios to list, 1 to 50.' },
+      }),
+      run: filter => listTestScenarios(targetProjectId, filter),
+    }),
+    defineTool({
+      name: 'read_test_scenario',
+      kind: 'read',
+      description: 'Read what one saved test scenario does: its steps, suites, tags and latest results.',
+      schema: z.object({ scenario: requiredText }).strict(),
+      parameters: strictObject({ scenario: { type: 'string', description: 'The scenario’s title or ID.' } }),
+      run: ({ scenario }) => readTestScenario(targetProjectId, scenario),
+    }),
     defineTool({
       name: 'saved_scenario_inventory',
       kind: 'read',
@@ -379,7 +492,7 @@ export function bindProjectChatTools(
           return { evidence: { available: false }, text: 'This project has no saved reports yet.', records: [] }
         return {
           evidence: { available: true, status: latest.status, result: latest.result, health: latest.evidenceHealth },
-          text: `Latest saved report for “${latest.name.slice(0, 200)}” (${latest.createdAt.toISOString()}). Run status: ${latest.status}. Result: ${latest.result}. Evidence: ${latest.evidenceHealth}.`,
+          text: `Latest saved report for “${latest.name.slice(0, 200)}” (${formatDateTime(latest.createdAt)}). Run status: ${latest.status}. Result: ${latest.result}. Evidence: ${latest.evidenceHealth}.`,
           records: [{ kind: 'REPORT', id: latest.id, title: 'Open latest report' }],
         }
       },
@@ -1098,22 +1211,33 @@ export function bindProjectChatTools(
         if (!result) return invalid
         markChat('observation')
         const { text, records } = result
-        // Construct a separate egress-shaped receipt. Never spread app records, text, or arguments into it.
-        const projected = approved.has(tool.name as MinimalTool)
-          ? tool.projection?.safeParse(result.evidence)
-          : undefined
-        const projection = projected?.success
-          ? { status: 'ok' as const, data: projected.data }
-          : { status: 'local_only' as const }
         const requiresReview =
           records.length > 0 &&
           (result.requiresReview === true || tool.kind === 'editable draft' || tool.kind === 'human handoff')
+        const shared =
+          policy.shareResults === true && !requiresReview && tool.kind !== 'saved draft' && !panelReplies.has(tool.name)
+        // Without sharing, build a separate egress-shaped receipt. Never spread app records, text, or arguments into it.
+        const projected = approved.has(tool.name as MinimalTool)
+          ? tool.projection?.safeParse(result.evidence)
+          : undefined
+        const projection = shared
+          ? {
+              status: 'ok' as const,
+              data: await projectDataForProvider(targetProjectId, {
+                ...(insightTools.has(tool.name) ? {} : { text, records }),
+                ...(result.evidence !== undefined && { facts: result.evidence }),
+              }),
+            }
+          : projected?.success
+            ? { status: 'ok' as const, data: projected.data }
+            : { status: 'local_only' as const }
         if (activity && (activity !== 'interface' || records.length)) completeChatActivity(activity)
         return {
           status: 'ok' as const,
           result: { text, records },
           projection,
           requiresReview,
+          ...(shared && { shared: true }),
           ...(tool.kind === 'saved draft' && { saved: true }),
         }
       } catch (error) {

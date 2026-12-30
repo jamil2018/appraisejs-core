@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { PrismaClient, type TestRunResult } from '@prisma/client'
 import { expect, it } from 'vitest'
+import { formatDateTime } from '@/lib/utils'
 import { workspaceRecordHref } from '@/lib/conversation/workspace-records'
 import { copyMigratedTestDatabase, createTargetProjectFixture } from '@/test/migrated-test-database'
 import { answerProjectRunStats } from './project-run-stats'
@@ -58,7 +59,7 @@ it('counts all recorded completions in the seven-day project window and links on
 
     const { content, records } = await answerProjectRunStats('checkout', client, end)
     expect(content).toContain('In checkout, 6 runs completed in the past 7 days')
-    expect(content).toContain(start.toISOString() + ' through ' + end.toISOString())
+    expect(content).toContain(`${formatDateTime(start)} to ${formatDateTime(end)}`)
     expect(content).toContain('2 passed, 1 failed, 1 blocked, 1 cancelled, 1 pending')
     expect(content).toContain('5 most recent runs')
     expect(records.map(record => workspaceRecordHref('checkout', record))).toEqual(

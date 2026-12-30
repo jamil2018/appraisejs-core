@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client'
 
 import prisma from '@/config/db-config'
 import type { ConversationRecord } from '@/lib/conversation/workspace-records'
+import { formatDateTime } from '@/lib/utils'
 import { getProjectRunOutcomes } from '@/services/dashboard/dashboard-service'
 import { RECENT_PERIOD_DAYS } from '@/services/shared/constants'
 
@@ -15,7 +16,7 @@ export async function answerProjectRunStats(
   from.setUTCDate(from.getUTCDate() - RECENT_PERIOD_DAYS)
   const { projectName, total, counts, recent } = await getProjectRunOutcomes({ targetProjectId, from, through }, client)
   const outcomes = { days: RECENT_PERIOD_DAYS, total, counts }
-  const summary = `In ${projectName}, ${total} ${total === 1 ? 'run' : 'runs'} completed in the past ${RECENT_PERIOD_DAYS} days (${from.toISOString()} through ${through.toISOString()}).`
+  const summary = `In ${projectName}, ${total} ${total === 1 ? 'run' : 'runs'} completed in the past ${RECENT_PERIOD_DAYS} days (${formatDateTime(from)} to ${formatDateTime(through)}).`
   if (!total) return { outcomes, content: summary, records: [] }
 
   const records: ConversationRecord[] = recent.map(run => ({

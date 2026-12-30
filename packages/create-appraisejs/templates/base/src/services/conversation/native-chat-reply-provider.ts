@@ -89,7 +89,7 @@ export async function bindNativeChatReply(
       const read =
         targetProjectId && !discussion && !evidence
           ? nativeProjectRead(
-              bindProjectChatTools(targetProjectId),
+              bindProjectChatTools(targetProjectId, { shareResults: true }),
               message,
               onDelta,
               catalogueScope(JSON.stringify(sender.identity)),
@@ -171,7 +171,7 @@ export async function bindNativeChatReply(
         }
         const resolved = read
           ? await read.resolveWithDiscovery(raw.trim(), signal, (prompt, delta) => send(prompt, delta))
-          : { text: raw, records: [] as readonly ConversationRecord[] }
+          : { text: raw, records: [] as readonly ConversationRecord[], lookup: undefined }
         signal.throwIfAborted()
         const answer = z.string().trim().min(1).parse(resolved.text)
         const text = [evidence?.text, answer].filter(Boolean).join('\n\n').slice(0, 7900)
@@ -179,7 +179,7 @@ export async function bindNativeChatReply(
         return {
           status: 'completed',
           text,
-          ...(read?.localOutput ? { localOutput: true } : {}),
+          ...(resolved.lookup ? { lookup: true } : read?.localOutput ? { localOutput: true } : {}),
           ...(records.length ? { records } : {}),
         } as const
       } catch (error) {

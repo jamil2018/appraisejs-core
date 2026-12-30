@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient, TestRun, TestRunEvidenceHealth } from '@prisma/client'
 import prisma from '@/config/db-config'
+import { formatDateTime } from '@/lib/utils'
 import type { ConversationRecord } from '@/lib/conversation/workspace-records'
 import { runName, runTitle, runTitleSelect } from './run-title'
 import { reportByteVerificationMessage } from '@/services/test-run/journey-report-seal'
@@ -95,7 +96,7 @@ async function readExactStatus(
     : 'No execution attempt is recorded.'
   let start = 'Runner start is unconfirmed.'
   if (run.runSummary.neverStarted) start = 'The checks did not start.'
-  else if (startedAt) start = `Runner start was recorded at ${startedAt.toISOString()}.`
+  else if (startedAt) start = `Runner start was recorded at ${formatDateTime(startedAt)}.`
   else if (attempt?.state === 'STARTING')
     start = 'The runner has been claimed. Runner start is unconfirmed. Browser start has not been observed.'
   const liveStatus = run.runSummary.ownershipUnconfirmed
@@ -110,7 +111,7 @@ async function readExactStatus(
       id: report.id,
       title: row.reports.length === 1 ? 'Open report' : `Open report · ${report.name}`.slice(0, 512),
     })
-  return { content: `${name}. ${state} Observed ${new Date().toISOString()}.`, records }
+  return { content: `${name}. ${state} Checked ${formatDateTime(new Date())}.`, records }
 }
 
 /** Observation only. Both the candidate lookup and the evidence read retain the active project. */
