@@ -50,7 +50,7 @@ type Runtime = 'browser' | 'api' | 'node' | 'database'
 const executionLabels: Record<DraftDefinition['execution']['kind'], string> = {
   'reviewed-extension': 'Custom code',
   operation: 'Existing AppraiseJS handler',
-  composition: 'Combine published steps',
+  composition: 'Combine published actions',
   unbound: 'Decide later',
 }
 const runtimeLabels: Record<Runtime, string> = {
@@ -72,10 +72,10 @@ const inputTypes = [
 ] as const
 const stages = ['Define behavior', 'Connect implementation', 'Verify readiness', 'Review & publish'] as const
 const stageDescriptions = [
-  'Describe the reusable behavior and the sentence people will use.',
+  'Describe what the action does and the sentence people will use.',
   'Choose how the behavior runs and complete its generated handler contract.',
   'Try the action with example values and see what it does.',
-  'Inspect the exact human and agent projections before publishing.',
+  'Check exactly what people and agents will see before publishing.',
 ]
 
 type DraftReference = { id: string; revision: number } | null
@@ -345,7 +345,7 @@ export function DefinePhase({
           <Textarea
             required
             value={definition.intent.description}
-            placeholder="Explain the single reusable behavior and when it should be used."
+            placeholder="Explain the one thing this action does and when to use it."
             onChange={event => patchIntent({ description: event.target.value })}
           />
         </Field>
@@ -526,7 +526,7 @@ function ExecutionSource({
         items={{
           'reviewed-extension': 'Write custom code',
           operation: 'Reuse an AppraiseJS handler',
-          composition: 'Combine published steps',
+          composition: 'Combine published actions',
           unbound: 'Decide later',
         }}
         value={definition.execution.kind}
@@ -538,7 +538,7 @@ function ExecutionSource({
         <SelectContent>
           <SelectItem value="reviewed-extension">Write custom code</SelectItem>
           <SelectItem value="operation">Reuse an AppraiseJS handler</SelectItem>
-          <SelectItem value="composition">Combine published steps</SelectItem>
+          <SelectItem value="composition">Combine published actions</SelectItem>
           <SelectItem value="unbound">Decide later</SelectItem>
         </SelectContent>
       </Select>
@@ -643,7 +643,7 @@ function CompositionFields({
     const search = async () => {
       setSearchError('')
       const response = await searchReadyStepDefinitionContractsAction(query)
-      if (!response.success) throw new Error(response.error ?? 'Ready Step Definition search is unavailable.')
+      if (!response.success) throw new Error(response.error ?? 'Action search is unavailable.')
       if (controller.signal.aborted) return
       const payload = response.data as CompositionSearchResponse
       setMatches(payload.matches ?? [])
@@ -651,7 +651,7 @@ function CompositionFields({
     void search().catch(error => {
       if (controller.signal.aborted) return
       if (error instanceof DOMException && error.name === 'AbortError') return
-      setSearchError(error instanceof Error ? error.message : 'Ready Step Definition search is unavailable.')
+      setSearchError(error instanceof Error ? error.message : 'Action search is unavailable.')
     })
     return () => controller.abort()
   }, [query])
@@ -707,7 +707,7 @@ function CompositionFields({
   const addChild = (contract: ReadyCompositionChildContract) => {
     const child = compositionChildFromContract(contract)
     if (children.some(existing => compositionContractKey(existing.step) === compositionContractKey(child.step))) {
-      setSearchError('This Step Definition is already in the composition.')
+      setSearchError('This action is already in the list.')
       void rejectReadyStepDefinitionSelectionAction({
         step: { id: child.step.id, version: child.step.version },
         reason: 'overlap',
@@ -741,12 +741,8 @@ function CompositionFields({
   }
   return (
     <div className="space-y-3 sm:col-span-2">
-      <Field label="Add ready child Step Definition">
-        <Input
-          value={query}
-          onChange={event => setQuery(event.target.value)}
-          placeholder="Search the shared ready library"
-        />
+      <Field label="Add a published action">
+        <Input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search published actions" />
         {visibleSearchError && (
           <p role="alert" className="text-xs text-destructive">
             {visibleSearchError}
@@ -771,7 +767,7 @@ function CompositionFields({
         )}
       </Field>
       {!children.length && (
-        <p className="text-sm text-muted-foreground">Add ready definitions in the exact order they run.</p>
+        <p className="text-sm text-muted-foreground">Add published actions in the order they run.</p>
       )}
       {children.map((child, index) => {
         const contract = contracts[compositionContractKey(child.step)]
@@ -792,7 +788,7 @@ function CompositionFields({
                   type="button"
                   size="sm"
                   variant="outline"
-                  aria-label="Move child earlier"
+                  aria-label="Move action earlier"
                   disabled={index === 0}
                   onClick={() => moveChild(index, -1)}
                 >
@@ -802,7 +798,7 @@ function CompositionFields({
                   type="button"
                   size="sm"
                   variant="outline"
-                  aria-label="Move child later"
+                  aria-label="Move action later"
                   disabled={index === children.length - 1}
                   onClick={() => moveChild(index, 1)}
                 >
@@ -933,7 +929,7 @@ export function VerifyPhase({
   const [invalidExamples, setInvalidExamples] = useState<Set<string>>(() => new Set())
   const checkLabels = custom
     ? { busy: 'Trying it…', ready: 'Try it' }
-    : { busy: 'Validating…', ready: 'Validate definition' }
+    : { busy: 'Validating…', ready: 'Validate action' }
   const usesPage = custom && executionRuntime(definition) === 'browser'
   const blocked = invalidExamples.size > 0 || executionKind === 'unbound' || (usesPage && !tryTarget.environmentId)
   const exampleInputs = definition.agent.examples[0]?.inputs ?? {}
@@ -986,7 +982,7 @@ function Readiness({
     return (
       <Alert className="border-success-border bg-success-surface text-success [&>svg]:text-success">
         <CheckCircle2 />
-        <AlertTitle>{custom ? 'It works' : 'Definition validated'}</AlertTitle>
+        <AlertTitle>{custom ? 'It works' : 'Action validated'}</AlertTitle>
         <AlertDescription>{description}</AlertDescription>
       </Alert>
     )
@@ -999,7 +995,7 @@ function Readiness({
       }
     >
       <AlertCircle />
-      <AlertTitle>{custom ? pending : 'Definition needs validation'}</AlertTitle>
+      <AlertTitle>{custom ? pending : 'Action needs validation'}</AlertTitle>
       <AlertDescription>{description}</AlertDescription>
     </Alert>
   )
@@ -1009,8 +1005,8 @@ function readinessDescription(diagnostics: string[], conformancePassed: boolean,
   if (diagnostics.length) return diagnostics.join(' ')
   if (!custom)
     return conformancePassed
-      ? 'The saved definition is valid. Review its bindings before publishing. No examples were executed.'
-      : 'Validate the saved definition and its bindings before review.'
+      ? 'The saved action is valid. Review its bindings before publishing. No examples were executed.'
+      : 'Validate the saved action and its bindings before review.'
   if (conformancePassed)
     return 'The code passed its checks and the example passed. Read the code once more before you publish.'
   if (tries.length) return 'See what happened below, then change the code or the example and try it again.'
@@ -1220,7 +1216,7 @@ export function PublishedStepSuccess({
             <CheckCircle2 className="size-5" />
           </span>
           <div>
-            <Heading className="text-lg font-semibold text-foreground">Reusable step published</Heading>
+            <Heading className="text-lg font-semibold text-foreground">Action published</Heading>
             <p className="mt-1 text-sm text-muted-foreground">
               The immutable version is ready for human-authored tests and managed validation.
             </p>
@@ -1228,7 +1224,7 @@ export function PublishedStepSuccess({
         </div>
         <dl className="grid gap-3 rounded-lg border border-border bg-secondary p-4 text-sm sm:grid-cols-2">
           <div>
-            <dt className="text-xs text-muted-foreground">Step Definition</dt>
+            <dt className="text-xs text-muted-foreground">Action</dt>
             <dd className="mt-1 break-all font-mono text-foreground">
               {published.id}@{published.version}
             </dd>
@@ -1239,11 +1235,11 @@ export function PublishedStepSuccess({
           </div>
         </dl>
         <div className="flex flex-wrap gap-2">
-          <Button nativeButton={false} render={<Link href="/step-definitions">View in library</Link>} />
+          <Button nativeButton={false} render={<Link href="/actions">View all actions</Link>} />
           <Button
             variant="outline"
             nativeButton={false}
-            render={<Link href="/step-definitions/create">Create another reusable step</Link>}
+            render={<Link href="/actions/create">Create another action</Link>}
           />
           <Button
             variant="secondary"

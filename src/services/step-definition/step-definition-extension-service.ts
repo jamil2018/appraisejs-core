@@ -240,9 +240,9 @@ export class StepDefinitionExtensionService {
   async saveDraftArtifact(draftId: string, expectedRevision: number, value: unknown) {
     const input = stepDefinitionArtifactInputSchema.parse(value)
     const draft = await this.database.stepDefinitionDraft.findUnique({ where: { id: draftId } })
-    if (!draft) throw new ServiceError(`Step Definition draft ${draftId} was not found.`, 'NOT_FOUND')
+    if (!draft) throw new ServiceError(`Action draft ${draftId} was not found.`, 'NOT_FOUND')
     if (draft.revision !== expectedRevision)
-      throw new ServiceError(`Step Definition draft ${draftId} revision is stale.`, 'CONFLICT')
+      throw new ServiceError(`Action draft ${draftId} revision is stale.`, 'CONFLICT')
     const definition = stepDefinitionSchema.parse(JSON.parse(draft.draftJson))
     const contractSource = generateStepDefinitionContract(definition)
     const sourceHash = stepDefinitionContentHash(input.handlerSource)
@@ -328,7 +328,7 @@ export class StepDefinitionExtensionService {
     })
     if (!artifact) throw new ServiceError('Handler source has not been saved.', 'VALIDATION')
     if (artifact.draft.revision !== expectedRevision)
-      throw new ServiceError(`Step Definition draft ${draftId} revision is stale.`, 'CONFLICT')
+      throw new ServiceError(`Action draft ${draftId} revision is stale.`, 'CONFLICT')
     const definition = stepDefinitionSchema.parse(JSON.parse(artifact.draft.draftJson))
     const { execution } = definition
     if (execution.kind !== 'reviewed-extension')

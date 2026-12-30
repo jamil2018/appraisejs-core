@@ -42,7 +42,7 @@ export async function addStepDefinitionToFlow(page: Page): Promise<void> {
 
 export async function selectStepDefinitionForFlow(page: Page, title: string): Promise<void> {
   await page.getByRole('button', { name: 'Open step details' }).click()
-  await page.getByRole('combobox', { name: 'Step Definition results' }).click()
+  await page.getByRole('combobox', { name: 'Action' }).click()
   await page.getByRole('option', { name: new RegExp(title) }).click()
 }
 

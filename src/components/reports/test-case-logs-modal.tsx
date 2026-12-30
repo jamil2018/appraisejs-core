@@ -134,7 +134,7 @@ export function TestCaseLogsModal({ open, onOpenChange, reportScenario, targetPr
                               </div>
                               {step.matchLocation && (
                                 <details className="mt-1 text-xs text-muted-foreground">
-                                  <summary className="app-focus w-fit cursor-pointer">Step definition</summary>
+                                  <summary className="app-focus w-fit cursor-pointer">Code location</summary>
                                   <code>{step.matchLocation}</code>
                                 </details>
                               )}

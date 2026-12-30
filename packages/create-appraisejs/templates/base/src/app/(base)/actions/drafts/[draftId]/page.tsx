@@ -10,8 +10,8 @@ import type { ActionTryEnvironment } from '../../action-try-panel'
 import { StepDefinitionDraftEditor, type StepDefinitionEditorDraft } from '../../step-definition-draft-editor'
 
 export const metadata = {
-  title: 'Resume Reusable Step',
-  description: 'Resume a shared Step Definition draft',
+  title: 'Continue action',
+  description: 'Continue a draft action',
 }
 
 function initialStageFrom(value?: string) {
@@ -37,7 +37,7 @@ export default async function ResumeStepDefinitionDraftPage({
   const draft = draftResponse.data as StepDefinitionEditorDraft
   return (
     <div className="space-y-4">
-      <PageHeader>Resume reusable step</PageHeader>
+      <PageHeader>Continue action</PageHeader>
       <StepDefinitionDraftEditor
         environments={(environments.data as ActionTryEnvironment[] | undefined) ?? []}
         initialStage={initialStage}

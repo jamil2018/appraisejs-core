@@ -114,6 +114,6 @@ export async function readEditorHandoff<K extends EditorPrefill['kind']>(
 
 export async function readStepDraftOffer(value: StepDraftOffer) {
   const offer = await loadEditorHandoff(value.projectId, 'step-definition', value.conversationId, value.messageId)
-  if (!offer) throw new ServiceError('This Step Definition proposal is no longer available.', 'NOT_FOUND', 404)
+  if (!offer) throw new ServiceError('This action proposal is no longer available.', 'NOT_FOUND', 404)
   return { ...offer, draftId: stepDraftOfferId(value) }
 }

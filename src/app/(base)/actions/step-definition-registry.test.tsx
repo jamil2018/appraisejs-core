@@ -50,27 +50,27 @@ const definitions: StepDefinitionOption[] = [
 describe('StepDefinitionRegistry', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('filters ready definitions by title, ID, signature, or group', async () => {
+  it('filters actions by title, ID, sentence or category', async () => {
     const user = userEvent.setup()
     render(<StepDefinitionRegistry definitions={definitions} drafts={[]} />)
 
     expect(screen.getByText('Open a page')).toBeInTheDocument()
     expect(screen.getByText('Check visibility')).toBeInTheDocument()
 
-    await user.type(screen.getByRole('searchbox', { name: 'Search Step Definitions' }), 'assertions')
+    await user.type(screen.getByRole('searchbox', { name: 'Search actions' }), 'assertions')
 
     expect(screen.queryByText('Open a page')).not.toBeInTheDocument()
     expect(screen.getByText('Check visibility')).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('Showing 1 of 2')
+    expect(screen.getByRole('status')).toHaveTextContent('1 of 2 actions')
   })
 
   it('shows a useful zero-result state', async () => {
     const user = userEvent.setup()
     render(<StepDefinitionRegistry definitions={definitions} drafts={[]} />)
 
-    await user.type(screen.getByRole('searchbox', { name: 'Search Step Definitions' }), 'missing operation')
+    await user.type(screen.getByRole('searchbox', { name: 'Search actions' }), 'missing operation')
 
-    expect(screen.getByText(/No Step Definitions match/)).toBeInTheDocument()
+    expect(screen.getByText('No action matches that')).toBeInTheDocument()
   })
 
   it('composes category and search filters and preserves them when switching views', async () => {
@@ -79,19 +79,65 @@ describe('StepDefinitionRegistry', () => {
 
     const categoryFilter = screen.getByRole('combobox', { name: 'Filter by category' })
     await user.click(categoryFilter)
-    const navigation = await screen.findByRole('option', { name: 'navigation' })
+    const navigation = await screen.findByRole('option', { name: 'Navigation' })
     await user.click(navigation)
-    await user.type(screen.getByRole('searchbox', { name: 'Search Step Definitions' }), 'open')
-    expect(screen.getByRole('status')).toHaveTextContent('Showing 1 of 2')
+    await user.type(screen.getByRole('searchbox', { name: 'Search actions' }), 'open')
+    expect(screen.getByRole('status')).toHaveTextContent('1 of 2 actions')
     expect(screen.getByText('Open a page')).toBeInTheDocument()
     expect(screen.queryByText('Check visibility')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Compact' }))
     expect(screen.getByRole('button', { name: 'Compact' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('combobox', { name: 'Filter by category' })).toHaveTextContent('navigation')
-    expect(screen.getByRole('searchbox', { name: 'Search Step Definitions' })).toHaveValue('open')
-    expect(screen.getByText('browser.navigation.goto@1')).toBeInTheDocument()
-    expect(screen.getByText('Source managed')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Filter by category' })).toHaveTextContent('Navigation')
+    expect(screen.getByRole('searchbox', { name: 'Search actions' })).toHaveValue('open')
+    expect(screen.getByText('Built in')).toBeInTheDocument()
+  })
+
+  it('shows only your own actions under Made by you', async () => {
+    const user = userEvent.setup()
+    render(<StepDefinitionRegistry definitions={definitions} drafts={[]} />)
+
+    await user.click(screen.getByRole('combobox', { name: 'Filter by category' }))
+    await user.click(await screen.findByRole('option', { name: 'Made by you' }))
+
+    expect(screen.getByText('Check visibility')).toBeInTheDocument()
+    expect(screen.queryByText('Open a page')).not.toBeInTheDocument()
+  })
+
+  it('names the inputs of a built-in sentence that only gives their types', () => {
+    render(
+      <StepDefinitionRegistry
+        definitions={[
+          {
+            ...definitions[0]!,
+            signature: 'the {string} element should be active {boolean}',
+            inputs: [
+              { name: 'elementName', type: 'locator', required: true },
+              { name: 'isActive', type: 'boolean', required: true },
+            ],
+          },
+        ]}
+        drafts={[]}
+      />,
+    )
+
+    expect(screen.getByRole('article')).toHaveTextContent('the element name element should be active is active')
+  })
+
+  it('shows the library in pages and starts over when the search changes', async () => {
+    const user = userEvent.setup()
+    const many = Array.from({ length: 40 }, (_, index) => ({
+      ...definitions[0]!,
+      reference: { ...definitions[0]!.reference, id: `browser.page.${index}` },
+      title: `Open page ${index}`,
+    }))
+    render(<StepDefinitionRegistry definitions={many} drafts={[]} />)
+
+    expect(screen.getAllByRole('article')).toHaveLength(12)
+    await user.click(screen.getByRole('button', { name: 'Show 24 more' }))
+    expect(screen.getAllByRole('article')).toHaveLength(36)
+    await user.type(screen.getByRole('searchbox', { name: 'Search actions' }), 'open')
+    expect(screen.getAllByRole('article')).toHaveLength(12)
   })
 
   it('focuses the exact reviewed version and requires explicit confirmation before creating a version draft', async () => {
@@ -99,19 +145,23 @@ describe('StepDefinitionRegistry', () => {
     const selected = definitions[1]!
     mocks.createVersion.mockResolvedValue({ status: 200, success: true, data: { id: 'version-draft' } })
     render(<StepDefinitionRegistry definitions={definitions} drafts={[]} selected={selected} projectId="project-a" />)
-    const review = screen.getByRole('region', { name: 'Review exact Step Definition version' })
+    const review = screen.getByRole('region', { name: 'Review this version' })
     expect(within(review).getByRole('heading')).toHaveFocus()
     expect(within(review).getByText('Check visibility v1')).toBeInTheDocument()
-    const start = within(review).getByRole('button', { name: 'Create a version draft' })
+    const start = within(review).getByRole('button', { name: 'Make a new version' })
     expect(mocks.createVersion).not.toHaveBeenCalled()
     await user.click(start)
-    const dialog = screen.getByRole('dialog', { name: 'Create a new version' })
+    const dialog = screen.getByRole('dialog', { name: 'Make a new version' })
     expect(within(dialog).getByLabelText('New version')).toHaveValue('2')
     await user.keyboard('{Escape}')
     expect(mocks.createVersion).not.toHaveBeenCalled()
     expect(start).toHaveFocus()
     await user.click(start)
-    await user.click(screen.getByRole('button', { name: 'Create version draft' }))
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Make a new version' })).getByRole('button', {
+        name: 'Make a new version',
+      }),
+    )
     expect(mocks.createVersion).toHaveBeenCalledWith({
       stepId: selected.reference.id,
       version: selected.reference.version,
@@ -119,7 +169,7 @@ describe('StepDefinitionRegistry', () => {
       expectedProjectId: 'project-a',
       newVersion: '2',
     })
-    expect(mocks.push).toHaveBeenCalledWith('/step-definitions/drafts/version-draft?project=project-a')
+    expect(mocks.push).toHaveBeenCalledWith('/actions/drafts/version-draft?project=project-a')
   })
 
   it('resumes and deletes human drafts with optimistic revision protection', async () => {
@@ -141,8 +191,8 @@ describe('StepDefinitionRegistry', () => {
       />,
     )
 
-    await user.click(screen.getByRole('button', { name: 'Resume' }))
-    expect(mocks.push).toHaveBeenCalledWith('/step-definitions/drafts/00000000-0000-4000-8000-000000000001')
+    await user.click(screen.getByRole('button', { name: 'Continue Open a page v2' }))
+    expect(mocks.push).toHaveBeenCalledWith('/actions/drafts/00000000-0000-4000-8000-000000000001')
 
     await user.click(screen.getByRole('button', { name: 'Delete draft Open a page v2' }))
     await user.click(screen.getByRole('button', { name: 'Delete draft' }))

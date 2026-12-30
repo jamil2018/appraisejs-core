@@ -58,7 +58,7 @@ describe('authored flow model', () => {
           node: { ...node, invocation: { ...node.invocation, step: { ...node.invocation.step, definitionHash: '' } } },
         },
       ]),
-    ).toThrow('exact Step Definition reference')
+    ).toThrow('exact action reference')
   })
 
   it('rejects incompatible typed inputs instead of silently coercing them', () => {

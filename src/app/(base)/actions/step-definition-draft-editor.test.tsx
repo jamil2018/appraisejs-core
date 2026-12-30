@@ -173,7 +173,7 @@ describe('StepDefinitionDraftEditor', () => {
     )
     expect(mocks.saveArtifact).not.toHaveBeenCalled()
     expect(mocks.publish).not.toHaveBeenCalled()
-    expect(mocks.push).toHaveBeenCalledWith('/step-definitions/drafts/draft-1?project=project-a')
+    expect(mocks.push).toHaveBeenCalledWith('/actions/drafts/draft-1?project=project-a')
   })
 
   it('keeps execution plumbing behind an explanatory advanced disclosure', async () => {
@@ -330,10 +330,10 @@ describe('StepDefinitionDraftEditor', () => {
 
     expect(mocks.review).toHaveBeenCalledWith({ draftId: 'draft-1', expectedRevision: 3 })
     expect(mocks.publish).toHaveBeenCalledWith({ draftId: 'draft-1', expectedRevision: 3 })
-    expect(await screen.findByText('Reusable step published')).toBeInTheDocument()
+    expect(await screen.findByText('Action published')).toBeInTheDocument()
     expect(screen.getByText('custom.send-account-notification@1')).toBeInTheDocument()
     expect(mocks.replace).toHaveBeenCalledWith(
-      `/step-definitions/published?id=custom.send-account-notification&version=1&definitionHash=sha256%3A${'a'.repeat(64)}`,
+      `/actions/published?id=custom.send-account-notification&version=1&definitionHash=sha256%3A${'a'.repeat(64)}`,
     )
   })
 
@@ -455,7 +455,7 @@ describe('StepDefinitionDraftEditor', () => {
       ],
     }
     render(<StepDefinitionDraftEditor initialDraft={{ id: 'draft-1', revision: 1, definition }} initialStage={2} />)
-    const validate = screen.getByRole('button', { name: 'Validate definition' })
+    const validate = screen.getByRole('button', { name: 'Validate action' })
     mocks.validate.mockResolvedValueOnce({
       success: true,
       data: { valid: false, blockers: [{ message: 'Missing child input' }] },
