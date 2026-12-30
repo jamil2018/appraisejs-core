@@ -410,6 +410,27 @@ function proposal(prompt: string, value: ReturnType<typeof readPacket>) {
   throw new Error('Unexpected controlled Journey dispatch')
 }
 
+// Two short updates per task, the way a provider talks while it works.
+function fixtureUpdates(prompt: string) {
+  const value = readPacket(prompt)
+  if (value.immutableRequirement)
+    return [
+      'Your brief names the pages to check, so I’m keeping to those.',
+      'Each page has its own expected text, so I’m writing one criterion for each.',
+    ]
+  if (value.role === 'TEST_SCENARIO_DESIGNER')
+    return [
+      'The approved criteria don’t depend on each other, so each one gets its own scenario.',
+      'Every scenario ends with a check of the text a visitor should see.',
+    ]
+  if (value.role === 'TRIAGER')
+    return [
+      'I’m comparing each result with its approved criterion.',
+      'The results are clear, so I’m writing the report.',
+    ]
+  return []
+}
+
 export async function bindChatGptJourneySender(
   key: string | null | undefined,
   selected?: string | null,
@@ -432,10 +453,21 @@ export async function bindChatGptJourneySender(
       await assertChatGptJourneyAccount(key)
     },
     cleanupVerified: () => sent,
-    async run(prompt: string, _schema: object | undefined, signal: AbortSignal) {
+    async run(
+      prompt: string,
+      _schema: object | undefined,
+      signal: AbortSignal,
+      reportProgress?: (progress: 'REQUEST_SENT' | { kind: 'COMMENTARY'; text: string }) => void,
+    ) {
       signal.throwIfAborted()
       if (sent) throw new Error('Duplicate controlled send')
       sent = true
+      reportProgress?.('REQUEST_SENT')
+      for (const text of fixtureUpdates(prompt)) {
+        reportProgress?.({ kind: 'COMMENTARY', text })
+        // Slow the fixture down to take pictures of a stage while it works.
+        await new Promise(done => setTimeout(done, Number(process.env.APPRAISE_E2E_UPDATE_DELAY ?? 0)))
+      }
       return JSON.stringify(fixtureResponse(prompt))
     },
   }

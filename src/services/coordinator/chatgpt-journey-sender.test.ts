@@ -117,3 +117,55 @@ it('rechecks after idle expiry or sign-in changes and blocks a stale assignment 
   await expect(current.run('proposal', undefined, new AbortController().signal)).rejects.toThrow('Reconnect')
   expect(f.requests).toHaveLength(0)
 })
+
+it('shares the agent’s updates while ChatGPT works, whether or not the reply follows a schema', async () => {
+  const update = 'The brief leaves out blank searches.'
+  const reply = (texts: string[]) => {
+    const frames = [
+      ...texts.flatMap(text =>
+        (text.match(/[^]{1,9}/g) ?? []).map(delta => ({ type: 'response.output_text.delta', delta })),
+      ),
+      {
+        type: 'response.completed',
+        response: {
+          status: 'completed',
+          id: 'reply',
+          output: texts.map(text => ({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] })),
+        },
+      },
+    ]
+    return new Response(frames.map(frame => 'data: ' + JSON.stringify(frame) + '\n\n').join(''), {
+      headers: { 'content-type': 'text/event-stream' },
+    })
+  }
+  const requests: Array<{ instructions: string; text?: { format: { schema: { required: string[] } } } }> = []
+  let texts: string[] = []
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (!url.endsWith('/responses')) return Response.json({ data: [{ id: 'gpt-7-sol' }] })
+    requests.push(JSON.parse(String(init.body)))
+    return reply(texts)
+  })
+  const schema = {
+    type: 'object',
+    properties: { a: { type: 'integer' } },
+    required: ['a'],
+    additionalProperties: false,
+  }
+  const send = async (replies: string[], outputSchema?: object) => {
+    texts = replies
+    const report = vi.fn()
+    const sender = await bindChatGptJourneySender('fixture', 'gpt-7-sol')
+    const proposal = await sender.run('Check', outputSchema, new AbortController().signal, report)
+    return { proposal, said: report.mock.calls.flatMap(([event]) => (typeof event === 'string' ? [] : [event.text])) }
+  }
+  const marked = `[Journey update]${update}[/Journey update]`
+
+  expect(await send([marked + '\n{"a":1}'])).toEqual({ proposal: '{"a":1}', said: [update] })
+  expect(await send([marked, '{"a":1}'])).toEqual({ proposal: '{"a":1}', said: [update] })
+  expect(await send([JSON.stringify({ journeyUpdates: [update], a: 1 })], schema)).toEqual({
+    proposal: '{"a":1}',
+    said: [update],
+  })
+  expect(requests[2].text?.format.schema.required).toEqual(['journeyUpdates', 'a'])
+  await expect(send(['{"a":1}', '{"a":2}'])).rejects.toThrow('one Journey proposal')
+})

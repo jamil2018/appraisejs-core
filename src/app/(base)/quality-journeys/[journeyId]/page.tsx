@@ -1037,6 +1037,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       : undefined
   const stageMessages = thread?.stageMessages ?? []
   const groupedMessageIds = new Set(stageMessages.map(message => message.id))
+  const runMessages = executionMessages(latestCycle, recordedResults)
   const stageActivity = projectJourneyStageActivity(journey.events, detail.attempts, journey.workItems)
   const conversationPath = thread ? `/conversations/${thread.conversation.id}` : threadPath
 
@@ -1514,7 +1515,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
               hasReport={hasReport}
               taskMessages={{
                 AUTOMATION: preparationMessages(prepared, detail.designer?.checkpoints),
-                EXECUTION: executionMessages(latestCycle, recordedResults),
+                EXECUTION: runMessages.steps,
               }}
               runningTestIds={
                 stage === 'EXECUTION'
@@ -1539,7 +1540,15 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
               followLive={!beforeOrdinal}
               isPartialHistory={Boolean(beforeOrdinal || firstOrdinal > 1)}
               lastSavedOrdinal={thread?.messages.at(-1)?.ordinal ?? 0}
-              messages={stageMessages}
+              messages={[
+                ...stageMessages,
+                ...runMessages.messages.map((content, index) => ({
+                  id: 'run-message-' + index,
+                  ordinal: index,
+                  content,
+                  stage: 'EXECUTION' as const,
+                })),
+              ]}
               stage={stage}
               status={journey.journey.status}
             />

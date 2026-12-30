@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useContext, useEffect, type ReactNode } from 'react'
+import { Check, ChevronRight, X } from 'lucide-react'
 import { AgentWorking, type AgentWork } from '@/components/agent-activity/agent-activity'
 import type { JourneyAgentMessage, JourneyStageActivity } from '@/lib/quality-journey/agent-stages'
 import type { QualityJourneyStatusSnapshot } from '@/services/coordinator/quality-journey-query-service'
@@ -15,7 +16,7 @@ export const StageRunContext = createContext<{
 type Work = [AgentWork, string]
 export type StageSignal = 'question' | Work
 export const StageSignalContext = createContext<((signal?: StageSignal) => void) | null>(null)
-export const StageMessageContext = createContext<{ work?: Work; commentary?: string }>({})
+export const StageMessageContext = createContext<{ work?: Work }>({})
 
 // Child controls can report a more specific task, e.g. a browser checkpoint.
 // Use the stage's single status line, or render locally outside the timeline.
@@ -49,62 +50,129 @@ const completedWork: Record<string, string> = {
 
 type Progress = QualityJourneyStatusSnapshot['agentProgress']
 
-// An attempt can appear in the live stream, saved commentary and the lifecycle
-// history at once. Match by its scoped ID, not the role (revisions reuse roles).
-export function StageMessages({
+/** One thing that was done, such as a test step. Shown small, between the messages. */
+export type StageTask = { text: string; failed?: boolean }
+
+function StageTasks({ tasks, live }: { tasks: StageTask[]; live: boolean }) {
+  // Keep the latest work in view while it happens. Afterwards only a failure needs to stay open.
+  const short = tasks.length <= 3
+  const shown = short ? tasks : live ? tasks.slice(-2) : tasks.filter(task => task.failed).slice(0, 3)
+  const folded = tasks.filter(task => !shown.includes(task))
+  const rows = (items: StageTask[]) =>
+    items.map(task => (
+      <li key={tasks.indexOf(task)} className="flex items-start gap-2">
+        {task.failed ? (
+          <X aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+        ) : (
+          <Check aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+        )}
+        <span className="min-w-0 [overflow-wrap:anywhere]">{task.text}</span>
+      </li>
+    ))
+  return (
+    <div className="space-y-1 text-xs leading-[18px] text-muted-foreground">
+      {folded.length > 0 && (
+        <details className="group/tasks">
+          <summary className="app-focus flex w-fit cursor-pointer list-none items-center gap-2 rounded-sm hover:text-foreground [&::-webkit-details-marker]:hidden">
+            <ChevronRight aria-hidden="true" className="size-3.5 group-open/tasks:rotate-90" />
+            {folded.length} {shown.length ? 'more ' : ''}
+            {folded.length === 1 ? 'step' : 'steps'}
+          </summary>
+          <ol className="space-y-1 pt-1">{rows(folded)}</ol>
+        </details>
+      )}
+      {shown.length > 0 && <ol className="space-y-1">{rows(shown)}</ol>}
+    </div>
+  )
+}
+
+type Entry = { id: string; text: string } | { id: string; tasks: StageTask[] }
+type Said = { id: string; attempt: string; text: string }
+
+// An attempt can appear in the live stream and in saved messages at once, so match by its scoped ID,
+// not the role (revisions reuse roles). The stream can be a moment ahead of the saved messages.
+function spokenMessages(messages: JourneyAgentMessage[], progress?: Progress) {
+  const said: Said[] = messages.map(message => ({
+    id: message.id,
+    attempt: message.attemptId ?? message.id,
+    text: message.content.trim(),
+  }))
+  for (const text of progress?.messages ?? []) {
+    if (progress && !said.some(item => item.attempt === progress.attemptId && item.text === text))
+      said.push({ id: progress.attemptId + ':' + text, attempt: progress.attemptId, text })
+  }
+  return said.filter(item => item.text)
+}
+
+// Journeys from before agents explained themselves still say what was completed.
+function unexplainedWork(said: Said[], events: JourneyStageActivity[], progress?: Progress): StageTask[] {
+  const completed = events
+    .filter(event => event.kind === 'completed')
+    .map(event => ({ attempt: event.id, role: event.role }))
+  if (progress?.events.at(-1) === 'RESULT_RECORDED')
+    completed.push({ attempt: progress.attemptId, role: progress.role })
+  const names = completed
+    .filter(({ attempt }) => !said.some(item => item.attempt === attempt))
+    .map(({ role }) => completedWork[role ?? ''] ?? 'Saved the result')
+  return [...new Set(names)].map(text => ({ text }))
+}
+
+/** One order for every stage and provider: what is starting, what was done and found, then the outcome. */
+function stageEntries({
   messages,
   events,
   progress,
   browsedPages,
   tasks = [],
   runningId,
-  work,
-  children,
 }: {
   messages: JourneyAgentMessage[]
   events: JourneyStageActivity[]
   progress?: Progress
   browsedPages?: number
-  tasks?: string[]
+  tasks?: StageTask[]
   runningId?: string
-  work?: Work
-  children?: ReactNode
-}) {
-  const notes = new Map<string, string>()
-  for (const message of messages) {
-    const text = message.content.trim()
-    if (text) notes.set(message.attemptId ?? message.id, text)
-  }
-  const streamed = progress?.messages?.at(-1)?.trim()
-  if (progress && streamed && (progress.active || !notes.has(progress.attemptId)))
-    notes.set(progress.attemptId, streamed)
-  const rows = new Map<string, string>()
-
+}): Entry[] {
+  const said = spokenMessages(messages, progress)
+  const entries: Entry[] = said.map(({ id, text }) => ({ id, text }))
   if (browsedPages)
-    rows.set('browser', 'Browsed application · ' + browsedPages + (browsedPages === 1 ? ' page' : ' pages'))
-  for (const event of events) {
-    if (event.kind === 'completed') rows.set(event.id, completedWork[event.role ?? ''] ?? 'Saved the result')
-  }
-  if (progress?.events.at(-1) === 'RESULT_RECORDED' && !rows.has(progress.attemptId))
-    rows.set(progress.attemptId, completedWork[progress.role ?? ''] ?? 'Saved the result')
-  const commentary = runningId ? notes.get(runningId) : undefined
-  for (const [id, text] of notes) if (id !== runningId) rows.set(id, text)
-  // Collapse generic fallback labels only. Repeated steps are distinct work.
-  const unique = new Map<string, { id: string; text: string }>()
-  for (const [id, text] of rows) unique.set(text, { id, text })
-  const entries = tasks.length ? tasks.map((text, index) => ({ id: 'task-' + index, text })) : [...unique.values()]
+    entries.splice(1, 0, {
+      id: 'browser',
+      tasks: [{ text: 'Opened ' + browsedPages + (browsedPages === 1 ? ' page' : ' pages') + ' in the browser' }],
+    })
+  const unexplained = unexplainedWork(said, events, progress)
+  // Finished work sits above the outcome that closes the stage.
+  const finished = !runningId && said.length > 1
+  if (tasks.length) entries.splice(finished ? -1 : entries.length, 0, { id: 'tasks', tasks })
+  else if (unexplained.length) entries.push({ id: 'completed', tasks: unexplained })
+  return entries
+}
+
+export function StageMessages({
+  work,
+  children,
+  ...stage
+}: Parameters<typeof stageEntries>[0] & { work?: Work; children?: ReactNode }) {
+  const entries = stageEntries(stage)
   return (
-    <div className="min-w-0 space-y-2 text-[13px] leading-5 text-muted-foreground">
+    <div className="min-w-0 space-y-3 text-[13px] leading-5">
       {entries.length > 0 && (
-        <ol aria-label="Stage messages" className="max-h-80 space-y-2 overflow-y-auto">
-          {entries.map(({ id, text }) => (
-            <li key={id} className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-              {text}
+        <ol aria-label="Stage messages" aria-live="polite" aria-relevant="additions" className="space-y-3">
+          {entries.map(entry => (
+            <li
+              key={entry.id}
+              className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere] motion-safe:duration-200 motion-safe:animate-in motion-safe:fade-in"
+            >
+              {'tasks' in entry ? (
+                <StageTasks tasks={entry.tasks} live={Boolean(stage.runningId || work)} />
+              ) : (
+                entry.text
+              )}
             </li>
           ))}
         </ol>
       )}
-      <StageMessageContext.Provider value={{ work, commentary }}>
+      <StageMessageContext.Provider value={{ work }}>
         {children || (work && <AgentWorking kind={work[0]}>{work[1]}</AgentWorking>)}
       </StageMessageContext.Provider>
     </div>

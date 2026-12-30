@@ -423,7 +423,10 @@ describe('app-managed Discovery dispatch', () => {
       expect(init?.headers).toMatchObject({ Authorization: 'Bearer fixture-only' })
       const prompt = body.input[0].content
       const context = JSON.parse(prompt.split('\n\n').find((part: string) => part.startsWith('{')))
-      expect(body.text.format.schema).toEqual(context.outputSchema)
+      // The agent's updates come first in the same strict reply. The assignment's own schema is unchanged.
+      const { journeyUpdates, ...assigned } = body.text.format.schema.properties
+      expect(journeyUpdates).toMatchObject({ type: 'array' })
+      expect(assigned).toEqual(context.outputSchema.properties)
       expect(prompt).not.toContain('assignmentSecret')
       expect(prompt).not.toContain('Private title')
       expect(prompt).not.toContain('discoveryAuthTransitPolicyJson')

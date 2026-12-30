@@ -1,3 +1,4 @@
+import { readableJourneyUpdate } from '@/lib/quality-journey/agent-narration'
 import type { ManagedProviderProgress, ManagedWorkerProgressKind } from '@/lib/quality-journey/managed-progress'
 
 type Scope = { journeyId: string; targetProjectId: string; attemptId: string }
@@ -5,7 +6,6 @@ type WorkerProgress = { updated: number; events: ManagedWorkerProgressKind[]; me
 const entriesLimit = 256
 const expiryMs = 30 * 60_000
 const messageLimit = 12
-const messageLengthLimit = 480
 const runtime = globalThis as typeof globalThis & {
   appraiseManagedWorkerProgress?: Map<string, WorkerProgress>
 }
@@ -30,8 +30,8 @@ export function recordAppManagedWorkerProgress(
     if (events.includes(update)) return
     next = { updated: now, events: [...events, update], messages }
   } else {
-    const message = update.text.trim()
-    if (!message || message.length > messageLengthLimit || messages.includes(message)) return
+    const message = readableJourneyUpdate(update.text)
+    if (!message || messages.includes(message)) return
     next = { updated: now, events, messages: [...messages.slice(1 - messageLimit), message] }
   }
   progress.delete(key)
