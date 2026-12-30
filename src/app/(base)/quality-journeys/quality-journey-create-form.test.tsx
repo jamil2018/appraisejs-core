@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   createDraft: vi.fn(),
   saveDraft: vi.fn(),
-  confirmDraft: vi.fn(),
+  saveStart: vi.fn(),
   restoreDraft: vi.fn(),
   readChoices: vi.fn(),
 }))
@@ -21,10 +21,10 @@ vi.mock('./regression-actions', () => ({ reviewJourneyRegressions: mocks.regress
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push, replace: mocks.replace }) }))
 vi.mock('@/hooks/use-toast', () => ({ toast: mocks.toast }))
 vi.mock('./use-journey-provider-choices', () => ({ useJourneyProviderChoices: mocks.readChoices }))
+vi.mock('./journey-start-request', () => ({ saveJourneyStart: mocks.saveStart }))
 vi.mock('./quality-journey-actions', () => ({
   createQualityJourneyDraftAction: mocks.createDraft,
   saveQualityJourneyDraftAction: mocks.saveDraft,
-  confirmQualityJourneyDraftAction: mocks.confirmDraft,
   restoreQualityJourneyDraftAction: mocks.restoreDraft,
 }))
 
@@ -43,7 +43,6 @@ beforeEach(() => {
   vi.stubGlobal('crypto', webcrypto)
   vi.clearAllMocks()
   mocks.regressions.mockResolvedValue({ options: [] })
-  mocks.confirmDraft.mockResolvedValue({ success: true, data: { journeyId: 'journey-1' } })
   mocks.readChoices.mockImplementation(initial => initial)
   mocks.createDraft.mockResolvedValue({
     success: true,
@@ -81,7 +80,7 @@ it.each([{ items: [] }, { items: [{ id: 'private', name: 'Protected' }] }])(
 )
 
 describe('QualityJourneyCreateForm', () => {
-  it('starts the editable chat offer with one click and replaces Chat with the confirmed Journey', async () => {
+  it('starts the editable chat offer with one click and replaces Chat with the Journey view', async () => {
     const prepareAction = vi.fn().mockResolvedValue({ success: true, draftId: 'draft-1' })
     render(
       <QualityJourneyCreateForm
@@ -96,7 +95,9 @@ describe('QualityJourneyCreateForm', () => {
     expect(objective).toHaveValue('Test Blogen search')
     fireEvent.change(objective, { target: { value: 'Test Blogen search results' } })
     await userEvent.setup().click(screen.getByRole('button', { name: 'Start journey' }))
-    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/quality-journeys/journey-1?project=project-1'))
+    await waitFor(() =>
+      expect(mocks.replace).toHaveBeenCalledWith('/quality-journeys/drafts/draft-1/start?project=project-1'),
+    )
     expect(prepareAction).toHaveBeenCalledOnce()
     expect(mocks.createDraft).not.toHaveBeenCalled()
     expect(mocks.saveDraft).toHaveBeenCalledWith(
@@ -114,9 +115,9 @@ describe('QualityJourneyCreateForm', () => {
     expect(screen.getByRole('button', { name: 'Not now', pressed: false })).toBeDisabled()
     expect(screen.getByRole('link', { name: 'Open Journey chat' })).toHaveAttribute(
       'href',
-      '/quality-journeys/journey-1?project=project-1',
+      '/quality-journeys/drafts/draft-1/start?project=project-1',
     )
-    expect(mocks.confirmDraft).toHaveBeenCalledOnce()
+    expect(mocks.saveStart).toHaveBeenCalledOnce()
     expect(mocks.push).not.toHaveBeenCalled()
   })
   it('leaves a stale chat offer unconfirmed', async () => {
@@ -133,7 +134,7 @@ describe('QualityJourneyCreateForm', () => {
     // The form shows the error just before the pending start settles.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Start journey' })).toBeEnabled())
     expect(screen.queryByRole('link', { name: 'Open Journey chat' })).toBeNull()
-    expect(mocks.confirmDraft).not.toHaveBeenCalled()
+    expect(mocks.saveStart).not.toHaveBeenCalled()
     expect(mocks.replace).not.toHaveBeenCalled()
   })
   it('does not declare a saved model unavailable before its catalog loads', () => {
@@ -255,8 +256,7 @@ describe('QualityJourneyCreateForm', () => {
     )
   })
 
-  it('saves an explicit Claude Code selection with the brief before confirmation', async () => {
-    mocks.confirmDraft.mockResolvedValue({ success: true, data: { journeyId: 'journey-claude' } })
+  it('saves an explicit Claude Code selection with the brief before starting', async () => {
     const user = userEvent.setup()
     render(<QualityJourneyCreateForm projectId="project-1" />)
     expect(screen.getByRole('button', { name: /^Model and effort settings: .+/ })).toBeVisible()
@@ -268,7 +268,7 @@ describe('QualityJourneyCreateForm', () => {
     expect(screen.getByRole('combobox', { name: 'Effort' })).toHaveTextContent('High')
     await user.type(screen.getByLabelText('What do you want to validate?'), 'Check checkout.')
     await user.click(screen.getByRole('button', { name: 'Start journey' }))
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/journey-claude?project=project-1'))
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/drafts/draft-1/start?project=project-1'))
     expect(mocks.createDraft).toHaveBeenCalledWith(
       expect.objectContaining({
         managedWorkerProvider: 'CLAUDE_CODE',
@@ -277,11 +277,10 @@ describe('QualityJourneyCreateForm', () => {
       }),
       'project-1',
     )
-    expect(mocks.confirmDraft).toHaveBeenCalledOnce()
+    expect(mocks.saveStart).toHaveBeenCalledOnce()
   })
 
   it('offers one free-text brief and starts without mandatory configuration or a separate review', async () => {
-    mocks.confirmDraft.mockResolvedValue({ success: true, data: { journeyId: 'journey-1' } })
     const user = userEvent.setup()
     render(<QualityJourneyCreateForm projectId="project one" />)
     expect(screen.getByRole('heading', { level: 1, name: 'What would you like to check?' })).toBeVisible()
@@ -292,25 +291,27 @@ describe('QualityJourneyCreateForm', () => {
     expect(screen.queryByRole('radio')).toBeNull()
     expect(screen.queryByRole('checkbox')).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Start journey' }))
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/journey-1?project=project%20one'))
+    await waitFor(() =>
+      expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/drafts/draft-1/start?project=project+one'),
+    )
     expect(mocks.createDraft).toHaveBeenCalledWith(
       expect.objectContaining({
         requirement: { environmentIds: ['environment-1'], objective: 'A shopper can submit an order.' },
       }),
       'project one',
     )
-    expect(mocks.confirmDraft).toHaveBeenCalledWith(
+    expect(mocks.saveStart).toHaveBeenCalledWith(
       expect.objectContaining({
-        draftId: 'draft-1',
-        browserGrant: { ...browserScope, recheck: true },
-        requirementHash: expect.stringMatching(/^sha256:/),
+        input: expect.objectContaining({
+          draftId: 'draft-1',
+          browserGrant: { ...browserScope, recheck: true },
+          requirementHash: expect.stringMatching(/^sha256:/),
+        }),
       }),
-      'project one',
     )
   })
 
   it('starts a Journey with Enter and preserves Shift+Enter as a new line', async () => {
-    mocks.confirmDraft.mockResolvedValue({ success: true, data: { journeyId: 'journey-1' } })
     const user = userEvent.setup()
     render(<QualityJourneyCreateForm projectId="project-1" projectName="Demo" />)
     const objective = screen.getByRole('textbox', { name: 'What do you want to validate?' })
@@ -319,14 +320,16 @@ describe('QualityJourneyCreateForm', () => {
     expect(objective).toHaveValue('Check checkout\nthen pay')
     expect(mocks.createDraft).not.toHaveBeenCalled()
     await user.keyboard('{Enter}')
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/journey-1?project=project-1'))
+    await waitFor(() =>
+      expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/drafts/draft-1/start?project=project-1'),
+    )
     expect(mocks.createDraft).toHaveBeenCalledWith(
       expect.objectContaining({
         requirement: { environmentIds: ['environment-1'], objective: 'Check checkout\nthen pay' },
       }),
       'project-1',
     )
-    expect(mocks.confirmDraft).toHaveBeenCalledTimes(1)
+    expect(mocks.saveStart).toHaveBeenCalledTimes(1)
   })
 
   it('keeps a draft editable while the selected provider needs setup', async () => {
@@ -385,7 +388,7 @@ describe('QualityJourneyCreateForm', () => {
     await user.click(screen.getByRole('textbox', { name: 'What do you want to validate?' }))
     await user.keyboard('{Enter}')
     expect(mocks.createDraft).not.toHaveBeenCalled()
-    expect(mocks.confirmDraft).not.toHaveBeenCalled()
+    expect(mocks.saveStart).not.toHaveBeenCalled()
   })
 
   it('clears a saved model and effort when the user selects provider defaults', async () => {
@@ -425,7 +428,7 @@ describe('QualityJourneyCreateForm', () => {
     }
     expect(mocks.createDraft).not.toHaveBeenCalled()
     expect(mocks.saveDraft).not.toHaveBeenCalled()
-    expect(mocks.confirmDraft).not.toHaveBeenCalled()
+    expect(mocks.saveStart).not.toHaveBeenCalled()
   })
 
   it('retains a verified record reference in the exact saved brief', async () => {
@@ -454,7 +457,7 @@ describe('QualityJourneyCreateForm', () => {
       }),
       'project-1',
     )
-    expect(mocks.confirmDraft).toHaveBeenCalledOnce()
+    expect(mocks.saveStart).toHaveBeenCalledOnce()
   })
 
   it('saves a selected text file with the record context and restores its chip from a draft', async () => {
@@ -547,8 +550,8 @@ describe('QualityJourneyCreateForm', () => {
     )
   })
 
-  it('shows a creation error and preserves the brief for retry', async () => {
-    mocks.confirmDraft.mockResolvedValue({ success: false, error: 'The active project no longer exists.' })
+  it('shows a save error and preserves the brief for retry', async () => {
+    mocks.createDraft.mockResolvedValue({ success: false, error: 'The active project no longer exists.' })
     const user = userEvent.setup()
     render(<QualityJourneyCreateForm projectId="project-1" />)
     await user.type(screen.getByLabelText('What do you want to validate?'), 'Checkout')
@@ -598,9 +601,10 @@ it('requires an explicit environment when multiple choices exist', async () => {
   expect(screen.queryByRole('checkbox')).toBeNull()
   await user.click(start)
   await waitFor(() =>
-    expect(mocks.confirmDraft).toHaveBeenCalledWith(
-      expect.objectContaining({ browserGrant: { ...environments[1]!.browserScope, recheck: true } }),
-      'project-1',
+    expect(mocks.saveStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: expect.objectContaining({ browserGrant: { ...environments[1]!.browserScope, recheck: true } }),
+      }),
     ),
   )
   await waitFor(() =>
@@ -638,9 +642,9 @@ it.each(['CHATGPT', 'CLAUDE_CODE', 'CURSOR'] as const)(
     await user.click(box)
     expect(screen.getByRole('button', { name: 'Start journey' })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Include selected (1)' }))
-    expect(mocks.confirmDraft).not.toHaveBeenCalled()
+    expect(mocks.saveStart).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Start journey' }))
-    await waitFor(() => expect(mocks.confirmDraft).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(mocks.saveStart).toHaveBeenCalledTimes(1))
     expect(mocks.createDraft.mock.calls[0][0]).toMatchObject({
       managedWorkerProvider: provider,
       requirement: { objective: 'Test Search', includedScope: [extra.scope] },
@@ -655,7 +659,7 @@ it('checks automatically while drafting and keeps extra tests out when declined'
   expect(screen.queryByText(/Checking shared dependencies/)).toBeNull()
   await user.click(await screen.findByRole('button', { name: 'Keep original scope' }))
   await user.click(screen.getByRole('button', { name: 'Start journey' }))
-  await waitFor(() => expect(mocks.confirmDraft).toHaveBeenCalledTimes(1))
+  await waitFor(() => expect(mocks.saveStart).toHaveBeenCalledTimes(1))
   expect(mocks.createDraft.mock.calls[0][0].requirement.includedScope).toBeUndefined()
 })
 

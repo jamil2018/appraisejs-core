@@ -1328,7 +1328,9 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
                 ? 'triage'
                 : stage === 'ANALYSIS_REVIEW'
                   ? 'analysis'
-                  : undefined
+                  : stage === 'SCENARIO_REVIEW'
+                    ? 'scenarios'
+                    : undefined
           }
           journeyArtifacts={{ journeyId, projectId: project.id }}
           header={
