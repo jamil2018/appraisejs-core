@@ -15,6 +15,9 @@ For an independent run choose **By Test Suites** for an explicit suite selection
 for matching test scenarios across suites. Check the scope before starting. For a managed
 [Journey](journey.md), use its own run permission and execution controls.
 
+Tests that a Journey saved can also be selected here. They stay locked, and an independent run does not
+count as Journey evidence.
+
 ## Running a test
 
 1. Open **Test Runs → Create run**. Choose **By Test Suites** and select `Home smoke`.
