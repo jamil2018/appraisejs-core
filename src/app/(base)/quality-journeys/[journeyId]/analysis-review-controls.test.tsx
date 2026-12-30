@@ -2,6 +2,7 @@
 
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderToString } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -158,6 +159,25 @@ describe('AnalysisReviewControls', () => {
     )
     expect(screen.getByRole('heading', { name: 'Excluded' })).toBeVisible()
     expect(screen.getByText('Gift cards')).toBeVisible()
+  })
+
+  it('offers approval only once the page can act on the click', () => {
+    const review = (
+      <AnalysisReviewControls
+        analysis={{ ...analysis, questions: [] }}
+        analysisReviewHash={digest('b')}
+        answerable
+        journeyId="journey-1"
+        stage="ANALYSIS_REVIEW"
+        stateHash={digest('c')}
+        unresolvedQuestionIds={[]}
+      />
+    )
+    const serverPage = document.createElement('div')
+    serverPage.innerHTML = renderToString(review)
+    expect(within(serverPage).getByRole('button', { name: 'Approve criteria' })).toBeDisabled()
+    render(review)
+    expect(screen.getByRole('button', { name: 'Approve criteria' })).toBeEnabled()
   })
 
   it('blocks approval for missing Discovery setup while allowing a revision request', async () => {
