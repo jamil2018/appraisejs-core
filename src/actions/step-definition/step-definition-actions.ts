@@ -11,6 +11,8 @@ import {
 import { StepDefinitionExtensionService } from '@/services/step-definition/step-definition-extension-service'
 import { coordinatorStepDefinitionService } from '@/services/coordinator/coordinator-step-definition-service'
 import { listActionTryEnvironments } from '@/services/environment/environment-service'
+import { findActionEditors } from '@/services/step-definition/action-editors'
+import type { ActionEditor } from '@/types/action-editor'
 import type { ActionResponse } from '@/types/form/actionHandler'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
@@ -28,6 +30,7 @@ const exactStepReferenceSchema = readyStepReferenceSchema.extend({
 })
 const deprecationReasonSchema = z.string().trim().min(1).max(1_000)
 const tryTargetSchema = z.object({ environmentId: z.string().min(1).max(200), path: z.string().max(2_000) })
+const actionEditorIdSchema = z.enum(['vscode', 'cursor'])
 const registry = new StepDefinitionRegistryService(prisma)
 const extensions = new StepDefinitionExtensionService(prisma)
 
@@ -215,6 +218,21 @@ export async function compileStepDefinitionDraftArtifactAction(input: {
   return respond(() =>
     extensions.compileDraftArtifact(draftIdSchema.parse(input.draftId), revisionSchema.parse(input.expectedRevision)),
   )
+}
+
+/** The code editors on this computer that a draft can be opened in. */
+export async function listActionEditorsAction(): Promise<ActionResponse> {
+  return respond(async () => findActionEditors().map(({ id, name }) => ({ id, name })) satisfies ActionEditor[])
+}
+
+export async function openActionInEditorAction(input: { draftId: string; editorId: string }): Promise<ActionResponse> {
+  return respond(() =>
+    extensions.openDraftInEditor(draftIdSchema.parse(input.draftId), actionEditorIdSchema.parse(input.editorId)),
+  )
+}
+
+export async function closeActionEditorAction(draftId: string): Promise<ActionResponse> {
+  return respond(() => extensions.closeDraftEditor(draftIdSchema.parse(draftId)))
 }
 
 /** Where the editor offers to try an action: the environments of the active project, or none without a project. */

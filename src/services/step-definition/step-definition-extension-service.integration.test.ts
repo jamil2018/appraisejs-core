@@ -128,8 +128,8 @@ describe('StepDefinitionExtensionService', () => {
     expect(result.conformance.passed).toBe(false)
     expect(result.diagnostics).toEqual(
       expect.arrayContaining([
-        'Import "node:fs" is not allowed by the declared runtime.',
-        'Global "process" is not allowed.',
+        'Line 1: Import "node:fs" is not allowed by the declared runtime.',
+        'Line 2: Global "process" is not allowed.',
       ]),
     )
   })
@@ -341,6 +341,54 @@ describe('StepDefinitionExtensionService', () => {
       }),
     ).resolves.toMatchObject({ source, sourceHash: expect.stringMatching(/^sha256:/), reviewedBy: 'local-human-ui' })
   })
+
+  it.skipIf(process.platform === 'win32')(
+    'keeps what is saved in another editor, and asks for its checks again',
+    async () => {
+      const bin = path.join(workspace, 'bin')
+      await fs.mkdir(bin)
+      await fs.writeFile(path.join(bin, 'code'), '#!/bin/sh\n', { mode: 0o755 })
+      const source = (greeting: string) =>
+        `import type { StepHandler } from './contract.js'\nexport const handler: StepHandler = async ({ name }) => ({ message: \`${greeting} \${name}\` })`
+      const save = (handlerSource: string) =>
+        extensions.saveDraftArtifact(draft.id, revision, {
+          handlerSource,
+          examples: [{ name: 'Ada', inputs: { name: 'Ada' } }],
+        })
+      const draft = await registry.createDraft(definition())
+      let { revision } = draft
+      await save(source('Hello'))
+      revision = (await extensions.compileDraftArtifact(draft.id, revision)).revision
+      const file = path.join(workspace, 'draft-artifacts', draft.id, 'handler.ts')
+
+      const before = process.env.PATH
+      process.env.PATH = `${bin}:${before}`
+      try {
+        await expect(extensions.openDraftInEditor(draft.id, 'vscode')).resolves.toEqual({
+          id: 'vscode',
+          name: 'VS Code',
+        })
+      } finally {
+        process.env.PATH = before
+      }
+      await expect(extensions.readEditorChanges(draft.id)).resolves.toMatchObject({ handlerSource: null })
+
+      await fs.writeFile(file, source('Welcome'))
+      await expect(extensions.readEditorChanges(draft.id)).resolves.toMatchObject({
+        editor: { id: 'vscode' },
+        handlerSource: source('Welcome'),
+      })
+      // A save from an old page must not undo the edit.
+      await expect(save(source('Hello'))).resolves.toMatchObject({ handlerSource: source('Welcome') })
+      await expect(fs.readFile(file, 'utf8')).resolves.toBe(source('Welcome'))
+      await expect(registry.issueHumanReviewReceipt(draft.id, revision)).rejects.toThrow()
+
+      await extensions.closeDraftEditor(draft.id)
+      await fs.writeFile(file, source('Too late'))
+      await expect(extensions.readEditorChanges(draft.id)).resolves.toEqual({ editor: null, handlerSource: null })
+      await expect(save(source('Hi'))).resolves.toMatchObject({ handlerSource: source('Hi') })
+    },
+  )
 
   it('revokes future extension publication without deleting exact historical reviewed bytes', async () => {
     const source =
