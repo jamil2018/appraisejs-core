@@ -739,7 +739,7 @@ test('one Journey checks four pages of a shop, from its brief to its results and
       )
       .toEqual([['COMPLETED', 'PASSED', 'valid']])
     await page.getByRole('button', { name: 'Approve report and close journey' }).click()
-    await expect(page.getByText('All approved requirements passed')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'All 4 requirements passed' })).toBeVisible()
     await photo('4-results')
 
     const directory = await downloadTests(page, id, workspace)

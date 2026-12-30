@@ -922,7 +922,8 @@ describe('QualityJourneyDetailPage', () => {
     )
     expect(link.closest('header')).not.toBeNull()
     expect(link).toHaveAttribute('href', `#${results.id}`)
-    expect(within(results).getByText('1 passed')).toBeVisible()
+    expect(within(results).getByRole('heading', { name: 'The test passed' })).toBeVisible()
+    expect(results).toHaveTextContent('not been checked against your requirements yet')
   })
 
   it('keeps the cockpit inside Run tests after the Journey reaches Results', async () => {

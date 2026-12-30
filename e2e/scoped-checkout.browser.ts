@@ -349,7 +349,9 @@ async function closeAndCheckDecision(page: Page, mismatch: boolean) {
   } else await page.getByRole('button', { name: 'Approve report and close journey' }).click()
   const final = page.getByRole('heading', { name: 'Journey Report', exact: true })
   await expect(final).toBeVisible()
-  await expect(page.getByText(mismatch ? 'Product failure recorded' : 'All approved requirements passed')).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: mismatch ? 'The requirement failed' : 'The requirement passed' }),
+  ).toBeVisible()
   await page.getByRole('link', { name: 'View Journey timeline' }).click()
   await expect(page.getByRole('link', { name: 'View Journey Report' })).toBeVisible()
 }
@@ -361,16 +363,18 @@ async function readFromReports(page: Page, targetProjectId: string, mismatch: bo
   await reader.goto('/reports?project=' + targetProjectId)
   await reader.getByRole('region', { name: 'Journey Reports' }).getByRole('link').click()
   await expect(heading).toBeVisible()
-  await expect(reader.getByText(/Approved revision 2/).first()).toBeVisible()
   await reader.reload()
   await verifyHistory(reader)
   await expect(heading).toBeVisible()
-  await expect(
-    reader.getByRole('region', { name: 'Requirements and tests' }).getByRole('link', { name: /Place order/ }),
-  ).toBeVisible()
+  const requirement = reader.getByRole('region', { name: 'Requirements and tests' })
   expect(await reader.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  // The history was read after a reload, so every requirement is closed again.
+  await requirement.locator('summary').first().click()
+  await expect(requirement.getByRole('link', { name: /Place order/ })).toBeVisible()
   if (mismatch) {
-    await expect(reader.getByText('Closed with risks accepted')).toBeVisible()
+    await openSection(reader, 'Execution history')
+    await expect(reader.getByText(/^Closed with risks accepted/)).toBeVisible()
+    await expect(reader.getByRole('region', { name: 'What failed' })).toContainText('Likely a bug')
     await expect(reader.getByText('Review observation · Checkout displayed order #1047.').first()).toBeVisible()
     await expect(reader.getByText(/Approved expectation .*1042/).first()).toBeVisible()
     await reader
@@ -394,20 +398,33 @@ async function checkMissingEvidence(page: Page, testRunId: string) {
   await rename(reportPath, stash)
   try {
     await page.reload()
-    await expect(page.getByText('Product pass not established')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'The requirement was not confirmed' })).toBeVisible()
     await expect(page.getByText('Unverified', { exact: true }).first()).toBeVisible()
+    await openSection(page, 'Execution history')
     await expect(page.getByRole('link', { name: 'Open Test Run Report' }).first()).toBeVisible()
   } finally {
     await rename(stash, reportPath)
   }
 }
 
+/** Supporting detail is closed until someone asks for it. */
+async function openSection(page: Page, name: string) {
+  const section = page.getByRole('region', { name, exact: true })
+  await section.locator('summary').first().click()
+  return section
+}
+
 async function verifyHistory(reader: Page) {
-  const history = reader.getByRole('region', { name: 'Execution history' })
+  const history = await openSection(reader, 'Execution history')
+  await openSection(reader, 'Changed files')
+  const approvals = await openSection(reader, 'Brief and approvals')
+  await expect(approvals.getByText('Approved revision 2', { exact: true })).toBeVisible()
   await expect(history.getByRole('link', { name: 'Open Test Run Report' })).toHaveCount(1)
   await expect(reader.getByRole('region', { name: 'Changed files' })).toContainText('2 runtime files')
   await expect(reader.getByText(/Summed runner time · [0-9]/)).toBeVisible()
   await expect(reader.getByText(/1 run started .*0 retry cycles started/)).toBeVisible()
+  const requirements = reader.getByRole('region', { name: 'Requirements and tests' })
+  await requirements.locator('summary').first().click()
   await reader.getByText('Scenario and steps').first().click()
   await expect(reader.getByText(/checkout · revision 2 · Prepared for execution/)).toBeVisible()
   const report = reader
@@ -429,6 +446,8 @@ async function verifyHistory(reader: Page) {
   await reader.goBack()
   await expect(reader).toHaveURL(reportUrl)
   await expect(report).toBeVisible()
+  await reader.reload()
+  await openSection(reader, 'Changed files')
   await inspectRuntimeFiles(reader)
 }
 
@@ -502,11 +521,12 @@ async function retryCheckout(page: Page, source: string, targetProjectId: string
   await reader.getByRole('region', { name: 'Journey Reports' }).getByRole('link').click()
   await expect(reader.getByRole('heading', { name: 'Journey Report', exact: true })).toBeVisible()
   await reader.reload()
-  const history = reader.getByRole('region', { name: 'Execution history' })
+  const history = await openSection(reader, 'Execution history')
+  await openSection(reader, 'Changed files')
   const links = history.getByRole('link', { name: 'Open Test Run Report' })
   await expect(links).toHaveCount(2)
   await expect(reader.locator('summary').filter({ hasText: 'Place order' }).first()).toContainText(
-    'Approved expectation · “Order confirmed for one pen. Order number 1042” is visible.',
+    '“Order confirmed for one pen. Order number 1042” is visible.',
   )
   await expect(history.getByText(/Approved expectation .*1042/)).toBeVisible()
   await expect(history.getByText(/Review observation .*1047/)).toBeVisible()
@@ -515,14 +535,19 @@ async function retryCheckout(page: Page, source: string, targetProjectId: string
   await expect(reader.getByText(/2 runs started .*1 retry cycle started/)).toBeVisible()
   await expect(reader.getByText(/Summed runner time · [0-9]/)).toBeVisible()
   await expect(history.getByText(/Runner time [0-9]/)).toHaveCount(2)
-  const band = reader.getByRole('region', { name: 'Closing scope' })
-  await expect(band.locator('dd')).toHaveText(['1', '1', '1', '0'])
+  // The rerun passed. The first failure stays in the history and does not count here.
+  const result = reader.getByRole('region', { name: 'Result', exact: true })
+  await expect(result).toContainText('1/1')
+  await expect(result.getByRole('heading', { name: 'The requirement passed' })).toBeVisible()
+  await expect(reader.getByRole('region', { name: 'What failed' })).toHaveCount(0)
   await expect(reader.getByRole('region', { name: 'Changed files' })).toContainText('4 runtime files')
   await inspectRuntimeFiles(reader)
   for (const [index, run] of [first, id].entries()) {
     const report = await prisma.report.findFirstOrThrow({ where: { testRunId: run, targetProjectId } })
     await expect(links.nth(index)).toHaveAttribute('href', new RegExp(report.id))
     await expect(history.getByRole('link', { name: 'Run details' }).nth(index)).toHaveAttribute('href', new RegExp(run))
+    // Going back can restore the page with its details closed again.
+    if (index === 0 && !(await links.first().isVisible())) await openSection(reader, 'Execution history')
     const requirement = reader.locator('summary').filter({ hasText: 'Place order' }).first()
     if (index === 1 && !(await reader.getByRole('link', { name: 'View assertion step' }).first().isVisible()))
       await requirement.click()
