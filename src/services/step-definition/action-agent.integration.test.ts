@@ -113,6 +113,7 @@ function chat() {
       {
         request: {
           ...target,
+          replyId: crypto.randomUUID(),
           draftId: state.draftId,
           path: '/',
           selection: { provider: 'CHATGPT', model: 'gpt-5.5' },
