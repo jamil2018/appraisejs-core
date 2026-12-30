@@ -1,13 +1,17 @@
-import { ArrowUpRight, ChevronRight, CircleCheck, CircleAlert, ListChecks, FileText, FlaskConical } from 'lucide-react'
+import { ArrowUpRight, ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import { TemplateProvenance } from '@/components/quality-journey/template-provenance'
-import { StatusBadge } from '@/components/ui/status-badge'
 import { withProjectScope } from '@/lib/project-scope'
+import { formatDateTime } from '@/lib/utils'
 import { readJourneyFinalReport } from '@/services/coordinator/journey-final-report'
-import { outcomes } from './journey-outcomes'
+import { unverifiedReasons } from './journey-outcomes'
 import { ExecutionHistory } from './journey-execution-history'
+import { ReportSection } from './journey-report-section'
+import { openItemTexts, unattributedFailure, type CheckedItem, type ResultState } from './journey-result-summary'
 import { RuntimeFiles } from './journey-runtime-files'
+import { stepLabel } from './journey-task-messages'
 import { closingTests, generatedCase, type Attempt, type Data } from './journey-test-scope'
+import { FailedChecks, ResultMark, ResultOverview, UnconfirmedChecks, type FailedCheck } from './journey-verdict'
 
 const link = 'app-focus rounded-sm text-info hover:underline underline-offset-4'
 const summary = 'app-focus cursor-pointer rounded-sm font-medium'
@@ -52,7 +56,6 @@ function ScenarioLinks({
       )}
       <details className="text-muted-foreground">
         <summary className={summary}>Scenario and steps</summary>
-        <p>Scenario revision · {s.id}</p>
         {generated && (
           <p>
             {req.requirementId} · revision {attempt.approval?.revision} ·{' '}
@@ -67,7 +70,7 @@ function ScenarioLinks({
         {s.run?.steps.map((step, i) => (
           <div key={step.id}>
             <a className={link} href={step.reportHref}>
-              {i + 1}. {step.label} · {step.status.toLowerCase()}
+              {i + 1}. {stepLabel(step.label)} · {step.status.toLowerCase()}
             </a>
             {step.errorMessage && <p className="whitespace-pre-wrap text-danger">{step.errorMessage}</p>}
           </div>
@@ -90,12 +93,9 @@ function Scenario({
   projectId: string
 }) {
   const generated = generatedCase(data, attempt, s)
-  const status =
-    s.run === null ? { label: 'Not run', tone: 'warning' as const } : outcomes[s.run?.outcome ?? 'UNVERIFIED']
   return (
     <div className="space-y-2 rounded-lg border bg-background/60 p-3 text-xs leading-5">
       <div className="flex items-center gap-2">
-        <FlaskConical className="size-4 shrink-0 text-muted-foreground" />
         <h4 className="min-w-0 flex-1 text-sm font-medium">
           {generated?.testCaseId ? (
             <Link
@@ -108,7 +108,7 @@ function Scenario({
             s.title
           )}
         </h4>
-        <StatusBadge label={status.label} tone={status.tone} />
+        <ResultMark state={s.run === null ? 'NOT_RUN' : (s.run?.outcome ?? 'UNVERIFIED')} />
       </div>
       {!generated && <p className="text-warning">Generated test scenario mapping unavailable.</p>}
       <Observations s={s} />
@@ -131,37 +131,27 @@ function Requirements({ attempt, data, projectId }: { attempt: Attempt; data: Da
     <div className="divide-y">
       {!attempt.requirements.length && <p className="p-4 text-warning">Approved requirement evidence unavailable.</p>}
       {attempt.requirements.map(req => (
-        <details open key={req.requirementId} className="group/req p-4 sm:p-5">
-          <summary className={summary + ' list-none'}>
-            <span className="flex items-center gap-2">
-              <ChevronRight
-                aria-hidden="true"
-                className="size-4 shrink-0 text-muted-foreground group-open/req:rotate-90"
-              />
-              <span className="flex-1 text-xs font-medium text-muted-foreground">{req.requirementId}</span>
-              <StatusBadge
-                label={req.outcome}
-                tone={req.outcome === 'Passed' ? 'success' : req.outcome === 'Failed' ? 'danger' : 'warning'}
-              />
+        <details key={req.requirementId} className="group/req px-4 py-3 sm:px-5">
+          <summary className={summary + ' flex list-none items-start gap-2'}>
+            <ChevronRight
+              aria-hidden="true"
+              className="mt-0.5 size-4 shrink-0 text-muted-foreground group-open/req:rotate-90"
+            />
+            <span className="min-w-0 flex-1 space-y-1">
+              <span className="block whitespace-pre-wrap">{req.statement}</span>
+              {Array.from(new Set(req.expectations)).map(text => (
+                <span key={text} className="block whitespace-pre-wrap font-normal text-muted-foreground">
+                  {text}
+                </span>
+              ))}
             </span>
-            <span className="mt-3 block whitespace-pre-wrap text-base font-semibold">{req.statement}</span>
-            {Array.from(new Set(req.expectations)).map(text => (
-              <span
-                key={text}
-                className="mt-3 block whitespace-pre-wrap border-l-2 border-info/60 pl-3 font-normal leading-6"
-              >
-                Approved expectation · {text}
-              </span>
-            ))}
-            {!req.expectations.length && (
-              <span className="mt-2 block font-normal text-muted-foreground">
-                Separate approved expectation unavailable.
-              </span>
-            )}
+            <ResultMark state={requirementStates[req.outcome] ?? 'UNVERIFIED'} />
           </summary>
-          {reviewNote(req) && <p className="mt-2 text-xs text-muted-foreground">Review · {req.rationale}</p>}
-          <div className="mt-4 space-y-2">
-            <h3 className="text-xs font-medium text-muted-foreground">Mapped scenarios · {req.scenarios.length}</h3>
+          <div className="mt-3 space-y-2 sm:pl-6">
+            {reviewNote(req) && <p className="text-xs text-muted-foreground">Review · {req.rationale}</p>}
+            {!req.expectations.length && (
+              <p className="text-xs text-muted-foreground">Separate approved expectation unavailable.</p>
+            )}
             {!req.scenarios.length && <p className="text-warning">No approved scenario mapped.</p>}
             {req.scenarios.map(s => (
               <Scenario key={s.id} {...{ s, req, attempt, data, projectId }} />
@@ -173,64 +163,65 @@ function Requirements({ attempt, data, projectId }: { attempt: Attempt; data: Da
   )
 }
 
-function ProductOutcome({ data }: { data: Data }) {
-  const rows = data.current.requirements
-  const failed = rows.some(r => r.outcome === 'Failed')
-  const passed = rows.length > 0 && rows.every(r => r.outcome === 'Passed')
-  const Icon = passed ? CircleCheck : CircleAlert
-  return (
-    <div className="flex items-center gap-3 bg-info/5 p-4 sm:p-5">
-      <Icon className={'size-8 shrink-0 ' + (passed ? 'text-success' : failed ? 'text-danger' : 'text-warning')} />
-      <div>
-        <p className="text-xs font-medium text-muted-foreground">Journey verdict · Closing scope</p>
-        <h2 className="mt-1 text-lg font-semibold leading-tight">
-          {failed
-            ? 'Product failure recorded'
-            : passed
-              ? 'All approved requirements passed'
-              : 'Product pass not established'}
-        </h2>
-      </div>
-    </div>
-  )
+const requirementStates: Record<string, ResultState | undefined> = {
+  Passed: 'PASSED',
+  Failed: 'FAILED',
+  Skipped: 'SKIPPED',
+  'Not run': 'NOT_RUN',
+  'Partly run': 'PARTLY_RUN',
 }
-function Verdict({ data }: { data: Data }) {
-  const rows = data.current.requirements
+
+function unverifiedReason(req: Requirement) {
+  const unread = req.scenarios.find(s => s.run?.reason)?.run?.reason
+  if (unread) return unverifiedReasons[unread]
+  if (req.scenarios.some(s => s.outcome === 'FAILED'))
+    return [unattributedFailure, req.rationale].filter(Boolean).join(' ')
+  // A reviewer's note about a pass does not explain why the saved evidence no longer supports it.
+  return req.outcome === 'Not evaluated' ? req.rationale : undefined
+}
+
+function checkedItems(attempt: Attempt): CheckedItem[] {
+  return attempt.requirements.map(req => {
+    const state = requirementStates[req.outcome] ?? 'UNVERIFIED'
+    return {
+      id: req.requirementId,
+      title: req.statement,
+      state,
+      ...(state === 'UNVERIFIED' && { reason: unverifiedReason(req) }),
+    }
+  })
+}
+
+function failedChecks(attempt: Attempt): FailedCheck[] {
+  const failed = attempt.requirements.flatMap(req => req.scenarios.filter(s => s.outcome === 'FAILED'))
+  return Array.from(new Map(failed.map(s => [s.id, s])).values(), s => ({
+    id: s.id,
+    title: s.title,
+    run: s.run,
+    observation: s.finding?.postmortem?.observation,
+  }))
+}
+
+function testMeta(data: Data) {
   const tests = closingTests(data)
-  const metrics = [
-    ['Approved requirements', rows.length || null],
-    ['Generated tests', tests.generated],
-    ['Passed tests', tests.passed],
-    ['Failed tests', tests.failed],
-  ] as const
-  return (
-    <section aria-label="Closing scope" className="overflow-hidden rounded-xl border bg-card">
-      <div className="grid min-[1150px]:grid-cols-[1.6fr_4fr]">
-        <ProductOutcome data={data} />
-        <dl className="grid grid-cols-2 md:grid-cols-4">
-          {metrics.map(([title, value]) => (
-            <div
-              key={title}
-              className="flex flex-col justify-between gap-1 border-l border-t px-4 py-3 min-[1150px]:border-t-0 min-[1150px]:py-5"
-            >
-              <dt className="text-xs font-medium text-muted-foreground">{title}</dt>
-              <dd className="text-2xl font-semibold tabular-nums">
-                {value ?? <span className="text-sm text-muted-foreground">Unavailable</span>}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </div>
-      {!!(tests.unverified + tests.notRun + tests.skipped + tests.missing) && (
-        <div className="flex flex-wrap gap-3 border-t px-5 py-3 text-xs text-warning">
-          {tests.unverified > 0 && <span>{tests.unverified} unverified</span>}
-          {tests.notRun > 0 && <span>{tests.notRun} not run</span>}
-          {tests.skipped > 0 && <span>{tests.skipped} skipped</span>}
-          {tests.missing > 0 && <span>Partial counts · {tests.missing} scenario mappings unavailable</span>}
-        </div>
-      )}
-    </section>
-  )
+  return [
+    tests.generated && tests.generated + (tests.generated === 1 ? ' test' : ' tests'),
+    ...(['unverified', 'notRun', 'skipped'] as const).map(
+      key => tests[key] > 0 && tests[key] + ' ' + (key === 'notRun' ? 'not run' : key),
+    ),
+    tests.missing > 0 && 'test counts are partial, because ' + tests.missing + ' could not be matched',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+function nextAction(items: CheckedItem[]) {
+  if (!items.length)
+    return 'The approved requirements could not be read. Open the Journey timeline to see what was run.'
+  if (items.some(item => item.state === 'FAILED')) return
+  return items.every(item => item.state === 'PASSED')
+    ? 'Every approved requirement was checked. Nothing here needs fixing.'
+    : 'Do not count this as a pass. Check the items below, or test them again in a new Journey.'
 }
 
 type ReportProps = { data: Data; journeyId: string; projectId: string }
@@ -251,12 +242,9 @@ function GenerationIssues({ data }: { data: Data }) {
 
 function JourneyContext({ data, journeyId, projectId }: ReportProps) {
   return (
-    <>
-      <section aria-label="Original brief" className="space-y-1.5 bg-muted/30 p-4 text-xs leading-5 sm:px-5">
-        <h3 className="flex items-center gap-2 font-semibold">
-          <FileText className="size-4 text-muted-foreground" />
-          Original brief
-        </h3>
+    <div className="divide-y text-xs leading-5">
+      <section aria-label="Original brief" className="space-y-1.5 p-4 sm:px-5">
+        <h3 className="font-semibold">Original brief</h3>
         {data.brief ? (
           <>
             <p className="line-clamp-3 whitespace-pre-wrap">{data.brief.objective}</p>
@@ -280,71 +268,65 @@ function JourneyContext({ data, journeyId, projectId }: ReportProps) {
           <p>Original brief unavailable.</p>
         )}
       </section>
-      <div className="flex flex-wrap gap-x-4 gap-y-2 p-4 text-xs text-muted-foreground sm:px-5 [&_details[open]]:w-full">
+      <div className="space-y-2 p-4 text-muted-foreground sm:px-5">
+        <p>{data.current.approval ? 'Approved revision ' + data.current.approval.revision : 'Approval unavailable'}</p>
+        <TemplateProvenance projectId={projectId} journeyId={journeyId} />
+        {!!data.history.length && (
+          <details>
+            <summary className={summary}>Earlier approvals and evidence</summary>
+            <p>Each attempt shows only its own approved scope and evidence.</p>
+            {data.history.map(a => (
+              <details className="space-y-4" key={a.id}>
+                <summary className={summary}>
+                  {formatDateTime(a.startedAt)} ·{' '}
+                  {a.approval ? 'Revision ' + a.approval.revision : 'Approval unavailable'} · {a.id}
+                </summary>
+                <Requirements attempt={a} data={data} projectId={projectId} />
+              </details>
+            ))}
+          </details>
+        )}
+        <GenerationIssues data={data} />
         <details>
-          <summary className={summary}>Approved scope and history</summary>
+          <summary className={summary}>Record IDs</summary>
+          <p>Journey · {journeyId}</p>
           <p>Execution cycle · {data.current.id}</p>
           <p>Analysis · {data.current.approval?.artifactRevisionId ?? 'Unavailable'}</p>
           <p>Approval · {data.current.approval?.decision?.id ?? 'Unavailable'}</p>
-          {!!data.history.length && (
-            <section className="space-y-3 border-t pt-4">
-              <h2 className="text-sm font-semibold">Earlier approvals and evidence</h2>
-              <p>Each attempt shows only its own approved scope and evidence.</p>
-              {data.history.map(a => (
-                <details className="space-y-4" key={a.id}>
-                  <summary className={summary}>
-                    {a.startedAt.toUTCString()} ·{' '}
-                    {a.approval ? 'Revision ' + a.approval.revision : 'Approval unavailable'} · {a.id}
-                  </summary>
-                  <Requirements attempt={a} data={data} projectId={projectId} />
-                </details>
-              ))}
-            </section>
-          )}
+          <p>Closure · {data.receipt.closureId}</p>
+          <p>Report revision · {data.receipt.reportRevision.revisionId}</p>
         </details>
-        <GenerationIssues data={data} />
-        <ReviewDecision data={data} journeyId={journeyId} />
       </div>
-    </>
+    </div>
   )
 }
-function ReviewDecision({ data, journeyId }: Omit<ReportProps, 'projectId'>) {
+
+/** Accepting a risk is a person's decision about a result. It never changes the result above it. */
+function AcceptedRisks({ data }: { data: Data }) {
+  const { riskAcceptance } = data.receipt
+  const items = openItemTexts(data.receipt.unresolvedItems)
+  if (!riskAcceptance && !items.length) return null
   return (
-    <>
-      {data.receipt.riskAcceptance && <p>Accepted risk · {data.receipt.riskAcceptance.rationale}</p>}
-      {data.receipt.unresolvedItems.length > 0 && (
-        <details>
-          <summary className={summary}>Unresolved items ({data.receipt.unresolvedItems.length})</summary>
-          <ul className="mt-2 list-disc space-y-1 pl-5">
-            {data.receipt.unresolvedItems.map(item => (
-              <li key={item.itemId}>{item.summary}</li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {!!data.current.recommendations?.length && (
-        <details>
-          <summary className={summary}>Recommended follow-up</summary>
-          {Array.from(new Set(data.current.recommendations)).map(r => (
-            <p key={r}>{r}</p>
-          ))}
-        </details>
-      )}
-      <details>
-        <summary className={summary}>Closure record</summary>
-        <p>Journey · {journeyId}</p>
-        <p>{data.receipt.closureId}</p>
-        <p>Report revision · {data.receipt.reportRevision.revisionId}</p>
-      </details>
-    </>
+    <details className="rounded-xl border border-warning-border/60 bg-card p-4">
+      <summary className={summary}>
+        {riskAcceptance ? 'Closed with risks accepted' : 'Closed with open items'}
+        {items.length > 0 && ' · ' + items.length + (items.length === 1 ? ' open item' : ' open items')}
+      </summary>
+      {riskAcceptance && <p className="mt-2">Reason given · {riskAcceptance.rationale}</p>}
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
+        {items.map(text => (
+          <li key={text}>{text}</li>
+        ))}
+      </ul>
+    </details>
   )
 }
+
 export async function JourneyFinalReport({ journeyId, projectId }: { journeyId: string; projectId: string }) {
   const data = await readJourneyFinalReport({ journeyId, targetProjectId: projectId })
-  const closedAt = data && new Date(data.receipt.closedAt).toUTCString()
   const timeline = withProjectScope('/quality-journeys/' + encodeURIComponent(journeyId), projectId) + '&view=timeline'
   return (
-    <article className="mx-auto w-full max-w-7xl space-y-4 pb-12 text-sm [overflow-wrap:anywhere]">
+    <article className="mx-auto w-full max-w-5xl space-y-5 pb-12 text-sm [overflow-wrap:anywhere]">
       <nav className="flex flex-wrap justify-between gap-3 text-xs">
         <Link className={link} href={withProjectScope('/reports', projectId)}>
           Reports
@@ -353,53 +335,63 @@ export async function JourneyFinalReport({ journeyId, projectId }: { journeyId: 
           View Journey timeline <ArrowUpRight className="inline size-3" />
         </Link>
       </nav>
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-baseline gap-x-3">
+      <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
           <h1 className="text-2xl font-semibold tracking-tight">Journey Report</h1>
           <p className="line-clamp-2 font-medium text-muted-foreground [overflow-wrap:anywhere]">
             {data?.title || data?.brief?.objective || journeyId}
           </p>
         </div>
         {data && (
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <StatusBadge
-              label={data.receipt.riskAcceptance ? 'Closed with risks accepted' : 'Journey closed'}
-              tone={data.receipt.riskAcceptance ? 'warning' : 'neutral'}
-            />
-            <time dateTime={data.receipt.closedAt}>{closedAt}</time>
-          </div>
+          <p className="text-xs text-muted-foreground">
+            Closed <time dateTime={data.receipt.closedAt}>{formatDateTime(data.receipt.closedAt)}</time>
+          </p>
         )}
       </header>
-      {!data ? (
-        <p role="alert">The final report could not be verified. Review the Journey timeline.</p>
+      {data ? (
+        <ReportBody {...{ data, journeyId, projectId }} />
       ) : (
-        <>
-          <Verdict data={data} />
-          <TemplateProvenance projectId={projectId} journeyId={journeyId} />
-          <div className="grid items-start gap-4 min-[1150px]:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-            <section
-              aria-label="Requirements and tests"
-              className="min-w-0 divide-y overflow-hidden rounded-xl border bg-card"
-            >
-              <header className="flex flex-wrap items-center justify-between gap-2 p-4 sm:p-5">
-                <h2 className="flex items-center gap-2 text-base font-semibold">
-                  <ListChecks className="size-4 text-info" />
-                  Requirements and tests
-                </h2>
-                <span className="text-xs text-muted-foreground">
-                  {data.current.approval
-                    ? 'Approved revision ' + data.current.approval.revision
-                    : 'Approval unavailable'}
-                </span>
-              </header>
-              <Requirements attempt={data.current} data={data} projectId={projectId} />
-              <JourneyContext {...{ data, journeyId, projectId }} />
-            </section>
-            <ExecutionHistory data={data} projectId={projectId} />
-          </div>
-          <RuntimeFiles data={data} projectId={projectId} />
-        </>
+        <p role="alert">The final report could not be verified. Review the Journey timeline.</p>
       )}
     </article>
+  )
+}
+
+function ReportBody({ data, journeyId, projectId }: ReportProps) {
+  const items = checkedItems(data.current)
+  const followUps = Array.from(new Set(data.current.recommendations))
+  return (
+    <>
+      <ResultOverview items={items} unit="requirement" next={nextAction(items)} meta={testMeta(data)} />
+      <FailedChecks failures={failedChecks(data.current)} />
+      <UnconfirmedChecks items={items} />
+      <AcceptedRisks data={data} />
+      <section aria-label="Requirements and tests" className="space-y-3">
+        <h3 className="text-base font-semibold">What was checked</h3>
+        <div className="overflow-hidden rounded-xl border bg-card">
+          <Requirements attempt={data.current} data={data} projectId={projectId} />
+        </div>
+      </section>
+      <div className="divide-y overflow-hidden rounded-xl border bg-card">
+        {followUps.length > 0 && (
+          <ReportSection title="Suggested follow-up">
+            <ul className="list-disc space-y-1 py-4 pl-10 pr-4">
+              {followUps.map(text => (
+                <li key={text}>{text}</li>
+              ))}
+            </ul>
+          </ReportSection>
+        )}
+        <ReportSection title="Execution history">
+          <ExecutionHistory data={data} projectId={projectId} />
+        </ReportSection>
+        <ReportSection title="Changed files">
+          <RuntimeFiles data={data} projectId={projectId} />
+        </ReportSection>
+        <ReportSection title="Brief and approvals">
+          <JourneyContext {...{ data, journeyId, projectId }} />
+        </ReportSection>
+      </div>
+    </>
   )
 }

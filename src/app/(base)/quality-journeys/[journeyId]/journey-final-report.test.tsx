@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { generatedLines } from './journey-runtime-files'
 import { closingTests } from './journey-test-scope'
@@ -296,38 +296,111 @@ it('binds the exact closure instead of array order and isolates approval and evi
   })
   // Exercise the same server component with synthetic approved histories.
   render(await JourneyFinalReport({ projectId: scope.targetProjectId, journeyId: scope.journeyId }))
-  expect(screen.getByRole('region', { name: 'Journey configuration' })).toHaveTextContent('project/checkout')
-  expect(screen.getByText('Original brief unavailable.')).toBeVisible()
-  expect(screen.getByText(/3 runs started .*1 retry cycle started/)).toBeVisible()
-  expect(screen.getByText('Summed runner time · 6.00 s')).toBeVisible()
-  expect(screen.getByText('Elapsed · 12.00 s')).toBeVisible()
-  expect(screen.getByText('The total was missing.')).toBeVisible()
+  const verdict = screen.getByRole('region', { name: 'Result' })
+  expect(within(verdict).getByRole('heading', { name: '1 of 2 requirements not confirmed' })).toBeVisible()
+  expect(verdict).toHaveTextContent('1 passed')
+  expect(verdict).toHaveTextContent('1 not run')
+  expect(screen.getByRole('region', { name: 'Not confirmed' })).toHaveTextContent('Show order #1042.')
+  const risks = screen.getByText('Closed with risks accepted · 1 open item')
+  expect(screen.getByText('Order number was not checked.')).not.toBeVisible()
+  await userEvent.click(risks)
+  expect(screen.getByText('Order number was not checked.')).toBeVisible()
+  // An earlier failure belongs to the history, not to this result.
+  expect(screen.queryByRole('region', { name: 'What failed' })).toBeNull()
+  const checked = screen.getByRole('region', { name: 'Requirements and tests' })
+  expect(within(checked).getByText('Show order #1042.').closest('summary')).toHaveTextContent('Not run')
+
   const history = screen.getByRole('region', { name: 'Execution history' })
+  expect(within(history).getByText('Summed runner time · 6.00 s')).not.toBeVisible()
+  await userEvent.click(within(history).getByText('Execution history'))
+  expect(within(history).getByText(/3 runs started .*1 retry cycle started/)).toBeVisible()
+  expect(within(history).getByText('Summed runner time · 6.00 s')).toBeVisible()
+  expect(within(history).getByText('Elapsed · 12.00 s')).toBeVisible()
   expect(history).toHaveTextContent('Approved expectation · The total is $12.')
   expect(history).not.toHaveTextContent('1042')
   expect(history).toHaveTextContent('Review observation · The total was missing.')
-  expect(screen.getAllByText('Separate approved expectation unavailable.')[0]).toBeVisible()
-  expect(screen.getByRole('link', { name: 'Then check the result · failed' })).toHaveAttribute(
+  expect(within(history).getByRole('link', { name: 'Then check the result · failed' })).toHaveAttribute(
     'href',
     '/reports/first-total?step=first-total',
   )
-  expect(screen.getByText(/Retry of cycle 1/)).toBeVisible()
-  expect(screen.getByText('Show order #1042.').closest('summary')).toHaveTextContent('Not run')
-  expect(screen.getByText('Show confirmation.')).not.toBeVisible()
-  await userEvent.click(screen.getByText('Approved scope and history'))
-  await userEvent.click(screen.getByText(/Revision 1 · first/))
-  expect(screen.getByText('Show confirmation.').closest('summary')).toHaveTextContent('Passed')
-  expect(screen.getAllByRole('link', { name: 'Open Test Run Report' }).map(link => link.getAttribute('href'))).toEqual([
+  expect(within(history).getByText(/Retry of cycle 1/)).toBeVisible()
+  expect(
+    within(history)
+      .getAllByRole('link', { name: 'Open Test Run Report' })
+      .map(link => link.getAttribute('href')),
+  ).toEqual([
     '/reports/first-confirmation?project=project',
     '/reports/first-total?project=project',
     '/reports/second-total?project=project',
   ])
+
+  await userEvent.click(screen.getByText('Brief and approvals'))
+  expect(screen.getByRole('region', { name: 'Journey configuration' })).toHaveTextContent('project/checkout')
+  expect(screen.getByText('Original brief unavailable.')).toBeVisible()
+  await userEvent.click(screen.getByText('Earlier approvals and evidence'))
+  await userEvent.click(screen.getByText(/Revision 1 · first/))
+  expect(screen.getByText('Show confirmation.').closest('summary')).toHaveTextContent('Passed')
   mocks.summary.mockResolvedValue({ reportByteVerification: 'missing' })
   const missing = await readJourneyFinalReport(scope)
   expect(missing?.current.requirements[1].outcome).toBe('Unverified')
   expect(missing && closingTests(missing)).toMatchObject({ passed: null, failed: null, unverified: 1 })
   closure.reportHash = original.row.contentHash
   expect(await readJourneyFinalReport(scope)).toBeNull()
+})
+
+it('shows what the review saw when an older failure has no plain-word reason', async () => {
+  const only = published(failedTotal(), 1)
+  const receipt = {
+    schemaVersion: 'appraise.quality-journey/v1',
+    journeyId: 'checkout',
+    cycleId: 'cycle',
+    closureId: 'closed',
+    actorId: 'USER',
+    closedAt: '2026-01-01T00:00:00.000Z',
+    decision: 'RISK_ACCEPTED',
+    reportRevision: {
+      artifactId: 'first',
+      revisionId: 'first',
+      kind: 'TEST_REPORT_ANALYSIS_REVISION',
+      contentHash: only.row.contentHash,
+    },
+    unresolvedItems: [
+      { itemId: 'finding', summary: 'TARGET_DEFECT: Total missing.', artifactRefs: [] },
+      { itemId: 'coverage', summary: 'FAILED: Total missing.', artifactRefs: [] },
+    ],
+    riskAcceptance: {
+      rationale: 'Known.',
+      acceptedItemIds: ['finding', 'coverage'],
+      acceptedAt: '2026-01-01T00:00:00.000Z',
+    },
+  }
+  mocks.find.mockResolvedValue({
+    closure: {
+      id: 'closed',
+      cycleId: 'cycle',
+      contentHash: hash(receipt),
+      reportRevisionId: 'first',
+      reportHash: only.row.contentHash,
+      closureJson: JSON.stringify(receipt),
+    },
+    revisions: [],
+    automationMaterializations: [],
+    triageReports: [only.row],
+    analysisRevisions: [only.approval],
+    executionCycles: [only.cycle],
+  })
+  mocks.read.mockResolvedValue(only)
+  mocks.summary.mockResolvedValue({ reportByteVerification: 'verified', evidenceHealth: 'valid' })
+  render(await JourneyFinalReport({ projectId: 'project', journeyId: 'checkout' }))
+  expect(screen.getByRole('heading', { name: '1 of 2 requirements failed' })).toBeVisible()
+  const failure = within(screen.getByRole('region', { name: 'What failed' })).getByRole('article')
+  expect(failure).toHaveTextContent('The total was missing.')
+  expect(within(failure).getByRole('link', { name: 'Show me where' })).toHaveAttribute(
+    'href',
+    '/reports/first-total?step=first-total',
+  )
+  await userEvent.click(screen.getByText('Closed with risks accepted · 1 open item'))
+  expect(screen.getByText('Total missing.')).toBeVisible()
 })
 
 it('retains the verified original objective separately from later approvals', () => {

@@ -2,9 +2,9 @@
   "schemaVersion": 3,
   "status": "certified",
   "hashes": {
-    "capabilityLedger": "sha256:4cc590cd7643a4302a2e0927ff0a3941675dfd69149fa77967ee89485b0e1b5b",
+    "capabilityLedger": "sha256:cd5d972b72fe8775f0bc0894ec11154ef24535eaf957bb089e77d965f7bd755c",
     "stepDefinitionSource": "sha256:f1fea3b4ddaf4afa2689cce00ea747f4e5bb2b382603ddc3516ece2ed8f9e067",
-    "operationRegistry": "sha256:dfaa45b70c54de751a08cf63ebf670f2f6a1980c780e07abf44131f5824f6db6"
+    "operationRegistry": "sha256:a1ef91c95062c98842ca673470ad759b33ea295e1feb4c6eed804fe94a8aa94c"
   },
   "counts": {
     "builtInStepDefinitions": 127,
@@ -65,5 +65,5 @@
       "^packages\\/create-appraisejs\\/templates\\/base\\/scripts\\/certify-operation-architecture\\.ts$"
     ]
   },
-  "receiptHash": "sha256:a54ee3c79cc9cb80bef9addcbfff7d79c3240fbe27f7af237953919ee571fd12"
+  "receiptHash": "sha256:43d006512cf1cb30929646bfc8667330a6828d41e26dd8cca8f02933b52ef433"
 }

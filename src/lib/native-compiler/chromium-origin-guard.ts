@@ -53,3 +53,38 @@ export const chromiumOriginGuard = `async function startOriginProxy(baseUrl) {
     }
   }
 }`
+
+const replaceOnce = (source: string, from: string, to: string) => {
+  if (source.split(from).length !== 2) throw new Error('The origin filter changed. Update the Journey variant.')
+  return source.replace(from, () => to)
+}
+
+/** A Journey test loads what its approved page loaded: also scripts, styles, images, fonts and data that the page
+ * reads from another site. The proxy opens a site only after the browser asked it for such a file. */
+export const journeyOriginGuard = [
+  [
+    '  const server = http.createServer',
+    '  const opened = new Set([target.origin])\n  const server = http.createServer',
+  ],
+  ['destination.origin !== target.origin', '!opened.has(destination.origin)'],
+  ['{ ...request.headers, host: target.host }', '{ ...request.headers, host: destination.host }'],
+  [
+    "if (target.protocol !== 'https:' || request.url.toLowerCase() !== (target.hostname + ':' + (target.port || '443')).toLowerCase()) {",
+    "let destination\n    try { destination = new URL('https://' + request.url) } catch { /* Refused below. */ }\n    if (!destination || !opened.has(destination.origin)) {",
+  ],
+  [
+    "net.connect(Number(target.port || '443'), target.hostname",
+    "net.connect(Number(destination.port || '443'), destination.hostname",
+  ],
+  ['  return {\n    args:', '  return {\n    open: origin => opened.add(origin),\n    args:'],
+].reduce((source, [from, to]) => replaceOnce(source, from, to), chromiumOriginGuard)
+
+/** Playwright only: Selenium cannot see what a request is for, so its tests stay on the approved site. */
+export const journeyOutsideFiles = `
+  await page.route(url => /^https?:$/.test(url.protocol) && url.origin !== new URL(baseUrl).origin, route => {
+    const request = route.request()
+    const file = ['script', 'stylesheet', 'image', 'font', 'fetch', 'xhr'].includes(request.resourceType())
+    if (!file || request.method() !== 'GET' || request.frame() !== page.mainFrame()) return route.abort()
+    proxy.open(new URL(request.url()).origin)
+    return route.continue()
+  })`

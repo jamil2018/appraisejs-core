@@ -18,7 +18,8 @@ model. They are the agent's notes, so check the saved criteria, scenarios and re
 
 1. Open a new Journey or review a proposed brief in Chat. Try “As a signed-out visitor I can open the
    catalog and see the Products heading. Do not change data.” Check the project, environment, provider,
-   model and brief. **Start journey** confirms that brief and enables browser exploration. In Chat you can also type **Start journey**.
+   model and brief. **Start journey** confirms that brief and enables browser exploration. Your AI provider
+   then receives the visible text of the signed-out pages that Appraise explores, without anything that looks like a password or token. In Chat you can also type **Start journey**.
    The Journey view opens straight away and shows that it is preparing. If the start fails, the view gives the reason, with
    **Try again** and **Edit brief**.
 2. While Appraise explores, the Journey shows its browser live and outlines what the agent is looking at.

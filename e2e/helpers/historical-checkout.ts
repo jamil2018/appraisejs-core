@@ -148,9 +148,10 @@ export async function verifyHistoricalCheckout(input: {
     ])
   const beforePreview = await releaseDecisions()
   await release.goto(input.chatUrl)
-  const preview = release.getByRole('article', { name: 'Result and evidence' }).getByRole('link', {
-    name: 'Release sign-off preview',
-  })
+  const results = release.getByRole('article', { name: 'Result and evidence' })
+  // Each test's steps and links open on request.
+  await results.getByRole('region', { name: 'Tests run' }).locator('summary').first().press('Enter')
+  const preview = results.getByRole('link', { name: 'Release sign-off preview' })
   await expect(preview).toHaveAttribute('href', releasePath)
   await preview.press('Enter')
   await expect(release.getByRole('heading', { name: 'Release sign-off preview' })).toBeVisible()

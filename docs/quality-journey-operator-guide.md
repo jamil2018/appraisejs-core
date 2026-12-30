@@ -22,10 +22,21 @@ available, choose one in the brief. Check the base URL in **Environments** befor
 requests are safe. If none is available, choose **Add environment**.
 
 **Start journey** enables read-only browser exploration. New Journeys can visit up to eight pages
-with up to 48 controls per page. Appraise opens each document in a fresh Chromium context before sending the brief to the analyst. It uses the starting URL, project
-hints and relevant visible links. A starting URL must match the selected site and omit query parameters and
-fragments. The analyst receives visible control types, locations and approved labels. Raw responses, form
-values and selectors stay out of the prompt. Open **Browser exploration** to check which pages were observed.
+with up to 96 controls per page. Appraise opens each document in a fresh Chromium context before sending the brief to the analyst. It starts with
+the pages you name and project hints, then follows visible links, first the ones that share words with your brief.
+A starting URL must match the selected site and omit query parameters and fragments. If the site sends visitors
+from that address to another page of the same site, Appraise explores that page.
+
+On signed-out pages the analyst, and so your AI provider, receives the visible text, headings, and the types, names
+and locations of controls. Text that looks like a password, token or key is removed first. From a page read with your
+sign-in, it receives controls and only the names that your brief mentions. Raw responses, form values, selectors and
+elements marked `data-private` or `data-sensitive` stay out of the prompt.
+
+A page can load styles, scripts, images, fonts and data from its own site and from other sites. Appraise sends reads
+without cookies. A write that a page starts by itself, such as a visit counter, is never sent, and the rest of the
+page is still explored. GraphQL queries are reads. Embedded frames stay empty, and web sockets never reach the site.
+Links that sign out, delete, buy or change something are not opened. Design checks and test runs follow the same
+rules. Open **Browser exploration** to check which pages were observed.
 
 Journey asks for access inside **Requirements** when your brief requires an authenticated user or a
 required page presents a sign-in challenge. Choose **Sign in to app**, sign in yourself in the separate
@@ -51,7 +62,7 @@ and recovery. Review the separate examples and expected outcomes. Risks include 
 missing evidence. Focused requests keep their narrower scope.
 
 A **Partial view** lists stable controls visible on the page when some resources or sections
-did not load. Appraise does not follow links from a partial view or use it to verify how a feature behaves.
+did not load. Appraise still follows its links, but does not use it to verify how a feature behaves.
 
 If the starting page cannot load or settle, Appraise tries it twice more in fresh browsers before showing
 **Retry browser exploration**. Sign-in prompts and blocked navigation stop inspection immediately.
@@ -102,8 +113,8 @@ for evaluation.
    Earlier preparations with literal examples retain those values.
 
    One Journey can cover several pages of the same site. When a brief names more than one address, Appraise
-   explores exactly those pages, up to eight, and local paths such as `/cart/full` belong to the first
-   address. A criterion names its page: “On /products, click “Latest” in the main area.” or “Open
+   explores those pages first, then linked pages, up to eight in total. Local paths such as `/cart/full` belong
+   to the first address. A criterion names its page: “On /products, click “Latest” in the main area.” or “Open
    /cart/empty.” Criteria without a page share one, and all searches in a Journey use one search field.
    Every test opens its own page signed out and takes one action. The action can follow a link to another
    page. Several actions in a row, such as adding an item and then opening the cart, are not supported.
@@ -349,12 +360,14 @@ A local managed journey against a disposable checkout reached **Results** on Nov
 
 An earlier independent journey revised a criterion in response to feedback and passed its checkout test but lost the proposed report during submission. Its original outcome remains unresolved. New submissions retain the validated proposal so Appraise can recover that same report without sending the worker a second request.
 
-The run cockpit stays in **Run tests** after execution. In **Results**, the test report separates test
-outcomes from step outcomes. Expand a test for individual checks, recorded timings and evidence links.
+The run cockpit stays in **Run tests** after execution. In **Results**, the report leads with how many
+requirements passed, then what failed, why and what to do next. Until the review finishes, it counts tests instead and
+says that they have not been checked against the requirements. Expand a test under **What was tested** for individual
+checks, recorded timings and evidence links.
 In **Scenario review**, expand **How the scenarios verify the requirements** to see each approved outcome,
 the proposed action and assertion, and what would make the check fail. Uncovered outcomes prevent approval.
-Filter multiple tests by outcome. A passing run can still leave a requirement unverified. Expand
-**View recorded check outcomes** for the underlying evidence when approved behavior is missing. Unverified results stay separate from passing tests. Check coverage
+Filter six or more tests by outcome. A passing run can still leave a requirement unverified. **Not confirmed** lists
+those requirements and the reason. Unverified results stay separate from passing tests. Check **Not covered** for
 limitations before deciding whether the run answered the original question. The separate
 assistant report can still fail to publish. If Appraise can verify retained evidence notes from a rejected
 repair proposal, those notes remain available for reading. An accepted report is required for report review.

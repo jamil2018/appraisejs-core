@@ -80,7 +80,8 @@ You can still download the other eligible tests. If the set changes while the pa
 4. Run `npm test`. A failure names the step, the expected result and what the browser saw.
 
 Exported Journey tests use the example values you approved. Prepare and export again when the site's data changes.
-They run without AppraiseJS's request checks, so point them at a test deployment. Nobody can be asked for
+They run without AppraiseJS's request checks, so point them at a test deployment. Pages may load scripts, styles, images and
+data from other sites, as they did while the Journey prepared the test. Nobody can be asked for
 permission there. Tests that change data are therefore skipped, with the reason in the report, until you set
 `APPRAISE_ALLOW_CHANGES=true`. This also applies to tests you saved yourself that click or press keys,
 even when you expect those actions to leave data unchanged. For the exported GitHub Actions workflow,

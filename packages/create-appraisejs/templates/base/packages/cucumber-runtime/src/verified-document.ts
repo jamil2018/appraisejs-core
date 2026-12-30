@@ -8,6 +8,8 @@ export type ObserverNode = {
   ref: string
   parent: string | null
   locator: string | null
+  /** The name ignores spacing or capitals, so it identifies a control but isn't its exact text. */
+  loose?: true
 }
 
 function boundedRead<T>(work: Promise<T>, timeout: number) {
@@ -32,7 +34,11 @@ export function localTarget(sample: Sample, role: string | undefined, name: stri
 
 export function interactionSignals(sample: Pick<Sample, 'tree'>, expected: string | undefined) {
   const matches = sample.tree.filter(
-    n => n.region === 'main' && n.name === expected && ['heading', 'status', 'text', 'link', 'item'].includes(n.role),
+    n =>
+      n.region === 'main' &&
+      !n.loose &&
+      n.name === expected &&
+      ['heading', 'status', 'text', 'link', 'item'].includes(n.role),
   )
   return matches.filter(n => !matches.some(c => c.parent === n.ref))
 }
@@ -130,6 +136,7 @@ export function liveSearchSignals(
   const all = after.tree.filter(
     node =>
       node.enabled &&
+      !node.loose &&
       !!node.locator &&
       node.name === expected &&
       node.region === region &&
@@ -220,11 +227,23 @@ const program = String.raw`function (approved, routes, items, command, explore, 
     e.getClientRects().length > 0 &&
     e.getBoundingClientRect().width > 0 &&
     e.getBoundingClientRect().height > 0
+  // A person reaches a control further down by scrolling, so its place on the page doesn't disable it.
+  const scrolls = (e, x, y) => {
+    for (let n = e.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      const style = getComputedStyle(n), box = n.getBoundingClientRect()
+      const down = /auto|scroll/.test(style.overflowY) && n.scrollHeight > n.clientHeight
+      const across = /auto|scroll/.test(style.overflowX) && n.scrollWidth > n.clientWidth
+      if (down && (y < box.top || y >= box.bottom) || across && (x < box.left || x >= box.right)) return true
+    }
+    const root = document.scrollingElement
+    return !!root && x >= 0 && x < innerWidth && y >= innerHeight && y + scrollY < root.scrollHeight &&
+      ![document.documentElement, document.body].some(n => ['hidden', 'clip'].includes(getComputedStyle(n).overflowY))
+  }
   const enabled = e => {
     const box = e.getBoundingClientRect()
     const x = box.left + box.width / 2,
       y = box.top + box.height / 2
-    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight || !e.contains(document.elementFromPoint(x, y)))
+    if (!scrolls(e, x, y) && (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight || !e.contains(document.elementFromPoint(x, y))))
       return false
     return (
       !e.matches(':disabled,[readonly]') &&
@@ -246,7 +265,18 @@ const program = String.raw`function (approved, routes, items, command, explore, 
     const css = path.join(' > ')
     return document.querySelectorAll(css).length === 1 && document.querySelector(css) === e ? css : null
   }
-  const clean = s => (s || '').slice(0, 256).replace(/\s+/g, ' ').trim()
+  const clean = s => (s || '').slice(0, 1024).replace(/\s+/g, ' ').trim().slice(0, 256)
+  // Markup can add line breaks, and styling can change capitals. Neither stops a person from finding a control.
+  // Checks compare the exact text of anything else.
+  const control = 'button,[role=button],[role=tab],[role=menuitem],[role=option],a[href]'
+  const wording = e => {
+    const shown = clean(e.innerText), written = clean(e.textContent)
+    if (shown === e.textContent?.trim()) return shown
+    if (!e.matches(control)) return ''
+    if (shown.toLowerCase() === written.toLowerCase()) return written
+    return shown.replace(/ /g, '').toLowerCase() === written.replace(/ /g, '').toLowerCase() ? shown : ''
+  }
+  const picture = e => e.getAttribute('title') || e.querySelector('img[alt]')?.getAttribute('alt')
   const field = e =>
     e instanceof HTMLInputElement &&
     ['search', 'text'].includes(e.type) &&
@@ -257,6 +287,16 @@ const program = String.raw`function (approved, routes, items, command, explore, 
     return u && u.href === location.origin + u.pathname && routes.includes(u.pathname) ? u.pathname : null
   }
   // Weak identity survives reads within one document. Replacing an element at the same path expires its ref.
+  // “Account” or “Log in” in a menu names a page. A link below it, such as /users/jane, can name a person.
+  const menuLink = link => {
+    if (publicLink(link)) return true
+    const u = URL.parse(link.href)
+    if (!u || u.origin !== location.origin || u.search || u.hash || marked(link)) return false
+    const parts = u.pathname.toLowerCase().split('/').filter(Boolean)
+    const sensitive = new RegExp(sensitivePattern)
+    const first = parts.findIndex(part => part.split(/[^a-z]+/).some(word => sensitive.test(word)))
+    return first >= 0 && parts.slice(first).every(part => /^[a-z-]+$/.test(part) && part.split('-').some(word => sensitive.test(word)))
+  }
   const world = (globalThis.__journey ||= { refs: new WeakMap(), next: 0 })
   const ref = e => {
     if (!world.refs.has(e)) world.refs.set(e, 'n' + ++world.next)
@@ -271,12 +311,12 @@ const program = String.raw`function (approved, routes, items, command, explore, 
   if (globalThis.__blockedEffect) limitations.push('policy')
   if (globalThis.__blockedRender) limitations.push('render')
   if (document.readyState !== 'complete' || document.querySelector('[aria-busy=true]')) limitations.push('loading')
-  if (elements.length > 1024) limitations.push('limit')
-  if (document.querySelector('iframe,frame')) limitations.push('frame')
+  if (elements.length > 4096) limitations.push('limit')
+  if (document.querySelector('frameset')) limitations.push('frame')
   let complete = !limitations.length
   const signIn = 'input[type=password],form[action*="login" i] input[type=email],form[action*="signin" i] input[type=email],[autocomplete=current-password],[autocomplete=one-time-code]'
   let access = false
-  for (const e of Array.from(elements).slice(0, 1024)) {
+  for (const e of Array.from(elements).slice(0, 4096)) {
     if (!visible(e)) continue
     if (e.matches(signIn)) {
       access = true
@@ -293,16 +333,18 @@ const program = String.raw`function (approved, routes, items, command, explore, 
         )
       : !text && e.matches('button,[role=button],[role=tab],a[href]') && e.hasAttribute('aria-label')
         ? clean(e.getAttribute('aria-label'))
-      : text === e.textContent?.trim() && !Array.from(e.children).some(c => !visible(c))
-        ? text
+      : !text && e.matches('button,[role=button],a[href]')
+        ? clean(picture(e))
+      : !Array.from(e.children).some(c => !visible(c))
+        ? wording(e)
         : ''
     const search = /^search(?: posts| site| articles)?(?:…|\.\.\.)?$/i.test(label)
     const publicLabel=explore && e.matches('button,[role=button],[role=tab],[role=menuitem],[role=option],input[type=search],input[type=text],a[href]') &&
       !e.closest('[data-private],[data-sensitive],[contenteditable]') &&
-      /^[\p{L}][\p{L}\p{N} .,'’!?()-]{0,54}$/u.test(label) &&
+      /^[\p{L}\p{N}][\p{L}\p{N}\p{M} .,'’!?()&/:+%#$€£–—-]{0,79}$/u.test(label) && /\p{L}/u.test(label) &&
       !/\d{5}|password|api key|token|private|secret|prompt|instruction|ignore|confidential|authorization/i.test(label) &&
       !e.closest('[rel=author],[itemprop=author],[data-author]') &&
-      publicLink(e.closest('a[href]') || e.querySelector('a[href]'))
+      menuLink(e.closest('a[href]') || e.querySelector('a[href]'))
     // During a signed-out discovery probe only, expose a bounded empty-state
     // label. Never copy arbitrary result prose, the submitted query or links.
     const listbox = e.closest('[role=listbox]')
@@ -346,11 +388,12 @@ const program = String.raw`function (approved, routes, items, command, explore, 
       ref: ref(e),
       parent: parent ? ref(parent) : null,
       locator: locator(e),
+      ...(name && role !== 'searchbox' && role !== 'textbox' && !e.hasAttribute('aria-label') && name !== e.textContent?.trim() && { loose: true }),
     }
     if (emptyLabel) emptyLabels.add(e)
     nodes.set(e, node)
     tree.push(node)
-    if (tree.length >= 128) {
+    if (tree.length >= 512) {
       limitations.push('limit')
       complete = false
       break
@@ -371,9 +414,9 @@ const program = String.raw`function (approved, routes, items, command, explore, 
         const u=URL.parse(e.href)
         // A visible same-origin navigation link, with public path segments only.
         // Never carry a query, slug, user ID or link text into the route list.
-        if(u && u.href===location.origin+u.pathname && /^\/[a-zA-Z/-]{1,150}$/.test(u.pathname)){
+        if(u && u.href===location.origin+u.pathname && /^\/[a-zA-Z0-9_/-]{1,150}$/.test(u.pathname) && !/\d{5}/.test(u.pathname)){
           const parts=u.pathname.toLowerCase().split(/[/-]/).filter(Boolean)
-          if(parts.length<=5 && (parts.every(part=>routes.includes('/'+part)) || e.closest('nav,header,main,[role=navigation]') && name)) route=u.pathname
+          if(parts.length<=5 && (parts.every(part=>routes.includes('/'+part)) || e.closest('nav,header,main,footer,aside,[role=navigation]') && name && publicLink(e))) route=u.pathname
         }
       }
       if (route) links.push({ ref: node.ref, route })
@@ -572,7 +615,7 @@ export async function observerDocument(
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
     worldName: '__appraiseObserver',
     source: `addEventListener('securitypolicyviolation', ({ effectiveDirective }) => {
-      if (['img-src', 'font-src', 'media-src'].includes(effectiveDirective)) return
+      if (['img-src', 'font-src', 'media-src', 'frame-src', 'child-src'].includes(effectiveDirective)) return
       globalThis.__blockedEffect = true
       if (!['manifest-src', 'base-uri'].includes(effectiveDirective)) globalThis.__blockedRender = true
     }, true)`,
