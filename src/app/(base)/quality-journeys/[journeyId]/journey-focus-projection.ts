@@ -52,12 +52,12 @@ function questionFocus(question: string, revision?: number): JourneyFocus {
 
 function approachFocus(analysis: NonNullable<JourneyFocusInput['analysis']>): JourneyFocus {
   const signalCount = analysis.acceptanceSignals.length
-  const signals = signalCount === 1 ? 'acceptance signal' : 'acceptance signals'
   return {
     kind: 'proposed-checks',
     title: 'Proposed checks',
-    summary: `${signalCount} ${signals} in test approach revision ${analysis.revision}.`,
+    summary: `${signalCount} ${signalCount === 1 ? 'check' : 'checks'} to review.`,
     details: [
+      'Test approach revision ' + analysis.revision,
       ...analysis.scope.map(item => 'In scope ' + item),
       ...(analysis.reviewHash ? ['Review hash ' + analysis.reviewHash] : []),
     ],

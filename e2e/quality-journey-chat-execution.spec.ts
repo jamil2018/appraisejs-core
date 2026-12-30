@@ -220,7 +220,7 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
     expect(requested).toMatchObject({ status: 'REQUESTED', grantedAt: null, usedAt: null })
     expect(await client.qualityJourneyExecutionCycle.count({ where })).toBe(0)
     expect(checkoutVisits).toBe(0)
-    await permission.getByText('Exact reviewed scope').click()
+    await permission.getByText('Details', { exact: true }).click()
     await expect(permission).toContainText(prepared.preparedRuntimeCapsuleIds[0]!)
     await expect(permission).toContainText(requested.scopeHash)
     await expect(permission).toContainText('Chromium')

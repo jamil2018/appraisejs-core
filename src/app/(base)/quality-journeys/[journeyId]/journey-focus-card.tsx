@@ -60,7 +60,7 @@ export function JourneyFocusCard({
       {children}
       {focus.details.length ? (
         <details className="text-xs text-muted-foreground">
-          <summary className="app-focus w-fit cursor-pointer rounded-md">Scope and revision</summary>
+          <summary className="app-focus w-fit cursor-pointer rounded-md">Details</summary>
           <ul className="mt-2 space-y-1" aria-label={focus.title + ' scope'}>
             {focus.details.map(item => (
               <li key={item} className="break-words">

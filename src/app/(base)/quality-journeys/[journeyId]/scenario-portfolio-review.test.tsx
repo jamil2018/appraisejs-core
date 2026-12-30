@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { ScenarioCoverage } from './scenario-coverage'
+import { ScenarioCoverage, ScenarioProof } from './scenario-coverage'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { renderToString } from 'react-dom/server'
@@ -123,7 +123,6 @@ describe('ScenarioPortfolioReview', () => {
     fireEvent.click(screen.getByText(rationale).closest('details')!.querySelector('summary')!)
     expect(screen.getByText(rationale)).toBeVisible()
     expect(screen.getByRole('button', { name: 'Approve pending scenarios' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Approve exact scenario' })).toBeDisabled()
     expect(screen.queryByText('Press Enter')).not.toBeInTheDocument()
     actions.check.mockResolvedValueOnce({ issue: 'NETWORK', controls: [] })
     fireEvent.click(screen.getByRole('button', { name: 'Check the page' }))
@@ -231,7 +230,7 @@ describe('ScenarioPortfolioReview', () => {
     const table = screen.getByRole('region', { name: 'Type in search steps' })
     expect(table).toHaveTextContent('The field contains plum')
     expect(table).not.toHaveTextContent(/browser.forms|sha256/)
-    fireEvent.click(screen.getByText('Evidence for these steps'))
+    fireEvent.click(screen.getByText('Scenario details'))
     expect(screen.getByText(/Field accepted text/)).toBeVisible()
     expect(screen.queryByText(/Earlier check/)).toBeNull()
     const coverage = screen.getByRole('region', { name: 'Test coverage' })
@@ -239,13 +238,11 @@ describe('ScenarioPortfolioReview', () => {
     expect(within(coverage).getByText('What happens when there are no results?')).toBeVisible()
     expect(within(coverage).getByText('Sorting by price.')).not.toBeVisible()
     expect(screen.getByRole('button', { name: 'Approve pending scenarios' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Approve exact scenario' })).toBeDisabled()
     expect(screen.getByRole('region', { name: 'Resolve scenario questions' })).toHaveTextContent(
       'What happens when there are no results?',
     )
     fireEvent.click(screen.getByText(/View observation/))
     expect(screen.getByText('Search')).toBeVisible()
-    fireEvent.click(screen.getByText('Automation details'))
     expect(screen.getByText('Step 1 · browser.forms.fill')).toBeVisible()
   })
 
@@ -306,13 +303,13 @@ describe('ScenarioPortfolioReview', () => {
       />,
     )
     expect(screen.queryByTestId('scenario-readonly-flow')).not.toBeInTheDocument()
-    const dependencyDetails = screen.getByText('Scenario dependencies and shared setup').closest('details')!
+    const dependencyDetails = screen.getByText('Details').closest('details')!
     dependencyDetails.open = true
     fireEvent(dependencyDetails, new Event('toggle'))
     expect(screen.getByTestId('scenario-readonly-flow')).toBeInTheDocument()
     expect(await screen.findByTestId('flow')).toBeInTheDocument()
     expect(screen.getAllByText('Checkout').length).toBeGreaterThanOrEqual(2)
-    fireEvent.click(screen.getByRole('button', { name: 'Technical details' }))
+    fireEvent.click(screen.getByText('Scenario details'))
     expect(screen.getByText('Requirements: REQ-1')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Test coverage' })).toHaveTextContent(
       'Checkout coverage includes the ordinary and alternate payment paths.',
@@ -325,7 +322,9 @@ describe('ScenarioPortfolioReview', () => {
     expect(screen.getByLabelText('Linear scenario dependency view')).toHaveTextContent('Payment confirmation')
     expect(screen.getByLabelText('Linear scenario dependency view')).toHaveTextContent('precedes')
     expect(screen.getByRole('region', { name: 'Checkout steps' })).toHaveTextContent('Checkout form appears')
-    fireEvent.click(screen.getByRole('button', { name: 'Flow' }))
+    const diagram = screen.getByText('Step diagram').closest('details')!
+    diagram.open = true
+    fireEvent(diagram, new Event('toggle'))
     fireEvent.click(await screen.findByRole('button', { name: '2. Place order' }))
     const stepInspector = screen.getByRole('region', { name: 'Step inspector' })
     expect(within(stepInspector).getByText('Step 2')).toBeInTheDocument()
@@ -391,15 +390,17 @@ describe('ScenarioPortfolioReview', () => {
     serverPage.innerHTML = renderToString(review)
     expect(within(serverPage).getByRole('button', { name: 'Approve pending scenarios' })).toBeDisabled()
     render(review)
-    fireEvent.click(screen.getByRole('button', { name: 'Approve exact scenario' }))
-    await waitFor(() => expect(actions.decide).toHaveBeenCalledTimes(1))
+    // With one scenario left, the main button already covers it.
+    expect(screen.queryByRole('button', { name: 'Approve this scenario' })).toBeNull()
+    expect(screen.getByText('Blocking: Existing (open)')).toBeVisible()
+    fireEvent.click(screen.getByText('Ask for changes'))
     fireEvent.change(screen.getByLabelText('Review feedback'), { target: { value: 'Needs revision.' } })
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Reject with feedback' })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: 'Reject with feedback' }))
-    await waitFor(() => expect(actions.decide).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Reject pending scenarios' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Reject pending scenarios' }))
+    await waitFor(() => expect(actions.decide).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Approve pending scenarios' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: 'Approve pending scenarios' }))
-    await waitFor(() => expect(actions.decide).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(actions.decide).toHaveBeenCalledTimes(2))
     expect(actions.decide).toHaveBeenLastCalledWith(
       expect.objectContaining({ approvedScenarioRevisionIds: ['scenario-r1'], rejectedScenarioRevisionIds: [] }),
     )
@@ -408,17 +409,17 @@ describe('ScenarioPortfolioReview', () => {
     await waitFor(() =>
       expect(actions.revision).toHaveBeenCalledWith(expect.objectContaining({ feedback: 'Needs revision.' })),
     )
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Dispose' })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: 'Dispose' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Resolve' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Resolve' }))
     await waitFor(() =>
       expect(actions.dispose).toHaveBeenCalledWith(expect.objectContaining({ commentId: 'comment-1' })),
     )
     fireEvent.change(screen.getByLabelText('Comment'), { target: { value: 'A focused review comment.' } })
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Add comment' })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: 'Add comment' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Comment on this scenario' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Comment on this scenario' }))
     await waitFor(() => expect(actions.comment).toHaveBeenCalledTimes(1))
     await waitFor(() => {
-      expect(actions.decide).toHaveBeenCalledTimes(3)
+      expect(actions.decide).toHaveBeenCalledTimes(2)
       expect(actions.comment).toHaveBeenCalledTimes(1)
     })
     expect(actions.comment.mock.calls[0][0]).toHaveProperty('scenarioRevisionId', 'scenario-r1')
@@ -427,7 +428,7 @@ describe('ScenarioPortfolioReview', () => {
     const note = 'Check “Help” · café / FAQ? '.repeat(12).trim()
     const post = async (count: number) => {
       fireEvent.change(screen.getByLabelText('Comment'), { target: { value: note } })
-      const button = screen.getByRole('button', { name: 'Add portfolio comment' })
+      const button = screen.getByRole('button', { name: 'Comment on all scenarios' })
       await waitFor(() => expect(button).toBeEnabled())
       fireEvent.click(button)
       await waitFor(() => expect(actions.comment).toHaveBeenCalledTimes(count))
@@ -484,7 +485,7 @@ describe('ScenarioPortfolioReview', () => {
       />,
     )
 
-    expect(screen.getByText('1 scenario is pending. Existing durable decisions are preserved.')).toBeInTheDocument()
+    expect(screen.getByText('1 scenario needs your approval.')).toBeInTheDocument()
     const next = screen.getByRole('button', { name: 'Next scenario' })
     expect(screen.getByText('Scenario 1 of 2')).toBeInTheDocument()
     fireEvent.keyDown(next, { key: 'ArrowRight' })
@@ -493,17 +494,11 @@ describe('ScenarioPortfolioReview', () => {
     expect(screen.getByText('Scenario 1 of 2')).toBeInTheDocument()
     fireEvent.click(next)
     expect(screen.getByText('Scenario 2 of 2')).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'Approve exact scenario' })).toHaveLength(1)
     if (newer) {
       fireEvent.change(screen.getByLabelText('Review feedback'), {
         target: { value: 'Please revise the cart example.' },
       })
-      for (const name of [
-        'Approve exact scenario',
-        'Approve pending scenarios',
-        'Reject with feedback',
-        'Request changes',
-      ])
+      for (const name of ['Approve pending scenarios', 'Reject pending scenarios', 'Request changes'])
         expect(screen.getByRole('button', { name })).toBeDisabled()
       return
     }
@@ -514,6 +509,84 @@ describe('ScenarioPortfolioReview', () => {
       ),
     )
   })
+})
+
+it('names the scenarios that change data and lets one of several be approved alone', async () => {
+  const hash = 'sha256:' + 'a'.repeat(64)
+  const pin = (id: string) =>
+    JSON.stringify({
+      kind: 'verified-design/v1',
+      claimRevisionId: id,
+      verificationId: id,
+      observationId: 'obs',
+      mappingHash: hash,
+      evidenceHash: hash,
+      operations: [['browser.mouse.click']],
+    })
+  actions.decide.mockClear()
+  render(
+    <ScenarioPortfolioReview
+      journeyId="journey"
+      stateHash="state"
+      stage="SCENARIO_REVIEW"
+      autonomy="BALANCED"
+      portfolio={{
+        artifactId: 'portfolio',
+        artifactRevisionId: 'r1',
+        contentHash: hash,
+        behavioralIntentHash: hash,
+        enrichmentHash: hash,
+        layoutHash: hash,
+        coverageRationale: 'Coverage.',
+        graphJson: '{}',
+        reviewHash: hash,
+        comments: [],
+        scenarios: ['Read the cart', 'Place the order'].map((title, sequence) => ({
+          stableScenarioId: title,
+          scenarioRevisionId: 'v' + sequence,
+          behavioralIntentJson: JSON.stringify({ title, narrative: title }),
+          enrichmentJson: JSON.stringify({ feasibilityNotes: [pin('check-' + sequence)] }),
+          layoutJson: JSON.stringify({ sequence }),
+          decisions: [],
+        })),
+      }}
+      design={{
+        version: 1,
+        status: 'READY',
+        observations: [],
+        checks: [undefined, 'POST /orders'].map((asksBefore, index) => ({
+          id: 'check-' + index,
+          claimRevisionId: 'check-' + index,
+          observationIds: ['obs'],
+          status: 'VERIFIED',
+          reused: false,
+          probeId: 'field',
+          subject: 'Cart',
+          signal: 'Shown',
+          asksBefore,
+        })),
+        routes: [],
+        environments: [],
+        requirements: [],
+        probes: [],
+        questions: [],
+        checkpoints: [],
+      }}
+    />,
+  )
+  // The second scenario is not on screen, so its change is named beside the button that approves both.
+  const controls = within(screen.getByRole('region', { name: 'Scenario review controls' }))
+  expect(controls.getByText('2 scenarios need your approval.')).toBeVisible()
+  expect(controls.getByText('Place the order (POST /orders)')).toBeVisible()
+  expect(screen.queryByText(/The run pauses/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Next scenario' }))
+  expect(screen.getByText(/The run pauses and asks you before it sends POST \/orders\./)).toBeVisible()
+  fireEvent.click(controls.getByRole('button', { name: 'Approve this scenario' }))
+  await waitFor(() =>
+    expect(actions.decide).toHaveBeenCalledWith(
+      expect.objectContaining({ approvedScenarioRevisionIds: ['v1'], rejectedScenarioRevisionIds: [] }),
+    ),
+  )
 })
 
 it('explains how each outcome is checked and highlights missing proof', () => {
@@ -533,17 +606,16 @@ it('explains how each outcome is checked and highlights missing proof', () => {
     criteria: ['The total reflects the discount.'],
     excluded: [],
   }
-  const { rerender } = render(<ScenarioCoverage rationale="Check coupons." scenarios={[scenario]} scope={scope} />)
-  fireEvent.click(screen.getByText('How the scenarios verify the requirements'))
+  const { rerender } = render(<ScenarioProof scenarios={[scenario]} scope={scope} />)
   expect(screen.getByText('The total reflects the discount.')).toBeVisible()
   expect(screen.getByText(/Apply SAVE10 → 18.00/)).toBeVisible()
   expect(screen.getByText('Would fail if the total stays at 20.00')).toBeVisible()
+  const missing = { ...scope, gaps: ['Expired coupons are untested.'] }
   rerender(
-    <ScenarioCoverage
-      rationale="Check coupons."
-      scenarios={[scenario]}
-      scope={{ ...scope, gaps: ['Expired coupons are untested.'] }}
-    />,
+    <>
+      <ScenarioCoverage rationale="Check coupons." scenarios={[scenario]} scope={missing} />
+      <ScenarioProof scenarios={[scenario]} scope={missing} />
+    </>,
   )
   expect(screen.getByText('Expired coupons are untested.')).toBeVisible()
   expect(screen.queryByText('How the scenarios verify the requirements')).toBeNull()

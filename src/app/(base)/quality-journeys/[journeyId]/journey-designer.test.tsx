@@ -306,6 +306,7 @@ describe('Journey designer', () => {
     )
     expect(screen.queryByRole('article')).toBeNull()
     expect(screen.queryByText('Expected change')).toBeNull()
+    await user.click(screen.getByText('Design details'))
     const summary = screen.getByText(/Browser preview/)
     await user.click(summary)
     const preview = within(summary.closest('details')!)
@@ -328,6 +329,7 @@ describe('Journey designer', () => {
         }}
       />,
     )
+    await user.click(screen.getByText('Design details'))
     await user.click(screen.getByText('Previous design answers'))
     expect(screen.getByText('The field moved')).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Expected change' })).toBeNull()

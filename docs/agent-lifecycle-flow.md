@@ -96,7 +96,8 @@ the HTML is ready for rendering to settle before preview and control capture. Th
 blocks, HTTP errors or unfinished loading. Authenticated flows retain their separate transit rules.
 
 After preparation, **Review run permission** records the exact execution scope for the saved Journey chat. The
-**Run permission** card shows the prepared tests, target environment, browser, and effects before the user selects
+**Run permission** card shows the prepared tests, target environment, and which tests change data. The browser and
+exact effects are in its closed **Details**. The user then selects
 **Allow and run these tests**. Appraise grants and consumes that exact consent through the Journey execution service
 before the runner receives the reservation. A superseded scope or expired grant requires a fresh review.
 
@@ -135,7 +136,7 @@ an uncertain submission before replay. Generated `automation/` output and human 
 canonical source; they are not Journey authoring inputs or direct agent edit targets. Preparation never grants
 execution consent or creates a TestRun. Autonomous product-code repair is outside the Automator assignment.
 
-Scenario review keeps the written Steps view and adds a two-layer Flow. The Semantic graph follows the published
+Scenario review lists the written steps and keeps a two-layer diagram in **Scenario details**. The Semantic graph follows the published
 scenario step order. Each node shows its expected outcome and, once preparation exists, the operations bound to that
 step. The Detailed graph follows the prepared capsule's operation order. Each operation links back to its source step
 and shows its available catalog signature, frozen version, and recorded arguments through a display-safe projection.

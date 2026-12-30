@@ -25,7 +25,7 @@ requests are safe. If none is available, choose **Add environment**.
 with up to 48 controls per page. Appraise opens each document in a fresh Chromium context before sending the brief to the analyst. It uses the starting URL, project
 hints and relevant visible links. A starting URL must match the selected site and omit query parameters and
 fragments. The analyst receives visible control types, locations and approved labels. Raw responses, form
-values and selectors stay out of the prompt. Open **Browser exploration** to check which pages were observed.
+values and selectors stay out of the prompt. Open **Pages explored** to check which pages were observed.
 
 Journey asks for access inside **Requirements** when your brief requires an authenticated user or a
 required page presents a sign-in challenge. Choose **Sign in to app**, sign in yourself in the separate
@@ -108,14 +108,14 @@ for evaluation.
    Every test opens its own page signed out and takes one action. The action can follow a link to another
    page. Several actions in a row, such as adding an item and then opening the cart, are not supported.
 
-   Before approval, **Pages to check** lists every page. Appraise compares the criteria with the controls it
+   Before approval, **Pages to check** names the site once and lists every page. Appraise compares the criteria with the controls it
    observed and lists any it can’t check, such as criteria for a page it could not open. For “Open
    /cart/empty.”, it looks for the approved text on the page after approval. On protected pages,
    including a cart, checkout or account, it checks only what is visible. A plain link can open a cart, but
    never a checkout, an account or a cart command. Expected text can include symbols, such as “Total: $25”.
    It can't include quotation marks, @, \\, >>, a number of six or more digits, or words such as “password”.
    When that is the problem, the list names the text and the reason. Choose **Ask for criteria Appraise can check**, or use
-   **Request change** on a criterion. If approved criteria still have no usable check, **Change the criteria** in
+   the pencil (**Request change**) on a criterion. If approved criteria still have no usable check, **Change the criteria** in
    Scenario design sends them back for review. The earlier approval stays in the history.
 
    **Excluded** lists what this Journey leaves out. Read it before approving: Appraise doesn't compare criteria that
@@ -338,7 +338,7 @@ review, browser access, or permission when the stage requires it.
 
 1. Choose **New journey** in the Chats sidebar. Write the requirement in your own words and choose **Start journey**. A short brief such as “Check guest checkout” is sufficient.
 2. Follow the messages in the current stage. The agent can inspect static document labels at an unambiguous registered environment. Authentication, redirects and client-rendered content can limit what it observes. If Appraise needs a product decision, choose a suggested answer or write your own.
-3. Read the acceptance criteria and exclusions. Choose **Request change** beside an item, write the correction and choose **Send change**. Appraise starts revising that item immediately. Read the revised wording before choosing **Approve criteria**. Complete any project setup shown for the intended environment and destination.
+3. Read the acceptance criteria and exclusions. Choose the pencil (**Request change**) beside an item, write the correction and choose **Send change**. Appraise starts revising that item immediately. Read the revised wording before choosing **Approve criteria**. Complete any project setup shown for the intended environment and destination.
 4. When discovery needs browser evidence, open the offered target, sign in there if required, and choose **Save page inspection**. If the scope offers multiple pages, inspect the pages relevant to the brief and choose **Continue with inspected pages**. Appraise uses the captured pages you reviewed. Approve the scenarios you want to run.
 5. Review the prepared tests, target and effects. In the saved Journey chat, open **Review run permission**, then choose or type **Allow and run these tests** for the displayed scope. The chat saves typed consent with the original run reservation. Results summarize requirement outcomes. Open a finding to inspect the corresponding test run.
 6. **History** contains earlier answers, reviews and evidence. **Pause** stops new work. Choose **Resume** when the existing work has stopped and Appraise can continue safely.
@@ -351,7 +351,7 @@ An earlier independent journey revised a criterion in response to feedback and p
 
 The run cockpit stays in **Run tests** after execution. In **Results**, the test report separates test
 outcomes from step outcomes. Expand a test for individual checks, recorded timings and evidence links.
-In **Scenario review**, expand **How the scenarios verify the requirements** to see each approved outcome,
+In **Scenario review**, open **Details** and read **How the scenarios verify the requirements** to see each approved outcome,
 the proposed action and assertion, and what would make the check fail. Uncovered outcomes prevent approval.
 Filter multiple tests by outcome. A passing run can still leave a requirement unverified. Expand
 **View recorded check outcomes** for the underlying evidence when approved behavior is missing. Unverified results stay separate from passing tests. Check coverage
@@ -365,7 +365,7 @@ Each scenario starts with a fresh browser context, even when the test plan shows
 
 The Journey detail keeps your brief, stage controls, and follow-up conversation in one scrollable thread. Open **Original brief** from the header to reread the saved objective. Use the active question card or send `Answer: …` from **Message the assistant**. Exact suggested answer text also works from the composer. The first follow-up creates a saved conversation for the Journey. Later visits resume that thread.
 
-During scenario review, **Steps** and **Flow** show the reviewed behavior and expected outcomes. Once Appraise prepares the executable tests, **Inspect prepared actions** shows operation IDs, available parameter values, and locator references. Sensitive values are hidden. The execution view uses the prepared capsules bound to the recorded run. The scenario decision and the run permission remain separate.
+During scenario review, each scenario lists its steps and expected outcomes. **Step diagram** in **Scenario details** draws the same steps. Once Appraise prepares the executable tests, **Inspect prepared actions** shows operation IDs, available parameter values, and locator references. Sensitive values are hidden. The execution view uses the prepared capsules bound to the recorded run. The scenario decision and the run permission remain separate.
 
 For a standalone route, URL, or page title assertion, review the operator and its exact expected value together.
 Use **Assert URL route equals**, **Assert URL contains**, **Assert full URL**, or **Assert page title** as the action,

@@ -446,7 +446,7 @@ async function prepare(page: Page, journeyId: string, count: number) {
   const allow = page.getByRole('button', { name: 'Allow and run these tests' })
   await expect(allow).toBeEnabled()
   const scope = page.getByRole('region', { name: 'Reviewed run scope' })
-  await scope.getByText('Exact reviewed scope').click()
+  await scope.getByText('Details', { exact: true }).click()
   const consent = await prisma.qualityJourneyExecutionConsent.findFirstOrThrow({ where })
   expect(consent).toMatchObject({ status: 'REQUESTED', grantedAt: null, usedAt: null })
   await expect(scope).toContainText(consent.scopeHash)
@@ -641,7 +641,7 @@ test('required browser exploration loads a dynamic feature before the first ques
     expect(hits).toEqual(['GET /', 'GET /explore', 'GET /bundle.js', 'GET /api/ui'])
     await answer.click()
     await page.getByRole('button', { name: 'Approve criteria' }).waitFor()
-    await expect(page.getByText(/Browser exploration · 2 of 2/)).toBeVisible()
+    await expect(page.getByText(/Pages explored · 2 of 2/)).toBeVisible()
     expect(hits).toHaveLength(4)
     await page.getByRole('button', { name: 'Approve criteria' }).click()
     await expect(page.getByRole('form', { name: 'Design scope' })).toHaveCount(0)
@@ -716,9 +716,11 @@ test('one Journey checks four pages of a shop, from its brief to its results and
 
     const approve = page.getByRole('button', { name: 'Approve criteria' })
     await expect(approve).toBeEnabled()
-    await expect(page.getByRole('region', { name: 'Pages to check' }).getByRole('listitem')).toHaveText(
-      ['/products', '/cart/empty', '/cart/full'].map(path => site.origin + path),
-    )
+    await expect(page.getByRole('region', { name: 'Pages to check' }).getByRole('listitem')).toHaveText([
+      '/products',
+      '/cart/empty',
+      '/cart/full',
+    ])
     await expect(page.getByText('Page controls other than Show sizes and View cart')).toBeVisible()
     await photo('1-criteria')
     await approve.click()

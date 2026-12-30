@@ -14,9 +14,10 @@ const projectId = 'checkout-project'
 const journeyId = 'qjy_checkout'
 
 describe('saved chat run cards', () => {
-  it('shows the bound environment, effect and immutable test scope before consent', () => {
-    render(
+  it('shows where the tests run, what they do and which test changes data before consent', () => {
+    const permissionCard = (autonomy: 'BALANCED' | 'FULL') => (
       <ChatRunPermissionCard
+        autonomy={autonomy}
         projectId={projectId}
         journeyId={journeyId}
         permission={{
@@ -38,11 +39,13 @@ describe('saved chat run cards', () => {
               preparedRuntimeCapsuleId: 'capsule-checkout',
               scenarioRevisionId: 'scenario-checkout',
               title: 'Guest buys one item',
+              change: 'POST /orders',
             },
             {
               preparedRuntimeCapsuleId: 'capsule-confirmation',
               scenarioRevisionId: 'scenario-confirmation',
               title: 'Confirmation shows order number',
+              change: undefined,
             },
           ],
           scope: {
@@ -52,31 +55,37 @@ describe('saved chat run cards', () => {
             targetFingerprint: 'checkout-target',
             environmentSnapshotHash: `sha256:${'a'.repeat(64)}`,
             preparedRuntimeCapsuleIds: ['capsule-checkout', 'capsule-confirmation'],
-            actions: ['BROWSER_INTERACTION'],
+            actions: ['MATERIAL_OR_UNREVIEWED_EFFECT:browser.mouse.click@1', 'BROWSER_INTERACTION'],
             executionInputsHash: 'sha256:reviewed-inputs',
             resourceHashes: {},
           },
         }}
-      />,
+      />
     )
+    const { rerender } = render(permissionCard('BALANCED'))
 
     const card = screen.getByRole('article', { name: 'Run permission' })
-    expect(within(card).getByText('Checkout project')).toBeVisible()
     expect(within(card).getByText('Staging')).toBeVisible()
     expect(within(card).getByText('https://checkout.example.test')).toBeVisible()
+    expect(within(card).getByText('The tests can click controls.')).toBeVisible()
+    expect(within(card).getByText('They also use: browser interaction.')).toBeVisible()
+    const [buys, confirms] = within(card).getAllByRole('listitem')
+    expect(buys).toHaveTextContent('Guest buys one item')
+    expect(buys).toHaveTextContent('The run pauses and asks you before it sends POST /orders.')
+    expect(buys).toHaveTextContent('It may be impossible to undo.')
+    expect(confirms.textContent).toBe('Confirmation shows order number')
+    expect(within(card).getByText('sha256:reviewed-scope')).not.toBeVisible()
+    fireEvent.click(within(card).getByText('Details'))
+    expect(within(card).getByText('Checkout project')).toBeVisible()
     expect(within(card).getByText('Chromium')).toBeVisible()
-    expect(within(card).getByText('Browser interaction')).toBeVisible()
-    expect(within(card).getByRole('list', { name: 'Approved tests' })).toHaveTextContent('Guest buys one item')
-    expect(within(card).getByRole('list', { name: 'Approved tests' })).toHaveTextContent(
-      'Confirmation shows order number',
-    )
-    fireEvent.click(within(card).getByText('Exact reviewed scope'))
     expect(within(card).getByText('capsule-checkout, capsule-confirmation')).toBeVisible()
     expect(within(card).getByText('sha256:reviewed-scope')).toBeVisible()
     expect(within(card).getByRole('link', { name: 'Review run details' })).toHaveAttribute(
       'href',
       '/quality-journeys/qjy_checkout?project=checkout-project#execution',
     )
+    rerender(permissionCard('FULL'))
+    expect(within(card).getAllByRole('listitem')[0]).toHaveTextContent('It sends POST /orders without asking you.')
   })
 
   it.each([

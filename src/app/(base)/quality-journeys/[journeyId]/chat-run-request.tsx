@@ -63,12 +63,8 @@ export function ChatRunRequestForm({ conversationId, journeyId, expectedStateHas
         if (environmentId && !pending && !newerVersionAvailable) review()
       }}
     >
-      <p className="text-sm">
-        Choose where the approved tests will run, then choose or type “Review run permission”. Appraise shows the exact
-        scope for permission before starting them.
-      </p>
-      <label htmlFor={controlId} className="block text-sm font-medium">
-        Environment
+      <label htmlFor={controlId} className="block text-sm">
+        Where should the tests run? You confirm before they start.
       </label>
       <JourneyEnvironmentSelect
         controlId={controlId}
