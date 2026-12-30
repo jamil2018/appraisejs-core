@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
+import { PrismaClient } from '@prisma/client'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import prisma from '../src/config/db-config'
 import type { JourneyProviderChoices } from '../src/lib/quality-journey/journey-provider-choices'
@@ -88,6 +89,12 @@ test('the mode switch carries provider, model, effort and autonomy even without 
   await page.getByRole('option', { name: 'High', exact: true }).click()
   await page.keyboard.press('Escape')
   await autonomy.click()
+  await expect(page.getByRole('radio', { name: 'Ask at each step' })).toBeChecked()
+  await expect(page.getByText('Allow orders, payments and deletions without asking.')).toBeVisible()
+  const details = page.getByText(/Some data changes cannot be undone/)
+  await expect(details).toBeHidden()
+  await page.getByText('Learn more', { exact: true }).click()
+  await expect(details).toBeVisible()
   await page.getByRole('radio', { name: 'Ask before changes' }).click()
   await page.keyboard.press('Escape')
   await modes.getByRole('link', { name: 'Chat' }).click()
@@ -100,6 +107,7 @@ test('the mode switch carries provider, model, effort and autonomy even without 
   await page.getByRole('option', { name: 'Low', exact: true }).click()
   await page.keyboard.press('Escape')
   await autonomy.click()
+  await expect(page.getByRole('radio', { name: 'Ask before changes' })).toBeChecked()
   await page.getByRole('radio', { name: 'Ask at each step' }).click()
   await page.keyboard.press('Escape')
   await modes.getByRole('link', { name: 'Journey' }).click()
@@ -1153,4 +1161,173 @@ test('Journey accepts typed and keyboard-selected answers and resumes at 320px @
     .toBeLessThanOrEqual(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   expect(errors).toEqual([])
+})
+
+test('starting a Journey opens its view at once, and a failed start explains itself there', async ({ page }) => {
+  const targetProjectId = await projectFixture()
+  await addPublicEnvironment(targetProjectId)
+  // The form believes the provider is ready, but the server finds that it isn't connected.
+  const choices: JourneyProviderChoices = {
+    readiness: {
+      CURSOR: {
+        provider: 'CURSOR',
+        ready: true,
+        state: 'ready',
+        reason: null,
+        actionLabel: null,
+        settingsHref: '',
+      },
+    },
+    availableModels: {},
+    refreshing: false,
+  }
+  await page.route('**/api/quality-journeys/provider-choices?*', route => route.fulfill({ json: choices }))
+  // Hold the start, as a slow provider check does.
+  let release: () => void = () => undefined
+  const held = new Promise<void>(resolve => (release = resolve))
+  await page.route('**/quality-journeys/drafts/*/start?*', async route => {
+    if (route.request().method() === 'POST') await held
+    await route.continue()
+  })
+  await page.goto(`/quality-journeys/new?project=${targetProjectId}&assistant=CURSOR`)
+  await page.getByRole('textbox', { name: 'What do you want to validate?' }).fill('Check guest checkout.')
+  await page.getByRole('button', { name: 'Start journey', exact: true }).click()
+
+  await expect(page).toHaveURL(/\/quality-journeys\/drafts\/[^/]+\/start\?project=/)
+  const view = page.getByRole('region', { name: 'Journey conversation' })
+  await expect(view.getByRole('listitem', { name: 'Your original brief' })).toHaveText('Check guest checkout.')
+  await expect(view.getByRole('status')).toHaveText('Preparing your Journey')
+
+  release()
+  await expect(view.getByRole('alert')).toContainText('The Journey couldn’t start')
+  expect(await prisma.qualityJourney.count({ where: { targetProjectId } })).toBe(0)
+  const retry = view.getByRole('button', { name: 'Try again' })
+  await retry.press('Enter')
+  await expect(view.getByRole('group', { name: 'Journey start' })).toBeFocused()
+  await expect(view.getByRole('alert')).toContainText('The Journey couldn’t start')
+  // The next Tab reaches the retry again.
+  await page.keyboard.press('Tab')
+  await expect(retry).toBeFocused()
+
+  await view.getByRole('link', { name: 'Edit brief' }).click()
+  await expect(page.getByRole('textbox', { name: 'What do you want to validate?' })).toHaveValue(
+    'Check guest checkout.',
+  )
+})
+
+// A review only needs the saved scenarios. The discovery and agent records behind them are left out.
+async function scenarioReviewFixture(targetProjectId: string) {
+  const { journey } = await createAppManagedJourney({
+    targetProjectId,
+    idempotencyKey: randomUUID(),
+    requirement: { objective: 'Check guest checkout.', environmentIds: await addPublicEnvironment(targetProjectId) },
+  })
+  const { journeyId } = journey
+  const { activeCycleId } = await prisma.qualityJourney.findUniqueOrThrow({ where: { id: journeyId } })
+  const id = randomUUID()
+  const value = hash(id)
+  const client = new PrismaClient({ datasources: { db: { url: `${process.env.DATABASE_URL}?connection_limit=1` } } })
+  try {
+    await client.$executeRawUnsafe('PRAGMA foreign_keys=OFF')
+    await client.qualityJourneyScenarioPortfolioRevision.create({
+      data: {
+        id,
+        journeyId,
+        targetProjectId,
+        cycleId: activeCycleId!,
+        discoveryRevisionId: id,
+        discoveryCompletionHash: value,
+        artifactRecordId: id,
+        artifactId: id,
+        artifactRevisionId: id,
+        revision: 1,
+        contentHash: value,
+        behavioralIntentHash: value,
+        enrichmentHash: value,
+        layoutHash: value,
+        coverageRationale: 'Checkout is covered.',
+        graphJson: '{}',
+        submissionIdempotencyKey: id,
+        submissionHash: value,
+        submittedWorkItemId: id,
+        submittedAttemptId: id,
+        reviewHash: value,
+      },
+    })
+    // Scenarios of different lengths change the height of the review.
+    for (const [index, steps] of [2, 14, 1].entries())
+      await client.qualityJourneyScenarioRevision.create({
+        data: {
+          id: `${id}-${index}`,
+          portfolioRevisionId: id,
+          stableScenarioId: `scenario-${index}`,
+          scenarioRevisionId: `${id}-${index}`,
+          behavioralIntentJson: JSON.stringify({
+            title: `Checkout scenario ${index + 1}`,
+            steps: Array.from({ length: steps }, (_, step) => ({
+              stepId: `step-${step}`,
+              action: `Open checkout page ${step + 1}`,
+              expected: `Page ${step + 1} is shown`,
+            })),
+          }),
+          behavioralIntentHash: value,
+          enrichmentJson: '{}',
+          enrichmentHash: value,
+          layoutJson: JSON.stringify({ sequence: index }),
+          layoutHash: value,
+          contentHash: value,
+        },
+      })
+    await client.qualityJourney.update({
+      where: { id: journeyId },
+      data: { stage: 'SCENARIO_REVIEW', activeScenarioPortfolioRevisionId: id },
+    })
+  } finally {
+    await client.$disconnect()
+  }
+  return journeyId
+}
+
+test('moving between scenarios keeps the reader at the scenario, by mouse and by keyboard', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const targetProjectId = await projectFixture()
+  const journeyId = await scenarioReviewFixture(targetProjectId)
+  await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
+  await page.goto(`/quality-journeys/${journeyId}?project=${targetProjectId}`)
+
+  const thread = page.getByRole('region', { name: 'Journey conversation' })
+  const title = page.getByRole('heading', { name: /^Checkout scenario/ })
+  const next = page.getByRole('button', { name: 'Next scenario' })
+  // The review opens at its start instead of at the approval below it.
+  await expect(page.getByText('Test scenarios', { exact: true })).toBeInViewport()
+
+  await next.evaluate(element => element.scrollIntoView({ block: 'start' }))
+  for (const scenario of [2, 3, 1, 2]) {
+    await next.click()
+    await expect(title).toHaveText(`Checkout scenario ${scenario}`)
+    // Wait out the update that used to move the thread after the new height was measured.
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+    await expect(next).toBeFocused()
+    await expect(next).toBeInViewport()
+    await expect(title).toBeInViewport()
+  }
+
+  // The longest scenario is open. Read to its end, come back, then use the keyboard.
+  await thread.evaluate(element => (element.scrollTop = element.scrollHeight))
+  await next.scrollIntoViewIfNeeded()
+  await next.focus()
+  for (const key of ['ArrowLeft', 'ArrowRight', 'Enter', 'ArrowLeft']) {
+    await page.keyboard.press(key)
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+    await expect(next).toBeFocused()
+    await expect(next).toBeInViewport()
+  }
+  await expect(title).toHaveText('Checkout scenario 2')
+
+  await page.getByRole('button', { name: 'Flow', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Flow', exact: true })).toBeInViewport()
+  await expect(title).toBeInViewport()
 })

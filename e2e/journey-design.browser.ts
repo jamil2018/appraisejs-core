@@ -1015,7 +1015,7 @@ test('the autonomy setting decides what a Journey asks, and full autonomy sends 
       await page.goto('/conversations/new?project=' + id)
       await dial('Ask at each step').click()
       await expect(page.getByRole('radio', { name: 'Ask at each step' })).toBeChecked()
-      await expect(page.getByText(/placing orders, making payments and deleting things/)).toBeVisible()
+      await expect(page.getByText(/Allow orders, payments and deletions without asking/)).toBeVisible()
       if (pictures) await page.waitForTimeout(500)
       await picture('1-dial-in-chat')
       await page.getByRole('radio', { name: 'Full autonomy' }).click()
