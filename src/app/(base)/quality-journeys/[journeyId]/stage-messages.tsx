@@ -41,7 +41,7 @@ export function useStageQuestion(question: boolean) {
 const completedWork: Record<string, string> = {
   REQUIREMENT_ANALYZER: 'Analyzed requirements',
   SCOUT: 'Reviewed page evidence',
-  RESOURCE_EXPLORER: 'Checked reusable steps and locators',
+  RESOURCE_EXPLORER: 'Checked actions and locators',
   TEST_SCENARIO_DESIGNER: 'Designed test scenarios',
   AUTOMATOR: 'Prepared test steps',
   TRIAGER: 'Reviewed test results',

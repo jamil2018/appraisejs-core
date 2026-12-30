@@ -41,6 +41,7 @@ const reuseEvidenceSchema = z.object({
 })
 const draftListProjectionSchema = z.object({
   intent: z.object({ title: z.string().optional() }),
+  human: z.object({ signature: z.string().optional() }).optional(),
   provenance: z.object({ creationMethod: z.string() }),
 })
 
@@ -102,7 +103,7 @@ function trustedOperationConformance(definition: StepDefinition) {
   if (definition.execution.runtime !== 'browser')
     throw new StepDefinitionRegistryError(
       'validation_failed',
-      `Step Definition operations require a supported browser runtime, not ${definition.execution.runtime}.`,
+      `Action operations require a supported browser runtime, not ${definition.execution.runtime}.`,
     )
   const { handlerId, handlerVersion } = definition.execution
   const ref = `${handlerId}@${handlerVersion}`
@@ -147,7 +148,7 @@ function trustedOperationConformance(definition: StepDefinition) {
   )
     throw new StepDefinitionRegistryError(
       'validation_failed',
-      `Step Definition input/output contract does not match trusted operation handler ${ref}.`,
+      `Action input/output contract does not match trusted operation handler ${ref}.`,
     )
   return stepDefinitionContentHash({ kind: 'trusted-browser-handler', ref, contentHash: handler.contentHash })
 }
@@ -244,7 +245,7 @@ function assertBuiltInRegistration(definition: StepDefinition) {
   if (definition.identity.status !== 'ready' || definition.provenance.creationMethod !== 'built-in-source')
     throw new StepDefinitionRegistryError(
       'invalid_transition',
-      'Built-in registration requires a source-owned ready Step Definition.',
+      'Built-in registration requires a source-owned ready action.',
     )
 }
 
@@ -304,12 +305,12 @@ function assertDraftCreationIsAllowed(definition: DraftDefinition, options: Crea
   if (definition.provenance.creationMethod === 'built-in-source' && !options.sourceRegistration)
     throw new StepDefinitionRegistryError(
       'invalid_transition',
-      'Built-in Step Definitions may only be registered by the source-owned synchronization path.',
+      'Built-in actions may only be registered by the source-owned synchronization path.',
     )
   if (builtInStepDefinitions.some(item => item.identity.id === definition.identity.id) && !options.sourceRegistration)
     throw new StepDefinitionRegistryError(
       'invalid_transition',
-      `Step Definition ID ${definition.identity.id} is reserved for source-owned registration.`,
+      `Action ID ${definition.identity.id} is reserved for source-owned registration.`,
     )
 }
 
@@ -365,7 +366,7 @@ async function assertReviewedExtensionIsActive(
   if (prior?.revokedAt)
     throw new StepDefinitionRegistryError(
       'validation_failed',
-      'A revoked reviewed extension cannot be bound to a newly published Step Definition.',
+      'A revoked reviewed extension cannot be bound to a newly published action.',
     )
 }
 
@@ -650,8 +651,7 @@ export class StepDefinitionRegistryService {
 
   async readDraft(draftId: string) {
     const draft = await this.database.stepDefinitionDraft.findUnique({ where: { id: draftId } })
-    if (!draft)
-      throw new StepDefinitionRegistryError('draft_not_found', `Step Definition draft ${draftId} was not found.`)
+    if (!draft) throw new StepDefinitionRegistryError('draft_not_found', `Action draft ${draftId} was not found.`)
     return { ...draft, definition: parseDraftJson(draft.draftJson) }
   }
 
@@ -670,6 +670,7 @@ export class StepDefinitionRegistryService {
           proposedVersion: draft.proposedVersion,
           revision: draft.revision,
           title: projection.data.intent.title || draft.proposedStepId,
+          signature: projection.data.human?.signature ?? '',
           updatedAt: draft.updatedAt.toISOString(),
         },
       ]
@@ -703,9 +704,7 @@ export class StepDefinitionRegistryService {
       })
       throw new StepDefinitionRegistryError(
         exists ? 'stale_revision' : 'draft_not_found',
-        exists
-          ? `Step Definition draft ${draftId} revision is stale.`
-          : `Step Definition draft ${draftId} was not found.`,
+        exists ? `Action draft ${draftId} revision is stale.` : `Action draft ${draftId} was not found.`,
       )
     }
     await this.database.stepDefinitionDraftArtifact.updateMany({
@@ -727,7 +726,7 @@ export class StepDefinitionRegistryService {
       where: { id: draftId, revision: expectedRevision },
     })
     if (deleted.count === 0)
-      throw new StepDefinitionRegistryError('stale_revision', `Step Definition draft ${draftId} was missing or stale.`)
+      throw new StepDefinitionRegistryError('stale_revision', `Action draft ${draftId} was missing or stale.`)
   }
 
   async validateDraft(draftId: string): Promise<StepDefinitionValidationReport> {
@@ -779,14 +778,10 @@ export class StepDefinitionRegistryService {
   private async issueReviewReceipt(draftId: string, expectedRevision: number, authority: string) {
     const draft = await this.readDraft(draftId)
     if (draft.revision !== expectedRevision)
-      throw new StepDefinitionRegistryError('stale_revision', `Step Definition draft ${draftId} revision is stale.`)
+      throw new StepDefinitionRegistryError('stale_revision', `Action draft ${draftId} revision is stale.`)
     const report = await this.validateDraft(draftId)
     if (!report.valid)
-      throw new StepDefinitionRegistryError(
-        'validation_failed',
-        'Step Definition draft has validation blockers.',
-        report,
-      )
+      throw new StepDefinitionRegistryError('validation_failed', 'Action draft has validation blockers.', report)
 
     const definition = stepDefinitionSchema.parse(draft.definition)
     const reuseEvidence = draft.reuseEvidenceJson
@@ -850,13 +845,9 @@ export class StepDefinitionRegistryService {
       where: { id: input.draftId },
       include: { artifact: true },
     })
-    if (!draft)
-      throw new StepDefinitionRegistryError('draft_not_found', `Step Definition draft ${input.draftId} was not found.`)
+    if (!draft) throw new StepDefinitionRegistryError('draft_not_found', `Action draft ${input.draftId} was not found.`)
     if (draft.revision !== input.expectedRevision)
-      throw new StepDefinitionRegistryError(
-        'stale_revision',
-        `Step Definition draft ${input.draftId} revision is stale.`,
-      )
+      throw new StepDefinitionRegistryError('stale_revision', `Action draft ${input.draftId} revision is stale.`)
     this.assertDraftReviewIsCurrent(draft)
     return draft
   }
@@ -892,11 +883,9 @@ export class StepDefinitionRegistryService {
       await loadCompositionClosure(transaction, definition),
     )
     if (diagnostics.length > 0)
-      throw new StepDefinitionRegistryError(
-        'validation_failed',
-        'Step Definition composition has publication blockers.',
-        { diagnostics },
-      )
+      throw new StepDefinitionRegistryError('validation_failed', 'Action composition has publication blockers.', {
+        diagnostics,
+      })
   }
 
   private async createPublicationReceipt(
@@ -945,10 +934,7 @@ export class StepDefinitionRegistryService {
   ) {
     const { hashes, receipt, receiptJson, registryManifestHash, conformanceRunId, publishedAt } = publication
     if (definition.execution.kind === 'unbound')
-      throw new StepDefinitionRegistryError(
-        'invalid_transition',
-        'Ready Step Definitions require an executable binding.',
-      )
+      throw new StepDefinitionRegistryError('invalid_transition', 'Ready actions require an executable binding.')
     await transaction.stepDefinition.create({
       data: {
         id: definition.identity.id,
@@ -1011,10 +997,7 @@ export class StepDefinitionRegistryService {
       include: { humanProjection: true, executionBinding: true, publicationReceipt: true },
     })
     if (!definition)
-      throw new StepDefinitionRegistryError(
-        'definition_not_found',
-        `Step Definition ${stepId}@${version} was not found.`,
-      )
+      throw new StepDefinitionRegistryError('definition_not_found', `Action ${stepId}@${version} was not found.`)
     return { ...definition, definition: stepDefinitionSchema.parse(JSON.parse(definition.definitionJson)) }
   }
 
@@ -1033,12 +1016,12 @@ export class StepDefinitionRegistryService {
     )
       throw new StepDefinitionRegistryError(
         'stale_revision',
-        'The selected Step Definition version changed. Reopen it before creating a draft.',
+        'The selected action version changed. Reopen it before creating a draft.',
       )
     if (definition.provenance.creationMethod === 'built-in-source')
       throw new StepDefinitionRegistryError(
         'immutable_definition',
-        `Source-owned Step Definition ${input.stepId}@${input.version} must be versioned by source registration.`,
+        `Source-owned action ${input.stepId}@${input.version} must be versioned by source registration.`,
       )
     return this.createDraft({
       ...definition,
@@ -1108,7 +1091,7 @@ export class StepDefinitionRegistryService {
       if (!current)
         throw new StepDefinitionRegistryError(
           'definition_not_found',
-          `Step Definition ${input.stepId}@${input.version} was not found.`,
+          `Action ${input.stepId}@${input.version} was not found.`,
         )
       if (current.status !== 'ready')
         throw new StepDefinitionRegistryError('invalid_transition', 'Only a ready definition can be deprecated.')

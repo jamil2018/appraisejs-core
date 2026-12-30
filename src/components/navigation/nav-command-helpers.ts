@@ -15,7 +15,7 @@ import {
   Puzzle,
   Tags,
   Group,
-  ListOrdered,
+  MousePointerClick,
   PanelsTopLeft,
   Route,
   Settings2,
@@ -189,7 +189,9 @@ export function getNavigationCommandGroups(query = ''): NavigationCommandGroup[]
         ...library.items,
         { href: '/tags', label: 'Tags', icon: Tags },
         { href: '/locator-groups', label: 'Locator groups', icon: Group },
-        { href: '/step-definitions', label: 'Step definitions', icon: ListOrdered, keywords: ['steps'] },
+        // People who learned “step definitions” can still find the page by that name.
+        { href: '/actions', label: 'Actions', icon: MousePointerClick, keywords: ['steps', 'step definitions'] },
+        { href: '/actions/create', label: 'Create action', icon: MousePointerClick, keywords: ['step definition'] },
         {
           href: '/template-test-cases',
           label: 'Scenario templates',

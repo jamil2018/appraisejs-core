@@ -126,7 +126,7 @@ function FlowDiagramTestHarness(props: FlowDiagramProps) {
 }
 
 function chooseStepDefinition(name: string) {
-  fireEvent.click(screen.getByRole('combobox', { name: 'Step Definition results' }))
+  fireEvent.click(screen.getByRole('combobox', { name: 'Action' }))
   fireEvent.click(screen.getByRole('option', { name: new RegExp(name, 'i') }))
 }
 
@@ -238,8 +238,8 @@ describe('typed Step Invocation input authoring', () => {
     }
     render(<Harness />)
     fireEvent.click(screen.getByRole('button', { name: 'Add first step' }))
-    expect(screen.getByRole('combobox', { name: 'Step Definition results' })).toHaveTextContent(
-      'Select a ready Step Definition',
+    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveTextContent(
+      'Choose an action',
     )
     chooseStepDefinition('Set viewport')
     expect(screen.getByRole('dialog', { name: 'Configure step parameters' })).toBeVisible()
@@ -281,8 +281,8 @@ describe('typed Step Invocation input authoring', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Step details' })).not.toBeInTheDocument())
 
     fireEvent.click(screen.getByRole('button', { name: 'Add first step' }))
-    expect(screen.getByRole('combobox', { name: 'Step Definition results' })).toHaveTextContent(
-      'Select a ready Step Definition',
+    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveTextContent(
+      'Choose an action',
     )
     expect(screen.queryByRole('dialog', { name: 'Configure step parameters' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('width')).not.toBeInTheDocument()

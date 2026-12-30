@@ -42,7 +42,7 @@
       },
       {
         "suite": "src/components/diagram/flow-diagram.test.tsx",
-        "sourceHash": "sha256:a1b46e9d2af939f3b28f7b130f9c0fe0964bc21967bdd0e8fddb12c33b4a7246"
+        "sourceHash": "sha256:53f08d863af2dbcd9d42b66c19bcf972056ff6e17dfb2e9138f01b6527214d7e"
       }
     ],
     "scenarios": [
@@ -65,5 +65,5 @@
       "^packages\\/create-appraisejs\\/templates\\/base\\/scripts\\/certify-operation-architecture\\.ts$"
     ]
   },
-  "receiptHash": "sha256:7a12319e13beeb2ffbec1e829ab1ba66af2eb7eafa6497e483d0c78b1282da03"
+  "receiptHash": "sha256:5b50c63cbf688c6b4db684d23a98410569878ba6f71821fe806f26d88caad10b"
 }

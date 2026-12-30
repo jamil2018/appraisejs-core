@@ -72,8 +72,8 @@ describe('Step Definition Server Actions', () => {
       data: { id: draftId, revision: 1 },
     })
     expect(mocks.createDraft).toHaveBeenCalledWith({ identity: { id: 'custom.open' } })
-    expect(mocks.revalidatePath).toHaveBeenCalledWith('/step-definitions')
-    expect(mocks.revalidatePath).toHaveBeenCalledWith('/step-definitions/create')
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/actions')
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/actions/create')
   })
 
   it('uses the coordinator ready-definition search through the server action boundary', async () => {
@@ -154,7 +154,7 @@ describe('Step Definition Server Actions', () => {
     await expect(readStepDefinitionDraftAction('not-a-draft-id')).resolves.toMatchObject({
       status: 400,
       success: false,
-      error: 'Invalid Step Definition request.',
+      error: 'Invalid action request.',
     })
     expect(mocks.readDraft).not.toHaveBeenCalled()
   })
@@ -214,7 +214,7 @@ describe('Step Definition Server Actions', () => {
       version: '1',
       reason: 'Use version 2.',
     })
-    expect(mocks.revalidatePath).toHaveBeenCalledWith('/step-definitions')
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/actions')
   })
 
   it('maps stale registry revisions to a conflict envelope', async () => {
@@ -238,6 +238,6 @@ describe('Step Definition Server Actions', () => {
       draftId,
       expectedRevision: 4,
     })
-    expect(mocks.revalidatePath).toHaveBeenCalledWith('/step-definitions/create')
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/actions/create')
   })
 })

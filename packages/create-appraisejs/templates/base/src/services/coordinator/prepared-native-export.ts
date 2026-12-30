@@ -200,7 +200,7 @@ export async function readApprovedPreparedNativeSource(
     invocations: selection[0].testCase.steps.map(step => step.invocation),
     prisma: tx,
   }).catch(() => {
-    throw conflict('The exact published step definitions or invocation inputs could not be verified.')
+    throw conflict('The exact published actions or their inputs could not be verified.')
   })
   const supplemental = reviewedSupplementalLocators({
     manifestJson: row.manifestJson,
@@ -226,7 +226,7 @@ export async function readApprovedPreparedNativeSource(
   try {
     verifyJourneyResourceBytes({ resourceHashes }, resolved.sealedDefinitions, locators)
   } catch {
-    throw conflict('A frozen operation, step definition or locator has changed since preparation.')
+    throw conflict('A frozen operation, action or locator has changed since preparation.')
   }
   const verificationId = designProof(approval.exact)?.verificationId
   const verified =

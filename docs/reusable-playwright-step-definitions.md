@@ -1,5 +1,7 @@
 # Reusable Playwright Step Definitions
 
+The app calls these **Actions**. Code, saved data, API routes and MCP tools keep the name Step Definition.
+
 AppraiseJS publishes reusable browser behavior as ready, versioned Step Definitions. Generated Cucumber wrappers in
 `automation/steps` are execution projections only; neither a Step Definition database row nor an installable registry
 fragment is an authoring or runtime authority.
@@ -28,7 +30,7 @@ scenarios keep their exact reference. If a sentence is already in use, edit the 
 The human editor separates technical execution checks, exact publication review, and immutable publication into
 distinct actions. Untouched generated handler scaffolds cannot pass execution checks. A successful publication keeps
 its version receipt visible until the user explicitly opens the library or starts another draft. The legacy
-`/template-steps` URL redirects to the canonical `/step-definitions` library.
+`/template-steps` and `/step-definitions` URLs redirect to the canonical `/actions` library.
 
 User-owned TypeScript handlers are edited in Monaco with the generated `contract.ts` loaded into the same virtual
 TypeScript workspace. Monaco provides syntax highlighting, completion, and immediate language diagnostics; Appraise

@@ -4,7 +4,10 @@ AppraiseJS keeps existing route URLs stable while presenting one human-facing na
 
 The command palette indexes Help under `help`, `setup`, `glossary`, `approvals`, and `recovery`. The Help page is explanatory only: viewing it does not create a record, connect an agent, approve a revision, or start work.
 
-The desktop rail exposes Chats, Workspace, Integrations, and Settings. Workspace starts on Dashboard and keeps
+The desktop rail exposes Chats, Workspace, Actions, Integrations, and Settings. **Actions** (`/actions`) lists the
+reusable things a test can do, with links to create one and to continue your drafts. It was called Step Definitions:
+`/step-definitions` links redirect with their query, and code, saved data, API routes and MCP tools keep the old name.
+Write "GitHub Actions" in full so the two are never confused. Workspace starts on Dashboard and keeps
 its actions in the project-scoped navigation. Integrations offers **Repository**, **Changes**, and **Export & CI**
 for the selected project. **Repository** shows the registered checkout and detects its GitHub origin. Select
 **Verify GitHub read access** to use the account already signed in to GitHub CLI on the AppraiseJS host. Set the base
