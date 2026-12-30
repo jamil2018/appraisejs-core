@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import prisma from '../../src/config/db-config'
+import { pinRequiredStage } from '../../src/test/journey-stage-fixture'
 import { type packagedReceiptServer, type ReceiptBoundary } from './packaged-receipt-server'
 
 type Server = Awaited<ReturnType<typeof packagedReceiptServer>>
@@ -47,33 +48,14 @@ function effects(scope: Scope) {
   ])
 }
 
-async function publishRequiredStage(page: Page, server: Server, scope: Scope, kind: 'preparation' | 'results') {
-  const preparation = kind === 'preparation'
-  const title = preparation ? 'Receipt readiness' : 'Verified receipt result'
-  await page.goto(server.origin + journeyPath(scope))
-  await page.getByRole('link', { name: 'Journey stages', exact: true }).click()
-  await page
-    .getByRole('combobox', { name: 'Insertion point' })
-    .selectOption({ label: preparation ? 'Before execution' : 'After results' })
-  await page.getByRole('textbox', { name: 'Stage key' }).fill(preparation ? 'receipt-readiness' : 'receipt-result')
-  await page.getByRole('textbox', { name: 'Stage name' }).fill(title)
-  await page.getByRole('combobox', { name: 'Stage requirement' }).selectOption({
-    label: preparation ? 'Require approved preparation before execution' : 'Require passing results before closure',
-  })
-  await page.getByRole('button', { name: 'Preview stage' }).click()
-  await page.getByRole('button', { name: 'Publish version' }).click()
-  const version = page
-    .getByRole('article')
-    .filter({ has: page.getByRole('heading', { name: title + ' v1', exact: true }) })
-  await version.getByRole('button', { name: 'Use this version' }).click()
-  await expect(version).toContainText('Used by this Journey')
-  return prisma.journeyStagePin.findFirstOrThrow({
-    where: { ...scope, insertionPoint: preparation ? 'BEFORE_EXECUTION' : 'AFTER_RESULTS' },
-  })
+// Studio is hidden, so the rehearsal pins its stage through the service instead of the screen.
+async function pinStage(scope: Scope, insertionPoint: 'BEFORE_EXECUTION' | 'AFTER_RESULTS') {
+  await pinRequiredStage(prisma, scope, insertionPoint)
+  return prisma.journeyStagePin.findFirstOrThrow({ where: { ...scope, insertionPoint } })
 }
 
 export async function pinRequiredReceiptStage(page: Page, server: Server, scope: Scope, chatPath: string) {
-  const pin = await publishRequiredStage(page, server, scope, 'preparation')
+  const pin = await pinStage(scope, 'BEFORE_EXECUTION')
   await page.goto(server.origin + chatPath)
   await expect(page.getByRole('button', { name: 'Review run permission' })).toHaveCount(0)
   expect(await effects(scope)).toEqual([0, 0, 0])
@@ -420,7 +402,7 @@ async function verifyRequiredReceiptClosure(
   result: 'PASSED' | 'FAILED',
   unavailablePath?: string,
 ) {
-  const pin = await publishRequiredStage(page, server, scope, 'results')
+  const pin = await pinStage(scope, 'AFTER_RESULTS')
   const report = publish()
   await page.goto(server.origin + journeyPath(scope))
   const stage = page.getByRole('region', { name: 'Pinned Journey stage' })

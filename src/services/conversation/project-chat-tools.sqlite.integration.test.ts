@@ -21,6 +21,8 @@ vi.mock('@/config/db-config', () => ({
     return fixture.db
   },
 }))
+// Studio is hidden in this release. Its Chat tools stay covered here for when it returns.
+vi.mock('@/lib/journey-studio', () => ({ journeyStudioEnabled: true }))
 import { appendConversationTurn } from './conversation-service'
 import { bindProjectChatTools } from './project-chat-tools'
 import { chatReplyProgress, chatReplyCancellation } from './chat-reply-progress'

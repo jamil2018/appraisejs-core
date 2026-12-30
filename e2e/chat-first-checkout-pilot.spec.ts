@@ -20,6 +20,7 @@ import { verifyHistoricalRunFromProjectChat } from './helpers/universal-chat-rer
 import { verifyHistoricalCheckout } from './helpers/historical-checkout'
 import prisma from '../src/config/db-config'
 import { hashQualityJourneyExecutionValue as hash } from '../src/lib/quality-journey'
+import { pinRequiredStage } from '../src/test/journey-stage-fixture'
 import { createTargetProjectFixture } from '../src/test/migrated-test-database'
 import { savePickedLocatorFromRequest } from '../src/services/locator/locator-service'
 import { completeCollaborationFixtureCoverage } from '../src/services/repository-collaboration/collaboration-coverage.test-fixture'
@@ -925,20 +926,9 @@ test('a historical checkout retains its reviewed failure and rerun evidence', as
       if (variant === 'failed') {
         await page.goto(chatUrl)
         await expect(page).toHaveURL(journeyUrl)
-        await page.getByRole('link', { name: 'Journey stages', exact: true }).click()
-        const title = 'Verified checkout result'
-        await page.getByRole('textbox', { name: 'Stage key' }).fill('verified-result')
-        await page.getByRole('textbox', { name: 'Stage name' }).fill(title)
-        await page
-          .getByRole('combobox', { name: 'Stage requirement' })
-          .selectOption({ label: 'Require passing results before closure' })
-        await page.getByRole('combobox', { name: 'Preview fixture' }).selectOption({ label: 'Passing test' })
-        await page.getByRole('button', { name: 'Preview stage' }).click()
-        await expect(page.getByRole('region', { name: title })).toContainText('The recorded test passed.')
-        await page.getByRole('button', { name: 'Publish version' }).click()
-        await page.getByRole('button', { name: 'Use this version' }).click()
-        await expect(page.getByText('Used by this Journey')).toBeVisible()
-        await page.getByRole('link', { name: 'Back to Journey' }).click()
+        // Studio is hidden, but a Journey that already uses a stage must keep enforcing it.
+        await pinRequiredStage(prisma, scope, 'AFTER_RESULTS')
+        await page.reload()
         const stage = page.getByRole('region', { name: 'Pinned Journey stage' })
         await expect(stage).toContainText('After results · Version 1')
         await expect(stage).toContainText('The recorded test failed.')

@@ -279,19 +279,12 @@ is always visible. Open **Archive** below **Projects** to revisit or restore ite
 the project, item ID, type and title in its sidebar preferences. Clearing site data resets the list. Archived
 items remain searchable and archiving leaves any running Journey active.
 
-## Configure templates and stages in Studio
+## Journey templates and stages
 
-Choose **Studio** in the project sidebar, then start a template from Standard or duplicate a saved template.
-Drafts are kept for that project in this browser. The template editor shows which stage versions would change.
-Use **Add stage** before execution or after results to preview a published stage with a representative fixture.
-The decision shown by preview uses the same rules as the Journey. New Journeys use Standard unless you
-choose a template. A Journey and its saved reports show their original template and configured stage versions.
-
-The Stage library can ask connected ChatGPT to suggest a Summary and a Checklist draft from a purpose you
-enter. Selecting a suggestion fills the editor. Review and preview it, then explicitly publish if you want
-it available to templates. In Results, a ChatGPT-bound Journey can request an advisory about the exact
-cycle's verified aggregate result and run counts. The advisory is shown in the current tab and has no
-effect on the recorded result, deterministic stage decision, or closure approvals.
+Journey Studio, where templates and stages are authored, is not part of 1.0. The app has no links to it, and
+new Journeys use the standard flow. A Journey that already uses a template or stage keeps running with it, and
+the Journey and its saved reports still show the original template and stage versions. Saved templates and
+stages stay in the database. Developers can turn Studio on in `src/lib/journey-studio.ts`.
 
 ## Start a local server with managed workers
 

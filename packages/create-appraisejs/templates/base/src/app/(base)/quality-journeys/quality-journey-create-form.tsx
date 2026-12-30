@@ -34,6 +34,7 @@ import {
   withoutBriefFileContext,
   type JourneyRecordContext,
 } from '@/lib/quality-journey/record-context'
+import { journeyStudioEnabled } from '@/lib/journey-studio'
 import { JourneyTemplatePicker, type JourneyTemplateOption } from './journey-template-picker'
 import { JourneyComposerSettings, providerSetupHint } from './journey-composer-settings'
 import type { DraftSnapshot } from './quality-journey-create-form-shared'
@@ -415,7 +416,7 @@ export function QualityJourneyCreateForm({
           >
             <Paperclip aria-hidden="true" className="size-4" />
           </Button>
-          {templateOptions && (
+          {journeyStudioEnabled && templateOptions && (
             <JourneyTemplatePicker
               options={templateOptions}
               value={templateVersionId}

@@ -3,6 +3,7 @@ import type { Metadata } from 'next'
 
 import PageHeader from '@/components/typography/page-header'
 import { readActiveProjectCookie } from '@/lib/active-project'
+import { journeyStudioEnabled } from '@/lib/journey-studio'
 import { projectSelectionReturnTo, withProjectScope } from '@/lib/project-scope'
 import { managedWorkerProviderLabels } from '@/lib/quality-journey/managed-worker-preferences'
 import { listTargetProjects, resolveActiveProject } from '@/services/target-project/target-project-service'
@@ -23,7 +24,7 @@ const newProjectWorkflowPaths = new Set([
   '/test-runs',
   '/test-runs/create',
   '/settings/environments',
-  '/studio',
+  ...(journeyStudioEnabled ? ['/studio'] : []),
   '/environments/create',
   '/modules/create',
   '/test-suites/create',

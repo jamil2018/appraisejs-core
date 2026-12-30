@@ -99,6 +99,7 @@ import { runStopReviewSchema } from '@/lib/conversation/run-stop-review'
 import { readJourneyConversation } from '@/services/conversation/journey-conversation-service'
 import { readJourneyRunEvidence } from '@/services/conversation/conversation-journey-evidence'
 import { withSortedFailures } from '@/services/report/sorted-failures'
+import { journeyStudioEnabled } from '@/lib/journey-studio'
 import { withProjectScope } from '@/lib/project-scope'
 import { ChatLiveTurnProvider } from '../../conversations/chat-live-turn'
 import { ConversationComposer } from '../../conversations/conversation-composer'
@@ -1354,18 +1355,23 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
                       View run results
                     </Button>
                   )}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    nativeButton={false}
-                    render={
-                      <Link
-                        href={withProjectScope(`/quality-journeys/${encodeURIComponent(journeyId)}/stages`, project.id)}
-                      />
-                    }
-                  >
-                    Journey stages
-                  </Button>
+                  {journeyStudioEnabled && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      nativeButton={false}
+                      render={
+                        <Link
+                          href={withProjectScope(
+                            `/quality-journeys/${encodeURIComponent(journeyId)}/stages`,
+                            project.id,
+                          )}
+                        />
+                      }
+                    >
+                      Journey stages
+                    </Button>
+                  )}
                   <JourneyRecoveryPanel
                     journeyId={journeyId}
                     preparationStopped={initialSnapshot?.activity?.preparationFailure?.stepIssue}

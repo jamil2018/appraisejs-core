@@ -1,6 +1,7 @@
 'use client'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Checkbox } from '@/components/ui/checkbox'
+import { listChatCommands } from '@/lib/conversation/chat-commands'
 
 type Routing = {
   secondaryModel: string
@@ -56,11 +57,7 @@ export function ChatRoutingControls({
           ))}
         </NativeSelect>
       </label>
-      {selected && (
-        <p className="text-muted-foreground">
-          Use /scenarios summarize, /report summarize, /runs summarize or /inventory summarize.
-        </p>
-      )}
+      {selected && <p className="text-muted-foreground">Use {listChatCommands(' summarize')}.</p>}
       <label className="flex items-start gap-2">
         <Checkbox
           aria-label="Automatically route known short tasks"

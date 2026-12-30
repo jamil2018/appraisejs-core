@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { expect, test, type BrowserContext } from '@playwright/test'
 import prisma from '../src/config/db-config'
+import { journeyStudioEnabled } from '../src/lib/journey-studio'
 import { hashQualityJourneyExecutionValue } from '../src/lib/quality-journey'
 import { createTargetProjectFixture } from '../src/test/migrated-test-database'
 
@@ -185,6 +186,7 @@ test('Journey stage previews, published versions and pins keep their own scope a
   context,
   baseURL,
 }) => {
+  test.skip(!journeyStudioEnabled, 'Journey Studio is hidden in this release.')
   test.setTimeout(240_000)
   const project = await openProject(context, baseURL!)
   const where = { targetProjectId: project }

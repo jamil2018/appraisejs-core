@@ -1,5 +1,8 @@
+import { notFound } from 'next/navigation'
+
 import PageHeader from '@/components/typography/page-header'
 import { requireActiveProject } from '@/lib/active-project'
+import { journeyStudioEnabled } from '@/lib/journey-studio'
 import { listJourneyStageVersions } from '@/services/coordinator/journey-stage-registry'
 
 import { listJourneyTemplates } from '@/services/coordinator/journey-template-service'
@@ -13,6 +16,7 @@ export default async function StudioPage({
 }: {
   searchParams: Promise<{ project?: string; stage?: string; hash?: string; template?: string }>
 }) {
+  if (!journeyStudioEnabled) notFound()
   const { project: requestedProject, stage, hash, template } = await searchParams
   const project = await requireActiveProject(requestedProject)
   const [versions, templates] = await Promise.all([

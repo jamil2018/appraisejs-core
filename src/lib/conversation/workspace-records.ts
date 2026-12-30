@@ -112,6 +112,10 @@ const records: Record<ConversationRecordKind, { label: string; plural: string; r
   QUALITY_JOURNEY: { label: 'Quality Journey', plural: 'Quality Journeys', route: '/quality-journeys' },
 }
 
+export function isStudioRecord(kind: ConversationRecordKind) {
+  return records[kind].route === '/studio'
+}
+
 export function workspaceRecordLabel(kind: ConversationRecordKind) {
   return records[kind].label
 }
