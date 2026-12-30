@@ -1,5 +1,6 @@
 'use client'
 
+import Image from 'next/image'
 import Link from 'next/link'
 import { useId, type Dispatch, type SetStateAction } from 'react'
 
@@ -110,11 +111,13 @@ export function ActionTryResults({ tries }: { tries: ActionTry[] }) {
         )}
       </div>
       {item.screenshot && (
-        // eslint-disable-next-line @next/next/no-img-element -- a picture held in the response, not a file to optimise
-        <img
+        <Image
+          unoptimized
           alt={`The page after ${item.name}`}
-          className="w-full max-w-xl rounded-lg border border-border"
+          className="h-auto w-full max-w-xl rounded-lg border border-border"
+          height={720}
           src={item.screenshot}
+          width={1280}
         />
       )}
     </section>
