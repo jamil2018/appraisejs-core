@@ -1,5 +1,7 @@
 import { StatusBadge } from '@/components/ui/status-badge'
+import type { JourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import type { DesignerView } from '@/lib/quality-journey/designer'
+import { hardToUndo } from '../../../../../packages/cucumber-runtime/src/sensitive-actions.ts'
 
 type Observation = DesignerView['observations'][number]
 type Check = DesignerView['checks'][number]
@@ -47,10 +49,26 @@ export function BrowserState({ observation }: { observation: Observation }) {
   )
 }
 
-/** The change was held during design. The run asks a person before it is sent. */
-export function AsksDuringRun({ request }: { request?: string }) {
+/** The change was held during design. The run asks a person before it is sent, except at full autonomy. */
+export function AsksDuringRun({
+  request,
+  control = '',
+  autonomy,
+}: {
+  request?: string
+  control?: string
+  autonomy?: JourneyAutonomy
+}) {
   if (!request) return null
-  return <p className="text-warning">This test changes data. The run pauses and asks you before it sends {request}.</p>
+  const [method, path = ''] = request.split(' ')
+  return (
+    <p className="text-warning">
+      {autonomy === 'FULL'
+        ? `This test changes data. It sends ${request} without asking you.`
+        : `This test changes data. The run pauses and asks you before it sends ${request}.`}
+      {hardToUndo(control, { method, path }) && ' It may be impossible to undo.'}
+    </p>
+  )
 }
 
 export function EvidenceLinks({ observations, ids }: { observations: Observation[]; ids: string[] }) {
@@ -144,7 +162,7 @@ export function DesignEvidence({ view, action }: { view: DesignerView; action?: 
                   />
                 </div>
                 <p>{check.signal}</p>
-                <AsksDuringRun request={check.asksBefore} />
+                {check.asksBefore && <p className="text-warning">Changes data · {check.asksBefore}</p>}
                 <EvidenceLinks ids={check.observationIds} observations={view.observations} />
                 <details className="text-xs text-muted-foreground">
                   <summary className="app-focus w-fit cursor-pointer rounded">Technical details</summary>
