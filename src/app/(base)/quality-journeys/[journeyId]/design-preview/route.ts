@@ -20,7 +20,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ jour
     return Response.json(
       {
         ...state,
-        observation: view.observations.at(-1),
         checkpoint: view.checkpoints.at(-1),
       },
       { headers },

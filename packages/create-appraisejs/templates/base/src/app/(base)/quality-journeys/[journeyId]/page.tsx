@@ -80,6 +80,7 @@ import { JourneyStatusObservationProvider } from './journey-status-observation'
 import { ScenarioPortfolioReview } from './scenario-portfolio-review'
 import { DiscoveryBrowserPanel } from './discovery-browser-panel'
 import { JourneyBrowserPreview } from './journey-browser-preview'
+import { JourneyLiveBrowser } from './journey-live-browser'
 import { DiscoverySetupPanel } from './discovery-setup-panel'
 import { ManagedDiscoveryControl } from './managed-discovery-control'
 import { ManagedScenarioAutomationControl } from './managed-scenario-automation-control'
@@ -1231,6 +1232,9 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           </div>
         ) : null}
       </div>
+      {managedActive && detail.designer && ['ANALYSIS', 'DISCOVERY', 'AUTOMATION'].includes(stage) && (
+        <JourneyLiveBrowser journeyId={journeyId} projectId={project.id} />
+      )}
       {detail.designer?.preview && ['ANALYSIS', 'ANALYSIS_REVIEW'].includes(stage) && (
         <details className="rounded-xl border bg-card px-4 py-3 text-sm">
           <summary className="cursor-pointer font-medium">

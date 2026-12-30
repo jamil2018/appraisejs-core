@@ -33,6 +33,28 @@ function isOriginalLiveStop(child: ChildProcess | undefined, pid: number, signal
   )
 }
 
+type ProtocolEvent = { method: string; params: Record<string, unknown> }
+
+const isPageRequest = (event: ProtocolEvent) =>
+  event.method === 'Fetch.requestPaused' && event.params.resourceType !== 'Document'
+
+function requestPath(params: ProtocolEvent['params']) {
+  const url = (params.request as { url?: unknown } | undefined)?.url
+  return typeof url === 'string' && URL.canParse(url) ? new URL(url).pathname : undefined
+}
+
+function redirectPause(params: ProtocolEvent['params']) {
+  const { requestId, networkId, responseStatusCode } = params
+  if (typeof requestId !== 'string') return
+  const path = requestPath(params)
+  return {
+    requestId,
+    ...(typeof networkId === 'string' ? { networkId } : {}),
+    ...(typeof responseStatusCode === 'number' ? { responseStatusCode } : {}),
+    ...(path ? { path } : {}),
+  }
+}
+
 // Selected case allowances, not a product SLO or a change to polling/RPC deadlines.
 const nativeBodyAllowanceMs = 30_000
 const nativeCleanupAllowanceMs = 45_000
@@ -165,31 +187,16 @@ async function fixture(
             )
               trace.push(event.method)
             if (event.method === 'Fetch.requestPaused') {
-              const requestId = event.params.requestId
-              const networkId = event.params.networkId
-              const responseStatusCode = event.params.responseStatusCode
-              const requestUrl = (event.params.request as { url?: unknown } | undefined)?.url
-              let path: string | undefined
-              if (typeof requestUrl === 'string') {
-                try {
-                  path = new URL(requestUrl).pathname
-                } catch {
-                  path = undefined
-                }
-              }
-              if (typeof requestId === 'string')
-                redirectPauses.push({
-                  requestId,
-                  ...(typeof networkId === 'string' ? { networkId } : {}),
-                  ...(typeof responseStatusCode === 'number' ? { responseStatusCode } : {}),
-                  ...(path ? { path } : {}),
-                })
+              const pause = redirectPause(event.params)
+              if (pause) redirectPauses.push(pause)
             }
             if (event.method === 'Target.attachedToTarget') {
               targetTypes.push(String((event.params.targetInfo as { type: string }).type))
               attachmentPauses.push(event.params.waitingForDebugger === true)
               if (!seedSession) seedSession = String(event.params.sessionId)
             }
+            // The page's request already came first, so there is nothing left to wait for.
+            if (!held.length && isPageRequest(event)) requestBeforeCommit = false
             if (
               delayWebSocketObservation &&
               (event.method === 'Network.webSocketCreated' || event.method === 'Runtime.bindingCalled')
