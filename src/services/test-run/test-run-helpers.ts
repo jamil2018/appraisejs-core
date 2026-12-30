@@ -19,16 +19,6 @@ export function wasRefusedAtStart(run: { status: string; result: string; evidenc
   )
 }
 
-export function buildOrExpression(expressions: string[]): string | null {
-  if (expressions.length === 0) {
-    return null
-  }
-  if (expressions.length === 1) {
-    return expressions[0]
-  }
-  return expressions.join(' or ')
-}
-
 export function normalizeSuiteSelection(
   selection: z.infer<typeof testRunSchema>['testSuites'][number],
   availableTestCaseIds: string[],

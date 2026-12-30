@@ -38,8 +38,6 @@ import { resolveTestRunTerminalState, type TestRunTerminalOutcome } from '@/lib/
 import { promises as fs } from 'fs'
 import path from 'path'
 import { updateTestCaseMetrics, updateMetricsForTestRun } from '@/lib/metrics/metric-calculator'
-import { ensureTestSuiteIdentifierTags } from '@/lib/test-suite-identifier-service'
-import { getIdentifierTagByPrefix } from '@/lib/tag-filters'
 import {
   independentScenarioMatcher,
   requiresFrozenJourneyMatching,
@@ -56,7 +54,6 @@ import { readRuntimeCapsuleDiagnostic } from '@/services/test-run/runtime-capsul
 import { spawnTraceViewerFromSnapshot } from '@/services/test-run/trace-viewer-snapshot-service'
 import { persistRunEvidenceHealth, summarizeRunEvidence } from '@/services/test-run/run-evidence-summary-service'
 import {
-  buildOrExpression,
   taggedCaseSelection,
   buildTestRunsWhereClause,
   isCancelledOrCancellingStatus,
@@ -201,8 +198,6 @@ export async function getTestRunByIdOrThrow(id: string, targetProjectId: string)
 }
 
 export async function listTestSuiteTestCases(targetProjectId: string) {
-  await ensureTestSuiteIdentifierTags(undefined, targetProjectId)
-
   return prisma.testSuite.findMany({
     where: { targetProjectId, archivedAt: null, module: { is: { archivedAt: null } } },
     include: {
@@ -222,20 +217,14 @@ export async function listTestSuiteTestCases(targetProjectId: string) {
 type TestRunTestCaseLink = { testCaseId: string; testSuiteId: string }
 
 type ResolvedTestRunFilters = {
-  tagExpression: string | null
   tags: Tag[]
   testRunTestCases: TestRunTestCaseLink[]
 }
 
-async function resolveTagExpressionAndTestCases(
+async function resolveTestRunFilters(
   value: TestRunFormValue,
   targetProjectId: string,
-): Promise<{
-  tagExpression: string
-  tags: Tag[]
-  testRunTestCases: TestRunTestCaseLink[]
-  environment: Environment
-}> {
+): Promise<ResolvedTestRunFilters> {
   const environment = await prisma.environment.findFirst({
     where: { id: value.environmentId, targetProjectId, archivedAt: null },
   })
@@ -251,15 +240,15 @@ async function resolveTagExpressionAndTestCases(
     throw new ServiceError('Either tags or test suites must be provided to filter the test run.', 'VALIDATION', 400)
   }
 
-  const { tagExpression, tags, testRunTestCases } = isFilteringByTags
+  const filters = isFilteringByTags
     ? await resolveTaggedTestRunFilters(value.tags, targetProjectId)
     : await resolveSuiteTestRunFilters(value.testSuites, targetProjectId)
 
-  if (!tagExpression) {
+  if (filters.testRunTestCases.length === 0) {
     throw new ServiceError('No executable tests were resolved from the selected filters.', 'VALIDATION', 400)
   }
 
-  return { tagExpression, tags, testRunTestCases, environment }
+  return filters
 }
 
 async function resolveTaggedTestRunFilters(tagIds: string[], targetProjectId: string): Promise<ResolvedTestRunFilters> {
@@ -269,7 +258,6 @@ async function resolveTaggedTestRunFilters(tagIds: string[], targetProjectId: st
   if (tags.length !== tagIds.length)
     throw new ServiceError('One or more selected tags do not belong to the active project.', 'VALIDATION', 400)
 
-  const tagExpression = buildOrExpression(tags.map(tag => `(${tag.tagExpression})`))
   const selectedTags = { id: { in: tagIds }, targetProjectId, archivedAt: null }
   const activeSuite = { targetProjectId, archivedAt: null, module: { is: { targetProjectId, archivedAt: null } } }
   const cases = await prisma.testCase.findMany({
@@ -285,18 +273,14 @@ async function resolveTaggedTestRunFilters(tagIds: string[], targetProjectId: st
     },
   })
 
-  return { tagExpression, tags, testRunTestCases: cases.map(taggedCaseSelection) }
+  return { tags, testRunTestCases: cases.map(taggedCaseSelection) }
 }
 
+/** A run binds tests by database ID, so a suite that a Journey has locked needs no identifier tag to run. */
 async function resolveSuiteTestRunFilters(
   value: TestRunFormValue['testSuites'],
   targetProjectId: string,
 ): Promise<ResolvedTestRunFilters> {
-  await ensureTestSuiteIdentifierTags(
-    value.map(testSuite => testSuite.testSuiteId),
-    targetProjectId,
-  )
-
   const selectedSuites = await prisma.testSuite.findMany({
     where: {
       id: {
@@ -306,15 +290,7 @@ async function resolveSuiteTestRunFilters(
       archivedAt: null,
       module: { is: { archivedAt: null } },
     },
-    include: {
-      tags: { where: { archivedAt: null } },
-      testCases: {
-        where: { archivedAt: null },
-        include: {
-          tags: { where: { archivedAt: null } },
-        },
-      },
-    },
+    select: { id: true, name: true, testCases: { where: { archivedAt: null }, select: { id: true } } },
   })
 
   if (selectedSuites.length !== value.length) {
@@ -322,103 +298,33 @@ async function resolveSuiteTestRunFilters(
   }
 
   const selectedSuiteById = new Map(selectedSuites.map(testSuite => [testSuite.id, testSuite]))
-  const suiteClauses: string[] = []
-  const testRunTestCases: TestRunTestCaseLink[] = []
-
-  for (const suiteSelection of value) {
-    const suiteResult = resolveSuiteSelectionFilter(selectedSuiteById.get(suiteSelection.testSuiteId), suiteSelection)
-    if (!suiteResult) {
-      continue
-    }
-
-    suiteClauses.push(suiteResult.clause)
-    testRunTestCases.push(...suiteResult.testRunTestCases)
-  }
-
   return {
-    tagExpression: buildOrExpression(suiteClauses.map(clause => `(${clause})`)),
     tags: [],
-    testRunTestCases,
+    testRunTestCases: value.flatMap(selection =>
+      resolveSuiteSelection(selectedSuiteById.get(selection.testSuiteId), selection),
+    ),
   }
 }
 
-function resolveSuiteSelectionFilter(
-  selectedSuite:
-    | {
-        id: string
-        name: string
-        tags: Tag[]
-        testCases: Array<{ id: string; title: string; tags: Tag[] }>
-      }
-    | undefined,
-  suiteSelection: TestRunFormValue['testSuites'][number],
-): { clause: string; testRunTestCases: TestRunTestCaseLink[] } | null {
-  if (!selectedSuite || selectedSuite.testCases.length === 0) {
-    return null
-  }
+function resolveSuiteSelection(
+  suite: { id: string; name: string; testCases: Array<{ id: string }> } | undefined,
+  selection: TestRunFormValue['testSuites'][number],
+): TestRunTestCaseLink[] {
+  if (!suite || suite.testCases.length === 0) return []
 
-  const normalizedSelection = normalizeSuiteSelection(
-    suiteSelection,
-    selectedSuite.testCases.map(testCase => testCase.id),
+  const { runAll, testCaseIds } = normalizeSuiteSelection(
+    selection,
+    suite.testCases.map(testCase => testCase.id),
   )
-
-  if (!normalizedSelection) {
-    return null
-  }
-
-  const suiteIdentifierTag = getIdentifierTagByPrefix(selectedSuite.tags, 'ts_')
-  if (!suiteIdentifierTag) {
-    throw new ServiceError(`Test suite "${selectedSuite.name}" does not have an identifier tag.`, 'VALIDATION', 400)
-  }
-
-  if (normalizedSelection.runAll) {
-    return {
-      clause: `(${suiteIdentifierTag.tagExpression})`,
-      testRunTestCases: selectedSuite.testCases.map(testCase => ({
-        testCaseId: testCase.id,
-        testSuiteId: selectedSuite.id,
-      })),
-    }
-  }
-
-  return resolvePartialSuiteSelectionFilter(selectedSuite, normalizedSelection.testCaseIds, suiteIdentifierTag)
-}
-
-function resolvePartialSuiteSelectionFilter(
-  selectedSuite: {
-    id: string
-    name: string
-    testCases: Array<{ id: string; title: string; tags: Tag[] }>
-  },
-  selectedTestCaseIds: string[],
-  suiteIdentifierTag: Tag,
-): { clause: string; testRunTestCases: TestRunTestCaseLink[] } {
-  const selectedTestCases = selectedSuite.testCases.filter(testCase => selectedTestCaseIds.includes(testCase.id))
-
-  if (selectedTestCases.length === 0) {
+  const selected = runAll ? suite.testCases : suite.testCases.filter(testCase => testCaseIds.includes(testCase.id))
+  if (selected.length === 0) {
     throw new ServiceError(
-      `Test suite "${selectedSuite.name}" requires at least one selected test scenario.`,
+      `Test suite "${suite.name}" requires at least one selected test scenario.`,
       'VALIDATION',
       400,
     )
   }
-
-  const testCaseTagExpressions = selectedTestCases.map(testCase => {
-    const identifierTag = getIdentifierTagByPrefix(testCase.tags, 'tc_')
-    if (!identifierTag) {
-      throw new ServiceError(`Test scenario "${testCase.title}" does not have an identifier tag.`, 'VALIDATION', 400)
-    }
-
-    return identifierTag.tagExpression
-  })
-
-  return {
-    clause: `(${suiteIdentifierTag.tagExpression}) and (${testCaseTagExpressions.map(tag => `(${tag})`).join(' or ')})`,
-    testRunTestCases: selectedTestCases.map(testCase => ({
-      testCaseId: testCase.id,
-      testSuiteId: selectedSuite.id,
-    })),
-  }
+  return selected.map(testCase => ({ testCaseId: testCase.id, testSuiteId: suite.id }))
 }
 
 type UpdateScenarioStatusResult =
@@ -994,7 +900,7 @@ export async function createTestRunFromValidatedValue(
 ): Promise<{ runId: string; id: string }> {
   if (moduleId && (value.tags.length || !value.testSuites.length))
     throw new ServiceError('Choose suites from this module.', 'VALIDATION', 400)
-  const { tags, testRunTestCases } = await resolveTagExpressionAndTestCases(value, targetProjectId)
+  const { tags, testRunTestCases } = await resolveTestRunFilters(value, targetProjectId)
   return createIndependentAuthoredCapsuleTestRun({
     targetProjectId,
     moduleId,

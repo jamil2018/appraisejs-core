@@ -29,6 +29,9 @@ along with the validation ID against the saved manifest and one selected run lin
 counts once per report. Live events use the same IDs. Catalog identifier tags
 can differ from runtime IDs. Only legacy reports without the authored marker use the title fallback.
 
+Create run lists and selects suites by database ID and never writes to them. Suites and scenarios saved by a Journey
+have no identifier tags and are locked, and they still run independently.
+
 For independent runs selected by tag, an active tagged suite provides the case context. A case tagged directly
 must belong to a single active suite when no selected tag identifies its suite. Ambiguous selections require
 choosing one suite explicitly. Each case occurs once per capsule. Linux Firefox workers without a home directory
