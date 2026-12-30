@@ -2,6 +2,7 @@
 
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderToString } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -160,6 +161,25 @@ describe('AnalysisReviewControls', () => {
     expect(screen.getByText('Gift cards')).toBeVisible()
   })
 
+  it('offers approval only once the page can act on the click', () => {
+    const review = (
+      <AnalysisReviewControls
+        analysis={{ ...analysis, questions: [] }}
+        analysisReviewHash={digest('b')}
+        answerable
+        journeyId="journey-1"
+        stage="ANALYSIS_REVIEW"
+        stateHash={digest('c')}
+        unresolvedQuestionIds={[]}
+      />
+    )
+    const serverPage = document.createElement('div')
+    serverPage.innerHTML = renderToString(review)
+    expect(within(serverPage).getByRole('button', { name: 'Approve criteria' })).toBeDisabled()
+    render(review)
+    expect(screen.getByRole('button', { name: 'Approve criteria' })).toBeEnabled()
+  })
+
   it('blocks approval for missing Discovery setup while allowing a revision request', async () => {
     render(
       <AnalysisReviewControls
@@ -178,7 +198,7 @@ describe('AnalysisReviewControls', () => {
       screen.getByRole('heading', { name: 'Acceptance criteria' }),
     )
     expect(screen.getByText(/Complete the Discovery setup/)).toBeInTheDocument()
-    await userEvent.click(screen.getByText('Scope and context'))
+    await userEvent.click(screen.getByText('Details'))
     await userEvent.click(screen.getByRole('button', { name: 'Request change: Pay by card.' }))
     await userEvent.type(screen.getByLabelText('Your requested change'), 'Clarify the test scope.')
     expect(screen.getByRole('button', { name: 'Send change' })).toBeEnabled()
@@ -270,7 +290,7 @@ describe('AnalysisReviewControls', () => {
     )
     expect(mocks.refresh).toHaveBeenCalled()
 
-    await user.click(screen.getByText('Scope and context'))
+    await user.click(screen.getByText('Details'))
     await user.click(screen.getByRole('button', { name: 'Request change: Pay by card.' }))
     await user.type(screen.getByLabelText('Your requested change'), 'Clarify payment scope.')
     await user.click(screen.getByRole('button', { name: 'Send change' }))
@@ -426,7 +446,7 @@ describe('AnalysisReviewControls', () => {
     expect(screen.queryByLabelText('Your requested change')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Request changes' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument()
-    await user.click(screen.getByText('Scope and context'))
+    await user.click(screen.getByText('Details'))
     await user.click(screen.getByRole('button', { name: 'Request change: Pay by card.' }))
     await user.type(screen.getByLabelText('Your requested change'), 'Keep this separate draft.')
     await user.click(screen.getByRole('button', { name: 'Request change: Payment confirms the order.' }))
@@ -487,7 +507,7 @@ describe('AnalysisReviewControls', () => {
       unresolvedQuestionIds: [],
     }
     const mounted = render(<AnalysisReviewControls {...props} />)
-    await user.click(screen.getByText('Scope and context'))
+    await user.click(screen.getByText('Details'))
     await user.click(screen.getByRole('button', { name: 'Request change: Pay by card.' }))
     expect(screen.getByRole('button', { name: 'Send change' })).toBeDisabled()
     await user.type(screen.getByLabelText('Your requested change'), 'Include declined cards.')
@@ -501,7 +521,7 @@ describe('AnalysisReviewControls', () => {
     expect(mocks.requestRevision.mock.calls[1][0]).toEqual(original)
     mounted.unmount()
     render(<AnalysisReviewControls {...props} />)
-    await user.click(screen.getByText('Scope and context'))
+    await user.click(screen.getByText('Details'))
     await user.click(screen.getByRole('button', { name: 'Request change: Pay by card.' }))
     expect(screen.getByLabelText('Your requested change')).toHaveValue('Include declined cards.')
   })

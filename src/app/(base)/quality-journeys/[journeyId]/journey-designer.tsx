@@ -183,45 +183,13 @@ export function JourneyDesigner({
     })
   }
   const issues = view.issues ?? []
+  const hasDetails =
+    view.probes.length + view.checkpoints.length + view.observations.length + view.checks.length > 0 ||
+    view.questions.some(item => !item.open && item.choice)
   const canResume =
     view.status === 'PAUSED' && !issues.some(issue => issue.open) && !view.questions.some(item => item.open)
   return (
     <section aria-label="Journey designer" className="min-w-0 space-y-3 text-sm [overflow-wrap:anywhere]">
-      {view.probes.length > 0 && (
-        <details id="design-scope" className="space-y-2">
-          <summary className="app-focus w-fit cursor-pointer rounded">Design checks and coverage</summary>
-          {view.probes.every(p => p.kind === 'inspect') && (
-            <p className="text-xs text-muted-foreground">
-              These checks confirm which controls are visible and enabled. They don’t test what happens after you use
-              them.
-            </p>
-          )}
-          <ol className="space-y-2">
-            {view.probes.map(probe => {
-              const check = view.checks.findLast(item => item.probeId === probe.id)
-              return (
-                <li key={probe.id} className="space-y-1 border-l-2 pl-3">
-                  <p className="font-medium">
-                    {probeNames[probe.kind]} · {probe.route} · {probe.region === 'header' ? 'Header' : 'Page body'}
-                  </p>
-                  {probe.fieldName && <p>Control · {probe.fieldName}</p>}
-                  {probe.query && <p>Example · {probe.query}</p>}
-                  {probe.expected && <p>Expected · {probe.expected}</p>}
-                  {probe.detailRoute && <p>Detail path · {probe.detailRoute}</p>}
-                  {view.requirements
-                    .filter(item => probe.requirementIds.includes(item.id))
-                    .map(item => (
-                      <p key={item.id} className="text-xs text-muted-foreground">
-                        {item.label}
-                      </p>
-                    ))}
-                  {check && <EvidenceLinks observations={view.observations} ids={check.observationIds} />}
-                </li>
-              )
-            })}
-          </ol>
-        </details>
-      )}
       {editable && (working || (watchPreparation && view.status === 'READY')) && (
         <DesignerLivePreview
           journeyId={journeyId}
@@ -232,31 +200,6 @@ export function JourneyDesigner({
           onFinished={pending ? undefined : refresh}
         />
       )}
-      <DesignEvidence
-        view={view}
-        action={
-          editable && !preparing
-            ? check =>
-                check.status === 'VERIFIED' && (
-                  <details>
-                    <summary className="app-focus w-fit cursor-pointer rounded text-xs text-selection">
-                      Invalidate this claim
-                    </summary>
-                    <p className="my-2">Dependent work will need a fresh check before this claim can be used again.</p>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="destructive"
-                      disabled={disabled}
-                      onClick={() => save({ type: 'invalidate', claimRevisionId: check.claimRevisionId })}
-                    >
-                      Confirm invalidation
-                    </Button>
-                  </details>
-                )
-            : undefined
-        }
-      />
       {editable && view.permission && (
         <PagePermission
           key={view.permission.fingerprint}
@@ -347,6 +290,75 @@ export function JourneyDesigner({
         <p role="alert" className="text-danger">
           {error}
         </p>
+      )}
+      {hasDetails && (
+        <details className="space-y-3">
+          <summary className="app-focus w-fit cursor-pointer rounded text-xs text-muted-foreground">
+            Design details
+          </summary>
+          {view.probes.length > 0 && (
+            <details id="design-scope" className="space-y-2">
+              <summary className="app-focus w-fit cursor-pointer rounded">Design checks and coverage</summary>
+              {view.probes.every(p => p.kind === 'inspect') && (
+                <p className="text-xs text-muted-foreground">
+                  These checks confirm which controls are visible and enabled. They don’t test what happens after you
+                  use them.
+                </p>
+              )}
+              <ol className="space-y-2">
+                {view.probes.map(probe => {
+                  const check = view.checks.findLast(item => item.probeId === probe.id)
+                  return (
+                    <li key={probe.id} className="space-y-1 border-l-2 pl-3">
+                      <p className="font-medium">
+                        {probeNames[probe.kind]} · {probe.route} · {probe.region === 'header' ? 'Header' : 'Page body'}
+                      </p>
+                      {probe.fieldName && <p>Control · {probe.fieldName}</p>}
+                      {probe.query && <p>Example · {probe.query}</p>}
+                      {probe.expected && <p>Expected · {probe.expected}</p>}
+                      {probe.detailRoute && <p>Detail path · {probe.detailRoute}</p>}
+                      {view.requirements
+                        .filter(item => probe.requirementIds.includes(item.id))
+                        .map(item => (
+                          <p key={item.id} className="text-xs text-muted-foreground">
+                            {item.label}
+                          </p>
+                        ))}
+                      {check && <EvidenceLinks observations={view.observations} ids={check.observationIds} />}
+                    </li>
+                  )
+                })}
+              </ol>
+            </details>
+          )}
+          <DesignEvidence
+            view={view}
+            action={
+              editable && !preparing
+                ? check =>
+                    check.status === 'VERIFIED' && (
+                      <details>
+                        <summary className="app-focus w-fit cursor-pointer rounded text-xs text-selection">
+                          Invalidate this claim
+                        </summary>
+                        <p className="my-2">
+                          Dependent work will need a fresh check before this claim can be used again.
+                        </p>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="destructive"
+                          disabled={disabled}
+                          onClick={() => save({ type: 'invalidate', claimRevisionId: check.claimRevisionId })}
+                        >
+                          Confirm invalidation
+                        </Button>
+                      </details>
+                    )
+                : undefined
+            }
+          />
+        </details>
       )}
     </section>
   )

@@ -136,7 +136,12 @@ export async function readJourneyChatFocus({
           </>
         ) : null) ??
         (chatExecution?.permission && savedConversationId ? (
-          <ChatRunPermissionCard permission={chatExecution.permission} projectId={projectId} journeyId={journeyId} />
+          <ChatRunPermissionCard
+            permission={chatExecution.permission}
+            projectId={projectId}
+            journeyId={journeyId}
+            autonomy={observation.autonomy}
+          />
         ) : null),
     }
 
@@ -183,6 +188,7 @@ export async function readJourneyChatFocus({
         : {}),
       card: (
         <ChatRunPermissionCard
+          autonomy={observation.autonomy}
           permission={permission}
           projectId={projectId}
           journeyId={journeyId}
@@ -226,11 +232,6 @@ export async function readJourneyChatFocus({
       card: (
         <>
           {activity}
-          {stopAvailable ? (
-            <p className="text-sm text-muted-foreground">
-              Type <strong>Stop this run</strong> to request a stop for all tests in this activity.
-            </p>
-          ) : null}
           {result}
         </>
       ),
@@ -345,6 +346,7 @@ export async function readJourneyChatFocus({
       scenarioReview: reviewed.success ? reviewed.data : undefined,
       card: (
         <ScenarioPortfolioReview
+          autonomy={observation.autonomy}
           key={portfolio.reviewHash ?? portfolio.artifactRevisionId}
           portfolio={portfolio}
           journeyId={journeyId}

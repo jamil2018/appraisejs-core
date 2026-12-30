@@ -7,6 +7,7 @@ import { qualityJourneyExecutionConsentScopeSchema, qualityJourneyIdentifierSche
 import type { ConversationContext } from '@/services/conversation/conversation-service'
 import type { RunPermissionReview } from '@/lib/conversation/workspace-request'
 import { isRunStopRequest, runStopReviewSchema, type RunStopReview } from '@/lib/conversation/run-stop-review'
+import { readDesignPin } from '@/lib/quality-journey/designer-pin'
 import { freezeJourneyExecutionEnvironment } from '@/lib/quality-journey/execution-environment'
 import { trustedHumanCoordinatorSession } from '@/services/coordinator/quality-journey-coordinator-session'
 import {
@@ -315,6 +316,32 @@ export async function approveConversationExecutionWithTurn(
   return turn
 }
 
+/** The request each prepared test will send that changes data, as the design check held it. */
+async function heldChanges(
+  { journeyId, targetProjectId }: ChatExecutionScope,
+  prepared: Array<{ id: string; materialization: { scenarioRevision: { enrichmentJson: string } } }>,
+  client: PrismaClient,
+) {
+  const pins = new Map(
+    prepared.flatMap(({ id, materialization }) => {
+      const verificationId = readDesignPin(materialization.scenarioRevision.enrichmentJson)?.verificationId
+      return verificationId ? [[id, verificationId] as const] : []
+    }),
+  )
+  const changes = new Map<string, string>()
+  if (!pins.size) return changes
+  const checks = await client.journeyVerification.findMany({
+    where: { id: { in: [...pins.values()] }, journeyId, targetProjectId },
+    select: { id: true, resultJson: true },
+  })
+  for (const [id, verificationId] of pins) {
+    const check = checks.find(item => item.id === verificationId)
+    const { effect } = JSON.parse(check?.resultJson ?? '{}') as { effect?: { method: string; path: string } }
+    if (effect) changes.set(id, effect.method + ' ' + effect.path)
+  }
+  return changes
+}
+
 /** Render only persisted Appraise consent and runner observations after reconnect. */
 export async function readConversationExecution(input: ChatExecutionScope, client: PrismaClient = prisma) {
   const journey = await assertSavedJourney(input, client)
@@ -355,6 +382,7 @@ export async function readConversationExecution(input: ChatExecutionScope, clien
     permission && target && environment
       ? freezeJourneyExecutionEnvironment(environment, target.kind).hash === permission.scope.environmentSnapshotHash
       : false
+  const changes = permission ? await heldChanges(input, prepared, client) : new Map<string, string>()
   const scenarios = permission
     ? permission.scope.preparedRuntimeCapsuleIds.map(id => {
         const capsule = prepared.find(item => item.id === id)
@@ -366,6 +394,7 @@ export async function readConversationExecution(input: ChatExecutionScope, clien
           preparedRuntimeCapsuleId: id,
           scenarioRevisionId: capsule?.materialization.scenarioRevisionId ?? null,
           title: typeof title === 'string' ? title : null,
+          change: changes.get(id),
         }
       })
     : []

@@ -40,7 +40,7 @@ import { CircleAlert, ListChecks, ShieldCheck } from 'lucide-react'
 import { notFound } from 'next/navigation'
 
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { requireActiveProject } from '@/lib/active-project'
 import { coverageSections, scenarioGaps } from '@/lib/quality-journey/scenario-clarification'
 import { qualityJourneyRequirementSummary } from '@/lib/quality-journey/presentation'
@@ -674,6 +674,7 @@ function JourneyCurrentWork({
                 : undefined
             }
             journeyId={journeyId}
+            autonomy={journey.journey.autonomy}
             design={detail.designer}
             portfolio={presentation.portfolio}
             stage={stage}
@@ -1162,6 +1163,29 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
         }
       />
     )
+  // Findings and questions come first while design is under way. Afterwards the panel only holds details.
+  const designerFirst =
+    !distributePanels &&
+    (Boolean(detail.designer?.permission) ||
+      !(['SCENARIO_REVIEW', 'EXECUTION'].includes(stage) || (stage === 'AUTOMATION' && presentation.allPrepared)))
+  const exploredPages = detail.designer?.preview && ['ANALYSIS', 'ANALYSIS_REVIEW'].includes(stage) && (
+    <details className="text-xs text-muted-foreground">
+      <summary className="app-focus w-fit cursor-pointer rounded">
+        Pages explored · {detail.designer.preview.filter(page => page.observed).length} of{' '}
+        {detail.designer.preview.length}
+      </summary>
+      {!detail.designer.preview.length && <p>No eligible page matched this environment.</p>}
+      {detail.designer.preview.map(page => (
+        <p key={page.path} className="mt-2 break-words">
+          <strong>{page.path}</strong> · {page.partial && <span>Partial view · </span>}
+          {page.observed
+            ? page.controls.map(c => [c.role, c.name].filter(Boolean).join(' ')).join(', ') ||
+              'No visible controls found'
+            : 'Could not verify this page'}
+        </p>
+      ))}
+    </details>
+  )
   const cockpitPanel = latestCycle &&
     !showChatRun &&
     ['EXECUTION', 'TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(stage) && (
@@ -1169,7 +1193,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
     )
   const preparedPanel = prepared.length > 0 && (
     <details className="space-y-3">
-      <summary className="app-focus w-fit cursor-pointer rounded-md text-sm font-medium text-selection">
+      <summary className="app-focus w-fit cursor-pointer rounded-md text-xs text-muted-foreground">
         Inspect prepared actions
       </summary>
       <PreparedScenarioFlow
@@ -1202,7 +1226,10 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       !detail.designer?.permission &&
       focus.kind !== 'activity' &&
       !hasReport ? (
-        <JourneyFocusCard focus={focus} onlyWhenStale={focusHasDecisionCard} />
+        <JourneyFocusCard
+          focus={focus}
+          onlyWhenStale={focusHasDecisionCard || (focus.kind === 'run-permission' && Boolean(showChatRun))}
+        />
       ) : null}
       <div
         className={
@@ -1234,24 +1261,6 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       </div>
       {managedActive && detail.designer && ['ANALYSIS', 'DISCOVERY', 'AUTOMATION'].includes(stage) && (
         <JourneyLiveBrowser journeyId={journeyId} projectId={project.id} />
-      )}
-      {detail.designer?.preview && ['ANALYSIS', 'ANALYSIS_REVIEW'].includes(stage) && (
-        <details className="rounded-xl border bg-card px-4 py-3 text-sm">
-          <summary className="cursor-pointer font-medium">
-            Browser exploration · {detail.designer.preview.filter(page => page.observed).length} of{' '}
-            {detail.designer.preview.length} pages inspected
-          </summary>
-          {!detail.designer.preview.length && <p>No eligible page matched this environment.</p>}
-          {detail.designer.preview.map(page => (
-            <p key={page.path} className="mt-2 break-words text-muted-foreground">
-              <strong>{page.path}</strong> · {page.partial && <span>Partial view · </span>}
-              {page.observed
-                ? page.controls.map(c => [c.region, c.role, c.name].filter(Boolean).join(' ')).join(', ') ||
-                  'No visible controls found'
-                : 'Could not verify this page'}
-            </p>
-          ))}
-        </details>
       )}
       {managedActive && ['ANALYSIS', 'ANALYSIS_REVIEW'].includes(stage) ? (
         <AnalysisRecoveryControl journeyId={journeyId} />
@@ -1297,7 +1306,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           point="AFTER_RESULTS"
         />
       )}
-      {!distributePanels ? designerPanel : null}
+      {designerFirst ? designerPanel : null}
       {!paused && !legacy && !detail.designer?.permission ? (
         <JourneyCurrentWork
           compactReview={reviewInDiscussion}
@@ -1312,6 +1321,8 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       {!distributePanels ? (
         <>
           {cockpitPanel}
+          {exploredPages}
+          {designerFirst ? null : designerPanel}
           {preparedPanel}
         </>
       ) : null}
@@ -1503,14 +1514,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
               stageContent={
                 distributePanels
                   ? {
-                      SCENARIO_DESIGN: designerPanel && (
-                        <details className="space-y-2">
-                          <summary className="app-focus w-fit cursor-pointer rounded-sm text-sm">
-                            Design evidence
-                          </summary>
-                          {designerPanel}
-                        </details>
-                      ),
+                      SCENARIO_DESIGN: designerPanel,
                       AUTOMATION: preparedPanel,
                       EXECUTION: cockpitPanel,
                     }
@@ -1618,7 +1622,7 @@ function BlockerCard({
                 <p className="text-sm font-medium">{blocker.summary}</p>
                 <p className="mt-2 text-xs text-muted-foreground">How to resolve it: {blocker.requiredResolution}</p>
                 <details className="mt-2 text-muted-foreground">
-                  <summary className="cursor-pointer text-xs">Technical details</summary>
+                  <summary className="cursor-pointer text-xs">Details</summary>
                   <p className="mt-1 font-mono text-[11px] text-warning">{blocker.reasonCode}</p>
                   <p className="mt-1 text-xs">Responsible actor: {blocker.responsibleActor}</p>
                   <p className="mt-1 break-all font-mono text-[11px]">
@@ -1662,7 +1666,6 @@ function Timeline({
           <ShieldCheck aria-hidden="true" className="size-4 text-primary" />
           Activity history
         </CardTitle>
-        <CardDescription>Completed steps and supporting lifecycle evidence.</CardDescription>
       </CardHeader>
       <CardContent>
         {events.length === 0 ? (
@@ -1678,7 +1681,7 @@ function Timeline({
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">{event.createdAt.toLocaleString()}</p>
                 <details className="mt-1 text-muted-foreground">
-                  <summary className="cursor-pointer text-[11px]">Technical details</summary>
+                  <summary className="cursor-pointer text-[11px]">Details</summary>
                   <p className="mt-1 break-all font-mono text-[11px]">
                     Event {event.sequence} · {event.eventType} · {event.id}
                   </p>

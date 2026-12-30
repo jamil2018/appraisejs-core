@@ -357,7 +357,7 @@ test('a historical checkout retains its reviewed failure and rerun evidence', as
     if (projectExport) {
       await expect(reviewCard).toContainText('An order ID is shown')
     } else if (receiptPilot) {
-      await proposed.getByText('Scope and revision', { exact: true }).click()
+      await proposed.getByText('Details', { exact: true }).click()
       await expect(
         proposed.getByText('In scope Read an existing guest checkout receipt', { exact: true }),
       ).toBeVisible()
@@ -371,7 +371,7 @@ test('a historical checkout retains its reviewed failure and rerun evidence', as
         await expect(
           proposed.getByText('In scope Use the saved Receipt heading in M10 checkout', { exact: true }),
         ).toBeVisible()
-      await expect(proposed).toContainText('1 acceptance signal in test approach revision 1.')
+      await expect(proposed).toContainText('Test approach revision 1')
     } else {
       await expect(reviewCard.getByRole('region', { name: 'Acceptance criteria review' })).toContainText(
         'The confirmation page is shown',
@@ -464,8 +464,7 @@ test('a historical checkout retains its reviewed failure and rerun evidence', as
           ).toBeVisible()
           if (savedHeading)
             await expect(scenario.getByText('Receipt heading is visible', { exact: true })).toBeVisible()
-          await expect(review.getByRole('button', { name: 'Approve exact scenario', exact: true })).toHaveCount(1)
-          await scenario.getByRole('button', { name: 'Approve exact scenario', exact: true }).click()
+          await review.getByRole('button', { name: 'Approve pending scenarios', exact: true }).click()
           await expect
             .poll(() => prisma.qualityJourneyScenarioDecision.count({ where: { portfolioRevision: { journeyId } } }))
             .toBe(1)
@@ -677,7 +676,7 @@ test('a historical checkout retains its reviewed failure and rerun evidence', as
     const permission = page.getByRole('article', { name: 'Run permission' }).filter({
       has: page.getByRole('region', { name: 'Reviewed run scope' }),
     })
-    await permission.getByText('Exact reviewed scope', { exact: true }).click()
+    await permission.getByText('Details', { exact: true }).click()
     await expect(permission).toContainText(prepared.preparedRuntimeCapsuleIds[0]!)
     if (typedPreflight) await expect(permission.getByText('Typed v1', { exact: true })).toBeVisible()
     expect(await prisma.qualityJourneyExecutionCycle.count({ where: { journeyId } })).toBe(0)

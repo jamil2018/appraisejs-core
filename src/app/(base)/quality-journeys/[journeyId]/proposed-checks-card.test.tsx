@@ -62,7 +62,7 @@ describe('Proposed checks events', () => {
         .getAllByRole('listitem')
         .map(item => item.textContent),
     ).toEqual(content.checks)
-    expect(within(card).getByText(/test approach revision 1/)).toBeVisible()
+    expect(within(card).getByText(/test approach revision 1/i)).toBeInTheDocument()
     expect(within(card).getByRole('link', { name: 'Review this version' })).toHaveAttribute(
       'href',
       '/quality-journeys/qjy_checkout?project=checkout-project#analysis',

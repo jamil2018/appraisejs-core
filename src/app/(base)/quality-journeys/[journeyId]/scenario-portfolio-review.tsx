@@ -15,13 +15,14 @@ import { Textarea } from '@/components/ui/textarea'
 import { useHydrated } from '@/hooks/use-hydrated'
 import { toast } from '@/hooks/use-toast'
 
+import type { JourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import type { DesignerView } from '@/lib/quality-journey/designer'
-import { designPinSchema } from '@/lib/quality-journey/designer-pin'
+import { readDesignPin } from '@/lib/quality-journey/designer-pin'
 import { AsksDuringRun, EvidenceLinks } from './designer-evidence'
 import { coverageSections, scenarioGaps, unresolvedStep } from '@/lib/quality-journey/scenario-clarification'
 import { useJourneyStatusFreshness } from './journey-status-observation'
 import { ScenarioClarification } from './scenario-clarification'
-import { ScenarioCoverage, type CoverageScope } from './scenario-coverage'
+import { ScenarioCoverage, ScenarioProof, type CoverageScope } from './scenario-coverage'
 import { ScenarioFlow, type ScenarioFlowStep } from './scenario-flow'
 
 import {
@@ -69,6 +70,11 @@ function read(value: string): Record<string, unknown> {
 const list = (value: unknown) =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 
+function scenarioTitle(scenario: Scenario) {
+  const { title } = read(scenario.behavioralIntentJson)
+  return typeof title === 'string' ? title : undefined
+}
+
 /** Read-only graph projection: the canonical records remain the sole authority;
  * coordinates and feasibility are shown separately from reviewed behavior. */
 const actionId = (prefix: string) => `${prefix}:${crypto.randomUUID()}`
@@ -99,272 +105,175 @@ function plannedSteps(intent: Record<string, unknown>): ScenarioFlowStep[] {
   })
 }
 
-function ScenarioStepsView({ steps, title }: { steps: ScenarioFlowStep[]; title: string }) {
+function ScenarioSteps({ steps, title }: { steps: ScenarioFlowStep[]; title: string }) {
+  if (!steps.length) return <p className="text-sm text-muted-foreground">No planned steps are recorded.</p>
   return (
-    <div
-      className="mt-4 overflow-x-auto rounded-xl border border-border/35 bg-muted/20"
-      role="region"
-      aria-label={`${title} steps`}
-      tabIndex={0}
-    >
-      <table className="w-full min-w-[32rem] border-collapse text-left text-sm">
-        <thead className="bg-muted/40 text-xs text-muted-foreground">
-          <tr>
-            <th className="w-10 p-3">#</th>
-            <th className="p-3">Step</th>
-            <th className="p-3">Expected outcome</th>
-          </tr>
-        </thead>
-        <tbody>
-          {steps.map((step, index) => (
-            <tr className="border-t border-border/35" key={step.id}>
-              <td className="p-3 text-muted-foreground">{index + 1}</td>
-              <td className="p-3">{step.action}</td>
-              <td className="p-3">{step.expected}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {!steps.length && <p className="p-3 text-sm text-muted-foreground">No planned steps are recorded.</p>}
+    <div role="region" aria-label={`${title} steps`}>
+      <ol className="space-y-3 text-sm [overflow-wrap:anywhere]">
+        {steps.map((step, index) => (
+          <li key={step.id} className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2">
+            <span aria-hidden="true" className="text-muted-foreground">
+              {index + 1}
+            </span>
+            <div className="space-y-0.5">
+              <p>{step.action}</p>
+              {step.expected && <p className="text-muted-foreground">{step.expected}</p>}
+            </div>
+          </li>
+        ))}
+      </ol>
     </div>
   )
 }
 
-function ScenarioDesignEvidence({ design, enrichment }: { design: DesignerView; enrichment: Record<string, unknown> }) {
-  const pin = designPinSchema.safeParse(read(list(enrichment.feasibilityNotes)[0] ?? '')).data
+/** The design check this exact revision was drafted from. */
+function pinnedCheck(scenario: Scenario, design?: DesignerView | null) {
+  const pin = readDesignPin(scenario.enrichmentJson)
   const check =
     pin &&
-    design.checks.find(
+    design?.checks.find(
       item =>
         item.id === pin.verificationId &&
         item.claimRevisionId === pin.claimRevisionId &&
         item.observationIds.includes(pin.observationId),
     )
-  if (!check || !pin)
-    return <p className="mt-3 text-sm text-warning">This revision has no linked design evidence available.</p>
+  return check ? { pin, check } : null
+}
+
+function ScenarioDesignEvidence({ design, scenario }: { design: DesignerView; scenario: Scenario }) {
+  const pinned = pinnedCheck(scenario, design)
+  if (!pinned) return null
+  const { pin, check } = pinned
   const probe = design.probes.find(item => item.id === check.probeId)
   return (
-    <div className="mt-4 space-y-2 text-sm [overflow-wrap:anywhere]">
-      <AsksDuringRun request={check.asksBefore} />
-      <details className="space-y-2">
-        <summary className="app-focus w-fit cursor-pointer rounded text-selection">Evidence for these steps</summary>
-        <p>
-          {check.subject} · {check.signal}
-        </p>
-        <EvidenceLinks observations={design.observations} ids={check.observationIds} />
-        <ul className="list-disc pl-4">
-          {design.requirements
-            .filter(item => probe?.requirementIds.includes(item.id))
-            .map(item => (
-              <li key={item.id}>{item.label}</li>
-            ))}
-        </ul>
-        <details className="space-y-1 text-xs text-muted-foreground">
-          <summary className="app-focus w-fit cursor-pointer rounded">Automation details</summary>
-          <p>Claim revision · {pin.claimRevisionId}</p>
-          <p>Verification · {pin.verificationId}</p>
-          <p>Evidence · {pin.evidenceHash}</p>
-          <p>Mapping · {pin.mappingHash}</p>
-          <ol className="space-y-1">
-            {pin.operations.map((operations, index) => (
-              <li key={index}>
-                Step {index + 1} · {operations.join(' → ')}
-              </li>
-            ))}
-          </ol>
-        </details>
-      </details>
-    </div>
-  )
-}
-
-function ScenarioTechnicalDetails({
-  scenario,
-  intent,
-  enrichment,
-  layout,
-}: {
-  scenario: Scenario
-  intent: Record<string, unknown>
-  enrichment: Record<string, unknown>
-  layout: Record<string, unknown>
-}) {
-  const [open, setOpen] = useState(false)
-  return (
-    <div className="mt-6">
-      <button
-        aria-expanded={open}
-        className="app-focus group inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
-        onClick={() => setOpen(!open)}
-        type="button"
-      >
-        <ChevronRight
-          aria-hidden="true"
-          className="size-3.5 transition-transform duration-150 group-aria-expanded:rotate-90 motion-reduce:transition-none"
-        />
-        Technical details
-      </button>
-      <div
-        aria-hidden={!open}
-        className={`grid transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none ${open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}
-      >
-        <div className="overflow-hidden">
-          <div className="mt-3 space-y-1 text-xs text-muted-foreground">
-            <p className="break-all font-mono">
-              {scenario.stableScenarioId} · {scenario.scenarioRevisionId}
-            </p>
-            <p>Requirements: {list(intent.requirementIds).join(', ') || 'Exploratory'}</p>
-            {typeof intent.exploratoryRationale === 'string' && (
-              <p>Exploratory rationale: {intent.exploratoryRationale}</p>
-            )}
-            <p>Signals: {list(intent.expectedSignals).join(', ')}</p>
-            <p>Scout facts: {list(enrichment.observationIds).join(', ')}</p>
-            <p>Resource assumptions: {list(enrichment.resourceAssumptionIds).join(', ')}</p>
-            {list(enrichment.feasibilityNotes).length > 0 && (
-              <p>Feasibility notes: {list(enrichment.feasibilityNotes).join(', ')}</p>
-            )}
-            <p>
-              Sequence {String(layout.sequence ?? '?')} · Graph position: {String(layout.x ?? '?')},{' '}
-              {String(layout.y ?? '?')}
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function ScenarioReviewHeader({ title, decision }: { title: string; decision?: string }) {
-  const tone = decision === 'APPROVED' ? 'success' : decision === 'REJECTED' ? 'danger' : 'warning'
-  return (
-    <div className="flex justify-between gap-2">
-      <h3 className="min-w-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{title}</h3>
-      <StatusBadge label={decision ?? 'Pending review'} tone={tone} />
-    </div>
-  )
-}
-
-function ScenarioPlan({ steps, title }: { steps: ScenarioFlowStep[]; title: string }) {
-  const [view, setView] = useState<'steps' | 'flow'>('steps')
-  return (
     <>
-      <div aria-label="Scenario view" className="mt-6 flex gap-2">
-        <Button
-          aria-pressed={view === 'steps'}
-          onClick={() => setView('steps')}
-          size="sm"
-          variant={view === 'steps' ? 'default' : 'outline'}
-        >
-          Steps
-        </Button>
-        <Button
-          aria-pressed={view === 'flow'}
-          onClick={() => setView('flow')}
-          size="sm"
-          variant={view === 'flow' ? 'default' : 'outline'}
-        >
-          Flow
-        </Button>
-      </div>
-      {view === 'steps' ? (
-        <ScenarioStepsView steps={steps} title={title} />
-      ) : (
-        <div className="mt-4">
-          <ScenarioFlow steps={steps} />
-        </div>
-      )}
+      <p>
+        {check.subject} · {check.signal}
+      </p>
+      <EvidenceLinks observations={design.observations} ids={check.observationIds} />
+      <ul className="list-disc pl-4">
+        {design.requirements
+          .filter(item => probe?.requirementIds.includes(item.id))
+          .map(item => (
+            <li key={item.id}>{item.label}</li>
+          ))}
+      </ul>
+      <ol className="space-y-1">
+        {pin.operations.map((operations, index) => (
+          <li key={index}>
+            Step {index + 1} · {operations.join(' → ')}
+          </li>
+        ))}
+      </ol>
+      <p className="break-all">
+        Claim {pin.claimRevisionId} · Verification {pin.verificationId} · Evidence {pin.evidenceHash} · Mapping{' '}
+        {pin.mappingHash}
+      </p>
     </>
   )
+}
+
+function scenarioFacts(scenario: Scenario, pinned: boolean) {
+  const intent = read(scenario.behavioralIntentJson)
+  const enrichment = read(scenario.enrichmentJson)
+  const facts: Array<[string, string]> = [
+    ['Requirements', list(intent.requirementIds).join(', ') || 'Exploratory'],
+    ['Exploratory rationale', typeof intent.exploratoryRationale === 'string' ? intent.exploratoryRationale : ''],
+    ['Signals', list(intent.expectedSignals).join(', ')],
+    ['Scout facts', list(enrichment.observationIds).join(', ')],
+    ['Resource assumptions', list(enrichment.resourceAssumptionIds).join(', ')],
+    // The first note is the design pin, which the design evidence already spells out.
+    [
+      'Feasibility notes',
+      list(enrichment.feasibilityNotes)
+        .slice(pinned ? 1 : 0)
+        .join(', '),
+    ],
+  ]
+  return facts.filter(([, value]) => value)
+}
+
+function ScenarioDetails({
+  scenario,
+  design,
+  steps,
+}: {
+  scenario: Scenario
+  design?: DesignerView | null
+  steps: ScenarioFlowStep[]
+}) {
+  // The diagram measures itself, so it can only be drawn once it is visible.
+  const [diagramOpen, setDiagramOpen] = useState(false)
+  const layout = read(scenario.layoutJson)
+  const facts = scenarioFacts(scenario, Boolean(design))
+  return (
+    <details className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+      <summary className="app-focus w-fit cursor-pointer rounded">Scenario details</summary>
+      <div className="mt-2 space-y-2">
+        {design && <ScenarioDesignEvidence design={design} scenario={scenario} />}
+        {facts.map(([label, value]) => (
+          <p key={label}>
+            {label}: {value}
+          </p>
+        ))}
+        <p className="break-all font-mono">
+          {scenario.stableScenarioId} · {scenario.scenarioRevisionId} · Sequence {String(layout.sequence ?? '?')}
+        </p>
+        <details onToggle={event => setDiagramOpen(event.currentTarget.open)}>
+          <summary className="app-focus w-fit cursor-pointer rounded">Step diagram</summary>
+          {diagramOpen && (
+            <div className="mt-3 text-foreground">
+              <ScenarioFlow steps={steps} />
+            </div>
+          )}
+        </details>
+      </div>
+    </details>
+  )
+}
+
+/** The narrative, unless the title or a step already says the same. */
+function ownNarrative(narrative: unknown, shown: string[]) {
+  if (typeof narrative !== 'string') return ''
+  const plain = (text: string) => text.trim().replace(/\.$/, '')
+  return shown.some(text => plain(text) === plain(narrative)) ? '' : narrative
+}
+
+function DecisionBadge({ decision }: { decision?: string }) {
+  if (!decision) return null
+  return <StatusBadge label={decision} tone={decision === 'APPROVED' ? 'success' : 'danger'} />
 }
 
 function ScenarioReviewCard({
   design,
   scenario,
-  review,
-  onDecide,
-  onAddComment,
+  autonomy,
 }: {
   scenario: Scenario
   design?: DesignerView | null
-  review: { coverageBlocked: boolean; isPending: boolean; hasFeedback: boolean; hasComment: boolean } | null
-  onDecide: (scenarioRevisionId: string, decision: 'APPROVED' | 'REJECTED') => void
-  onAddComment: (scenarioRevisionId: string) => void
+  autonomy?: JourneyAutonomy
 }) {
   const intent = read(scenario.behavioralIntentJson)
-  const enrichment = read(scenario.enrichmentJson)
-  const layout = read(scenario.layoutJson)
   const steps = plannedSteps(intent).map(step =>
     step.expected && unresolvedStep(step.expected) ? { ...step, expected: 'Pending review of this step' } : step,
   )
-  const title = typeof intent.title === 'string' ? intent.title : 'Scenario intent unavailable'
+  const title = scenarioTitle(scenario) ?? 'Scenario intent unavailable'
+  const narrative = ownNarrative(intent.narrative, [title, ...steps.map(step => step.action)])
+  const check = pinnedCheck(scenario, design)?.check
   return (
-    <article aria-label={title} className="rounded-xl border border-border/35 bg-muted/25 p-4 sm:p-5">
-      <ScenarioReviewHeader decision={scenario.decisions[0]?.decision} title={title} />
-      {typeof intent.narrative === 'string' && <p className="mt-4 text-sm text-foreground">{intent.narrative}</p>}
-      <ScenarioPlan steps={steps} title={title} />
-      {design && <ScenarioDesignEvidence design={design} enrichment={enrichment} />}
-      <ScenarioTechnicalDetails
-        enrichment={
-          design ? { ...enrichment, feasibilityNotes: list(enrichment.feasibilityNotes).slice(1) } : enrichment
-        }
-        intent={intent}
-        layout={layout}
-        scenario={scenario}
-      />
-      {review && !scenario.decisions.length && (
-        <ScenarioDecisionControls
-          unresolved={review.coverageBlocked || scenarioGaps(scenario).blocked}
-          hasComment={review.hasComment}
-          hasFeedback={review.hasFeedback}
-          isPending={review.isPending}
-          onAddComment={onAddComment}
-          onDecide={onDecide}
-          scenarioRevisionId={scenario.scenarioRevisionId}
-        />
-      )}
+    <article aria-label={title} className="space-y-4 rounded-xl border border-border/35 bg-muted/25 p-4 sm:p-5">
+      <div className="flex justify-between gap-2">
+        <h3 className="min-w-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{title}</h3>
+        <DecisionBadge decision={scenario.decisions[0]?.decision} />
+      </div>
+      {narrative && <p className="text-sm text-foreground">{narrative}</p>}
+      <ScenarioSteps steps={steps} title={title} />
+      <div className="text-sm [overflow-wrap:anywhere]">
+        {design && !check && <p className="text-warning">This revision has no linked design evidence available.</p>}
+        <AsksDuringRun request={check?.asksBefore} control={title} autonomy={autonomy} />
+      </div>
+      <ScenarioDetails design={design} scenario={scenario} steps={steps} />
     </article>
-  )
-}
-
-function ScenarioDecisionControls({
-  unresolved,
-  scenarioRevisionId,
-  isPending,
-  hasFeedback,
-  hasComment,
-  onDecide,
-  onAddComment,
-}: {
-  scenarioRevisionId: string
-  unresolved: boolean
-  isPending: boolean
-  hasFeedback: boolean
-  hasComment: boolean
-  onDecide: (scenarioRevisionId: string, decision: 'APPROVED' | 'REJECTED') => void
-  onAddComment: (scenarioRevisionId: string) => void
-}) {
-  return (
-    <div className="mt-5 flex flex-wrap gap-2 border-t border-border/35 pt-4">
-      <Button disabled={isPending || unresolved} onClick={() => onDecide(scenarioRevisionId, 'APPROVED')} size="sm">
-        Approve exact scenario
-      </Button>
-      <Button
-        disabled={isPending || !hasFeedback}
-        onClick={() => onDecide(scenarioRevisionId, 'REJECTED')}
-        size="sm"
-        variant="outline"
-      >
-        Reject with feedback
-      </Button>
-      <Button
-        disabled={isPending || !hasComment}
-        onClick={() => onAddComment(scenarioRevisionId)}
-        size="sm"
-        variant="ghost"
-      >
-        Add comment
-      </Button>
-    </div>
   )
 }
 
@@ -425,9 +334,6 @@ function ScenarioDependencyList({
   return (
     <section aria-label="Linear scenario dependency view" className="space-y-2 rounded-lg border p-3">
       <h3 className="text-sm font-semibold">Linear scenario dependency view</h3>
-      <p className="text-xs text-muted-foreground">
-        Keyboard-equivalent reading order for the visual graph. Each relationship names its source, target, and kind.
-      </p>
       {dependencies.length ? (
         <ol className="space-y-2 text-sm">
           {dependencies.map((dependency, index) => (
@@ -454,12 +360,13 @@ function ScenarioDependencyList({
 
 type ScenarioReviewState = {
   unresolved: boolean
-  canReview: boolean
+  selected?: { scenarioRevisionId: string; unresolved: boolean }
+  selectedScenarioRevisionId?: string
+  changingData: string[]
   isPending: boolean
   feedback: string
   comment: string
   blocking: boolean
-  error: string | null
   pendingScenarioRevisionIds: string[]
   comments: Portfolio['comments']
 }
@@ -468,49 +375,148 @@ type ScenarioReviewCallbacks = {
   onFeedbackChange: (value: string) => void
   onCommentChange: (value: string) => void
   onBlockingChange: (value: boolean) => void
+  onDecide: (scenarioRevisionId: string, decision: 'APPROVED' | 'REJECTED') => void
   onDecidePending: (decision: 'APPROVED' | 'REJECTED') => void
-  onAddComment: () => void
+  onAddComment: (scenarioRevisionId?: string) => void
   onRequestRevision: () => void
   onDispose: (commentId: string) => void
 }
 
-function PendingScenarioDecisionControls({
+const summaryClass = 'app-focus w-fit cursor-pointer rounded text-sm'
+
+function ChangingData({ titles }: { titles: string[] }) {
+  if (!titles.length) return null
+  return (
+    <div className="text-sm text-warning [overflow-wrap:anywhere]">
+      <p>{titles.length === 1 ? 'This one changes data:' : 'These change data:'}</p>
+      <ul className="list-disc pl-5">
+        {titles.map((title, index) => (
+          <li key={index}>{title}</li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function ScenarioApproval({
   review,
+  onDecide,
   onDecidePending,
-}: Pick<ScenarioReviewCallbacks, 'onDecidePending'> & { review: ScenarioReviewState }) {
-  if (!review.canReview) return null
-  const hasPendingScenarios = review.pendingScenarioRevisionIds.length > 0
+}: Pick<ScenarioReviewCallbacks, 'onDecide' | 'onDecidePending'> & { review: ScenarioReviewState }) {
+  const pending = review.pendingScenarioRevisionIds.length
+  const { selected, changingData } = review
   return (
     <div className="space-y-2">
       <p className="text-sm text-muted-foreground" role="status">
-        {hasPendingScenarios
-          ? `${review.pendingScenarioRevisionIds.length} scenario${review.pendingScenarioRevisionIds.length === 1 ? ' is' : 's are'} pending. Existing durable decisions are preserved.`
-          : 'Every scenario already has a durable decision. Refresh before recording another decision.'}
+        {pending
+          ? `${pending} ${pending === 1 ? 'scenario needs' : 'scenarios need'} your approval.`
+          : 'Every scenario has a decision.'}
       </p>
+      {pending > 1 && <ChangingData titles={changingData} />}
       <div className="flex flex-wrap gap-2">
         <Button
-          disabled={review.isPending || !hasPendingScenarios || review.unresolved}
+          disabled={review.isPending || !pending || review.unresolved}
           onClick={() => onDecidePending('APPROVED')}
           size="sm"
         >
           <Check aria-hidden="true" className="size-3.5" />
           Approve pending scenarios
         </Button>
-        <Button
-          disabled={review.isPending || !hasPendingScenarios || !review.feedback.trim()}
-          onClick={() => onDecidePending('REJECTED')}
-          size="sm"
-          variant="outline"
-          className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-left"
-        >
-          Reject pending scenarios with feedback
-        </Button>
+        {selected && (
+          <Button
+            disabled={review.isPending || selected.unresolved}
+            onClick={() => onDecide(selected.scenarioRevisionId, 'APPROVED')}
+            size="sm"
+            variant="outline"
+          >
+            Approve this scenario
+          </Button>
+        )}
       </div>
     </div>
   )
 }
 
-function ScenarioCommentControls({
+function ScenarioFeedback({
+  review,
+  onFeedbackChange,
+  onRequestRevision,
+  onDecide,
+  onDecidePending,
+}: Pick<ScenarioReviewCallbacks, 'onFeedbackChange' | 'onRequestRevision' | 'onDecide' | 'onDecidePending'> & {
+  review: ScenarioReviewState
+}) {
+  const { selected } = review
+  const blocked = review.isPending || !review.feedback.trim()
+  return (
+    <details>
+      <summary className={summaryClass}>Ask for changes</summary>
+      <div className="mt-2 space-y-2">
+        <label className="text-sm font-medium" htmlFor="scenario-review-feedback">
+          Review feedback
+        </label>
+        <Textarea
+          id="scenario-review-feedback"
+          onChange={event => onFeedbackChange(event.target.value)}
+          value={review.feedback}
+        />
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={blocked} onClick={onRequestRevision} size="sm">
+            Request changes
+          </Button>
+          {selected && (
+            <Button
+              disabled={blocked}
+              onClick={() => onDecide(selected.scenarioRevisionId, 'REJECTED')}
+              size="sm"
+              variant="outline"
+            >
+              Reject this scenario
+            </Button>
+          )}
+          <Button
+            disabled={blocked || !review.pendingScenarioRevisionIds.length}
+            onClick={() => onDecidePending('REJECTED')}
+            size="sm"
+            variant="outline"
+          >
+            Reject pending scenarios
+          </Button>
+        </div>
+      </div>
+    </details>
+  )
+}
+
+function CommentList({
+  comments,
+  isPending,
+  onDispose,
+}: {
+  comments: Portfolio['comments']
+  isPending?: boolean
+  onDispose?: (commentId: string) => void
+}) {
+  return (
+    <ul className="space-y-2">
+      {comments.map(item => (
+        <li className="flex items-center justify-between gap-3 text-sm" key={item.id}>
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            {item.blocking ? 'Blocking: ' : ''}
+            {item.comment} ({item.disposition === 'OPEN' ? 'open' : 'resolved'})
+          </span>
+          {onDispose && item.disposition === 'OPEN' ? (
+            <Button disabled={isPending} onClick={() => onDispose(item.id)} size="sm" variant="ghost">
+              Resolve
+            </Button>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function ScenarioComments({
   review,
   onCommentChange,
   onBlockingChange,
@@ -519,85 +525,154 @@ function ScenarioCommentControls({
 }: Pick<ScenarioReviewCallbacks, 'onCommentChange' | 'onBlockingChange' | 'onAddComment' | 'onDispose'> & {
   review: ScenarioReviewState
 }) {
+  const open = review.comments.filter(item => item.disposition === 'OPEN').length
+  const blocked = review.isPending || !review.comment.trim()
   return (
-    <div className="mt-2 space-y-3 border-t border-border/70 pt-4">
-      <label className="block text-sm font-medium" htmlFor="scenario-review-comment">
-        Comment
-      </label>
-      <Textarea
-        id="scenario-review-comment"
-        onChange={event => onCommentChange(event.target.value)}
-        value={review.comment}
-      />
-      <label className="flex items-center gap-2 text-sm">
-        <input checked={review.blocking} onChange={event => onBlockingChange(event.target.checked)} type="checkbox" />
-        Blocking comment
-      </label>
-      {review.canReview ? (
+    <details open={open > 0}>
+      <summary className={summaryClass}>Comments{review.comments.length > 0 && ` (${review.comments.length})`}</summary>
+      <div className="mt-2 space-y-3">
+        <CommentList comments={review.comments} isPending={review.isPending} onDispose={onDispose} />
+        <label className="block text-sm font-medium" htmlFor="scenario-review-comment">
+          Comment
+        </label>
+        <Textarea
+          id="scenario-review-comment"
+          onChange={event => onCommentChange(event.target.value)}
+          value={review.comment}
+        />
+        <label className="flex items-center gap-2 text-sm">
+          <input checked={review.blocking} onChange={event => onBlockingChange(event.target.checked)} type="checkbox" />
+          Blocking comment
+        </label>
         <div className="flex flex-wrap gap-2">
           <Button
-            disabled={review.isPending || !review.comment.trim()}
-            onClick={onAddComment}
+            disabled={blocked}
+            onClick={() => onAddComment(review.selectedScenarioRevisionId)}
             size="sm"
             variant="outline"
           >
-            Add portfolio comment
+            Comment on this scenario
+          </Button>
+          <Button disabled={blocked} onClick={() => onAddComment()} size="sm" variant="ghost">
+            Comment on all scenarios
           </Button>
         </div>
-      ) : null}
-      {review.comments.length ? (
-        <ul className="space-y-2">
-          {review.comments.map(item => (
-            <li className="flex items-center justify-between gap-3 text-sm" key={item.id}>
-              <span>
-                {item.blocking ? 'Blocking: ' : ''}
-                {item.comment} ({item.disposition})
-              </span>
-              {review.canReview && item.disposition === 'OPEN' ? (
-                <Button disabled={review.isPending} onClick={() => onDispose(item.id)} size="sm" variant="ghost">
-                  Dispose
-                </Button>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {review.error ? (
-        <p className="text-sm text-destructive" role="alert">
-          {review.error}
-        </p>
-      ) : null}
-    </div>
+      </div>
+    </details>
   )
 }
 
-function ScenarioPortfolioReviewControls({
+function ScenarioReviewControls({
+  error,
   review,
+  comments,
   ...callbacks
-}: { review: ScenarioReviewState } & ScenarioReviewCallbacks) {
+}: {
+  error: string | null
+  review: ScenarioReviewState | null
+  comments: Portfolio['comments']
+} & ScenarioReviewCallbacks) {
   return (
-    <section className="space-y-3 rounded-lg border p-3" aria-label="Scenario review controls">
-      <label className="text-sm font-medium" htmlFor="scenario-review-feedback">
-        Review feedback
-      </label>
-      <Textarea
-        id="scenario-review-feedback"
-        onChange={event => callbacks.onFeedbackChange(event.target.value)}
-        value={review.feedback}
-      />
-      {review.canReview && (
-        <Button
-          disabled={review.isPending || !review.feedback.trim()}
-          onClick={callbacks.onRequestRevision}
-          size="sm"
-          variant="destructive"
-        >
-          Request changes
-        </Button>
+    <>
+      {error && (
+        <p className="text-sm text-destructive" role="alert">
+          {error}
+        </p>
       )}
-      <PendingScenarioDecisionControls onDecidePending={callbacks.onDecidePending} review={review} />
-      <ScenarioCommentControls review={review} {...callbacks} />
-    </section>
+      {review && (
+        <section className="space-y-4" aria-label="Scenario review controls">
+          <ScenarioApproval review={review} {...callbacks} />
+          <ScenarioFeedback review={review} {...callbacks} />
+          <ScenarioComments review={review} {...callbacks} />
+        </section>
+      )}
+      {!review && comments.length > 0 && (
+        <details>
+          <summary className={summaryClass}>Comments ({comments.length})</summary>
+          <div className="mt-2">
+            <CommentList comments={comments} />
+          </div>
+        </details>
+      )}
+    </>
+  )
+}
+
+/** The scenario on screen can be decided alone. When it is the only one left, the main button already covers it. */
+function decidableAlone(scenario: Scenario | undefined, pending: number, coverageBlocked: boolean) {
+  if (!scenario || scenario.decisions.length || pending < 2) return undefined
+  return {
+    scenarioRevisionId: scenario.scenarioRevisionId,
+    unresolved: coverageBlocked || scenarioGaps(scenario).blocked,
+  }
+}
+
+function scenarioPlans(scenarios: Scenario[]) {
+  return scenarios.map(scenario => {
+    const intent = read(scenario.behavioralIntentJson)
+    return {
+      title: scenarioTitle(scenario) ?? '',
+      coverageChecks: Array.isArray(intent.coverageChecks) ? intent.coverageChecks : [],
+      requirementIds: list(intent.requirementIds),
+      steps: plannedSteps(intent),
+    }
+  })
+}
+
+/** Undecided scenarios whose test sends a request that changes data. */
+function pendingChanges(scenarios: Scenario[], design?: DesignerView | null) {
+  return scenarios.flatMap(scenario => {
+    if (scenario.decisions.length) return []
+    const request = pinnedCheck(scenario, design)?.check.asksBefore
+    return request ? [`${scenarioTitle(scenario) ?? scenario.stableScenarioId} (${request})`] : []
+  })
+}
+
+function PortfolioDetails({
+  portfolio,
+  scenarios,
+  plans,
+  scope,
+}: {
+  portfolio: Portfolio
+  scenarios: Scenario[]
+  plans: ReturnType<typeof scenarioPlans>
+  scope?: CoverageScope
+}) {
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const { nodes, edges, dependencies, sharedSetup } = scenarioFlow(scenarios, portfolio.graphJson)
+  const hasRelations = dependencies.length > 0 || (Array.isArray(sharedSetup) && sharedSetup.length > 0)
+  return (
+    <details className="text-sm text-muted-foreground" onToggle={event => setDetailsOpen(event.currentTarget.open)}>
+      <summary className="app-focus w-fit cursor-pointer rounded text-xs">Details</summary>
+      <div className="mt-2 space-y-4">
+        <ScenarioProof scenarios={plans} scope={scope} />
+        <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{portfolio.coverageRationale}</p>
+        {hasRelations && (
+          <>
+            {detailsOpen && (
+              <div
+                aria-describedby="scenario-linear-dependency-view"
+                aria-label="Visual scenario dependency graph. The same dependencies are listed below."
+                className="h-64 min-w-0 overflow-hidden rounded-lg border bg-background"
+                data-testid="scenario-readonly-flow"
+                role="region"
+                tabIndex={0}
+              >
+                <ReadonlyFlow edges={edges} nodes={nodes} />
+              </div>
+            )}
+            <div id="scenario-linear-dependency-view">
+              <ScenarioDependencyList dependencies={dependencies} scenarios={scenarios} />
+            </div>
+            <SharedSetupList setup={sharedSetup} />
+          </>
+        )}
+        <p className="break-all font-mono text-[11px]">
+          {portfolio.artifactRevisionId} · {portfolio.contentHash}
+        </p>
+      </div>
+    </details>
   )
 }
 
@@ -605,12 +680,14 @@ function ScenarioPortfolioReviewContent({
   portfolio,
   coverageScope,
   design,
+  autonomy,
   journeyId,
   stage,
   stateHash,
 }: {
   portfolio: Portfolio
   design?: DesignerView | null
+  autonomy?: JourneyAutonomy
   coverageScope?: CoverageScope
   journeyId: string
   stage: string
@@ -622,7 +699,6 @@ function ScenarioPortfolioReviewContent({
   const [blocking, setBlocking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [selectedScenarioId, setSelectedScenarioId] = useState<string | null>(null)
-  const [dependenciesOpen, setDependenciesOpen] = useState(false)
   const hydrated = useHydrated()
   const [transitionPending, startTransition] = useTransition()
   const { newerVersionAvailable } = useJourneyStatusFreshness()
@@ -672,7 +748,7 @@ function ScenarioPortfolioReviewContent({
   ) => {
     if (!portfolio.reviewHash || (decision === 'REJECTED' && !feedback.trim())) return
     if (!approvedScenarioRevisionIds.length && !rejectedScenarioRevisionIds.length) {
-      fail('Every scenario already has a durable decision. Refresh the portfolio before recording another decision.')
+      fail('Every scenario already has a decision. Reload the page to see the latest.')
       return
     }
     const ids = nextIds(key)
@@ -692,7 +768,7 @@ function ScenarioPortfolioReviewContent({
         ...(decision === 'REJECTED' ? { feedback } : {}),
       })
       if (!response.success) return fail(response.error ?? `Unable to record the ${label} decision.`)
-      toast({ title: `${label} decision recorded`, description: 'The review projection has been refreshed.' })
+      toast({ title: `${label} ${decision === 'APPROVED' ? 'approved' : 'rejected'}` })
       refresh()
     })
   }
@@ -740,7 +816,7 @@ function ScenarioPortfolioReviewContent({
       if (!response.success) return fail(response.error ?? 'Unable to add the review comment.')
       setComment('')
       setBlocking(false)
-      toast({ title: 'Comment added', description: 'The exact review identity has changed.' })
+      toast({ title: 'Comment added' })
       refresh()
     })
   }
@@ -756,8 +832,8 @@ function ScenarioPortfolioReviewContent({
         commentId,
         idempotencyKey: ids.idempotencyKey,
       })
-      if (!response.success) return fail(response.error ?? 'Unable to dispose the comment.')
-      toast({ title: 'Comment disposed', description: 'The blocking disposition is no longer active.' })
+      if (!response.success) return fail(response.error ?? 'Unable to resolve the comment.')
+      toast({ title: 'Comment resolved' })
       refresh()
     })
   }
@@ -778,15 +854,28 @@ function ScenarioPortfolioReviewContent({
         idempotencyKey: ids.idempotencyKey,
         feedback: answer,
       })
-      if (!response.success) return fail(response.error ?? 'Unable to request a successor portfolio.')
+      if (!response.success) return fail(response.error ?? 'Unable to request changes.')
       toast({
-        title: 'Revision requested',
+        title: 'Changes requested',
         description: 'The designer will use your feedback to revise the scenarios.',
       })
       refresh()
     })
   }
-  const { nodes, edges, dependencies, sharedSetup } = scenarioFlow(orderedScenarios, portfolio.graphJson)
+  const plans = scenarioPlans(orderedScenarios)
+  const changingData = pendingChanges(orderedScenarios, design)
+  const review: ScenarioReviewState = {
+    unresolved,
+    selected: decidableAlone(selectedScenario, pendingScenarioRevisionIds.length, coverageQuestions.length > 0),
+    selectedScenarioRevisionId: selectedScenario?.scenarioRevisionId,
+    changingData,
+    isPending,
+    feedback,
+    comment,
+    blocking,
+    pendingScenarioRevisionIds,
+    comments: portfolio.comments,
+  }
   return (
     <Card className="journey-chat-surface">
       <CardHeader>
@@ -811,47 +900,7 @@ function ScenarioPortfolioReviewContent({
             onRevise={answer => requestRevision([feedback.trim(), answer].filter(Boolean).join('\n'))}
           />
         )}
-        <ScenarioCoverage
-          rationale={portfolio.coverageRationale}
-          scope={coverageScope}
-          scenarios={orderedScenarios.map(scenario => {
-            const intent = read(scenario.behavioralIntentJson)
-            return {
-              title: typeof intent.title === 'string' ? intent.title : '',
-              coverageChecks: Array.isArray(intent.coverageChecks) ? intent.coverageChecks : [],
-              requirementIds: list(intent.requirementIds),
-              steps: plannedSteps(intent),
-            }
-          })}
-        />
-        <details className="text-muted-foreground">
-          <summary className="app-focus w-fit cursor-pointer rounded text-xs">Technical details</summary>
-          <p className="mt-2 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{portfolio.coverageRationale}</p>
-          <p className="mt-1 break-all font-mono text-[11px]">
-            {portfolio.artifactRevisionId} · {portfolio.contentHash}
-          </p>
-        </details>
-        <details onToggle={event => setDependenciesOpen(event.currentTarget.open)}>
-          <summary className="app-focus w-fit cursor-pointer rounded text-sm">
-            Scenario dependencies and shared setup
-          </summary>
-          {dependenciesOpen && (
-            <div
-              aria-describedby="scenario-linear-dependency-view"
-              aria-label="Visual scenario dependency graph. A keyboard-equivalent linear dependency view follows."
-              className="mt-3 h-64 min-w-0 overflow-hidden rounded-lg border bg-background"
-              data-testid="scenario-readonly-flow"
-              role="region"
-              tabIndex={0}
-            >
-              <ReadonlyFlow edges={edges} nodes={nodes} />
-            </div>
-          )}
-          <div id="scenario-linear-dependency-view">
-            <ScenarioDependencyList dependencies={dependencies} scenarios={orderedScenarios} />
-          </div>
-          <SharedSetupList setup={sharedSetup} />
-        </details>
+        <ScenarioCoverage rationale={portfolio.coverageRationale} scope={coverageScope} scenarios={plans} />
         <div className="space-y-4">
           {orderedScenarios.length > 1 && (
             <div
@@ -879,43 +928,26 @@ function ScenarioPortfolioReviewContent({
           {selectedScenario && (
             <ScenarioReviewCard
               key={selectedScenario.scenarioRevisionId}
-              onAddComment={addComment}
-              onDecide={decide}
-              review={
-                canReview
-                  ? {
-                      isPending,
-                      coverageBlocked: coverageQuestions.length > 0,
-                      hasFeedback: Boolean(feedback.trim()),
-                      hasComment: Boolean(comment.trim()),
-                    }
-                  : null
-              }
+              autonomy={autonomy}
               design={design}
               scenario={selectedScenario}
             />
           )}
         </div>
-        <ScenarioPortfolioReviewControls
-          onAddComment={() => addComment()}
+        <ScenarioReviewControls
+          error={error}
+          review={canReview ? review : null}
+          comments={portfolio.comments}
+          onAddComment={addComment}
           onBlockingChange={setBlocking}
           onCommentChange={setComment}
+          onDecide={decide}
           onDecidePending={decidePortfolio}
           onDispose={dispose}
           onFeedbackChange={setFeedback}
           onRequestRevision={() => requestRevision()}
-          review={{
-            unresolved,
-            canReview,
-            isPending,
-            feedback,
-            comment,
-            blocking,
-            error,
-            pendingScenarioRevisionIds,
-            comments: portfolio.comments,
-          }}
         />
+        <PortfolioDetails portfolio={portfolio} scenarios={orderedScenarios} plans={plans} scope={coverageScope} />
       </CardContent>
     </Card>
   )
@@ -925,12 +957,14 @@ export function ScenarioPortfolioReview({
   portfolio,
   coverageScope,
   design,
+  autonomy,
   journeyId,
   stage,
   stateHash,
 }: {
   portfolio: Portfolio | null
   design?: DesignerView | null
+  autonomy?: JourneyAutonomy
   coverageScope?: CoverageScope
   journeyId: string
   stage: string
@@ -941,6 +975,7 @@ export function ScenarioPortfolioReview({
     <ScenarioPortfolioReviewContent
       key={portfolio.artifactRevisionId}
       design={design}
+      autonomy={autonomy}
       journeyId={journeyId}
       portfolio={portfolio}
       coverageScope={coverageScope}

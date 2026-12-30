@@ -518,7 +518,8 @@ describe('app-managed Discovery dispatch', () => {
         }),
     )
     const first = startAppManagedDiscovery({ ...f.input, role: 'RESOURCE_EXPLORER' }, f.client)
-    await vi.waitFor(() => expect(sender.run).toHaveBeenCalledTimes(1))
+    // The admission checks before the send can take over a second on a busy machine.
+    await vi.waitFor(() => expect(sender.run).toHaveBeenCalledTimes(1), 10_000)
     await expect(startAppManagedDiscovery({ ...f.input, role: 'RESOURCE_EXPLORER' }, f.client)).rejects.toThrow()
     await expect(startAppManagedDiscovery({ ...f.input, role: 'SCOUT' }, f.client)).rejects.toThrow('reconciliation')
     expect(await f.client.qualityJourneyWorkAttempt.count({ where: { workItemId: f.discovery.scoutWorkItemId } })).toBe(

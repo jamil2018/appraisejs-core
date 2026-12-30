@@ -164,7 +164,7 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
     if (await refreshReview.isVisible()) await refreshReview.click()
     await expect(allow).toBeEnabled()
     const scope = reviewCard.getByRole('region', { name: 'Reviewed run scope' })
-    await scope.getByText('Exact reviewed scope').click()
+    await scope.getByText('Details', { exact: true }).click()
     await expect(scope).toContainText(prepared[0].id)
     const consent = await prisma.qualityJourneyExecutionConsent.findFirstOrThrow({ where })
     await expect(scope).toContainText(consent.scopeHash)
