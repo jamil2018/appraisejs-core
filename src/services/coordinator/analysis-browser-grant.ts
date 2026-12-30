@@ -23,6 +23,8 @@ const grantSchema = analysisBrowserGrant.extend({
   pages: observerScopeSchema.shape.routes.element.array().min(2).max(maximumPages).optional(),
   extended: z.literal(true).optional(),
   onDemandSignIn: z.literal(true).optional(),
+  // Journeys started before page text was shared keep sharing control names only.
+  pageText: z.literal(true).optional(),
   sensitiveStart: z.literal(true).optional(),
 })
 export const previewPage = z.object({
@@ -32,12 +34,16 @@ export const previewPage = z.object({
     .regex(/^\/(?!\/)[\w.~/-]*$/),
   observed: z.boolean(),
   access: z.literal('PROJECT_SESSION').optional(),
+  // The address in the brief or menu that opened this page.
+  redirectedFrom: z.string().max(1024).optional(),
+  headings: z.array(z.string().max(300)).max(40).optional(),
+  text: z.array(z.string().max(300)).max(160).optional(),
   partial: z.literal(true).optional(),
   limitations: z.array(z.string().max(32)).max(16).optional(),
   examples: publicExampleSchema.omit({ word: true }).array().max(6).optional(),
   controls: z
     .array(z.object({ role: z.string(), name: z.string().max(120), region: z.string(), enabled: z.boolean() }))
-    .max(48),
+    .max(96),
 })
 const resultSchema = z.object({ grantHash: z.string(), pages: z.array(previewPage).max(8) })
 
@@ -159,6 +165,7 @@ export async function grantAnalysisBrowser(
     ...grant,
     extended: true,
     onDemandSignIn: true,
+    pageText: true,
     startPath: start.pathname,
     ...(pages.length > 1 && { pages: pages.map(page => page.pathname) }),
     ...(sensitiveBrief(requirement.objective) && { sensitiveStart: true }),

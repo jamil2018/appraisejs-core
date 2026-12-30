@@ -5,6 +5,7 @@ import {
 } from '../../../packages/cucumber-runtime/src/verified-navigation'
 import { seriousControl } from '../../../packages/cucumber-runtime/src/sensitive-actions'
 import { visibleExamples } from './journey-public-examples'
+import { visibleText } from './journey-page-text'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Page } from 'playwright'
@@ -65,13 +66,16 @@ function signalNodes(sample: Sample, probe: ObserverProbe, terminal = false) {
           ? [probe.targetRole]
           : ['button', 'link', 'heading', 'status', 'text']
         : ['heading', 'status', 'text', 'link', 'item']
-  const matches = sample.tree.filter(
+  // A name read from styled text identifies a control only together with its role.
+  const looseNames = probe.kind === 'inspect' && !!probe.targetRole
+  const named = sample.tree.filter(
+    node => !!probe.expected && node.name === probe.expected && (!node.loose || looseNames),
+  )
+  const matches = named.filter(
     node =>
       (!region || node.region === region) &&
       (probe.kind === 'inspect' || node.region === 'main') &&
-      roles.includes(node.role) &&
-      !!probe.expected &&
-      node.name === probe.expected,
+      roles.includes(node.role),
   )
   if (probe.kind === 'search' && probe.fieldName) {
     // A heading and the enclosing link can supply the same title.
@@ -425,6 +429,7 @@ async function verify(
     const signal = signals[0]
     if (!signal.enabled || !signal.locator) return end('SIGNAL_NOT_ACTIONABLE')
     if (kind === 'empty') {
+      if (guard.held) return end('OPAQUE_REQUEST_BLOCKED')
       result.bindings.emptyResults = emptyResultSelector(result.bindings)
     }
     result.signalRef = signal.ref
@@ -568,6 +573,8 @@ async function verify(
   let signal = signals[0]
   if (!signal.enabled || !signal.locator) return end('SIGNAL_NOT_ACTIONABLE')
   if (kind === 'empty') {
+    // A list that was held back or refused can look empty.
+    if (guard.held && !guard.confirmedEmpty && !guard.emptySearchList) return end('OPAQUE_REQUEST_BLOCKED')
     if (!guard.emptySearchList || response.sample.countedEmptyRef !== signal.ref) {
       if (response.sample.matches) return end('UNRELATED_MATCHES', 'MISMATCH', 'Result items remain visible')
       if (response.sample.hiddenMatches) return end('HIDDEN_RESULT_ITEMS')
@@ -744,6 +751,17 @@ export async function observeJourney(
   }
 }
 
+/** Sixty “Add to cart” buttons say no more than two, and two already show that the name is ambiguous. */
+function repeatedTwice() {
+  const seen = new Map<string, number>()
+  return (node: ObserverNode) => {
+    const key = node.role + node.region + node.name
+    const count = (seen.get(key) ?? 0) + 1
+    seen.set(key, count)
+    return count <= 2
+  }
+}
+
 // The analyst has no action interface. Only project safe semantic facts and visible navigation
 // links that match a public candidate. Never give the model selectors, DOM text or response bodies.
 export async function inspectAnalysisPage(
@@ -752,7 +770,12 @@ export async function inspectAnalysisPage(
   path: string,
   labels: string[],
   mode: 'analysis' | 'design' = 'analysis',
-  options?: { extended: boolean; collectExamples?: boolean; readDocument?: Parameters<typeof guardObserverPage>[3] },
+  options?: {
+    extended: boolean
+    collectExamples?: boolean
+    collectText?: boolean
+    readDocument?: Parameters<typeof guardObserverPage>[3]
+  },
 ) {
   const scope = observerScopeSchema.parse({ ...input, allowSearch: false, loadResources: true })
   const issues = new Set<string>()
@@ -775,9 +798,9 @@ export async function inspectAnalysisPage(
       if (!guard.blocked) throw new Error('OBSERVER_EFFECT_UNCERTAIN')
     }
     await guard.settle()
-    if (guard.blocked) throw new Error(guard.blocked)
+    if (guard.blocked) throw new Error(guard.blocked, { cause: guard.redirect })
     const capture = await state.inspect(sample => sample.tree.some(node => !['main', 'banner'].includes(node.role)))
-    if (guard.blocked) throw new Error(guard.blocked)
+    if (guard.blocked) throw new Error(guard.blocked, { cause: guard.redirect })
     if (!capture || !guard.ready || capture.observation.route !== path) {
       if (mode === 'analysis') throw new Error('CAPTURE_UNAVAILABLE')
       return
@@ -790,19 +813,24 @@ export async function inspectAnalysisPage(
     // Wait briefly for hydrated lists even when the header was ready first.
     // Read public labels independently of the control cap and viewport.
     let examples: Awaited<ReturnType<typeof visibleExamples>> = []
-    if (mode === 'analysis' && options?.collectExamples && !options.readDocument && capture.observation.complete) {
-      for (let i = 0; i < 7 && !guard.blocked && ![...issues].some(requiredForVisibility); i++) {
+    if (mode === 'analysis' && options?.collectExamples && !options.readDocument) {
+      for (let i = 0; i < 7 && !guard.blocked; i++) {
         if (i) await delay(180)
         if (!guard.ready) continue
         examples = await visibleExamples(cdp).catch(() => [])
         if (examples.length) break
       }
     }
-    if (guard.blocked || !guard.ready) throw new Error(guard.blocked ?? 'CAPTURE_UNAVAILABLE')
-    const partial = [...issues].some(requiredForVisibility)
+    if (guard.blocked || !guard.ready)
+      throw new Error(guard.blocked ?? 'CAPTURE_UNAVAILABLE', { cause: guard.redirect })
+    // Data that was held back can leave a list out, so the page is described as partial but still explored.
+    const partial = issues.has('held') || [...issues].some(requiredForVisibility)
+    const text =
+      options?.collectText && !options.readDocument ? await visibleText(cdp).catch(() => undefined) : undefined
     const controls = capture.sample.tree
       .filter(node => !['banner', 'main', 'item', 'text'].includes(node.role))
-      .slice(0, options?.extended ? 48 : 24)
+      .filter(repeatedTwice())
+      .slice(0, options?.extended ? 96 : 24)
       .map(({ name, role, region, enabled }) => ({ name, role, region, enabled }))
     if (mode === 'analysis' && partial) {
       if (issues.has('frame')) throw new Error('FRAME_PRESENT')
@@ -820,10 +848,9 @@ export async function inspectAnalysisPage(
     )
     return {
       controls,
-      ...(!partial && examples.length && { examples }),
-      links: partial
-        ? []
-        : capture.sample.links.map(link => link.route).filter(r => !options?.extended || publicReadPath(r)),
+      ...(examples.length && { examples }),
+      ...text,
+      links: capture.sample.links.map(link => link.route).filter(r => !options?.extended || publicReadPath(r)),
       partial,
       issues: partial ? [...issues].sort() : [],
     }

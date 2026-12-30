@@ -669,32 +669,57 @@ async function downloadTests(page: Page, targetProjectId: string, workspace: str
 
 async function shopSite() {
   const pages: Record<string, string> = {
-    '/products': `<h1>Pens</h1><button>Show sizes</button><a href="/cart">View cart</a><p></p>
-      <script>document.querySelector('button').onclick = () => {
+    '/products': '<h1>Pens</h1><a href="/cart">View cart</a><p></p><script src="CDN"></script>',
+    script: `document.querySelector('a').insertAdjacentHTML('beforebegin', '<button>Show sizes</button>')
+      document.querySelector('button').onclick = () => {
         document.querySelector('p').textContent = 'Total: $25 (50% off)'
-      }</script>`,
+      }`,
     '/cart': '<h1>Your cart</h1>',
     '/cart/empty': '<h1>Your cart is empty</h1>',
     '/cart/full': '<h1>Your cart</h1><p>Pens: 2 / Total: $5.00</p>',
   }
   const denied: string[] = []
+  const visits: string[] = []
+  // The product page draws its button with a script from another address, as shops do with a CDN.
+  const cdn = createServer((_req, res) => res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(pages.script))
+  cdn.listen(0, '127.0.0.1')
+  await once(cdn, 'listening')
+  // Ordinary background work that says nothing about the page: a visit counter, a sign-in check, a video and live reload.
+  const extras = `<iframe src="https://video.invalid/1"></iframe><script>
+    fetch('/api/visit', { method: 'POST', body: '{}' }).catch(() => {})
+    fetch('/api/me').catch(() => {})
+    try { new WebSocket('ws://' + location.host + '/live') } catch {}
+  </script>`
   const server = createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
+    if (req.url === '/api/me') return res.writeHead(401).end()
+    if (req.url === '/api/visit') {
+      visits.push(req.method + ' ' + req.url)
+      return res.writeHead(204).end()
+    }
     const body = req.method === 'GET' && !req.headers.cookie && pages[req.url ?? '']
-    if (body) return res.end(`<!DOCTYPE html><title>Pen shop</title><main>${body}</main>`)
+    if (body) return res.end(`<!DOCTYPE html><title>Pen shop</title><main>${body}</main>${extras}`)
     if (req.url !== '/favicon.ico') denied.push(req.method + ' ' + req.url)
     res.writeHead(404).end()
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
+  pages['/products'] = pages['/products'].replace(
+    'CDN',
+    'http://127.0.0.1:' + (cdn.address() as AddressInfo).port + '/shop.js',
+  )
   return {
     origin: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
     denied,
+    visits,
     emptyFullCart: () => {
       pages['/cart/full'] = pages['/cart/empty']
     },
-    close: () => server.close(),
+    close: () => {
+      cdn.close()
+      server.close()
+    },
   }
 }
 
@@ -763,6 +788,8 @@ test('one Journey checks four pages of a shop, from its brief to its results and
     await page.getByRole('button', { name: 'Approve report and close journey' }).click()
     await expect(page.getByText('All approved requirements passed')).toBeVisible()
     await photo('5-results')
+    // Exploring, design checks and the run never sent the page's own write.
+    expect(site.visits).toEqual([])
 
     const directory = await downloadTests(page, id, workspace)
     expect(await exportedResults(directory, site.origin)).toMatchObject({ code: 0, stats: { expected: 4 } })

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
-import { chromiumOriginGuard } from './chromium-origin-guard'
+import { chromiumOriginGuard, journeyOriginGuard, journeyOutsideFiles } from './chromium-origin-guard'
 
 import { nativeContracts, nativeOperation, type CompilerVersion } from './capabilities'
 import { emitStorageStep } from './storage'
@@ -297,6 +297,7 @@ function compile(
   const hasText = plan.steps.some(step => step.operationId === nativeOperation.text && !step.locatorMode)
   const strictRuntime = strict ? strictLocatorRuntime(target, strict) + '\n  ' : ''
   const interactions = journey ? journeyRuntime(target) : ''
+  const outsideFiles = journey && target === 'playwright'
   const viewportSetup =
     target === 'selenium' && (journey || plan.steps.some(step => step.operationId === pageCapabilities[0].id))
       ? '\n  ' + seleniumPageViewportSetup
@@ -324,7 +325,7 @@ function observeBrowser(state) {
     if (descriptor.isFIFO() || descriptor.isSocket()) fs.writeSync(3, 'appraise.browser.' + state + '.v1\\n')
   } catch { /* Direct executions have no owned supervisor pipe. */ }
 }
-${chromiumOriginGuard}
+${outsideFiles ? journeyOriginGuard : chromiumOriginGuard}
 
 let close
 let closing
@@ -342,7 +343,7 @@ process.once('SIGTERM', () => {
 })
 async function run() {
 ${changesData ? changesCheck(authored) : ''}${deploymentCheck}  proxy = await startOriginProxy(baseUrl)
-  ${launchSource}${viewportSetup}
+  ${launchSource}${viewportSetup}${outsideFiles ? journeyOutsideFiles : ''}
   if (interrupted) return
   ${hasText ? textReader(target) : ''}
   ${strictRuntime}${interactions}async function step(index, execute) {

@@ -155,6 +155,54 @@ export function publicTerm(value: string) {
   )
 }
 
+/** Whether a page may read this address while it opens. Its names can be private, but a command stays unsent. */
+function backgroundRead(url: URL) {
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(url.pathname + ' ' + url.search.replace(/\+/g, ' '))
+  } catch {
+    return false
+  }
+  return (
+    url.href.length <= 4096 &&
+    !actionPath(url.pathname, false) &&
+    !/\bmutation\b/i.test(decoded) &&
+    // A command can hide in an address, as in ?do=delete. A longer value is content, such as a title.
+    ![...url.searchParams].some(
+      ([key, value]) =>
+        /^_?(?:action|cmd|command|method|operation|intent)$/i.test(key) ||
+        actionPath('/' + key, false) ||
+        (/^[\w-]{1,24}$/.test(value) && actionPath('/' + value, false)),
+    )
+  )
+}
+
+/** Visit counters and error reports. Nothing on the page depends on them. */
+const telemetry =
+  /(?:^|[^a-z])(?:track|tracking|analytics|collect|events?|logs?|logging|metrics?|beacon|telemetry|visits?|views?|pageviews?|impressions?|stats|ping|rum|vitals|sentry|envelope)(?:$|[^a-z])/i
+
+/** A GraphQL query sends its question as a POST, and the text says whether it could change anything. */
+function graphqlRead(request: { url: string; contentType: string; body: Buffer | null }) {
+  const { url, contentType, body } = request
+  if (!/\/graphql\/?$/i.test(new URL(url).pathname) || !/^application\/json\b/i.test(contentType)) return
+  if (!body || body.length > 16384) return
+  try {
+    const payload = JSON.parse(body.toString('utf8'))
+    const { query, ...rest } = payload
+    if (
+      typeof query !== 'string' ||
+      !/^\s*(?:query\b|\{|fragment\b|#)/.test(query) ||
+      /\b(?:mutation|subscription)\b/i.test(query) ||
+      Object.keys(rest).some(key => !['variables', 'operationName', 'extensions'].includes(key))
+    )
+      return
+    // Reconstruct the body, so a repeated key cannot carry a second operation.
+    return JSON.stringify(payload)
+  } catch {
+    return
+  }
+}
+
 function publicParameters(url: URL, resource: boolean) {
   if (url.search.length > 1024) return false
   const keys = new Set<string>()
@@ -441,6 +489,9 @@ export async function guardVerifiedPage(
   let followUpUrl: string | undefined
   let blocked: string | null = null
   let pendingEffect: PendingEffect | undefined
+  let redirect: string | undefined
+  let held = false
+  let interrupted = false
   const asked = new Set<string>()
   let asking: Promise<PermissionAnswer> | undefined
   let effectUncertain = false
@@ -456,8 +507,9 @@ export async function guardVerifiedPage(
   let pending: Promise<void> | undefined
   let uncertain = false
   const resources = new Set<Promise<void>>()
-  let remaining = 160
-  let bytesLeft = 32 * 1024 * 1024
+  // A development server sends every module separately, so an ordinary page can need hundreds of files.
+  let remaining = 1200
+  let bytesLeft = 96 * 1024 * 1024
   const resourceKinds = new Set(['script', 'stylesheet', 'image', 'font', 'fetch', 'xhr', 'media'])
   // Only page-initiated reads. Never forward cookies, authorization, arbitrary headers or redirects.
   async function resource(
@@ -465,6 +517,8 @@ export async function guardVerifiedPage(
     headersToSend: Record<string, string>,
     result?: { url: string; message?: string },
     searchBody?: string,
+    // While a page opens, a refusal such as “not signed in” is an ordinary answer that the page handles.
+    refusals = false,
   ) {
     const request = route.request()
     const documentActions = actions
@@ -479,8 +533,10 @@ export async function guardVerifiedPage(
         maxRetries: 0,
       })
       const headers = response.headers()
+      const refused = refusals && response.status() >= 400 && response.status() < 500
+      if (refused) interrupted = true
       if (
-        !response.ok() ||
+        (!response.ok() && !refused) ||
         response.url() !== request.url() ||
         headers.refresh ||
         /attachment/i.test(headers['content-disposition'] ?? '') ||
@@ -542,6 +598,7 @@ export async function guardVerifiedPage(
         status: response.status(),
         body,
         headers: {
+          ...Object.fromEntries(Object.entries(headers).filter(([name]) => name.startsWith('access-control-'))),
           'content-type': headers['content-type'] ?? 'application/octet-stream',
           'cache-control': 'no-store',
           'x-content-type-options': 'nosniff',
@@ -560,10 +617,24 @@ export async function guardVerifiedPage(
       void other.close().catch(() => undefined)
     }
   })
-  await context.routeWebSocket('**/*', async socket => {
-    deny('UNAPPROVED_CONNECTION')
-    await socket.close()
+  /** Nothing was clicked, typed or submitted, so a request belongs to the page itself, such as a visit counter. */
+  const idle = () => !interaction && !(watching && Date.now() <= watching.until)
+  // Nothing reaches the site. The page sees a quiet connection, as with live reload on a development server.
+  await context.routeWebSocket('**/*', socket => {
+    socket.onMessage(() => {
+      if (!idle()) held = true
+    })
   })
+  /** Keeps a request from the site while the page stays open. It can leave content out, unless it was only counting. */
+  function hold(content: boolean) {
+    interrupted = true
+    if (content) held = true
+    onPartialRender?.(content ? 'held' : 'background')
+  }
+  function divert(url: URL) {
+    if (url.origin === scope.origin && !url.search) redirect ??= url.pathname
+    deny('REDIRECT_BLOCKED')
+  }
   function authorized(url: URL) {
     return (
       interaction &&
@@ -680,6 +751,49 @@ export async function guardVerifiedPage(
   }
   async function handle(route: Route) {
     const request = route.request()
+    // Embedded frames and visit beacons never carry the page's own content. Leave them out and keep the page.
+    if (request.frame() !== page.mainFrame() || request.resourceType() === 'ping') {
+      onPartialRender?.('background')
+      await route.abort('blockedbyclient')
+      return
+    }
+    if (
+      !blocked &&
+      loaded &&
+      scope.loadResources &&
+      !interaction?.sensitive &&
+      request.method() === 'POST' &&
+      ['fetch', 'xhr'].includes(request.resourceType()) &&
+      !request.redirectedFrom() &&
+      remaining > 0
+    ) {
+      const body = graphqlRead({
+        url: request.url(),
+        contentType: request.headers()['content-type'] ?? '',
+        body: request.postDataBuffer(),
+      })
+      if (body) {
+        remaining--
+        const read = resource(
+          route,
+          { 'content-type': 'application/json', accept: 'application/json', origin: scope.origin },
+          undefined,
+          body,
+        ).catch(async () => {
+          held = interrupted = true
+          if (onPartialRender) onPartialRender('data')
+          else if (!idle()) deny('RESOURCE_UNAVAILABLE')
+          await route.abort().catch(() => undefined)
+        })
+        resources.add(read)
+        try {
+          await read
+        } finally {
+          resources.delete(read)
+        }
+        return
+      }
+    }
     if (
       !blocked &&
       !sentSearch &&
@@ -776,6 +890,7 @@ export async function guardVerifiedPage(
       !blocked &&
       loaded &&
       interaction?.control &&
+      (request.method() !== 'GET' || new URL(request.url()).origin === scope.origin) &&
       (request.method() !== 'GET' ||
         !readablePath(new URL(request.url()).pathname) ||
         (interaction.sensitive && !interaction.changed && ['xhr', 'fetch'].includes(request.resourceType())))
@@ -797,16 +912,31 @@ export async function guardVerifiedPage(
       }
       if (handled || blocked) return
     }
+    // A write that the page starts on its own is never sent. The rest of the page stays usable.
+    if (
+      scope.loadResources &&
+      loaded &&
+      !blocked &&
+      idle() &&
+      (request.method() !== 'GET' ? request.resourceType() !== 'document' : request.resourceType() === 'eventsource')
+    ) {
+      const url = new URL(request.url())
+      hold(url.origin === scope.origin && !telemetry.test(url.pathname))
+      await route.abort('blockedbyclient')
+      return
+    }
     if (scope.loadResources && loaded && !blocked && resourceKinds.has(request.resourceType())) {
       const url = new URL(request.url())
       if (
         ['GET', 'HEAD'].includes(request.method()) &&
         !request.redirectedFrom() &&
         request.frame() === page.mainFrame() &&
-        url.origin === scope.origin &&
+        ['http:', 'https:'].includes(url.protocol) &&
         !url.username &&
         !url.password
       ) {
+        // Sites load scripts, styles, fonts and data from other addresses, as in any browser. Only reads are sent.
+        const outside = url.origin !== scope.origin
         // Skip speculative Next routes before charging the page's resource budget.
         // A navigation or ordinary RSC data read must still pass the normal guard.
         const headers = request.headers()
@@ -824,15 +954,19 @@ export async function guardVerifiedPage(
         const flight = kind === 'fetch' && headers.rsc === '1'
         const bundle =
           (kind === 'script' || kind === 'stylesheet') &&
-          /^\/(?:(?:_next\/static|assets|static)\/[\w./%()-]+|client|app|main|bundle)\.(?:m?js|css)$/.test(
-            url.pathname,
-          ) &&
+          /^\/[\w./%()@~+-]+\.(?:m?js|[jt]sx?|css|vue|svelte)$/.test(url.pathname) &&
           !/%2f|%5c/i.test(url.pathname)
-        if (
-          (!bundle && !readablePath(url.pathname, true) && !(flight && interaction)) ||
-          !publicParameters(url, true)
-        ) {
-          if (required) deny('UNAPPROVED_REQUEST')
+        const data = kind === 'fetch' || kind === 'xhr'
+        const opening = data && !flight && idle()
+        const readable = outside
+          ? !flight && (opening || !data || !interaction?.sensitive) && (!data || backgroundRead(url))
+          : (opening && backgroundRead(url)) ||
+            bundle ||
+            ((readablePath(url.pathname, true) || (flight && !!interaction)) && publicParameters(url, true))
+        if (!readable) {
+          if (opening) {
+            hold(!outside && !telemetry.test(url.pathname))
+          } else if (required && !onPartialRender) deny('UNAPPROVED_REQUEST')
           else onPartialRender?.(kind)
           await route.abort('blockedbyclient')
           return
@@ -860,7 +994,8 @@ export async function guardVerifiedPage(
             if (suggestion) suggestion.to = url.href
           }
         }
-        if (remaining <= 0 || resources.size >= 48) {
+        if (outside) outgoing.origin = scope.origin
+        if (remaining <= 0 || resources.size >= 400) {
           if (required) deny('RESOURCE_LIMIT')
           else onPartialRender?.(kind)
           await route.abort('blockedbyclient')
@@ -876,8 +1011,10 @@ export async function guardVerifiedPage(
           carriesQuery(url, interaction)
             ? { url: url.href, message: interaction.emptyMessage }
             : undefined
-        const read = resource(route, outgoing, result).catch(async () => {
-          if (onPartialRender) onPartialRender(['xhr', 'fetch'].includes(kind) ? 'data' : kind)
+        const read = resource(route, outgoing, result, undefined, opening).catch(async () => {
+          // A tracker or advert that fails says nothing about this site.
+          if (outside && required && (idle() || !data)) hold(false)
+          else if (onPartialRender) onPartialRender(data ? 'data' : kind)
           else if (required) deny('RESOURCE_UNAVAILABLE')
           await route.abort().catch(() => undefined)
         })
@@ -891,10 +1028,22 @@ export async function guardVerifiedPage(
       }
     }
     if (
+      onPartialRender &&
+      !blocked &&
+      request.method() === 'GET' &&
+      request.resourceType() === 'document' &&
+      loaded &&
+      !expected
+    ) {
+      // The page sends its visitors elsewhere. Exploration can then open that page itself.
+      divert(new URL(request.url()))
+      await route.abort()
+      return
+    }
+    if (
       blocked ||
       request.method() !== 'GET' ||
       request.resourceType() !== 'document' ||
-      request.frame() !== page.mainFrame() ||
       request.redirectedFrom() ||
       (request.url() !== expected && !authorized(new URL(request.url())))
     ) {
@@ -937,16 +1086,17 @@ export async function guardVerifiedPage(
         headers.refresh ||
         headers['content-disposition']
       ) {
-        const redirect = response.status() >= 300 && response.status() < 400
-        const destination = redirect && headers.location ? URL.parse(headers.location, scope.origin) : null
+        const moved = response.status() >= 300 && response.status() < 400
+        const destination = moved && headers.location ? URL.parse(headers.location, scope.origin) : null
         const signIn = readOnlyLoginChallenge(response.status(), destination?.pathname)
-        deny(onPartialRender && signIn ? 'SIGN_IN_REQUIRED' : redirect ? 'REDIRECT_BLOCKED' : 'DOCUMENT_UNAVAILABLE')
+        if (moved && destination && !signIn) divert(destination)
+        deny(onPartialRender && signIn ? 'SIGN_IN_REQUIRED' : moved ? 'REDIRECT_BLOCKED' : 'DOCUMENT_UNAVAILABLE')
         await route.abort()
         return
       }
       // Intersect with the site's policy. Route interception independently enforces origin and method.
       const policy = scope.loadResources
-        ? "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; media-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'self'; frame-src 'none'; worker-src 'none'"
+        ? "default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' http: https:; style-src 'self' 'unsafe-inline' http: https:; img-src 'self' data: blob: http: https:; font-src 'self' data: http: https:; media-src 'self' blob: http: https:; connect-src 'self' http: https: ws: wss:; form-action 'self'; base-uri 'self'; frame-src 'none'; worker-src 'none'"
         : "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-src 'none'; worker-src 'none'; connect-src 'none'"
       const body = await response.body()
       if (body.length > 2_000_000) {
@@ -981,15 +1131,23 @@ export async function guardVerifiedPage(
     }
   })
   page.on('framenavigated', frame => {
-    if (frame !== page.mainFrame()) return deny('UNEXPECTED_NAVIGATION')
-    if (frame.url() === loaded) return
+    // An embedded frame has no way to load anything, so it only ever shows an empty box.
+    if (frame !== page.mainFrame() || frame.url() === loaded) return
+    if (onPartialRender && loaded && !blocked && idle()) {
+      const url = URL.parse(frame.url())
+      if (!url || url.origin !== scope.origin) return deny('UNEXPECTED_NAVIGATION')
+      // A page can write its filters into its own address. Another path is a redirect.
+      if (url.pathname !== new URL(loaded).pathname) return divert(url)
+      loaded = frame.url()
+      return
+    }
     if (!authorized(new URL(frame.url()))) return deny('UNEXPECTED_NAVIGATION')
     loaded = frame.url()
     interaction = undefined
   })
   page.on('pageerror', () => {
     // A held request never answers, so the page may report its own failure.
-    if (pendingEffect) return
+    if (pendingEffect || (interrupted && !onPartialRender)) return
     if (onPartialRender) onPartialRender('render')
     else deny('PARTIAL_RENDER')
   })
@@ -1098,6 +1256,14 @@ export async function guardVerifiedPage(
     get confirmedEmpty() {
       return !!confirmedEmptyUrl && confirmedEmptyUrl === loaded && loaded === page.url() && !blocked
     },
+    /** The same-site path that this page sends its visitors to. */
+    get redirect() {
+      return redirect
+    },
+    /** The page asked for content that was not sent, so an absence proves nothing. */
+    get held() {
+      return held
+    },
     get pendingEffect() {
       return pendingEffect
     },
@@ -1114,7 +1280,7 @@ export async function guardVerifiedPage(
 }
 
 export function requiredForVisibility(reason: string) {
-  return !['image', 'font', 'media'].includes(reason)
+  return !['image', 'font', 'media', 'background', 'held'].includes(reason)
 }
 
 export function readOnlyLoginChallenge(status: number, path?: string) {

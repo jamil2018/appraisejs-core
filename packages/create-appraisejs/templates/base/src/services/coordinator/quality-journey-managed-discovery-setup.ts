@@ -107,9 +107,16 @@ function sharedHeaderSearch(pages: PreviewPages, start: string) {
 }
 
 /** The pages the criteria name. One page still gives way to the address in the brief, which a person can edit. */
-function plannedTarget(pages: string[] = [], objective: string): AnalysisDiscoverySetup | undefined {
+function plannedTarget(
+  pages: string[] = [],
+  objective: string,
+  preview?: Awaited<ReturnType<typeof currentBrowserPreview>>,
+): AnalysisDiscoverySetup | undefined {
   if (pages.length > 1) return { ready: true, missing: [], suggestedTargetUrl: pages[0], pages }
-  if (pages[0] && pageFromBrief(objective) === null) return { ready: true, missing: [], suggestedTargetUrl: pages[0] }
+  const named = pageFromBrief(objective)
+  // The site sends visitors from the address in the brief to the page that was explored.
+  const redirected = preview?.pages.some(page => page.redirectedFrom && preview.origin + page.redirectedFrom === named)
+  if (pages[0] && (named === null || redirected)) return { ready: true, missing: [], suggestedTargetUrl: pages[0] }
 }
 
 /** A managed review asks for the target page only when the project does not already identify one. */
@@ -127,7 +134,11 @@ export async function getQualityJourneyAnalysisDiscoverySetup(
   const prerequisites = discoveryPrerequisites(registry)
   const brief = await readBrief(journey, db)
   const environments = eligibleEnvironments(registry, brief.environmentIds ?? [])
-  const planned = plannedTarget((await readCriteriaCheck(db, scope))?.pages, brief.objective)
+  const planned = plannedTarget(
+    (await readCriteriaCheck(db, scope))?.pages,
+    brief.objective,
+    await currentBrowserPreview(db, scope),
+  )
   if (planned) return planned
   let url = suggestedTarget(registry, brief, !prerequisites.ready)
   if (pageFromBrief(brief.objective) === undefined && environments.length <= 1) {
