@@ -34,13 +34,19 @@ const report = {
     reportHref: '/report',
   })),
 }
-it('reports individual verified outcomes without raw errors or generated operation metadata', () => {
-  expect(executionMessages(cycle, [report])).toEqual([
-    'Chromium reported 3 steps.',
-    'Step 1 · Open / as a visitor · Passed',
-    'Step 2 · Check that “Orders” is visible · Failed',
-    'Step 3 · Check order · Skipped',
-  ])
+it('opens, lists and closes a run without raw errors or generated operation metadata', () => {
+  expect(executionMessages(cycle, [report])).toEqual({
+    messages: ['I’m running the approved tests in Chromium.', '1 test finished: 0 passed, 1 failed.'],
+    steps: [
+      { text: 'Open / as a visitor' },
+      { text: 'Check that “Orders” is visible · Failed', failed: true },
+      { text: 'Check order · Skipped', failed: true },
+    ],
+  })
+  expect(executionMessages({ ...cycle, status: 'RUNNING', testRuns: [{ ...run, status: 'RUNNING' }] }, [])).toEqual({
+    messages: ['I’m running the approved tests in Chromium.'],
+    steps: [],
+  })
 })
 it('never carries forward outcomes from another run or unverified evidence', () => {
   for (const mismatch of [
@@ -49,16 +55,18 @@ it('never carries forward outcomes from another run or unverified evidence', () 
     { runId: 'stale' },
     { outcome: 'UNVERIFIED' as const },
   ]) {
-    expect(executionMessages(cycle, [{ ...report, ...mismatch }])).toEqual([
-      'Test run finished. Step results could not be verified.',
-    ])
+    const { messages, steps } = executionMessages(cycle, [{ ...report, ...mismatch }])
+    expect(steps).toEqual([{ text: 'Finished, but the step results could not be verified', failed: true }])
+    expect(messages[1]).toBe('The tests finished. Their results still need to be confirmed.')
   }
-  expect(
-    executionMessages({ ...cycle, status: 'CANCELLED', testRuns: [{ ...run, status: 'CANCELLED' }] }, [report]),
-  ).toEqual(['Test run cancelled.'])
+  const cancelled = executionMessages({ ...cycle, status: 'CANCELLED', testRuns: [{ ...run, status: 'CANCELLED' }] }, [
+    report,
+  ])
+  expect(cancelled.messages[1]).toBe('The test run was cancelled.')
+  expect(cancelled.steps).toEqual([{ text: 'Cancelled', failed: true }])
 })
 it('only records confirmed preparation rechecks', () => {
   const check = { operation: 'preparation_recheck', status: 'VERIFIED', time: '2026-01-01' }
-  expect(preparationMessages([], [check])).toEqual(['Rechecked the approved page against the scenario.'])
+  expect(preparationMessages([], [check])).toEqual([{ text: 'Checked the approved page again' }])
   expect(preparationMessages([], [check, { ...check, status: 'FAILED' }])).toEqual([])
 })

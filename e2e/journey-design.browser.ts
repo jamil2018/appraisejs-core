@@ -430,8 +430,9 @@ async function prepare(page: Page, journeyId: string, count: number) {
   expect(await prisma.qualityJourneyPreparedRuntimeCapsule.count({ where })).toBe(0)
   await page.getByRole('button', { name: 'Approve pending scenarios' }).click()
   await expect(page.getByText('Inspect prepared actions', { exact: true })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Test preparation', exact: true })).toHaveCount(1)
-  await expect(page.getByText(`${count} of ${count} approved scenarios ready to run.`, { exact: true })).toBeVisible()
+  await expect(
+    page.getByText(`${count === 1 ? '1 test is' : count + ' tests are'} prepared. Nothing has run yet.`),
+  ).toBeVisible()
   const prepared = await prisma.qualityJourneyPreparedRuntimeCapsule.findMany({ where })
   expect(prepared).toHaveLength(count)
   expect(
@@ -719,7 +720,16 @@ test('one Journey checks four pages of a shop, from its brief to its results and
     await expect(page.getByRole('region', { name: 'Pages to check' }).getByRole('listitem')).toHaveText(
       ['/products', '/cart/empty', '/cart/full'].map(path => site.origin + path),
     )
-    await expect(page.getByText('Page controls other than Show sizes and View cart')).toBeVisible()
+    await expect(page.getByText('Page controls other than Show sizes and View cart', { exact: true })).toBeVisible()
+    // Each stage opens, shares what the agent noticed, and closes with the outcome. The messages stay.
+    const said = page.getByRole('list', { name: 'Stage messages' }).last().locator('> li')
+    await expect(said).toHaveText([
+      'I’m starting with your brief. I’ll turn it into criteria for you to approve.',
+      'Opened 3 pages in the browser',
+      'Your brief names the pages to check, so I’m keeping to those.',
+      'Each page has its own expected text, so I’m writing one criterion for each.',
+      /^Your brief is now 4 criteria, covering 4 pages\./,
+    ])
     await photo('1-criteria')
     await approve.click()
     await expect(page.getByRole('button', { name: 'Approve pending scenarios' })).toBeVisible()
@@ -738,9 +748,17 @@ test('one Journey checks four pages of a shop, from its brief to its results and
         { timeout: 120_000 },
       )
       .toEqual([['COMPLETED', 'PASSED', 'valid']])
+    await expect(page.getByRole('button', { name: 'Approve report and close journey' })).toBeVisible()
+    await expect(said).toHaveText([
+      'The tests have finished. I’m comparing the results with your criteria.',
+      'I’m comparing each result with its approved criterion.',
+      'The results are clear, so I’m writing the report.',
+      'I checked the results against 4 criteria: 4 passed.',
+    ])
+    await photo('4-report')
     await page.getByRole('button', { name: 'Approve report and close journey' }).click()
     await expect(page.getByText('All approved requirements passed')).toBeVisible()
-    await photo('4-results')
+    await photo('5-results')
 
     const directory = await downloadTests(page, id, workspace)
     expect(await exportedResults(directory, site.origin)).toMatchObject({ code: 0, stats: { expected: 4 } })

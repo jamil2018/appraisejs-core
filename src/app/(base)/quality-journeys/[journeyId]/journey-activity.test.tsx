@@ -251,7 +251,7 @@ it('changes the live icon and text only for the current attempt and stops motion
     }
     state.snapshot.agentProgress = { attemptId: 'current', active: true, events: ['CHECKING_RESPONSE'] }
     update()
-    expectWork('verify', 'Checking the response')
+    expectWork('verify', 'Checking the work')
     state.snapshot = {
       ...original,
       lifecycle: { ...original.lifecycle, stage: 'ANALYSIS' },

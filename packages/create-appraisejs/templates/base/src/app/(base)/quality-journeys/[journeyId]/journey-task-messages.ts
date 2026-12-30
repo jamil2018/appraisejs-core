@@ -1,3 +1,5 @@
+import { runOutcome } from '@/lib/quality-journey/agent-narration'
+import type { StageTask } from './stage-messages'
 import type { PreparedScenario } from './prepared-scenario-flow'
 import type { DesignerView } from '@/lib/quality-journey/designer'
 import type { getQualityJourneyExecution } from '@/services/coordinator/quality-journey-execution-service'
@@ -26,9 +28,9 @@ function count(total: number, noun: string) {
 // Use only the capsule selection already scoped to this Journey and execution.
 // A planned step can expand into multiple operations. Never log their arguments.
 export function preparationMessages(prepared: PreparedScenario[], checkpoints: DesignerView['checkpoints'] = []) {
-  const messages: string[] = []
+  const messages: StageTask[] = []
   const recheck = checkpoints.findLast(item => item.operation === 'preparation_recheck')
-  if (recheck?.status === 'VERIFIED') messages.push('Rechecked the approved page against the scenario.')
+  if (recheck?.status === 'VERIFIED') messages.push({ text: 'Checked the approved page again' })
   for (const [index, scenario] of prepared.entries()) {
     const actionById = new Map(scenario.steps.filter(step => !step.missingIntent).map(step => [step.id, step.action]))
     const counts = new Map<string, number>()
@@ -36,7 +38,7 @@ export function preparationMessages(prepared: PreparedScenario[], checkpoints: D
     const prefix = prepared.length > 1 ? 'Scenario ' + (index + 1) + ' · ' : ''
     for (const [stepId, total] of counts) {
       const action = actionById.get(stepId)
-      messages.push(prefix + 'Prepared ' + count(total, 'action') + (action ? ' · ' + action : ''))
+      messages.push({ text: prefix + 'Prepared ' + (action ?? count(total, 'action')) })
     }
   }
   return messages
@@ -68,8 +70,10 @@ export function stepLabel(label: string) {
   }
 }
 
-function stepMessage(index: number, label: string, state: Exclude<RunStepState, 'RUNNING'>) {
-  return 'Step ' + (index + 1) + ' · ' + stepLabel(label) + ' · ' + stepStates[state]
+function stepMessage(prefix: string, label: string, state: Exclude<RunStepState, 'RUNNING'>): StageTask {
+  // The mark beside a step already says that it passed.
+  const text = prefix + stepLabel(label) + (state === 'PASSED' ? '' : ' · ' + stepStates[state])
+  return state === 'PASSED' ? { text } : { text, failed: true }
 }
 
 const inspectionOperations = new Set([
@@ -104,43 +108,56 @@ export function inspectionOnly(prepared: PreparedScenario[], runs: RunEvidence[]
   )
 }
 
+function finishedRun(prefix: string, report?: RunEvidence): StageTask[] {
+  if (!report || report.outcome === 'UNVERIFIED' || !report.steps.length)
+    return [{ text: prefix + 'Finished, but the step results could not be verified', failed: true }]
+  return report.steps.map(step => stepMessage(prefix, step.label, step.status))
+}
+
+/** What the test run did. Appraise runs the tests itself, so it also opens and closes this stage. */
 export function executionMessages(cycle: Cycle | undefined, evidence: RunEvidence[]) {
-  if (!cycle) return []
-  const browser = browsers[cycle.browserEngine]
-  const messages: string[] = []
-  for (const [index, run] of cycle.testRuns.entries()) {
-    const prefix = cycle.testRuns.length > 1 ? 'Run ' + (index + 1) + ' · ' : ''
+  const steps: StageTask[] = []
+  const tally = { passed: 0, failed: 0, other: 0 }
+  for (const [index, run] of cycle?.testRuns.entries() ?? []) {
+    const prefix = cycle && cycle.testRuns.length > 1 ? 'Test ' + (index + 1) + ' · ' : ''
     const report = evidence.find(
-      item => item.executionCycleId === cycle.id && item.testRunId === run.testRunId && item.runId === run.runId,
+      item => item.executionCycleId === cycle?.id && item.testRunId === run.testRunId && item.runId === run.runId,
     )
     if (run.status === 'CANCELLED') {
-      messages.push(prefix + 'Test run cancelled.')
+      steps.push({ text: prefix + 'Cancelled', failed: true })
+      tally.other++
     } else if (run.status === 'COMPLETED') {
-      if (!report || report.outcome === 'UNVERIFIED' || !report.steps.length) {
-        messages.push(prefix + 'Test run finished. Step results could not be verified.')
-        continue
-      }
-      messages.push(prefix + (browser ?? 'The runner') + ' reported ' + count(report.steps.length, 'step') + '.')
-      for (const [i, step] of report.steps.entries()) messages.push(prefix + stepMessage(i, step.label, step.status))
-    } else if (run.status === 'RUNNING' || run.status === 'CANCELLING') {
-      messages.push(prefix + 'Started the test' + (browser ? ' in ' + browser : '') + '.')
+      steps.push(...finishedRun(prefix, report))
+      if (report?.outcome === 'PASSED') tally.passed++
+      else if (report?.outcome === 'FAILED') tally.failed++
+      else tally.other++
     }
   }
-  if (cycle.status === 'FAILED') messages.push('The test run failed.')
-  if (!messages.length && cycle.status === 'CANCELLED') messages.push('The test run was cancelled.')
-  if (!messages.length && cycle.status === 'COMPLETED') messages.push('Finished running the approved tests.')
-  return messages
+  const messages: string[] = []
+  if (!cycle?.testRuns.length) {
+    if (cycle?.status === 'COMPLETED') messages.push('Finished running the approved tests.')
+    return { messages, steps }
+  }
+  const browser = browsers[cycle.browserEngine]
+  messages.push('I’m running the approved tests' + (browser ? ' in ' + browser : '') + '.')
+  if (cycle.status === 'CANCELLED') messages.push('The test run was cancelled.')
+  // Without a report there is nothing confirmed to count.
+  else if (cycle.testRuns.length === tally.passed + tally.failed + tally.other && tally.passed + tally.failed)
+    messages.push(runOutcome(tally))
+  else if (cycle.status === 'FAILED') messages.push('The test run stopped before it finished.')
+  else if (cycle.status === 'COMPLETED') messages.push('The tests finished. Their results still need to be confirmed.')
+  return { messages, steps }
 }
 
 export function liveStepMessages(progress: RunProgress) {
   const selected = progress.selected
   if (progress.status !== 'RUNNING' || selected?.source !== 'live') return
-  const completed: string[] = []
+  const completed: StageTask[] = []
   let current: string | undefined
   for (const step of selected.steps) {
     if (step.state === 'RUNNING')
       current = 'Running step ' + (step.index + 1) + ' of ' + selected.totalSteps + ' · ' + stepLabel(step.label)
-    else completed.push(stepMessage(step.index, step.label, step.state))
+    else completed.push(stepMessage('', step.label, step.state))
   }
   return { completed, current }
 }

@@ -1,6 +1,8 @@
 import { endedRequestMarker } from './app-managed-ended-request'
 import { suggestedTitle, titleInstruction } from '@/lib/conversation/workspace-title'
 import { openJourneyConversation } from '@/services/conversation/journey-conversation-thread-storage'
+import { announceJourneyOutcome, announceJourneyWork } from './journey-agent-narration'
+import { analysisOutcome } from '@/lib/quality-journey/agent-narration'
 import { logManagedJourney } from './app-managed-journey-log'
 import type { PrismaClient } from '@prisma/client'
 import prisma from '@/config/db-config'
@@ -217,8 +219,10 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
     provider,
     role: 'REQUIREMENT_ANALYZER',
   }
+  const attemptScope = { ...input, attemptId: task.binding.attemptId }
   let stage = 'PAGE_EVIDENCE'
   try {
+    await announceJourneyWork(attemptScope, client)
     let call: z.infer<typeof appManagedAnalysisOutputSchema>
     if (!sender) {
       if (!task.correction?.reuseProposalHash) conflict('Missing saved criteria.')
@@ -332,6 +336,8 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
       where: { id: task.binding.attemptId, dispatchAdapterId: 'APP_SERVER_LOCAL_V1_ANALYSIS' },
       data: { dispatchReservedAt: null, dispatchStartedAt: null },
     })
+    const { charter } = call.arguments
+    await announceJourneyOutcome(attemptScope, () => analysisOutcome(charter), client)
     stage = 'REVIEW_PUBLICATION'
     const publication = await publishAppManagedAnalysis(input, owner, task.binding.attemptId, client)
     await client.qualityJourneyWorkAttempt.updateMany({

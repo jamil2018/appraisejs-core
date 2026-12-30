@@ -1,3 +1,4 @@
+import { withJourneyUpdates } from '@/services/provider-connection/journey-commentary'
 import { ServiceError } from '@/services/shared/errors'
 
 /** Fail before the role claim if the exact typed schema exceeds Responses' published limits. */
@@ -35,6 +36,7 @@ export function assertChatGptJourneySchema(schema: object) {
     visit(value.items, nextDepth)
     if (Array.isArray(value.anyOf)) value.anyOf.forEach(child => visit(child, nextDepth))
   }
-  visit(schema, 0)
+  // Measure what is really sent: the proposal with the agent's updates in front.
+  visit(withJourneyUpdates(schema), 0)
   if (enumMembers > 1000 || schemaNameCharacters > 120_000 || properties > 5000) reject()
 }

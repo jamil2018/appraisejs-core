@@ -15,8 +15,19 @@ import {
 
 import { liveStepMessages } from './journey-task-messages'
 import type { RunProgress } from '@/lib/test-run/run-progress'
-import { StageRunContext, StageMessages, StageSignalContext, type StageSignal } from './stage-messages'
+import { StageRunContext, StageMessages, StageSignalContext, type StageSignal, type StageTask } from './stage-messages'
 import { useJourneyStatusObservationContext } from './journey-status-observation'
+
+// These stages open pages in the browser before an agent gets its assignment.
+const browserOpenings: Partial<Record<JourneyAgentStage, string>> = {
+  SCENARIO_DESIGN: 'The criteria are approved. Next I’m finding out what can be tested on the pages.',
+  AUTOMATION: 'The scenarios are approved. I’m checking them against the pages first.',
+}
+
+function browserOpening(stage: JourneyAgentStage): JourneyAgentMessage[] {
+  const content = browserOpenings[stage]
+  return content ? [{ id: 'opening-' + stage, ordinal: 0, stage, content }] : []
+}
 
 function StageConnector() {
   return (
@@ -55,7 +66,7 @@ export function JourneyStageTimeline({
   stageStatus?: ReactNode
   hasReport?: boolean
   stageContent?: Partial<Record<JourneyAgentStage, ReactNode>>
-  taskMessages?: Partial<Record<JourneyAgentStage, string[]>>
+  taskMessages?: Partial<Record<JourneyAgentStage, StageTask[]>>
   runningTestIds?: string[]
   question?: boolean
   designNeedsAttention?: boolean
@@ -125,7 +136,6 @@ export function JourneyStageTimeline({
 
   return (
     <section aria-label="Journey timeline" className="min-w-0 space-y-3">
-      {!isPartialHistory && <p className="text-sm text-muted-foreground">Your brief is saved.</p>}
       {visibleStages.length > 0 && <h2 className="sr-only">Journey timeline</h2>}
       <ol aria-label="Agent stages">
         {visibleStages.map((group, index) => {
@@ -206,14 +216,14 @@ export function JourneyStageTimeline({
                     aria-label={current && !externalFocus ? 'Current journey focus' : undefined}
                     className="min-w-0 space-y-2 border-t border-border/60 px-3 py-2.5"
                   >
-                    {group.id === 'TRIAGE' && hasReport && !runningId ? (
+                    {group.id === 'TRIAGE' && hasReport && !runningId && !items.length ? (
                       current ? (
                         stageStatus
                       ) : null
                     ) : (
                       <StageMessages
-                        messages={items}
-                        tasks={steps ? [...(tasks ?? []), ...steps.completed] : tasks}
+                        messages={unifiedDesign ? [...browserOpening(group.id), ...items] : items}
+                        tasks={steps?.completed.length ? steps.completed : tasks}
                         events={events}
                         progress={stageProgress}
                         runningId={runningId}
