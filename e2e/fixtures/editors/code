@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stands in for the command VS Code installs. It opens nothing.
+exit 0

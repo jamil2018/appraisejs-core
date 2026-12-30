@@ -58,6 +58,8 @@ async function runLane(names, port, scratch, extra) {
       APPRAISE_E2E_CHAT_JOURNEY_DB: database,
       APPRAISE_E2E_ISOLATED: '1',
       E2E_PORT: String(port),
+      // Playwright writes compiled files in place, so lanes sharing a cache can read a half-written one.
+      PWTEST_CACHE_DIR: join(scratch, name + '-cache'),
     }
     delete env.PLAYWRIGHT_BASE_URL
     await run([...groups[name], '--output=test-results/' + name, ...extra], env)

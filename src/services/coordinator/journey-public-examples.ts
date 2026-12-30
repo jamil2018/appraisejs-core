@@ -14,7 +14,7 @@ export async function readPublicExamples(
 ) {
   if (scope.allowSearch || scope.routes.length !== 1 || scope.routes[0] !== route || sensitivePage(scope.origin, route))
     return
-  const browser = await startJourneyObserver()
+  const browser = await startJourneyObserver(scope)
   try {
     const { page } = browser
     let failed = false

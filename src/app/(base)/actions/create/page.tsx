@@ -2,15 +2,12 @@ import React from 'react'
 import HeaderSubtitle from '@/components/typography/page-header-subtitle'
 import PageHeader from '@/components/typography/page-header'
 import { Metadata } from 'next'
-import { notFound, redirect } from 'next/navigation'
+import { notFound } from 'next/navigation'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
-import { withProjectScope } from '@/lib/project-scope'
 import { readStepDraftOffer, stepDraftOfferSchema } from '@/services/conversation/editor-handoff'
 import { ServiceError } from '@/services/shared/errors'
-import prisma from '@/config/db-config'
-import { listActionTryEnvironmentsAction } from '@/actions/step-definition/step-definition-actions'
-import type { ActionTryEnvironment } from '../action-try-panel'
-import { StepDefinitionDraftEditor } from '../step-definition-draft-editor'
+import { readActionEditorDraft, readActionEditorOptions } from '../action-editor-data'
+import { CreateActionEditor } from './create-action-editor'
 
 export const metadata: Metadata = {
   title: 'Create action',
@@ -20,11 +17,13 @@ export const metadata: Metadata = {
 const CreateStepDefinition = async ({
   searchParams,
 }: {
-  searchParams?: Promise<{ fromChat?: string; offer?: string }>
+  searchParams?: Promise<{ draft?: string; fromChat?: string; offer?: string }>
 } = {}) => {
   const params = await searchParams
   let proposal
   let projectName: string | undefined
+  // A proposal that was saved before opens as its draft.
+  let draftId = params?.draft
   if (params?.fromChat !== undefined || params?.offer !== undefined) {
     const project = await requireActiveProjectForMutation()
     const scope = stepDraftOfferSchema.safeParse({
@@ -37,30 +36,28 @@ const CreateStepDefinition = async ({
       if (error instanceof ServiceError && error.code === 'NOT_FOUND') notFound()
       throw error
     })
-    const saved = await prisma.stepDefinitionDraft.findUnique({ where: { id: offer.draftId }, select: { id: true } })
-    if (saved) redirect(withProjectScope(`/actions/drafts/${saved.id}`, project.id))
+    draftId = offer.draftId
     proposal = { scope: scope.data, prefill: offer.prefill }
     projectName = project.displayName
   }
-  const environments = await listActionTryEnvironmentsAction()
+  const [options, draft] = await Promise.all([
+    readActionEditorOptions(),
+    draftId ? readActionEditorDraft(draftId) : null,
+  ])
   return (
     <>
       <div className="mb-4">
         <PageHeader>Create action</PageHeader>
         <HeaderSubtitle>
-          Describe what the action does, connect its code and check that it works before you publish it.
+          Write the code, try it on a real page, then publish it so your tests can use it.
         </HeaderSubtitle>
       </div>
       {proposal && (
-        <p className="rounded-lg border p-3 text-sm text-muted-foreground">
+        <p className="mb-4 rounded-lg border p-3 text-sm text-muted-foreground">
           Chat proposal from {projectName}. Review or edit the suggested text. Actions are shared across projects.
         </p>
       )}
-      <StepDefinitionDraftEditor
-        key={proposal?.scope.messageId}
-        environments={(environments.data as ActionTryEnvironment[] | undefined) ?? []}
-        proposal={proposal}
-      />
+      <CreateActionEditor {...options} {...draft} proposal={proposal} />
     </>
   )
 }

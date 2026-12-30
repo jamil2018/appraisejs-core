@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
+import { writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 
 import prisma from '../src/config/db-config'
@@ -54,47 +56,72 @@ export const handler: ActionHandler = async ({ product, price }, { page }) => {
 `
 
 async function writeCode(page: Page, source: string) {
-  await page.getByRole('button', { name: 'Use plain text editor' }).click()
-  await page.getByRole('textbox', { name: 'User-owned handler source' }).fill(source)
+  await page.getByRole('tab', { name: 'Code' }).click()
+  await page.locator('.view-lines').click()
+  await page.keyboard.press('ControlOrMeta+A')
+  await page.keyboard.insertText(source)
 }
 
+// The server finds a stand-in for VS Code (e2e/fixtures/editors), and this test saves the file as VS Code would.
+test('code saved in VS Code comes back to the draft and has to pass again', async ({ page }) => {
+  test.skip(process.platform === 'win32', 'The stand-in is a shell script.')
+  test.setTimeout(90_000)
+  await page.goto('/actions/create')
+  await page.getByRole('button', { name: 'Check a value on the page' }).click()
+  const attempt = page.getByRole('button', { name: 'Try it', exact: true })
+  await attempt.click()
+  await expect(page.getByText('Tried and passed')).toBeVisible({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'Open in VS Code' }).click()
+  await expect(page.getByText('When you save there, your changes show up here.')).toBeVisible()
+  const review = page.getByRole('button', { name: 'Review and publish' })
+  await expect(review).toBeEnabled()
+
+  const draft = await prisma.stepDefinitionDraft.findFirstOrThrow({ orderBy: { createdAt: 'desc' } })
+  const file = path.resolve('.appraise/step-definitions/drafts', draft.id, 'handler.ts')
+  await writeFile(file, handler("shown.replace('$', '')"))
+  await expect(page.getByText('Your last save there is shown here.')).toBeVisible()
+  await expect(page.locator('.view-lines')).toContainText("shown.replace('$', '')")
+  await expect(review).toBeDisabled()
+
+  await page.reload()
+  await attempt.click()
+  await expect(page.getByText('Tried and passed')).toBeVisible({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'Edit here instead' }).click()
+  await expect(page.getByRole('button', { name: 'Open in VS Code' })).toBeVisible()
+  await expect(review).toBeEnabled()
+})
+
+// Keep this one last: a run it leaves behind can't be cleared before another test.
 test('a custom action is tried on a real page, published and used in a test run', async ({ page }) => {
   test.setTimeout(150_000)
   page.setDefaultTimeout(20_000)
-  // The code editor loads from the internet. Without it, the test is the same on every machine.
-  await page.route('https://cdn.jsdelivr.net/**', route => route.abort())
   await page.goto('/actions/create')
-  await page.getByLabel('Title').fill('Check a product price')
-  await page.getByLabel('Purpose').fill('Checks the price shown for a product.')
-  await page.getByLabel('Readable Gherkin sentence').fill('the price of {product} should be {price}')
-  await page.getByLabel('Description', { exact: true }).nth(0).fill('Name of the product.')
-  await page.getByLabel('Description', { exact: true }).nth(1).fill('Expected price.')
-  await page.getByRole('combobox', { name: 'Type for price' }).click()
-  await page.getByRole('option', { name: 'number' }).click()
-  await page.getByRole('button', { name: 'Save and continue' }).click()
-
+  await page.getByLabel('Action name').fill('Check a product price')
+  await page.getByRole('tab', { name: 'Sentence and inputs' }).click()
+  await page.getByLabel('How it reads in a test').fill('the price of {product} should be {price}')
+  await page.getByRole('combobox', { name: 'Type of price' }).click()
+  await page.getByRole('option', { name: 'Number' }).click()
   await writeCode(page, handler('shown'))
-  await page.getByRole('button', { name: 'Save and continue' }).click()
-  await page.getByLabel('Example product').fill('Desk lamp')
-  await page.getByLabel('Example price').fill('42')
+  const example = page.getByRole('group', { name: 'Example 1' })
+  await example.getByLabel('product').fill('Desk lamp')
+  await example.getByLabel('price').fill('42')
   await page.getByLabel('Page to open first').fill('/products')
   await page.getByRole('button', { name: 'Try it', exact: true }).click()
 
-  const result = page.getByRole('region', { name: 'Result of Happy path' })
-  await expect(result.getByRole('heading')).toHaveText('Happy path failed on line 7', { timeout: 30_000 })
+  const result = page.getByRole('region', { name: 'Result of Example 1' })
+  await expect(result.getByRole('heading')).toHaveText('Example 1 failed on line 7', { timeout: 30_000 })
   await expect(result).toContainText('Expected: 42')
-  await expect(result.getByRole('img', { name: 'The page after Happy path' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Save and continue' })).toBeDisabled()
+  await expect(result.getByRole('img', { name: 'The page after Example 1' })).toBeVisible()
+  const review = page.getByRole('button', { name: 'Review and publish' })
+  await expect(review).toBeDisabled()
 
-  await page.getByRole('button', { name: /Connect implementation/ }).click()
   await writeCode(page, handler("shown.replace('$', '')"))
-  await page.getByRole('button', { name: 'Save and continue' }).click()
   await page.getByRole('button', { name: 'Try it', exact: true }).click()
-  await expect(result.getByRole('heading')).toHaveText('Happy path passed', { timeout: 30_000 })
+  await expect(page.getByText('Tried and passed')).toBeVisible({ timeout: 30_000 })
 
-  await page.getByRole('button', { name: 'Save and continue' }).click()
-  await page.getByRole('button', { name: 'Review exact publication preview' }).click()
-  await page.getByRole('button', { name: 'Publish immutable version' }).click()
+  await review.click()
+  await page.getByRole('checkbox', { name: 'I’ve read the code' }).click()
+  await page.getByRole('button', { name: 'Publish', exact: true }).click()
   await expect(page).toHaveURL(/\/published\?/)
 
   await page.goto('/test-cases/create')

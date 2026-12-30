@@ -163,12 +163,11 @@ describe('Journey designer', () => {
   })
   it('shows only the active Journey’s fresh preview and stops polling on unmount', async () => {
     vi.useFakeTimers()
-    const observation = disputed.observations[0]
     const response = {
       status: 'RUNNING',
       journeyId: scope.journeyId,
       projectId: scope.projectId,
-      observation,
+      checkpoint: { operation: 'navigate', status: 'RESERVED' },
       version: view.version,
     }
     const fetch = vi
@@ -182,11 +181,11 @@ describe('Journey designer', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(4000)
       })
-      expect(screen.queryByText('Find a title')).toBeNull()
+      expect(screen.queryByText('Opening the page')).toBeNull()
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2000)
       })
-      expect(screen.getByText('Find a title')).toBeVisible()
+      expect(screen.getByText('Opening the page')).toBeVisible()
       unmount()
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2000)
