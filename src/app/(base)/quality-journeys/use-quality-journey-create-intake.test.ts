@@ -7,16 +7,14 @@ const mocks = vi.hoisted(() => ({
   hash: vi.fn(),
   create: vi.fn(),
   save: vi.fn(),
-  confirm: vi.fn(),
+  start: vi.fn(),
   push: vi.fn(),
-  toast: vi.fn(),
   fetch: vi.fn(),
 }))
 
 vi.mock('@/lib/quality-journey/requirement-browser', () => ({ hashQualityJourneyRequirementForBrowser: mocks.hash }))
-vi.mock('@/hooks/use-toast', () => ({ toast: mocks.toast }))
+vi.mock('./journey-start-request', () => ({ saveJourneyStart: mocks.start }))
 vi.mock('./quality-journey-actions', () => ({
-  confirmQualityJourneyDraftAction: mocks.confirm,
   createQualityJourneyDraftAction: mocks.create,
   restoreQualityJourneyDraftAction: vi.fn(),
   saveQualityJourneyDraftAction: mocks.save,
@@ -60,7 +58,6 @@ beforeEach(() => {
     success: true,
     data: { draft: { ...draft, version: 5, draftHash: `sha256:${'b'.repeat(64)}` } },
   })
-  mocks.confirm.mockResolvedValue({ success: true, data: { journeyId: 'journey-1' } })
   mocks.fetch.mockResolvedValue({ json: async () => ({ success: true, data: { draft } }) })
   vi.stubGlobal('fetch', mocks.fetch)
 })
@@ -71,14 +68,14 @@ afterEach(async () => {
   vi.useRealTimers()
 })
 
-describe('Quality Journey intake asynchronous confirmation', () => {
-  it('waits for the captured requirement digest before saving and confirming that same revision', async () => {
+describe('Quality Journey intake asynchronous start', () => {
+  it('waits for the captured requirement digest before saving and starting that same revision', async () => {
     const digest = deferred<string>()
     mocks.hash.mockReturnValue(digest.promise)
     const { result } = renderIntake()
     await act(async () => result.current.actions.submit(browserGrant))
     expect(mocks.save).not.toHaveBeenCalled()
-    expect(mocks.confirm).not.toHaveBeenCalled()
+    expect(mocks.start).not.toHaveBeenCalled()
     expect(mocks.hash).toHaveBeenCalledWith(expect.objectContaining({ objective: 'Checkout' }))
 
     await act(async () => digest.resolve(hash))
@@ -87,8 +84,8 @@ describe('Quality Journey intake asynchronous confirmation', () => {
       'project-1',
       true,
     )
-    expect(mocks.confirm).toHaveBeenCalledWith(
-      {
+    expect(mocks.start).toHaveBeenCalledWith({
+      input: {
         draftId: 'draft-1',
         autonomy: 'ASK',
         expectedVersion: 5,
@@ -96,9 +93,9 @@ describe('Quality Journey intake asynchronous confirmation', () => {
         browserGrant,
         requirementHash: hash,
       },
-      'project-1',
-    )
-    expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/journey-1?project=project-1')
+      editHref: '/quality-journeys/drafts/draft-1?project=project-1',
+    })
+    expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/drafts/draft-1/start?project=project-1')
   })
 
   it('does not enqueue the captured requirement if the user edits while its digest is pending', async () => {
@@ -110,7 +107,7 @@ describe('Quality Journey intake asynchronous confirmation', () => {
     await act(async () => digest.resolve(hash))
 
     expect(mocks.save).not.toHaveBeenCalled()
-    expect(mocks.confirm).not.toHaveBeenCalled()
+    expect(mocks.start).not.toHaveBeenCalled()
     expect(result.current.state.error).toMatch(/brief changed/i)
     expect(result.current.requirement.objective).toBe('Changed checkout')
   })
@@ -125,35 +122,19 @@ describe('Quality Journey intake asynchronous confirmation', () => {
     act(() => result.current.update({ objective: 'Newer checkout' }))
     await act(async () => save.resolve({ success: true, data: { draft: { ...draft, version: 5 } } }))
 
-    expect(mocks.confirm).not.toHaveBeenCalled()
+    expect(mocks.start).not.toHaveBeenCalled()
     expect(result.current.requirement.objective).toBe('Newer checkout')
   })
 
-  it('does not save or confirm when digest generation fails', async () => {
+  it('does not save or start when digest generation fails', async () => {
     mocks.hash.mockRejectedValue(new Error('Digest unavailable'))
     const { result } = renderIntake()
     await act(async () => result.current.actions.submit(browserGrant))
 
     expect(mocks.save).not.toHaveBeenCalled()
-    expect(mocks.confirm).not.toHaveBeenCalled()
+    expect(mocks.start).not.toHaveBeenCalled()
     expect(mocks.push).not.toHaveBeenCalled()
     expect(result.current.state.error).toMatch(/unable to verify/i)
-  })
-  it('replays the exact confirmation after a lost response without saving another draft version', async () => {
-    mocks.hash.mockResolvedValue(hash)
-    mocks.confirm.mockRejectedValueOnce(new Error('Connection lost')).mockResolvedValueOnce({
-      success: true,
-      data: { journeyId: 'journey-1', replayed: true },
-    })
-    const { result } = renderIntake()
-    await act(async () => result.current.actions.submit(browserGrant))
-    const original = mocks.confirm.mock.calls[0]![0]
-    expect(result.current.state.error).toMatch(/response was interrupted/i)
-    await act(async () => result.current.actions.submit(browserGrant))
-    expect(mocks.save).toHaveBeenCalledOnce()
-    expect(mocks.hash).toHaveBeenCalledOnce()
-    expect(mocks.confirm).toHaveBeenNthCalledWith(2, original, 'project-1')
-    expect(mocks.push).toHaveBeenCalledOnce()
   })
   it('recovers the first save with its original payload before saving later edits', async () => {
     mocks.hash.mockResolvedValue(hash)
@@ -166,7 +147,7 @@ describe('Quality Journey intake asynchronous confirmation', () => {
     await act(async () => {
       result.current.actions.submit(browserGrant)
     })
-    expect(mocks.confirm).not.toHaveBeenCalled()
+    expect(mocks.start).not.toHaveBeenCalled()
     act(() => result.current.update({ objective: 'Refined brief' }))
     await act(async () => {
       result.current.actions.submit(browserGrant)
@@ -178,7 +159,7 @@ describe('Quality Journey intake asynchronous confirmation', () => {
       'project-1',
       true,
     )
-    expect(mocks.confirm).toHaveBeenCalledOnce()
+    expect(mocks.start).toHaveBeenCalledOnce()
   })
 })
 
@@ -195,5 +176,5 @@ it.each([undefined, draft])('leaves unsubmitted edits local on page hide and nav
   expect(mocks.fetch).not.toHaveBeenCalled()
   expect(mocks.create).not.toHaveBeenCalled()
   expect(mocks.save).not.toHaveBeenCalled()
-  expect(mocks.confirm).not.toHaveBeenCalled()
+  expect(mocks.start).not.toHaveBeenCalled()
 })

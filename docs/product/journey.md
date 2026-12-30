@@ -16,6 +16,8 @@ The Journey saves this setting with the brief.
    catalog and see the Products heading. Do not change data.” Check the project, environment, provider,
    model and brief. **Start journey** confirms that brief and enables browser exploration. Your AI provider
    then receives the visible text of the signed-out pages that Appraise explores, without anything that looks like a password or token. In Chat you can also type **Start journey**.
+   The Journey view opens straight away and shows that it is preparing. If the start fails, the view gives the reason, with
+   **Try again** and **Edit brief**.
 2. In **Requirements**, inspect **Browser exploration**, answer open questions and approve the revised
    criteria only if they describe success. Design checks and tests start signed out, even after you sign in for exploration.
    Ask questions in **Message the assistant**. Discussion leaves approval pending. Expand **Review criteria**
