@@ -34,7 +34,7 @@ describe('getSidebarNavigationSections', () => {
     expect(items.filter(item => item.href === '/collaboration/ai-providers')).toHaveLength(1)
     expect(items.map(item => item.href)).not.toContain('/collaboration/github')
     expect(items.map(item => item.href)).toEqual(
-      expect.arrayContaining(['/tags', '/locator-groups', '/step-definitions', '/template-test-cases']),
+      expect.arrayContaining(['/tags', '/locator-groups', '/actions', '/template-test-cases']),
     )
     expect(getNavigationCommandGroups('tag').flatMap(group => group.items)[0]?.href).toBe('/tags')
     expect(items.map(item => item.href)).not.toContain('/environments')

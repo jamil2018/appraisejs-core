@@ -112,7 +112,7 @@ function closeGraphDetails() {
 }
 
 function chooseStepDefinition(name = 'Set viewport') {
-  fireEvent.click(screen.getByRole('combobox', { name: 'Step Definition results' }))
+  fireEvent.click(screen.getByRole('combobox', { name: 'Action' }))
   expect(screen.queryByRole('option', { name: /Deprecated viewport/i })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('option', { name: new RegExp(name, 'i') }))
 }

@@ -10,6 +10,8 @@ it.each([
   ['Create a case template', 'CASE_TEMPLATE'],
   ['Add an environment', 'ENVIRONMENT'],
   ['Draft a step definition', 'STEP_DEFINITION'],
+  ['Create an action', 'STEP_DEFINITION'],
+  ['Create a new action to check a price', 'STEP_DEFINITION'],
   ['Make a tag', 'TAG'],
   ['Create a module', 'MODULE'],
   ['Save a locator', 'LOCATOR'],
@@ -29,4 +31,6 @@ it.each([
   'Add cases to the suite',
   'Test checkout in another project',
   'Thanks',
+  'Create an action plan',
+  'Set up a GitHub Action',
 ])('does not guess an action for %s', text => expect(chatNextStep(text)).toBeUndefined())

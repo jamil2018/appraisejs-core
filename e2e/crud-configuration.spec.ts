@@ -43,7 +43,7 @@ test.describe('Configuration CRUD @crud', () => {
   test('legacy authoring links preserve the explicit project and template', async ({ page }) => {
     const project = seededIds.targetProject
     await page.goto('/template-steps?project=' + project)
-    expect(new URL(page.url()).pathname).toBe('/step-definitions')
+    expect(new URL(page.url()).pathname).toBe('/actions')
     expect(new URL(page.url()).searchParams.get('project')).toBe(project)
     await page.goto('/test-cases/create-from-template/generate/' + seededIds.templateTestCase + '?project=' + project)
     const destination = new URL(page.url())

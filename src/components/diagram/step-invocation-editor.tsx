@@ -138,7 +138,7 @@ export function StepInvocationEditor({
             onChange={event => onPresentationLabelChange(event.target.value)}
           />
           <p className="text-xs text-muted-foreground">
-            Shown in the scenario and run log. The selected Step Definition remains the execution identity.
+            Shown in the scenario and run log. The step still runs the selected action.
           </p>
         </div>
         {errors.form ? (

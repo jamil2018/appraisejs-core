@@ -45,6 +45,7 @@ import { withProjectScope } from '@/lib/project-scope'
 import { cn } from '@/lib/utils'
 import type { JourneyNavigationItem } from '@/services/coordinator/quality-journey-query-service'
 
+import ActionsNavigation from './actions-navigation'
 import WorkspaceNavigation from './workspace-navigation'
 import NavCommand from './nav-command'
 import NavigationSections from './navigation-sections'
@@ -68,6 +69,7 @@ import {
   currentNavigationArea,
   emptyNavigationProjects,
   navigationAreas as areas,
+  type ActionDraftLink,
   type AuthoringNavigationSeed,
   type NavigationArea as SidebarArea,
   isNavigationItemActive,
@@ -419,12 +421,14 @@ function CreationLinks({ area, projectId }: { area: SidebarArea; projectId?: str
 }
 
 function SectionLinks({
+  actionDrafts,
   area,
   authoringNavigation,
   sections,
   pathname,
   projectId,
 }: {
+  actionDrafts?: ActionDraftLink[]
   area: SidebarArea
   authoringNavigation?: AuthoringNavigationSeed
   sections: NavigationSection[]
@@ -440,6 +444,11 @@ function SectionLinks({
       <Link className={navLinkClass} aria-current="page" href={projectScopedHref('/studio', projectId)}>
         Journey Configuration Studio
       </Link>
+    )
+  }
+  if (area === 'actions') {
+    return (
+      <ActionsNavigation drafts={actionDrafts} linkClass={navLinkClass} pathname={pathname} projectId={projectId} />
     )
   }
   if (area === 'integrations') {
@@ -465,6 +474,7 @@ function SectionLinks({
 }
 
 function SidebarSection({
+  actionDrafts,
   area,
   authoringNavigation,
   sections,
@@ -473,6 +483,7 @@ function SidebarSection({
   children,
   projectActions,
 }: {
+  actionDrafts?: ActionDraftLink[]
   area: SidebarArea
   authoringNavigation?: AuthoringNavigationSeed
   sections: NavigationSection[]
@@ -498,6 +509,7 @@ function SidebarSection({
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
           <SectionLinks
+            actionDrafts={actionDrafts}
             area={area}
             authoringNavigation={authoringNavigation}
             sections={sections}
@@ -749,6 +761,7 @@ function SidebarPane({
 }
 
 export default function AppSidebar({
+  actionDrafts,
   authoringNavigation,
   projects = emptyNavigationProjects,
   cookieProjectId,
@@ -846,6 +859,7 @@ export default function AppSidebar({
           )}
         </div>
         <SidebarSection
+          actionDrafts={actionDrafts}
           area={area}
           authoringNavigation={authoringNavigation}
           sections={sections}

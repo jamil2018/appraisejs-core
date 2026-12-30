@@ -121,7 +121,7 @@ function LinearStepRow({
 }
 
 function LinearStepList({ flow, onEdit, onInsert, onMove, onRemove }: LinearStepListProps) {
-  if (flow.length === 0) return <p className="text-sm text-muted-foreground">Add a ready Step Definition to begin.</p>
+  if (flow.length === 0) return <p className="text-sm text-muted-foreground">Add an action to begin.</p>
 
   return flow.map((item, index) => (
     <LinearStepRow

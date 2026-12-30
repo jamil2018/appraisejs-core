@@ -12,7 +12,8 @@ export const metadata: Metadata = { title: 'GitHub Actions status' }
 const messages = {
   unconnected: 'Connect this project’s repository in Integrations to check GitHub Actions.',
   offline: 'The AppraiseJS host could not reach GitHub. Check its network connection, then recheck.',
-  unavailable: 'GitHub Actions status is unavailable. Check Actions read access and the GitHub CLI host, then recheck.',
+  unavailable:
+    'GitHub Actions status is unavailable. Check GitHub Actions read access and the GitHub CLI host, then recheck.',
   reconnect:
     'The GitHub CLI session could not be verified. Restore the saved account on the AppraiseJS host, then recheck.',
   'account-changed':

@@ -13,8 +13,8 @@ import type { ActionTryEnvironment } from '../action-try-panel'
 import { StepDefinitionDraftEditor } from '../step-definition-draft-editor'
 
 export const metadata: Metadata = {
-  title: 'Create Reusable Step',
-  description: 'Create and publish a shared reusable Step Definition',
+  title: 'Create action',
+  description: 'Create and publish an action your tests can use',
 }
 
 const CreateStepDefinition = async ({
@@ -38,7 +38,7 @@ const CreateStepDefinition = async ({
       throw error
     })
     const saved = await prisma.stepDefinitionDraft.findUnique({ where: { id: offer.draftId }, select: { id: true } })
-    if (saved) redirect(withProjectScope(`/step-definitions/drafts/${saved.id}`, project.id))
+    if (saved) redirect(withProjectScope(`/actions/drafts/${saved.id}`, project.id))
     proposal = { scope: scope.data, prefill: offer.prefill }
     projectName = project.displayName
   }
@@ -46,14 +46,14 @@ const CreateStepDefinition = async ({
   return (
     <>
       <div className="mb-4">
-        <PageHeader>Create reusable step</PageHeader>
+        <PageHeader>Create action</PageHeader>
         <HeaderSubtitle>
-          Define the readable contract first, then connect and verify its implementation before publishing.
+          Describe what the action does, connect its code and check that it works before you publish it.
         </HeaderSubtitle>
       </div>
       {proposal && (
         <p className="rounded-lg border p-3 text-sm text-muted-foreground">
-          Chat proposal from {projectName}. Review or edit the suggested text. This library is shared across projects.
+          Chat proposal from {projectName}. Review or edit the suggested text. Actions are shared across projects.
         </p>
       )}
       <StepDefinitionDraftEditor

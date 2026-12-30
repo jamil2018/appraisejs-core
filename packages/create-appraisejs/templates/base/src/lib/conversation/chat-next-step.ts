@@ -8,7 +8,10 @@ const editors = [
   ['TEST_CASE', /\b(?:test case|scenario)\b/i],
   ['LOCATOR_GROUP', /\blocator group\b/i],
   ['LOCATOR', /\blocator\b/i],
-  ['STEP_DEFINITION', /\bstep definition\b/i],
+  [
+    'STEP_DEFINITION',
+    /^(?:(?:a|an|the|my|our|new|custom|reusable) )*(?:step definition\b|action(?=$|\s+(?:named|called|for|to|that|which)\b))/i,
+  ],
   ['MODULE', /\bmodule\b/i],
   ['ENVIRONMENT', /\benvironment\b/i],
   ['TAG', /\btag\b/i],
@@ -17,7 +20,7 @@ const editors = [
 export function creationQuestion(kind: ConversationRecord['kind']) {
   if (kind === 'QUALITY_JOURNEY') return 'Would you like to start a Journey for these checks?'
   const label = workspaceRecordLabel(kind).toLowerCase()
-  return 'Would you like to create ' + (kind === 'ENVIRONMENT' ? 'an ' : 'a ') + label + '?'
+  return 'Would you like to create ' + (/^[aeiou]/.test(label) ? 'an ' : 'a ') + label + '?'
 }
 
 export function chatNextStep(content: string) {

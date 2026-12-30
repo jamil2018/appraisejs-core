@@ -112,7 +112,7 @@ function ConfirmBranchChange({
       <p className="text-sm">{description}</p>
       <label className="flex items-start gap-2 text-sm">
         <input className="mt-1" type="checkbox" required disabled={disabled} />
-        <span>I reviewed this branch, repository, and base, and authorize this GitHub action.</span>
+        <span>I reviewed this branch, repository, and base, and authorize this change on GitHub.</span>
       </label>
       <Button type="submit" name="confirmation" value={next} disabled={disabled}>
         {pending ? 'Checking GitHub…' : label}

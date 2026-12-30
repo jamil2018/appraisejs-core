@@ -144,7 +144,7 @@ const workspaceAreas = {
   environments: ['ENVIRONMENT', 'Environments'],
   locators: ['LOCATOR', 'Locators'],
   locator_groups: ['LOCATOR_GROUP', 'Locator groups'],
-  step_definitions: ['STEP_DEFINITION', 'Step definitions'],
+  step_definitions: ['STEP_DEFINITION', 'Actions'],
   tags: ['TAG', 'Tags'],
   studio: ['STUDIO', 'Studio'],
   changes: ['CHANGES', 'Changes'],
@@ -649,7 +649,7 @@ export function bindProjectChatTools(
       name: 'draft_reusable_step_definition',
       kind: 'editable draft',
       description:
-        'Propose an editable title, purpose and readable Gherkin sentence in the shared native Step Definition editor. The human saves, connects, verifies and reviews later.',
+        'Propose an editable title, purpose and readable Gherkin sentence in the Actions editor (Actions were called Step Definitions). The human saves, connects, verifies and reviews later.',
       schema: stepEditorPrefill.omit({ kind: true }),
       parameters: strictObject({
         title: { type: 'string' },
@@ -658,13 +658,13 @@ export function bindProjectChatTools(
       }),
       async run(values) {
         return {
-          text: 'Review the proposed text in the Step Definition editor. Save after editing. The shared definition still requires verification and human publication.',
+          text: 'Review the proposed text in the action editor. Save after editing. The action still has to be checked and published by a person.',
           records: [
             {
               kind: 'STEP_DEFINITION',
               id: targetProjectId,
               destination: 'create',
-              title: 'Review reusable step draft',
+              title: 'Review action draft',
               editorPrefill: { kind: 'step-definition', ...values },
             },
           ],
@@ -675,7 +675,7 @@ export function bindProjectChatTools(
       name: 'review_reusable_step_definitions',
       kind: 'human handoff',
       description:
-        'Find ready versions in the shared native Step Definition library and offer exact references for the user to review. This cannot create a version, change an existing definition or publish.',
+        'Find ready versions in the shared Actions library (Actions were called Step Definitions) and offer exact references for the user to review. This cannot create a version, change an existing definition or publish.',
       schema: z.object({ query: z.string().trim().min(1).max(120) }).strict(),
       parameters: strictObject({ query: { type: 'string' } }),
       async run({ query }) {
@@ -684,8 +684,8 @@ export function bindProjectChatTools(
         }).slice(0, 5)
         return {
           text: matches.length
-            ? 'Choose the exact version in the shared library. Native controls distinguish source-managed and human-versioned steps.'
-            : 'No matching ready version was found in the shared library.',
+            ? 'Choose the exact version. Built-in actions can’t be changed. You can make new versions of your own.'
+            : 'No matching action was found.',
           records: matches.map(({ value }) => ({
             kind: 'STEP_DEFINITION_REVIEW',
             id: value.step.id,
