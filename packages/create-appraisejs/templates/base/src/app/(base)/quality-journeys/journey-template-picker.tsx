@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, LayoutTemplate } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -19,8 +19,7 @@ export function JourneyTemplatePicker({
   disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
-  const label =
-    options.find(option => option.id === value)?.name ?? (value ? 'Unavailable template' : 'Standard Journey')
+  const label = options.find(option => option.id === value)?.name ?? (value ? 'Unavailable template' : 'Default')
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -29,14 +28,16 @@ export function JourneyTemplatePicker({
             type="button"
             disabled={disabled}
             size="sm"
-            variant="outline"
+            variant="ghost"
             aria-label={`Journey template: ${label}`}
-            className="max-w-full rounded-full"
+            title={label}
+            className="h-9 max-w-48 shrink-0 rounded-full px-2"
           />
         }
       >
-        <span className="truncate">{label}</span>
-        <ChevronDown aria-hidden="true" />
+        <LayoutTemplate aria-hidden="true" />
+        <span className="journey-template-label truncate">{label}</span>
+        <ChevronDown aria-hidden="true" className="journey-template-label" />
       </PopoverTrigger>
       <PopoverContent
         aria-label="Journey templates"
@@ -44,31 +45,29 @@ export function JourneyTemplatePicker({
         side="top"
         className="max-h-[min(22rem,50dvh)] max-w-[calc(100vw-2rem)] overflow-y-auto p-2"
       >
-        {[{ id: '', name: 'Standard Journey', description: 'Use the built-in Journey flow.' }, ...options].map(
-          option => {
-            const selected = (value ?? '') === option.id
-            return (
-              <button
-                key={option.id}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => {
-                  onChange(option.id || undefined)
-                  setOpen(false)
-                }}
-                className="app-focus flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-muted"
-              >
-                <span className="min-w-0 break-words text-sm">
-                  {option.name}
-                  {option.description && (
-                    <span className="block text-xs text-muted-foreground">{option.description}</span>
-                  )}
-                </span>
-                {selected && <Check className="size-4 shrink-0" aria-hidden="true" />}
-              </button>
-            )
-          },
-        )}
+        {[{ id: '', name: 'Default', description: 'Use the built-in Journey flow.' }, ...options].map(option => {
+          const selected = (value ?? '') === option.id
+          return (
+            <button
+              key={option.id}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => {
+                onChange(option.id || undefined)
+                setOpen(false)
+              }}
+              className="app-focus flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-muted"
+            >
+              <span className="min-w-0 break-words text-sm">
+                {option.name}
+                {option.description && (
+                  <span className="block text-xs text-muted-foreground">{option.description}</span>
+                )}
+              </span>
+              {selected && <Check className="size-4 shrink-0" aria-hidden="true" />}
+            </button>
+          )
+        })}
       </PopoverContent>
     </Popover>
   )

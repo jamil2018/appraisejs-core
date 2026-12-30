@@ -56,7 +56,6 @@ export function useRegressionPlanning(
   return {
     projectId,
     current,
-    checking: !!key && !current,
     change,
     retry() {
       pending.current = undefined
@@ -81,13 +80,7 @@ export function JourneyRegressionReview({
   review: ReturnType<typeof useRegressionPlanning>
   disabled: boolean
 }) {
-  const { current, change, checking, saved } = review
-  if (checking)
-    return (
-      <p className="px-2 py-1 text-sm text-muted-foreground" role="status">
-        Checking shared dependencies…
-      </p>
-    )
+  const { current, change, saved } = review
   if (!current) return null
   const { plan, selected, approved } = current
   if (plan && !plan.options.length && !saved)

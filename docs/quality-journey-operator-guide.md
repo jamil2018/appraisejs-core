@@ -291,8 +291,8 @@ stages stay in the database. Developers can turn Studio on in `src/lib/journey-s
 Select **ChatGPT**, **Claude Code**, or **Grok Build** in the Journey brief. ChatGPT uses the same connection as
 ordinary Chat. Connect it through **Integrations → AI providers**. Appraise binds a new ChatGPT Journey to the
 account used at Start. If that connection expires or changes, reconnect the original account to continue. ChatGPT
-uses the selected model’s default effort. Claude Code offers its own effort option, and Grok Build includes effort in
-its model variants. The project chat’s workspace lookup provider is selected separately.
+and Claude Code offer **Default**, **Low**, **Medium** and **High** under **Effort**. Grok Build includes
+effort in its model variants. The project chat’s workspace lookup provider is selected separately.
 
 The local Appraise server starts checking provider connections and loading model choices in the background at startup.
 It checks connections about every two minutes and refreshes connected model lists about every five minutes. Changes

@@ -156,12 +156,18 @@ export async function bindManagedJourneySender(
         }
       : undefined
   if (provider === 'CHATGPT') {
-    const sender = await bindChatGptJourneySender(accountKey, preferences.managedWorkerModel, runtime)
+    const sender = await bindChatGptJourneySender(
+      accountKey,
+      preferences.managedWorkerModel,
+      runtime,
+      preferences.managedWorkerEffort,
+    )
     const managedDispatchIdentityJson = canonicalContractJson({
       provider,
       protocol: 'chatgpt-plan-responses/v1',
       accountFingerprint: sender.accountKey,
       model: sender.model,
+      ...(preferences.managedWorkerEffort && { effort: preferences.managedWorkerEffort }),
     })
     return {
       provider,

@@ -1,5 +1,6 @@
 import {
   catalogueScope,
+  chatTurnPolicy,
   currentChatSession,
   priorChatContext,
   delegateMarker,
@@ -79,9 +80,12 @@ export async function bindNativeChatReply(
         `The selected ${name} model is unavailable. Choose an available model and send again.`,
         'CONFLICT',
       )
-    const preferences = parseManagedWorkerPreferences(provider, { managedWorkerModel: model })
     const ask = async (content: string, signal: AbortSignal, onDelta?: (text: string) => void) => {
       signal.throwIfAborted()
+      const preferences = parseManagedWorkerPreferences(provider, {
+        managedWorkerModel: model,
+        managedWorkerEffort: chatTurnPolicy.getStore()?.selection.effort,
+      })
       const evidence =
         targetProjectId && !discussion ? await prepareCommandEvidence(content, targetProjectId, signal) : undefined
       const message = discussion ? [...priorChatContext(), content].join('\n') : (evidence?.prompt ?? content)

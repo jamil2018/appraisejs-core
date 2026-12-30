@@ -142,6 +142,7 @@ export async function controlledChatReply(
                   owner.conversation,
                   selection.provider,
                   selection.model,
+                  ...(selection.effort ? [selection.effort] : []),
                   selection.routing ?? null,
                   identity.accountFingerprint,
                   runtime,

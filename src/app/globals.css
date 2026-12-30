@@ -275,9 +275,19 @@
   }
 
   .journey-composer {
-    padding: 0.75rem 0.875rem 0.625rem;
+    container-type: inline-size;
+    padding: 0.75rem 0.5rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 1.5rem;
+    background-color: var(--card);
     box-shadow: 0 4px 20px rgb(0 0 0 / 0.08);
     transition: background-color 150ms ease-out;
+  }
+
+  @container (max-width: 42rem) {
+    .journey-template-label {
+      display: none;
+    }
   }
 
   .journey-composer:has(textarea:focus) {
@@ -287,14 +297,14 @@
   .journey-composer-field {
     display: block;
     width: 100%;
-    min-height: 1.5625rem;
+    min-height: 2.5rem;
     max-height: min(9rem, 24dvh);
-    padding: 2px 0.25rem 2px 0;
+    padding: 2px 0.5rem;
     resize: none;
     overflow-y: auto;
     background: transparent;
     color: var(--foreground);
-    font-size: 0.875rem;
+    font-size: 1rem;
     line-height: 1.5;
     outline: none;
     scrollbar-color: rgb(var(--input-rgb) / 0.65) transparent;
@@ -307,67 +317,6 @@
 
   .journey-composer-field::placeholder {
     color: var(--muted-foreground);
-  }
-
-  .journey-effort-scale {
-    position: relative;
-    height: 1.375rem;
-  }
-
-  .journey-effort-track {
-    position: absolute;
-    inset: 3px 0;
-    border-radius: 999px;
-    overflow: hidden;
-    background: rgb(var(--muted-rgb));
-  }
-
-  .journey-effort-track > span {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    background: var(--primary);
-    transition: width 130ms ease-out;
-  }
-
-  .journey-effort-slider {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    appearance: none;
-    border-radius: 999px;
-    background: transparent;
-    cursor: grab;
-  }
-
-  .journey-effort-slider:active {
-    cursor: grabbing;
-  }
-
-  .journey-effort-slider::-webkit-slider-thumb {
-    appearance: none;
-    width: 1.25rem;
-    height: 1.25rem;
-    border-radius: 50%;
-    background: var(--foreground);
-    transition: transform 130ms ease-out;
-  }
-
-  .journey-effort-slider::-moz-range-thumb {
-    width: 1.25rem;
-    height: 1.25rem;
-    border: 0;
-    border-radius: 50%;
-    background: var(--foreground);
-    transition: transform 130ms ease-out;
-  }
-
-  .journey-effort-slider:active::-webkit-slider-thumb {
-    transform: scale(1.18);
-  }
-
-  .journey-effort-slider:active::-moz-range-thumb {
-    transform: scale(1.18);
   }
 
   .app-divider {
@@ -479,7 +428,7 @@
 }
 
 .journey-composer-send-label {
-  max-inline-size: 6rem;
+  max-inline-size: 8rem;
   overflow: hidden;
   opacity: 1;
   transition:
@@ -522,15 +471,5 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
-  }
-
-  .journey-effort-slider::-webkit-slider-thumb {
-    transition: none;
-    transform: none;
-  }
-
-  .journey-effort-slider::-moz-range-thumb {
-    transition: none;
-    transform: none;
   }
 }

@@ -105,6 +105,7 @@ export function useQualityJourneyCreateIntake({
           ...initial,
           managedWorkerProvider: defaultSelection.provider,
           managedWorkerModel: defaultSelection.model,
+          managedWorkerEffort: defaultSelection.effort,
         }
       }
       return preferredProvider && preferredProvider !== initial.managedWorkerProvider

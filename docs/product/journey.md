@@ -2,8 +2,13 @@
 
 ## Before you begin
 
-[Connect a provider](chat.md) first. Leaving the composer can discard
-unsubmitted edits. Choose an active environment on an owned, disposable site where page reads are safe.
+[Connect a provider](chat.md) first. The **Chat** and **Journey** switch keeps your text, provider,
+model, effort and autonomy in the same project and tab. [See how Journey-only choices work](chat.md#start-locally).
+Reloading or changing projects clears the unsent draft and its choices. Use **+** to attach a text file to the
+Journey. Switching modes discards that attachment. Choose an active environment on an owned, disposable site where page reads are safe.
+
+Open the model name to [choose an effort level](chat.md#choose-a-model-and-effort) before starting.
+The Journey saves this setting with the brief.
 
 ## Review the work
 
@@ -47,7 +52,7 @@ unsubmitted edits. Choose an active environment on an owned, disposable site whe
 
 ## Choose how much Appraise does on its own
 
-Set **Autonomy** in the Chat or Journey composer. New chats and Journeys start with **Ask at each step**.
+Set **Autonomy** in the Chat or Journey composer. The initial setting is **Ask at each step**. Switching modes keeps your choice.
 
 | Setting                | Criteria, scenarios and first test run | Changes to data      |
 | ---------------------- | -------------------------------------- | -------------------- |
