@@ -8,6 +8,8 @@ import { withProjectScope } from '@/lib/project-scope'
 import { readStepDraftOffer, stepDraftOfferSchema } from '@/services/conversation/editor-handoff'
 import { ServiceError } from '@/services/shared/errors'
 import prisma from '@/config/db-config'
+import { listActionTryEnvironmentsAction } from '@/actions/step-definition/step-definition-actions'
+import type { ActionTryEnvironment } from '../action-try-panel'
 import { StepDefinitionDraftEditor } from '../step-definition-draft-editor'
 
 export const metadata: Metadata = {
@@ -40,6 +42,7 @@ const CreateStepDefinition = async ({
     proposal = { scope: scope.data, prefill: offer.prefill }
     projectName = project.displayName
   }
+  const environments = await listActionTryEnvironmentsAction()
   return (
     <>
       <div className="mb-4">
@@ -53,7 +56,11 @@ const CreateStepDefinition = async ({
           Chat proposal from {projectName}. Review or edit the suggested text. Actions are shared across projects.
         </p>
       )}
-      <StepDefinitionDraftEditor key={proposal?.scope.messageId} proposal={proposal} />
+      <StepDefinitionDraftEditor
+        key={proposal?.scope.messageId}
+        environments={(environments.data as ActionTryEnvironment[] | undefined) ?? []}
+        proposal={proposal}
+      />
     </>
   )
 }

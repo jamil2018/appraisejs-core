@@ -2,9 +2,11 @@ import PageHeader from '@/components/typography/page-header'
 import { notFound } from 'next/navigation'
 
 import {
+  listActionTryEnvironmentsAction,
   readStepDefinitionDraftAction,
   readStepDefinitionDraftArtifactAction,
 } from '@/actions/step-definition/step-definition-actions'
+import type { ActionTryEnvironment } from '../../action-try-panel'
 import { StepDefinitionDraftEditor, type StepDefinitionEditorDraft } from '../../step-definition-draft-editor'
 
 export const metadata = {
@@ -26,9 +28,10 @@ export default async function ResumeStepDefinitionDraftPage({
 }) {
   const { draftId } = await params
   const initialStage = initialStageFrom((await searchParams).stage)
-  const [draftResponse, artifactResponse] = await Promise.all([
+  const [draftResponse, artifactResponse, environments] = await Promise.all([
     readStepDefinitionDraftAction(draftId),
     readStepDefinitionDraftArtifactAction(draftId),
+    listActionTryEnvironmentsAction(),
   ])
   if (!draftResponse.success) notFound()
   const draft = draftResponse.data as StepDefinitionEditorDraft
@@ -36,6 +39,7 @@ export default async function ResumeStepDefinitionDraftPage({
     <div className="space-y-4">
       <PageHeader>Continue action</PageHeader>
       <StepDefinitionDraftEditor
+        environments={(environments.data as ActionTryEnvironment[] | undefined) ?? []}
         initialStage={initialStage}
         initialDraft={{
           ...draft,

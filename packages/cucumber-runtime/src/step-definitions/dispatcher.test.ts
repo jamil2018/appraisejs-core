@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 
 import { computeStepReferenceHash, dispatchStepInvocation, type StepDefinition, type StepInvocation } from './index.ts'
@@ -240,7 +241,7 @@ describe('Step Invocation dispatcher', () => {
         invocation: invocation(parent, { prefix: 'x' }),
         sealedDefinitions: [parent, first, second].map(definition => ({ step: reference(definition), definition })),
         context: {
-          world: { page: {} } as never,
+          world: { page: new EventEmitter() } as never,
           resolveLocator: () => {
             throw new Error('unused')
           },
@@ -255,6 +256,50 @@ describe('Step Invocation dispatcher', () => {
       'first',
       'second',
     ])
+  })
+
+  it('gives an action the page it runs on and a signal that aborts when the page closes', async () => {
+    const custom = definition('custom.poll', {
+      outputs: [{ name: 'title', description: 'Title.', type: 'string', storable: true }],
+      execution: {
+        kind: 'reviewed-extension',
+        extensionId: 'custom.poll',
+        extensionVersion: '1',
+        exportName: 'handler',
+        sourceHash: `sha256:${'a'.repeat(64)}`,
+        compiledHash: `sha256:${'b'.repeat(64)}`,
+        runtime: 'browser',
+      },
+    })
+    const run = (page: object, body: string) =>
+      dispatchStepInvocation({
+        invocation: invocation(custom),
+        sealedDefinitions: [{ step: reference(custom), definition: custom }],
+        context: {
+          world: { page } as never,
+          resolveLocator: () => {
+            throw new Error('unused')
+          },
+          extensionModules: {
+            'custom.poll@1': `data:text/javascript,export async function handler(input,context){${encodeURIComponent(body)}}`,
+          },
+        },
+      })
+    const page = Object.assign(new EventEmitter(), { title: async () => 'Shop' })
+
+    // The first line is what the starter code used to do. It crashed every action made from it.
+    await expect(
+      run(page, 'context.signal.throwIfAborted();return {title:await context.page.title()}'),
+    ).resolves.toEqual({ title: 'Shop' })
+    expect(page.listenerCount('close')).toBe(0)
+
+    const waiting = run(
+      page,
+      "return new Promise(done=>context.signal.addEventListener('abort',()=>done({title:'closed'})))",
+    )
+    await vi.waitFor(() => expect(page.listenerCount('close')).toBe(1))
+    page.emit('close')
+    await expect(waiting).resolves.toEqual({ title: 'closed' })
   })
 
   it('rejects tampered and missing child closure definitions', async () => {

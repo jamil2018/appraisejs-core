@@ -238,9 +238,7 @@ describe('typed Step Invocation input authoring', () => {
     }
     render(<Harness />)
     fireEvent.click(screen.getByRole('button', { name: 'Add first step' }))
-    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveTextContent(
-      'Choose an action',
-    )
+    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveTextContent('Choose an action')
     chooseStepDefinition('Set viewport')
     expect(screen.getByRole('dialog', { name: 'Configure step parameters' })).toBeVisible()
     fireEvent.change(screen.getByLabelText('width'), { target: { value: '' } })
@@ -281,9 +279,7 @@ describe('typed Step Invocation input authoring', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Step details' })).not.toBeInTheDocument())
 
     fireEvent.click(screen.getByRole('button', { name: 'Add first step' }))
-    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveTextContent(
-      'Choose an action',
-    )
+    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveTextContent('Choose an action')
     expect(screen.queryByRole('dialog', { name: 'Configure step parameters' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('width')).not.toBeInTheDocument()
   })

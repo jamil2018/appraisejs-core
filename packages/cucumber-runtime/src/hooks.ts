@@ -129,7 +129,10 @@ Before(async function (this: CustomWorld, scenario) {
     this.missedText = guard.missedText
     return
   }
-  this.context = await browser.newContext()
+  // Lets an action open a page of the app with page.goto('/products').
+  this.context = await browser.newContext(
+    process.env.APPRAISE_BASE_URL ? { baseURL: process.env.APPRAISE_BASE_URL } : {},
+  )
   this.traceStarted = await startRuntimeTrace(this.context)
   this.page = await this.context.newPage()
   this.page.on('console', message => {

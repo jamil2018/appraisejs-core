@@ -95,6 +95,14 @@ function outputValues(definition: StepDefinition, value: unknown) {
   return outputs
 }
 
+/** Aborts when the page closes, so an action that is still polling stops with the run instead of outliving it. */
+function closingSignal(page: BrowserOperationWorld['page'] | undefined) {
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  page?.once('close', abort)
+  return { signal: controller.signal, release: () => page?.off('close', abort) }
+}
+
 async function invoke(
   definition: StepDefinition,
   supplied: Record<string, unknown>,
@@ -158,16 +166,23 @@ async function invoke(
       const handler = loaded[definition.execution.exportName]
       if (typeof handler !== 'function')
         throw new Error(`Reviewed extension ${ref} does not export ${definition.execution.exportName}.`)
-      return outputValues(
-        definition,
-        await handler(inputs, {
-          runtime: definition.execution.runtime,
-          world: context.world,
-          resolveLocator: context.resolveLocator,
-          resolveSelector: context.resolveSelector,
-          baseUrl: context.baseUrl,
-        }),
-      )
+      const { signal, release } = closingSignal(context.world.page)
+      try {
+        return outputValues(
+          definition,
+          await handler(inputs, {
+            runtime: definition.execution.runtime,
+            signal,
+            ...(definition.execution.runtime === 'browser' ? { page: context.world.page } : {}),
+            world: context.world,
+            resolveLocator: context.resolveLocator,
+            resolveSelector: context.resolveSelector,
+            baseUrl: context.baseUrl,
+          }),
+        )
+      } finally {
+        release()
+      }
     }
     if (definition.execution.kind === 'unbound') throw new Error(`Step ${definition.identity.id} is not executable.`)
 

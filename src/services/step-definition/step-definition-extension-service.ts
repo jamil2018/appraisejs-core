@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { spawn } from 'node:child_process'
 import ts from 'typescript'
 import { z } from 'zod'
 
@@ -17,6 +16,8 @@ import {
   generateStepDefinitionHandlerBoilerplate,
 } from '../../../packages/cucumber-runtime/src/step-definitions/artifact-contract.ts'
 import { ServiceError } from '@/services/shared/errors'
+import { runActionExample } from './action-runner'
+import { actionTryAddress, tryOnPage, type ActionTryPage, type ActionTryResult } from './action-try'
 import { checkHandlerTypes } from './step-handler-compiler'
 
 const MAX_SOURCE_BYTES = 65_536
@@ -56,12 +57,28 @@ const runtimeCapabilityImports: Record<string, readonly string[]> = {
 
 export { generateStepDefinitionContract, generateStepDefinitionHandlerBoilerplate }
 
+/** Playwright's other exports can open browsers and files. Imports used only as types are gone from compiled code. */
+function playwrightImportIssues(compiledSource: string) {
+  const file = ts.createSourceFile('handler.mjs', compiledSource, ts.ScriptTarget.ES2022, false, ts.ScriptKind.JS)
+  const allowed = file.statements.filter(ts.isImportDeclaration).every(statement => {
+    if (!ts.isStringLiteral(statement.moduleSpecifier) || statement.moduleSpecifier.text !== '@playwright/test')
+      return true
+    const bindings = statement.importClause?.namedBindings
+    if (!bindings || statement.importClause?.name || !ts.isNamedImports(bindings)) return false
+    return bindings.elements.every(element => (element.propertyName ?? element.name).text === 'expect')
+  })
+  return allowed
+    ? []
+    : ['Only expect and types can be imported from "@playwright/test". Use the page the action is given.']
+}
+
 function inspectSource(source: string, runtime: string) {
   const sourceFile = ts.createSourceFile('handler.ts', source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS)
   const issues: string[] = []
   const allowedImports = new Set(['./contract.js', ...(runtimeCapabilityImports[runtime] ?? [])])
   const importIssue = (node: ts.Node) => {
-    if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier)) return null
+    if (!(ts.isImportDeclaration(node) || ts.isExportDeclaration(node))) return null
+    if (!node.moduleSpecifier || !ts.isStringLiteral(node.moduleSpecifier)) return null
     return allowedImports.has(node.moduleSpecifier.text)
       ? null
       : `Import "${node.moduleSpecifier.text}" is not allowed by the declared runtime.`
@@ -105,6 +122,7 @@ function compileSource(source: string, runtime: string, contract: string) {
   const diagnostics = (result.diagnostics ?? [])
     .filter(item => item.category === ts.DiagnosticCategory.Error)
     .map(item => ts.flattenDiagnosticMessageText(item.messageText, '\n'))
+  if (!diagnostics.length) diagnostics.push(...playwrightImportIssues(result.outputText))
   if (!diagnostics.length) diagnostics.push(...checkHandlerTypes(source, contract, runtime === 'browser'))
   return { compiledSource: diagnostics.length ? null : result.outputText, diagnostics }
 }
@@ -152,109 +170,21 @@ function matchesOutputType(value: unknown, type: StepDefinition['outputs'][numbe
   return typeof value === 'string'
 }
 
-// Node 20 names the permission model flag --experimental-permission; Node 22.13+ names it --permission.
-const permissionFlag = process.allowedNodeEnvironmentFlags.has('--permission')
-  ? '--permission'
-  : '--experimental-permission'
-const MAX_EXAMPLE_OUTPUT_BYTES = 262_144
-
-/** Trusted runner: reads one example from stdin, runs the handler, prints one JSON line. */
-const exampleRunnerSource = `
-  let raw = ''
-  process.stdin.setEncoding('utf8')
-  for await (const chunk of process.stdin) raw += chunk
-  const job = JSON.parse(raw)
-  const write = value => process.stdout.write(JSON.stringify(value) + '\\n')
-  try {
-    const loaded = await import('data:text/javascript;base64,' + Buffer.from(job.source).toString('base64'))
-    const handler = loaded.handler ?? loaded.default?.handler
-    if (typeof handler !== 'function') throw new Error('Compiled artifact does not export handler.')
-    const output = await handler(job.inputs, { runtime: job.runtime, signal: new AbortController().signal })
-    write({ ok: true, output })
-  } catch (error) {
-    write({ ok: false, error: error instanceof Error ? error.message : String(error) })
-  }
-`
-
-/**
- * Runs one behavioral example in a separate Node process that cannot read or write files, start processes or
- * workers, or compile code from strings (which blocks escapes such as constructor.constructor). It gets no
- * environment variables. The static check stays as defence in depth, not as the boundary.
- */
-async function runExample(
-  compiledSource: string,
-  definition: StepDefinition,
-  example: { name: string; inputs: Record<string, unknown> },
-  signal?: AbortSignal,
-) {
-  return new Promise<{ name: string; passed: boolean; error?: string }>(resolve => {
-    if (signal?.aborted) return resolve({ name: example.name, passed: false, error: 'Conformance was cancelled.' })
-    const child = spawn(
-      process.execPath,
-      [permissionFlag, '--disallow-code-generation-from-strings', '--input-type=module', '--eval', exampleRunnerSource],
-      { env: {} as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true },
-    )
-    let settled = false
-    let stdout = ''
-    const finish = (result: { name: string; passed: boolean; error?: string }) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      signal?.removeEventListener('abort', onAbort)
-      child.kill('SIGKILL')
-      resolve(result)
-    }
-    const onAbort = () => finish({ name: example.name, passed: false, error: 'Conformance was cancelled.' })
-    const timer = setTimeout(
-      () => finish({ name: example.name, passed: false, error: `Timed out after ${EXAMPLE_TIMEOUT_MS}ms.` }),
-      EXAMPLE_TIMEOUT_MS,
-    )
-    signal?.addEventListener('abort', onAbort, { once: true })
-    child.once('error', error => finish({ name: example.name, passed: false, error: error.message }))
-    child.stdout.setEncoding('utf8')
-    child.stdout.on('data', (chunk: string) => {
-      stdout += chunk
-      if (stdout.length > MAX_EXAMPLE_OUTPUT_BYTES)
-        return finish({ name: example.name, passed: false, error: 'Example output is too large.' })
-      const line = stdout.indexOf('\n')
-      if (line < 0) return
-      let result: { ok: boolean; output?: unknown; error?: string }
-      try {
-        result = JSON.parse(stdout.slice(0, line))
-      } catch {
-        return finish({ name: example.name, passed: false, error: 'Example produced unreadable output.' })
-      }
-      if (!result.ok) return finish({ name: example.name, passed: false, error: result.error })
-      const output = result.output as Record<string, unknown> | null
-      const valid =
-        Boolean(output) && definition.outputs.every(item => matchesOutputType(output?.[item.name], item.type))
-      finish({ name: example.name, passed: valid, error: valid ? undefined : 'Output does not match the contract.' })
-    })
-    child.once('close', code =>
-      finish({
-        name: example.name,
-        passed: false,
-        error: `Example process exited (${code ?? 'signal'}) without a result.`,
-      }),
-    )
-    child.stdin.on('error', () => undefined)
-    child.stdin.end(
-      JSON.stringify({
-        source: compiledSource,
-        inputs: example.inputs,
-        runtime: definition.execution.kind === 'reviewed-extension' ? definition.execution.runtime : 'node',
-      }),
-    )
-  })
-}
-
 type CompileResult = ReturnType<typeof compileSource>
 type DraftExample = { name: string; inputs: Record<string, unknown> }
-type ExampleResult = Awaited<ReturnType<typeof runExample>>
+type ExampleResult = { name: string; passed: boolean; error?: string }
+/** Where to try an action that uses the page: an environment of the project and a page on it. */
+export type ActionTryTarget = { projectId: string; environmentId: string; path: string }
+type ActionTryReport = Omit<ActionTryResult, 'ok'> & { passed: boolean }
 
-function conformanceEvidence(result: CompileResult, examples: DraftExample[], exampleResults: ExampleResult[]) {
+function conformanceEvidence(
+  result: CompileResult,
+  examples: DraftExample[],
+  exampleResults: ExampleResult[],
+  page: ActionTryPage | null,
+) {
   const hasExamples = examples.length > 0
-  const examplesPassed = exampleResults.every(example => example.passed)
+  const examplesPassed = exampleResults.length === examples.length && exampleResults.every(example => example.passed)
   return {
     passed: Boolean(result.compiledSource) && hasExamples && examplesPassed,
     checks: [
@@ -265,19 +195,40 @@ function conformanceEvidence(result: CompileResult, examples: DraftExample[], ex
         id: 'behavioral-examples',
         passed: Boolean(result.compiledSource) && hasExamples && examplesPassed,
         examples: exampleResults,
+        ...(page ? { triedOn: { environment: page.environmentName, url: page.url } } : {}),
       },
     ],
   }
 }
 
+/** Without a page, an action that uses one can only have its code checked. */
 async function executeExamples(
   compiledSource: string | null,
+  handlerSource: string,
   definition: StepDefinition,
   examples: DraftExample[],
+  page: ActionTryPage | null,
   signal?: AbortSignal,
-) {
-  if (!compiledSource) return []
-  return Promise.all(examples.map(example => runExample(compiledSource, definition, example, signal)))
+): Promise<ActionTryReport[]> {
+  if (!compiledSource || definition.execution.kind !== 'reviewed-extension') return []
+  const { runtime } = definition.execution
+  if (runtime === 'browser' && !page) return []
+  const runnable = { compiledSource, handlerSource, runtime }
+  const results = page
+    ? await tryOnPage(page, runnable, examples, signal)
+    : await Promise.all(
+        examples.map(async ({ name, inputs }) => {
+          const started = Date.now()
+          const result = await runActionExample({ ...runnable, inputs, timeoutMs: EXAMPLE_TIMEOUT_MS, signal })
+          return { ...result, name, durationMs: Date.now() - started }
+        }),
+      )
+  return results.map(({ ok, ...result }) => {
+    const output = result.output as Record<string, unknown> | null
+    const matches = definition.outputs.every(item => matchesOutputType(output?.[item.name], item.type))
+    const passed = ok && (definition.outputs.length === 0 || matches)
+    return { ...result, passed, ...(ok && !passed ? { error: 'Output does not match the contract.' } : {}) }
+  })
 }
 
 export class StepDefinitionExtensionService {
@@ -329,7 +280,48 @@ export class StepDefinitionExtensionService {
     })
   }
 
+  /** Checks the code. Also runs the examples, unless the action uses the page: those run in tryDraftArtifact. */
   async compileDraftArtifact(draftId: string, expectedRevision: number, signal?: AbortSignal) {
+    const checked = await this.checkDraftArtifact(draftId, expectedRevision, null, signal)
+    return { ...checked, tries: undefined }
+  }
+
+  /**
+   * "Try it": checks the code and runs every example, on a real page when the action uses one. A passing try is what
+   * makes the draft ready for a person to review. The action's clicks and typing are real, so what it changes in the
+   * app under test stays changed. See docs/reusable-playwright-step-definitions.md for what untried code can reach.
+   */
+  async tryDraftArtifact(
+    draftId: string,
+    expectedRevision: number,
+    target: ActionTryTarget | null,
+    signal?: AbortSignal,
+  ) {
+    return this.checkDraftArtifact(draftId, expectedRevision, target ?? 'missing', signal)
+  }
+
+  private async tryPage(target: ActionTryTarget): Promise<ActionTryPage> {
+    const environment = await this.database.environment.findFirst({
+      where: { id: target.environmentId, targetProjectId: target.projectId, archivedAt: null },
+      select: { name: true, baseUrl: true },
+    })
+    if (!environment) throw new ServiceError('Choose an environment of this project to try the action on.', 'NOT_FOUND')
+    const locators = await this.database.locator.findMany({
+      where: { targetProjectId: target.projectId, archivedAt: null },
+      select: { id: true, name: true, value: true },
+    })
+    return {
+      environmentName: environment.name,
+      baseUrl: environment.baseUrl,
+      url: actionTryAddress(environment.baseUrl, target.path),
+      selectors: Object.fromEntries([
+        ...locators.map(locator => [locator.name, locator.value]),
+        ...locators.map(locator => [locator.id, locator.value]),
+      ]),
+    }
+  }
+
+  private async savedDraftArtifact(draftId: string, expectedRevision: number) {
     const artifact = await this.database.stepDefinitionDraftArtifact.findUnique({
       where: { draftId },
       include: { draft: true },
@@ -338,41 +330,63 @@ export class StepDefinitionExtensionService {
     if (artifact.draft.revision !== expectedRevision)
       throw new ServiceError(`Action draft ${draftId} revision is stale.`, 'CONFLICT')
     const definition = stepDefinitionSchema.parse(JSON.parse(artifact.draft.draftJson))
-    if (definition.execution.kind !== 'reviewed-extension')
+    const { execution } = definition
+    if (execution.kind !== 'reviewed-extension')
       throw new ServiceError('A reviewed-extension binding is required.', 'VALIDATION')
+    return { artifact, definition, execution }
+  }
+
+  private async checkDraftArtifact(
+    draftId: string,
+    expectedRevision: number,
+    target: ActionTryTarget | 'missing' | null,
+    signal?: AbortSignal,
+  ) {
+    const { artifact, definition, execution } = await this.savedDraftArtifact(draftId, expectedRevision)
+    const usesPage = execution.runtime === 'browser'
+    if (usesPage && target === 'missing')
+      throw new ServiceError('Choose an environment and a page to try the action on.', 'VALIDATION')
+    const page = usesPage && target && target !== 'missing' ? await this.tryPage(target) : null
     const result = isUntouchedHandlerScaffold(artifact.handlerSource, definition)
       ? {
           compiledSource: null,
           diagnostics: ['Replace the generated handler placeholder with an implementation before running conformance.'],
         }
-      : compileSource(artifact.handlerSource, definition.execution.runtime, generateStepDefinitionContract(definition))
+      : compileSource(artifact.handlerSource, execution.runtime, generateStepDefinitionContract(definition))
     const compiledHash = result.compiledSource ? stepDefinitionContentHash(result.compiledSource) : null
     const examples = JSON.parse(artifact.examplesJson) as DraftExample[]
-    const exampleResults = await executeExamples(result.compiledSource, definition, examples, signal)
-    if (result.compiledSource) await stageArtifact(this.stagingRoot, draftId, { 'handler.mjs': result.compiledSource })
-    const conformance = conformanceEvidence(result, examples, exampleResults)
+    const tries = await executeExamples(
+      result.compiledSource,
+      artifact.handlerSource,
+      definition,
+      examples,
+      page,
+      signal,
+    )
+    const exampleResults = tries.map(({ name, passed, error }) => ({ name, passed, ...(error ? { error } : {}) }))
+    const conformance = conformanceEvidence(result, examples, exampleResults, page)
     const conformanceHash = stepDefinitionContentHash(conformance)
-    const updated = await this.database.stepDefinitionDraftArtifact.update({
-      where: { draftId },
-      data: {
-        compiledSource: result.compiledSource,
-        compiledHash,
-        diagnosticsJson: canonicalStepDefinitionJson(result.diagnostics),
-        conformanceJson: canonicalStepDefinitionJson(conformance),
-        conformanceHash,
-      },
-    })
-    let revision = artifact.draft.revision
-    if (compiledHash) {
-      const boundDefinition = {
-        ...definition,
-        execution: { ...definition.execution, sourceHash: artifact.sourceHash, compiledHash },
-      }
-      const boundJson = canonicalStepDefinitionJson(boundDefinition)
-      await this.database.stepDefinitionDraft.update({
+    const { sourceHash, examplesJson } = artifact
+    const revision = await this.database.$transaction(async transaction => {
+      // A try can take a while. If the code, the examples or the draft changed meanwhile, its result is about old code.
+      const current = await transaction.stepDefinitionDraftArtifact.updateMany({
+        where: { draftId, sourceHash, examplesJson, draft: { revision: expectedRevision } },
+        data: {
+          compiledSource: result.compiledSource,
+          compiledHash,
+          diagnosticsJson: canonicalStepDefinitionJson(result.diagnostics),
+          conformanceJson: canonicalStepDefinitionJson(conformance),
+          conformanceHash,
+        },
+      })
+      if (current.count !== 1)
+        throw new ServiceError('The draft changed while it was being checked. Check it again.', 'CONFLICT')
+      if (!compiledHash) return expectedRevision
+      const boundDefinition = { ...definition, execution: { ...execution, sourceHash, compiledHash } }
+      await transaction.stepDefinitionDraft.update({
         where: { id: draftId },
         data: {
-          draftJson: boundJson,
+          draftJson: canonicalStepDefinitionJson(boundDefinition),
           draftHash: stepDefinitionContentHash(boundDefinition),
           revision: { increment: 1 },
           validationReportJson: null,
@@ -381,9 +395,11 @@ export class StepDefinitionExtensionService {
           reviewedAt: null,
         },
       })
-      revision += 1
-    }
-    return { ...updated, revision, diagnostics: result.diagnostics, conformance }
+      return expectedRevision + 1
+    })
+    if (result.compiledSource) await stageArtifact(this.stagingRoot, draftId, { 'handler.mjs': result.compiledSource })
+    const updated = await this.database.stepDefinitionDraftArtifact.findUniqueOrThrow({ where: { draftId } })
+    return { ...updated, revision, diagnostics: result.diagnostics, conformance, tries }
   }
 
   async readDraftArtifact(draftId: string) {

@@ -1,10 +1,9 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type Dispatch, type SetStateAction } from 'react'
 import { useRouter } from 'next/navigation'
 
 import {
-  compileStepDefinitionDraftArtifactAction,
   createStepDefinitionDraftAction,
   previewStepDefinitionDraftAction,
   publishStepDefinitionDraftAction,
@@ -12,6 +11,7 @@ import {
   reviewStepDefinitionDraftAction,
   saveStepDefinitionDraftArtifactAction,
   reviseStepDefinitionDraftAction,
+  tryStepDefinitionDraftAction,
   validateStepDefinitionDraftAction,
 } from '@/actions/step-definition/step-definition-actions'
 import type { EditorPrefill, StepDraftOffer } from '@/services/conversation/editor-handoff'
@@ -27,6 +27,7 @@ import {
   draftHandlerBoilerplate,
   type DraftDefinition,
 } from './step-definition-draft-helpers'
+import type { ActionTry, ActionTryEnvironment, ActionTryTarget } from './action-try-panel'
 import { PublishedStepSuccess, WizardPanel, WizardSidebar } from './step-definition-draft-phases'
 
 export type StepDefinitionEditorDraft = {
@@ -37,14 +38,14 @@ export type StepDefinitionEditorDraft = {
 }
 type Proposal = { scope: StepDraftOffer; prefill: Extract<EditorPrefill, { kind: 'step-definition' }> }
 type DraftRecord = { id: string; revision: number; definition?: DraftDefinition }
-type ExampleCheck = { name: string; passed: boolean; error?: string }
-type CompileData = {
+type TryData = {
   revision?: number
   diagnostics?: string[]
-  conformance?: { passed?: boolean; checks?: Array<{ id: string; examples?: ExampleCheck[] }> }
+  conformance?: { passed?: boolean }
+  tries?: ActionTry[]
 }
 type PublicationData = { step: { id: string; version: string }; definitionHash: string }
-type CompiledDraftState = Pick<CompileData, 'diagnostics' | 'conformance'> & {
+type TriedDraftState = Omit<TryData, 'revision'> & {
   revision: number
   definition?: DraftDefinition
 }
@@ -128,30 +129,20 @@ function artifactFingerprint(handlerSource: string, exampleName: string, definit
   })
 }
 
-function compilationDiagnostics(compiled: CompileData) {
-  if (compiled.diagnostics?.length) return compiled.diagnostics
-  const check = compiled.conformance?.checks?.find(item => item.id === 'behavioral-examples')
-  return (check?.examples ?? [])
-    .filter(example => !example.passed)
-    .map(
-      example =>
-        `Example “${example.name}” failed. ${example.error?.slice(0, 300) || 'Check its inputs and the handler.'}`,
-    )
-}
-
-async function compileAndReadDraft(draft: DraftRecord): Promise<CompiledDraftState | null> {
-  const response = await compileStepDefinitionDraftArtifactAction({
+async function tryAndReadDraft(draft: DraftRecord, target?: ActionTryTarget): Promise<TriedDraftState | null> {
+  const response = await tryStepDefinitionDraftAction({
     draftId: draft.id,
     expectedRevision: draft.revision,
+    ...(target ? { target } : {}),
   })
   if (!response.success) {
-    toast({ title: 'Compilation failed', description: actionError(response), variant: 'destructive' })
+    toast({ title: 'Couldn’t try the action', description: actionError(response), variant: 'destructive' })
     return null
   }
-  const compiled = response.data as CompileData
+  const tried = response.data as TryData
   const refreshed = await readStepDefinitionDraftAction(draft.id)
   const record = refreshed.data as DraftRecord
-  return { ...compiled, revision: compiled.revision ?? record.revision, definition: record.definition }
+  return { ...tried, revision: tried.revision ?? record.revision, definition: record.definition }
 }
 
 async function saveDefinitionRecord(
@@ -289,7 +280,11 @@ async function compileDraft({
   setDraft,
   setBusy,
   setSavedArtifactFingerprint,
+  setTries,
+  tryTarget,
 }: {
+  setTries: (tries: ActionTry[]) => void
+  tryTarget: ActionTryTarget
   definition: DraftDefinition
   exampleName: string
   handlerSource: string
@@ -304,6 +299,7 @@ async function compileDraft({
   setBusy(true)
   try {
     setConformancePassed(false)
+    setTries([])
     const saved = await persist()
     if (!saved) return
     if (definition.execution.kind !== 'reviewed-extension') {
@@ -312,13 +308,22 @@ async function compileDraft({
       setConformancePassed(diagnostics.length === 0)
       return
     }
-    const compiled = await compileAndReadDraft(saved)
+    const usesPage = definition.execution.runtime === 'browser'
+    const compiled = await tryAndReadDraft(saved, usesPage ? tryTarget : undefined)
     if (!compiled) return
-    setDiagnostics(compilationDiagnostics(compiled))
-    setConformancePassed(Boolean(compiled.conformance?.passed))
-    setDraft({ id: saved.id, revision: compiled.revision, definition: compiled.definition ?? definition })
-    setSavedArtifactFingerprint(artifactFingerprint(handlerSource, exampleName, compiled.definition ?? definition))
-    if (compiled.definition) setDefinition(compiled.definition)
+    const { conformance, definition: checked = definition, diagnostics = [], revision, tries = [] } = compiled
+    setDiagnostics(diagnostics)
+    setTries(tries)
+    setConformancePassed(conformance?.passed === true)
+    setDraft({ id: saved.id, revision, definition: checked })
+    setSavedArtifactFingerprint(artifactFingerprint(handlerSource, exampleName, checked))
+    setDefinition(checked)
+  } catch {
+    toast({
+      title: 'Couldn’t try the action',
+      description: 'The request did not complete. Your draft is unchanged.',
+      variant: 'destructive',
+    })
   } finally {
     setBusy(false)
   }
@@ -436,7 +441,11 @@ function useEditorActions({
   setPublished,
   setPreview,
   setSavedArtifactFingerprint,
+  setTries,
+  tryTarget,
 }: {
+  setTries: (tries: ActionTry[]) => void
+  tryTarget: ActionTryTarget
   offer?: StepDraftOffer
   canSave: boolean
   definition: DraftDefinition
@@ -503,6 +512,8 @@ function useEditorActions({
       setDraft,
       setBusy,
       setSavedArtifactFingerprint,
+      setTries,
+      tryTarget,
     })
   const prepareReview = () => preparePublicationReview({ draft, setBusy, setPreview })
   const publish = () => publishReviewedDraft({ draft, definition, router, setBusy, setPublished })
@@ -555,11 +566,38 @@ function draftReadiness(
   }
 }
 
-function useDraftEditorState(initialDraft?: StepDefinitionEditorDraft, initialStage = 0, proposal?: Proposal) {
+function draftCanSave(stage: number, definitionReady: boolean, stageReady: boolean[], exampleName: string) {
+  return stage === 0 ? definitionReady : stageReady[1] === true && Boolean(exampleName.trim())
+}
+
+/** Starter code the person hasn't changed isn't stored, so it keeps up with the sentence and the settings. */
+function useHandlerSource(definition: DraftDefinition, initial: () => string) {
+  const [written, setWritten] = useState<string | null>(() => {
+    const source = initial()
+    return source === draftHandlerBoilerplate(definition) ? null : source
+  })
+  return [written ?? draftHandlerBoilerplate(definition), setWritten] as const
+}
+
+function useActionTry(environments: ActionTryEnvironment[]) {
+  const [tryTarget, setTryTarget] = useState<ActionTryTarget>({ environmentId: environments[0]?.id ?? '', path: '/' })
+  const [tries, setTries] = useState<ActionTry[]>([])
+  return { setTries, setTryTarget, tries, tryTarget }
+}
+
+function useDraftEditorState(
+  environments: ActionTryEnvironment[],
+  initialDraft?: StepDefinitionEditorDraft,
+  initialStage = 0,
+  proposal?: Proposal,
+) {
   const [stage, setStage] = useState(initialStage)
   const [draft, setDraft] = useState<DraftRecord | null>(() => initialDraftRecord(initialDraft))
   const [definition, setDefinition] = useState<DraftDefinition>(() => initialDefinition(initialDraft, proposal))
-  const [handlerSource, setHandlerSource] = useState(() => initialHandlerSource(initialDraft, proposal))
+  const [handlerSource, setHandlerSource] = useHandlerSource(definition, () =>
+    initialHandlerSource(initialDraft, proposal),
+  )
+  const { setTries, setTryTarget, tries, tryTarget } = useActionTry(environments)
   const [exampleName, setExampleName] = useState(() => initialExampleName(initialDraft))
   const [diagnostics, setDiagnostics] = useState<string[]>([])
   const [conformancePassed, setConformancePassed] = useState(false)
@@ -572,7 +610,7 @@ function useDraftEditorState(initialDraft?: StepDefinitionEditorDraft, initialSt
   const generatedContract = useMemo(() => draftContractSource(definition), [definition])
   const managedDefinition = useMemo(() => applyManagedStepMetadata(definition), [definition])
   const { definitionReady, stageReady } = draftReadiness(definition, handlerSource, exampleName, conformancePassed)
-  const canSave = stage === 0 ? definitionReady : stageReady[1] && Boolean(exampleName.trim())
+  const canSave = draftCanSave(stage, definitionReady, stageReady, exampleName)
   const state = {
     busy,
     canSave,
@@ -589,6 +627,8 @@ function useDraftEditorState(initialDraft?: StepDefinitionEditorDraft, initialSt
     savedArtifactFingerprint,
     stage,
     stageReady,
+    tries,
+    tryTarget,
   }
   const actions = {
     setBusy,
@@ -602,21 +642,28 @@ function useDraftEditorState(initialDraft?: StepDefinitionEditorDraft, initialSt
     setPublished,
     setSavedArtifactFingerprint,
     setStage,
+    setTries,
+    setTryTarget,
   }
   return [state, actions] as const
 }
 
+const noEnvironments: ActionTryEnvironment[] = []
+
 export function StepDefinitionDraftEditor({
+  environments = noEnvironments,
   initialDraft,
   initialStage,
   proposal,
 }: {
+  /** Where an action that uses the page can be tried. */
+  environments?: ActionTryEnvironment[]
   proposal?: Proposal
   initialDraft?: StepDefinitionEditorDraft
   initialStage?: number
 }) {
   const router = useRouter()
-  const [editorState, editorActions] = useDraftEditorState(initialDraft, initialStage, proposal)
+  const [editorState, editorActions] = useDraftEditorState(environments, initialDraft, initialStage, proposal)
   const {
     busy,
     canSave,
@@ -633,6 +680,8 @@ export function StepDefinitionDraftEditor({
     savedArtifactFingerprint,
     stage,
     stageReady,
+    tries,
+    tryTarget,
   } = editorState
   const {
     setBusy,
@@ -646,20 +695,25 @@ export function StepDefinitionDraftEditor({
     setPublished,
     setSavedArtifactFingerprint,
     setStage,
+    setTries,
+    setTryTarget,
   } = editorActions
 
   const invalidateEvidence = () => {
     setConformancePassed(false)
     setDiagnostics([])
+    setTries([])
     setPreview(null)
   }
   const setAuthoredDefinition: DefinitionSetter = update => {
     invalidateEvidence()
     setDefinition(update)
   }
-  const setAuthoredHandlerSource: typeof setHandlerSource = update => {
+  const setAuthoredHandlerSource: Dispatch<SetStateAction<string>> = update => {
     invalidateEvidence()
-    setHandlerSource(update)
+    setHandlerSource(current =>
+      typeof update === 'function' ? update(current ?? draftHandlerBoilerplate(definition)) : update,
+    )
   }
   const setAuthoredExampleName: typeof setExampleName = update => {
     invalidateEvidence()
@@ -685,6 +739,8 @@ export function StepDefinitionDraftEditor({
     setPublished,
     setPreview,
     setSavedArtifactFingerprint,
+    setTries,
+    tryTarget,
   })
 
   if (published) return <PublishedStepSuccess published={published} />
@@ -700,6 +756,7 @@ export function StepDefinitionDraftEditor({
         definition={definition}
         diagnostics={diagnostics}
         draft={draft}
+        environments={environments}
         exampleName={exampleName}
         generatedContract={generatedContract}
         handlerSource={handlerSource}
@@ -714,8 +771,11 @@ export function StepDefinitionDraftEditor({
         setExampleName={setAuthoredExampleName}
         setHandlerSource={setAuthoredHandlerSource}
         setStage={setStage}
+        setTryTarget={setTryTarget}
         stage={stage}
         stageReady={stageReady}
+        tries={tries}
+        tryTarget={tryTarget}
       />
     </div>
   )

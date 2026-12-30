@@ -36,6 +36,8 @@ function configureTypeScript(monaco: typeof Monaco) {
     target: 99,
   })
   defaults.setDiagnosticsOptions({
+    // The editor doesn't have Playwright's types, so an import of them isn't a mistake here. The server checks them.
+    diagnosticCodesToIgnore: [2307],
     noSemanticValidation: false,
     noSyntaxValidation: false,
   })

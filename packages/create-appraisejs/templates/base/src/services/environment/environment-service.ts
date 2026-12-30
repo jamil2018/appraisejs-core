@@ -50,6 +50,15 @@ function normalizeEnvironmentPayload(value: z.infer<typeof environmentSchema>) {
   }
 }
 
+/** The environments an action can be tried on. Never includes sign-in details. */
+export async function listActionTryEnvironments(targetProjectId: string) {
+  return prisma.environment.findMany({
+    where: { targetProjectId, archivedAt: null },
+    select: { id: true, name: true, baseUrl: true },
+    orderBy: { name: 'asc' },
+  })
+}
+
 export async function listJourneyEnvironments(targetProjectId: string) {
   const environments = await prisma.environment.findMany({
     where: { targetProjectId, archivedAt: null },
