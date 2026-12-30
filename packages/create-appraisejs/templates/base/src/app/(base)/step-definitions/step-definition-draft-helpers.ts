@@ -158,7 +158,7 @@ export function createHumanStepDraft(now = new Date().toISOString()): DraftDefin
     intent: {
       title: '',
       description: '',
-      capabilities: ['node'],
+      capabilities: ['browser'],
       searchTerms: [],
       examples: ['Describe one intended use.'],
     },
@@ -182,7 +182,7 @@ export function createHumanStepDraft(now = new Date().toISOString()): DraftDefin
       exportName: 'handler',
       sourceHash: emptyHash,
       compiledHash: emptyHash,
-      runtime: 'node',
+      runtime: 'browser',
     },
     lifecycle: {},
   }

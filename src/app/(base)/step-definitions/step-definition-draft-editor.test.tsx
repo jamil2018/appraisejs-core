@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   create: vi.fn(),
   revise: vi.fn(),
-  compile: vi.fn(),
+  try: vi.fn(),
   preview: vi.fn(),
   publish: vi.fn(),
   read: vi.fn(),
@@ -27,7 +27,7 @@ vi.mock('@/hooks/use-toast', () => ({ toast: mocks.toast }))
 vi.mock('@/actions/step-definition/step-definition-actions', () => ({
   createStepDefinitionDraftAction: mocks.create,
   reviseStepDefinitionDraftAction: mocks.revise,
-  compileStepDefinitionDraftArtifactAction: mocks.compile,
+  tryStepDefinitionDraftAction: mocks.try,
   previewStepDefinitionDraftAction: mocks.preview,
   publishStepDefinitionDraftAction: mocks.publish,
   readStepDefinitionDraftAction: mocks.read,
@@ -41,12 +41,14 @@ vi.mock('./step-definition-code-editor', () => ({
   ),
 }))
 
+const environments = [{ id: 'environment-1', name: 'Staging', baseUrl: 'https://staging.example' }]
+
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.create.mockResolvedValue({ success: true, status: 200, data: { id: 'draft-1', revision: 1 } })
   mocks.revise.mockResolvedValue({ success: true, status: 200, data: { id: 'draft-1', revision: 2 } })
   mocks.saveArtifact.mockResolvedValue({ success: true, status: 200, data: {} })
-  mocks.compile.mockResolvedValue({
+  mocks.try.mockResolvedValue({
     success: true,
     status: 200,
     data: { revision: 2, diagnostics: [], conformance: { passed: true } },
@@ -110,7 +112,7 @@ describe('StepDefinitionDraftEditor', () => {
 
   it('presents four phases and locks saving and future phases until required fields are complete', async () => {
     const user = userEvent.setup()
-    render(<StepDefinitionDraftEditor />)
+    render(<StepDefinitionDraftEditor environments={environments} />)
 
     expect(screen.getAllByRole('listitem')).toHaveLength(4)
     expect(screen.getByRole('button', { name: /Connect implementation/ })).toBeDisabled()
@@ -176,7 +178,7 @@ describe('StepDefinitionDraftEditor', () => {
 
   it('keeps execution plumbing behind an explanatory advanced disclosure', async () => {
     const user = userEvent.setup()
-    render(<StepDefinitionDraftEditor />)
+    render(<StepDefinitionDraftEditor environments={environments} />)
 
     await completeRequiredDefinition()
     await user.click(screen.getByRole('button', { name: /Connect implementation/ }))
@@ -187,16 +189,32 @@ describe('StepDefinitionDraftEditor', () => {
     const summary = screen.getByText('Advanced execution settings')
     const disclosure = summary.closest('details')
     expect(disclosure).not.toHaveAttribute('open')
-    expect(screen.getByText('Custom code · Node.js')).toBeInTheDocument()
+    expect(screen.getByText('Custom code · Browser automation')).toBeInTheDocument()
     await user.click(summary)
     expect(disclosure).toHaveAttribute('open')
     expect(screen.getByText(/Custom code is the normal choice/)).toBeInTheDocument()
     expect(screen.getByText(/does not grant code access/)).toBeInTheDocument()
   })
 
+  it('keeps untouched starter code in step with the chosen environment and never counts it as written', async () => {
+    const user = userEvent.setup()
+    render(<StepDefinitionDraftEditor environments={environments} />)
+    await completeRequiredDefinition()
+    await user.click(screen.getByRole('button', { name: /Connect implementation/ }))
+    const source = screen.getByLabelText('User-owned handler source') as HTMLTextAreaElement
+    expect(source.value).toContain('async (input, { page }) =>')
+
+    await user.click(screen.getByText('Advanced execution settings'))
+    await user.click(screen.getByRole('combobox', { name: 'Runs in' }))
+    await user.click(await screen.findByRole('option', { name: 'Node.js' }))
+
+    expect(source.value).toContain('async (input, context) =>')
+    expect(screen.getByRole('button', { name: 'Save and continue' })).toBeDisabled()
+  })
+
   it('persists handler and example-name edits before compilation so a resumed draft keeps them', async () => {
     const user = userEvent.setup()
-    render(<StepDefinitionDraftEditor />)
+    render(<StepDefinitionDraftEditor environments={environments} />)
 
     await completeRequiredDefinition()
     await user.click(screen.getByRole('button', { name: 'Save and continue' }))
@@ -218,14 +236,14 @@ describe('StepDefinitionDraftEditor', () => {
 
   it('regenerates the saved artifact when definition-only execution settings change', async () => {
     const user = userEvent.setup()
-    render(<StepDefinitionDraftEditor />)
+    render(<StepDefinitionDraftEditor environments={environments} />)
 
     await completeRequiredDefinition()
     await user.click(screen.getByRole('button', { name: 'Save and continue' }))
     completeHandler()
     await user.click(screen.getByText('Advanced execution settings'))
     await user.click(screen.getByRole('combobox', { name: 'Runs in' }))
-    await user.click(await screen.findByRole('option', { name: 'Browser automation' }))
+    await user.click(await screen.findByRole('option', { name: 'Node.js' }))
     await user.click(screen.getByRole('button', { name: 'Save draft' }))
 
     expect(mocks.revise).toHaveBeenCalled()
@@ -241,7 +259,7 @@ describe('StepDefinitionDraftEditor', () => {
 
   it('keeps named-input examples and revision-bound evidence intact through the primary publication path', async () => {
     const user = userEvent.setup()
-    render(<StepDefinitionDraftEditor />)
+    render(<StepDefinitionDraftEditor environments={environments} />)
 
     await completeRequiredDefinition()
     fireEvent.change(screen.getByLabelText('Readable Gherkin sentence'), {
@@ -258,7 +276,7 @@ describe('StepDefinitionDraftEditor', () => {
     expect(screen.getByLabelText('Example personName')).toHaveValue('Example person name')
     await user.clear(screen.getByLabelText('Example personName'))
     await user.type(screen.getByLabelText('Example personName'), 'Ada')
-    mocks.compile.mockResolvedValueOnce({
+    mocks.try.mockResolvedValueOnce({
       success: true,
       status: 200,
       data: { revision: 3, diagnostics: [], conformance: { passed: true } },
@@ -283,7 +301,7 @@ describe('StepDefinitionDraftEditor', () => {
         },
       }
     })
-    await user.click(screen.getByRole('button', { name: 'Compile and run conformance' }))
+    await user.click(screen.getByRole('button', { name: 'Try it' }))
 
     expect(mocks.saveArtifact).toHaveBeenCalledWith({
       draftId: 'draft-1',
@@ -293,15 +311,13 @@ describe('StepDefinitionDraftEditor', () => {
         examples: [{ name: 'Happy path', inputs: { personName: 'Ada' } }],
       },
     })
-    expect(await screen.findByText('Execution checks passed')).toBeInTheDocument()
+    expect(await screen.findByText('It works')).toBeInTheDocument()
     expect(
       screen.getByText(
-        'The handler passed static policy, compilation, and configured example execution. Review the behavior and projections before publishing.',
+        'The code passed its checks and the example passed. Read the code once more before you publish.',
       ),
     ).toBeInTheDocument()
-    expect(
-      screen.queryByText('Replace the generated placeholder, then compile the handler to produce execution evidence.'),
-    ).not.toBeInTheDocument()
+    expect(screen.queryByText('Try the action before you publish it.')).not.toBeInTheDocument()
 
     const artifactSaveCountAfterCompile = mocks.saveArtifact.mock.calls.length
     await user.click(screen.getByRole('button', { name: 'Save and continue' }))
@@ -323,7 +339,7 @@ describe('StepDefinitionDraftEditor', () => {
 
   it('invalidates conformance after substantive example changes and revises before recompiling', async () => {
     const user = userEvent.setup()
-    render(<StepDefinitionDraftEditor />)
+    render(<StepDefinitionDraftEditor environments={environments} />)
 
     await completeRequiredDefinition()
     fireEvent.change(screen.getByLabelText('Readable Gherkin sentence'), {
@@ -333,17 +349,17 @@ describe('StepDefinitionDraftEditor', () => {
     await user.click(screen.getByRole('button', { name: 'Save and continue' }))
     completeHandler()
     await user.click(screen.getByRole('button', { name: 'Save and continue' }))
-    await user.click(screen.getByRole('button', { name: 'Compile and run conformance' }))
-    expect(await screen.findByText('Execution checks passed')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Try it' }))
+    expect(await screen.findByText('It works')).toBeInTheDocument()
 
     await user.clear(screen.getByLabelText('Example personName'))
     await user.type(screen.getByLabelText('Example personName'), 'Grace')
 
-    expect(screen.getByText('Not executable yet')).toBeInTheDocument()
+    expect(screen.getByText('Not tried yet')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save and continue' })).toBeDisabled()
 
     mocks.revise.mockResolvedValueOnce({ success: true, status: 200, data: { id: 'draft-1', revision: 3 } })
-    await user.click(screen.getByRole('button', { name: 'Compile and run conformance' }))
+    await user.click(screen.getByRole('button', { name: 'Try it' }))
     expect(mocks.revise).toHaveBeenCalledWith(
       expect.objectContaining({
         draftId: 'draft-1',
@@ -357,40 +373,42 @@ describe('StepDefinitionDraftEditor', () => {
 
   it('names the failed example and clears its diagnostic after a successful correction', async () => {
     const user = userEvent.setup()
-    render(<StepDefinitionDraftEditor />)
+    render(<StepDefinitionDraftEditor environments={environments} />)
     await completeRequiredDefinition()
     await user.click(screen.getByRole('button', { name: 'Save and continue' }))
     completeHandler()
     await user.click(screen.getByRole('button', { name: 'Save and continue' }))
-    mocks.compile.mockResolvedValueOnce({
+    mocks.try.mockResolvedValueOnce({
       success: true,
       status: 200,
       data: {
         revision: 2,
         diagnostics: [],
-        conformance: {
-          passed: false,
-          checks: [
-            {
-              id: 'behavioral-examples',
-              examples: [{ name: 'Happy path', passed: false, error: 'Expected Blue label' }],
-            },
-          ],
-        },
+        conformance: { passed: false },
+        tries: [
+          { name: 'Happy path', passed: false, durationMs: 900, error: 'Expected Blue label', line: 6, logs: [] },
+        ],
       },
     })
-    const compile = screen.getByRole('button', { name: 'Compile and run conformance' })
+    await user.clear(screen.getByLabelText('Page to open first'))
+    await user.type(screen.getByLabelText('Page to open first'), '/products')
+    const compile = screen.getByRole('button', { name: 'Try it' })
     await user.click(compile)
-    expect(await screen.findByText(/Happy path.*Expected Blue label/)).toBeInTheDocument()
+    expect(mocks.try).toHaveBeenCalledWith(
+      expect.objectContaining({ target: { environmentId: 'environment-1', path: '/products' } }),
+    )
+    const result = await screen.findByRole('region', { name: 'Result of Happy path' })
+    expect(within(result).getByRole('heading')).toHaveTextContent('Happy path failed on line 6')
+    expect(within(result).getByText('Expected Blue label')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Save and continue' })).toBeDisabled()
     await user.click(compile)
-    expect(await screen.findByText('Execution checks passed')).toBeInTheDocument()
+    expect(await screen.findByText('It works')).toBeInTheDocument()
     expect(screen.queryByText(/Expected Blue label/)).not.toBeInTheDocument()
   })
 
   it('keeps intermediate JSON example text editable and reports validity inline', async () => {
     const user = userEvent.setup()
-    render(<StepDefinitionDraftEditor />)
+    render(<StepDefinitionDraftEditor environments={environments} />)
 
     await completeRequiredDefinition()
     fireEvent.change(screen.getByLabelText('Readable Gherkin sentence'), {
@@ -407,18 +425,18 @@ describe('StepDefinitionDraftEditor', () => {
     fireEvent.change(screen.getByLabelText('Example payload'), { target: { value: '{"name":' } })
     expect(screen.getByLabelText('Example payload')).toHaveValue('{"name":')
     expect(screen.getByText('Enter a valid JSON example before compiling.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Compile and run conformance' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Try it' })).toBeDisabled()
 
     fireEvent.change(screen.getByLabelText('Example payload'), { target: { value: '{"name":"Ada"}' } })
     expect(screen.queryByText('Enter a valid JSON example before compiling.')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Compile and run conformance' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Try it' })).toBeEnabled()
 
-    await user.click(screen.getByRole('button', { name: 'Compile and run conformance' }))
-    expect(await screen.findByText('Execution checks passed')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Try it' }))
+    expect(await screen.findByText('It works')).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('Example payload'), { target: { value: '{"name":' } })
-    expect(screen.getByText('Not executable yet')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Compile and run conformance' })).toBeDisabled()
+    expect(screen.getByText('Not tried yet')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try it' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Save and continue' })).toBeDisabled()
   })
   it('validates combined steps before review without creating a custom handler', async () => {
@@ -448,7 +466,7 @@ describe('StepDefinitionDraftEditor', () => {
     await user.click(validate)
     await user.click(screen.getByRole('button', { name: 'Save and continue' }))
     expect(await screen.findByRole('button', { name: 'Review exact publication preview' })).toBeEnabled()
-    expect(mocks.compile).not.toHaveBeenCalled()
+    expect(mocks.try).not.toHaveBeenCalled()
     expect(mocks.saveArtifact).not.toHaveBeenCalled()
   })
 })

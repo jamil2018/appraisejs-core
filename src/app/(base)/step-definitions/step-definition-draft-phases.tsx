@@ -33,6 +33,13 @@ import {
   normalizeCompositionChildren,
   type ReadyCompositionChildContract,
 } from '@/lib/step-definition/composition-authoring'
+import {
+  ActionTryResults,
+  ActionTryTargetFields,
+  type ActionTry,
+  type ActionTryEnvironment,
+  type ActionTryTarget,
+} from './action-try-panel'
 import { StepDefinitionCodeEditor } from './step-definition-code-editor'
 import { reconcileNamedInputs, updateStepInputType, type DraftDefinition } from './step-definition-draft-helpers'
 
@@ -67,7 +74,7 @@ const stages = ['Define behavior', 'Connect implementation', 'Verify readiness',
 const stageDescriptions = [
   'Describe the reusable behavior and the sentence people will use.',
   'Choose how the behavior runs and complete its generated handler contract.',
-  'Validate the definition or compile and test a custom handler.',
+  'Try the action with example values and see what it does.',
   'Inspect the exact human and agent projections before publishing.',
 ]
 
@@ -80,6 +87,7 @@ type WizardProps = {
   definition: DraftDefinition
   diagnostics: string[]
   draft: DraftReference
+  environments: ActionTryEnvironment[]
   exampleName: string
   generatedContract: string
   handlerSource: string
@@ -94,8 +102,11 @@ type WizardProps = {
   setExampleName: Dispatch<SetStateAction<string>>
   setHandlerSource: Dispatch<SetStateAction<string>>
   setStage: Dispatch<SetStateAction<number>>
+  setTryTarget: Dispatch<SetStateAction<ActionTryTarget>>
   stage: number
   stageReady: boolean[]
+  tries: ActionTry[]
+  tryTarget: ActionTryTarget
 }
 type WizardPhaseProps = Omit<WizardProps, 'canSave' | 'onPersist' | 'setStage' | 'stageReady'>
 
@@ -241,10 +252,14 @@ function WizardPhase(props: WizardPhaseProps) {
         diagnostics={props.diagnostics}
         definition={props.definition}
         exampleName={props.exampleName}
+        environments={props.environments}
         executionKind={props.definition.execution.kind}
         onCompile={props.onCompile}
         setExampleName={props.setExampleName}
         setDefinition={props.setDefinition}
+        setTryTarget={props.setTryTarget}
+        tries={props.tries}
+        tryTarget={props.tryTarget}
       />
     )
   return (
@@ -552,7 +567,7 @@ function executionForKind(kind: string, definition: DraftDefinition): DraftDefin
         exportName: 'handler',
         sourceHash: hash,
         compiledHash: hash,
-        runtime: 'node',
+        runtime: 'browser',
       }
     default:
       return { kind: 'unbound' }
@@ -879,7 +894,7 @@ function RuntimePicker({
         </SelectContent>
       </Select>
       <p className="text-xs leading-5 text-muted-foreground">
-        Node.js is recommended. Change this only when the handler needs a specialized execution environment.
+        Keep Browser automation for anything that uses the page. The other choices get no page.
       </p>
     </Field>
   )
@@ -890,25 +905,38 @@ export function VerifyPhase({
   conformancePassed,
   diagnostics,
   definition,
+  environments,
   exampleName,
   executionKind,
   onCompile,
   setExampleName,
   setDefinition,
+  setTryTarget,
+  tries,
+  tryTarget,
 }: {
   busy: boolean
   conformancePassed: boolean
   diagnostics: string[]
   definition: DraftDefinition
+  environments: ActionTryEnvironment[]
   exampleName: string
   executionKind: DraftDefinition['execution']['kind']
   onCompile: () => void
   setExampleName: Dispatch<SetStateAction<string>>
   setDefinition: SetDefinition
+  setTryTarget: Dispatch<SetStateAction<ActionTryTarget>>
+  tries: ActionTry[]
+  tryTarget: ActionTryTarget
 }) {
   const custom = executionKind === 'reviewed-extension'
-  const exampleInputs = definition.agent.examples[0]?.inputs ?? {}
   const [invalidExamples, setInvalidExamples] = useState<Set<string>>(() => new Set())
+  const checkLabels = custom
+    ? { busy: 'Trying it…', ready: 'Try it' }
+    : { busy: 'Validating…', ready: 'Validate definition' }
+  const usesPage = custom && executionRuntime(definition) === 'browser'
+  const blocked = invalidExamples.size > 0 || executionKind === 'unbound' || (usesPage && !tryTarget.environmentId)
+  const exampleInputs = definition.agent.examples[0]?.inputs ?? {}
   const setExampleInput = (name: string, value: unknown) =>
     setDefinition(current => ({
       ...current,
@@ -931,55 +959,62 @@ export function VerifyPhase({
         setExampleInput={setExampleInput}
         setInvalidExamples={setInvalidExamples}
       />
-      <Button
-        type="button"
-        onClick={onCompile}
-        disabled={busy || invalidExamples.size > 0 || executionKind === 'unbound'}
-      >
+      {usesPage && <ActionTryTargetFields environments={environments} setTarget={setTryTarget} target={tryTarget} />}
+      <Button type="button" onClick={onCompile} disabled={busy || blocked}>
         <Code2 className="size-4" />
-        {custom
-          ? busy
-            ? 'Compiling and running…'
-            : 'Compile and run conformance'
-          : busy
-            ? 'Validating…'
-            : 'Validate definition'}
+        {busy ? checkLabels.busy : checkLabels.ready}
       </Button>
-      <Alert
-        variant={!conformancePassed && diagnostics.length ? 'destructive' : 'default'}
-        className={
-          conformancePassed
-            ? 'border-success-border bg-success-surface text-success [&>svg]:text-success'
-            : diagnostics.length
-              ? undefined
-              : 'border-warning-border bg-warning-surface text-warning [&>svg]:text-warning'
-        }
-      >
-        {conformancePassed ? <CheckCircle2 /> : <AlertCircle />}
-        <AlertTitle>
-          {custom
-            ? conformancePassed
-              ? 'Execution checks passed'
-              : 'Not executable yet'
-            : conformancePassed
-              ? 'Definition validated'
-              : 'Definition needs validation'}
-        </AlertTitle>
-        <AlertDescription>{readinessDescription(diagnostics, conformancePassed, custom)}</AlertDescription>
-      </Alert>
+      <Readiness diagnostics={diagnostics} passed={conformancePassed} custom={custom} tries={tries} />
+      <ActionTryResults tries={tries} />
     </div>
   )
 }
 
-function readinessDescription(diagnostics: string[], conformancePassed: boolean, custom: boolean) {
+function Readiness({
+  custom,
+  diagnostics,
+  passed,
+  tries,
+}: {
+  custom: boolean
+  diagnostics: string[]
+  passed: boolean
+  tries: ActionTry[]
+}) {
+  const description = readinessDescription(diagnostics, passed, custom, tries)
+  if (passed)
+    return (
+      <Alert className="border-success-border bg-success-surface text-success [&>svg]:text-success">
+        <CheckCircle2 />
+        <AlertTitle>{custom ? 'It works' : 'Definition validated'}</AlertTitle>
+        <AlertDescription>{description}</AlertDescription>
+      </Alert>
+    )
+  const pending = tries.length ? 'The last try failed' : 'Not tried yet'
+  return (
+    <Alert
+      variant={diagnostics.length ? 'destructive' : 'default'}
+      className={
+        diagnostics.length ? undefined : 'border-warning-border bg-warning-surface text-warning [&>svg]:text-warning'
+      }
+    >
+      <AlertCircle />
+      <AlertTitle>{custom ? pending : 'Definition needs validation'}</AlertTitle>
+      <AlertDescription>{description}</AlertDescription>
+    </Alert>
+  )
+}
+
+function readinessDescription(diagnostics: string[], conformancePassed: boolean, custom: boolean, tries: ActionTry[]) {
   if (diagnostics.length) return diagnostics.join(' ')
   if (!custom)
     return conformancePassed
       ? 'The saved definition is valid. Review its bindings before publishing. No examples were executed.'
       : 'Validate the saved definition and its bindings before review.'
   if (conformancePassed)
-    return 'The handler passed static policy, compilation, and configured example execution. Review the behavior and projections before publishing.'
-  return 'Replace the generated placeholder, then compile the handler to produce execution evidence.'
+    return 'The code passed its checks and the example passed. Read the code once more before you publish.'
+  if (tries.length) return 'See what happened below, then change the code or the example and try it again.'
+  return 'Try the action before you publish it.'
 }
 
 function ExampleFields({

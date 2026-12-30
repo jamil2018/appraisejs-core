@@ -35,13 +35,62 @@ TypeScript workspace. Monaco provides syntax highlighting, completion, and immed
 compilation, static policy, and conformance remain the authoritative readiness gates. Server compilation diagnostics
 are also attached to the editor and retained in the verification phase. The server checks the handler against
 the generated input and output types before running examples, including when you use the plain text editor.
-A mismatched assignment shows its source line. If an example fails, Verify readiness shows its name and a
-short error message. Correct the handler or example and run the checks again before review.
+A mismatched assignment shows its source line.
 
-Behavioral examples run each handler in a separate Node process started with the permission model and
-`--disallow-code-generation-from-strings`, with no environment variables. The handler cannot read or write files,
-start processes or workers, or build code from strings, even if it gets past the static policy. The Node permission
-model does not restrict network access, so the static policy's ban on network globals remains part of the defence.
+### Writing handler code
+
+A handler receives its inputs and a context. For a browser action, the context has the Playwright `page`, the
+environment's `baseUrl`, `resolveLocator(reference)` for a locator input, and a `signal` that aborts when the page
+closes. `page.goto('/products')` opens a path on the environment. `expect` is the only value a handler can import from
+`@playwright/test`. Types can be imported freely.
+
+```ts
+import { expect } from '@playwright/test'
+import type { ActionHandler } from './contract.js'
+
+export const handler: ActionHandler = async ({ product, price }, { page }) => {
+  const card = page.getByRole('listitem').filter({ hasText: product })
+  await expect(card.locator('b')).toHaveText(`$${price}`)
+  return {}
+}
+```
+
+### Try it
+
+"Try it" checks the code, then runs each example. A browser action runs on a page of an environment you choose. The
+result shows whether it passed, the failing source line, messages from the code, the final address, and a picture of
+the page. An action can be published only after its current code passes.
+
+Other callers use the same entry point,
+`tryDraftArtifact(draftId, expectedRevision, { projectId, environmentId, path }, signal)` in
+`src/services/step-definition/step-definition-extension-service.ts`. The Server Action is
+`tryStepDefinitionDraftAction`. A result for a draft that changed while it ran is refused with a conflict.
+
+The code runs in a separate Node process started with the permission model and
+`--disallow-code-generation-from-strings`, with no environment variables. The browser stays in the AppraiseJS process.
+The code only holds stand-ins for the page and its locators, and
+`src/services/step-definition/action-page-bridge.ts` carries out only the calls on its list.
+
+The code can:
+
+- Open web addresses, find elements, click, type, choose, drag, and scroll.
+- Read the page, and run a function inside it.
+- Use `expect`, frames, dialogs, popups, and downloads, and upload a file whose content is in the code.
+- Run for 45 seconds an example, and 180 seconds in all.
+
+The code can't:
+
+- Read or write files on the computer, or start programs.
+- Use saved passwords, or keep a sign-in. Every example starts in a new, signed-out browser.
+- Open AppraiseJS's own addresses in the browser.
+- Use `page.context()`, `page.request`, `page.route()`, or take screenshots.
+
+The action acts on the real site, so anything it changes there stays changed. The browser can open other websites, as
+it can in a test run. The Node permission model does not restrict network access from the code's own process, so the
+static policy's ban on network globals, and their removal from that process, remain part of the defence.
+
+An action that needs something the code can't do won't pass "Try it", so it can't be published. Published code runs in
+test runs without these limits, which is why a person must read it before publishing.
 
 ## Selection Order
 

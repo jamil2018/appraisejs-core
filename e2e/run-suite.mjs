@@ -16,11 +16,13 @@ const journeys = 'quality-journey-[^ ]*'
 // so every group has its own server and database.
 const groups = {
   // Every spec that no other group names, so a new spec file always runs.
-  app: ['--grep-invert', specs(`${forms}|${chats}|${journeys}|first-test|chat-first-checkout-pilot`)],
+  app: ['--grep-invert', specs(`${forms}|${chats}|${journeys}|first-test|custom-action|chat-first-checkout-pilot`)],
   forms: ['--grep', specs(forms)],
   chats: ['--grep', specs(chats)],
   // The first-test flow starts from an app that has no projects yet.
   'first-test': ['--grep', specs('first-test')],
+  // A finished run keeps its records, which the shared reset can't remove.
+  'custom-action': ['--grep', specs('custom-action')],
   journeys: ['--grep', specs(journeys)],
   pilot: ['--config=e2e/chat-journey.playwright.config.ts', pilot],
 }
@@ -30,7 +32,7 @@ const groups = {
 const machines = {
   '1/3': [['pilot']],
   '2/3': [['journeys'], ['forms']],
-  '3/3': [['app'], ['chats', 'first-test']],
+  '3/3': [['app'], ['chats', 'first-test', 'custom-action']],
 }
 const basePort = Number(process.env.E2E_PORT ?? 3200)
 

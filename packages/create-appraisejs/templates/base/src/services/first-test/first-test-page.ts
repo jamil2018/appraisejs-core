@@ -92,7 +92,7 @@ async function settledHeadings(page: Page) {
   }
 }
 
-function openError(url: URL, error: unknown) {
+export function openPageError(url: URL, error: unknown) {
   const message = error instanceof Error ? error.message : String(error)
   if (/ERR_NAME_NOT_RESOLVED/.test(message)) return invalid(`Couldn’t find ${url.host}. Check the address.`)
   if (/ERR_CONNECTION_REFUSED/.test(message))
@@ -110,7 +110,7 @@ async function readOnce(browser: Browser, url: URL): Promise<PageReading> {
     const response = await page
       .goto(url.href, { waitUntil: 'domcontentloaded', timeout: loadTimeoutMs })
       .catch(error => {
-        throw openError(url, error)
+        throw openPageError(url, error)
       })
     if (response && response.status() >= 400)
       throw invalid(`${url.host} answered with error ${response.status()}. Paste the address of a page that opens.`)

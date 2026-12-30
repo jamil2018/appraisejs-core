@@ -75,7 +75,9 @@ test('Create run offers and runs suites that a Journey has locked', async ({ pag
     await page.getByRole('radio', { name: 'By Test Suites' }).click()
     await page.getByRole('button', { name: 'Select test suite(s)' }).click()
     const dialog = page.getByRole('dialog', { name: 'Select Test Suites' })
-    await dialog.getByRole('checkbox', { name: 'Select suite Browse the store', exact: true }).click()
+    // The picker grows as it opens, so a click aimed too early can land beside the box.
+    const box = dialog.getByRole('checkbox', { name: 'Select suite Browse the store', exact: true })
+    await expect(() => box.check({ timeout: 2_000 })).toPass({ timeout: 15_000 })
     await dialog.getByRole('button', { name: 'Save', exact: true }).click()
     await page.getByLabel('Environment', { exact: true }).click()
     await page.getByRole('option', { name: 'Store site', exact: true }).click()
