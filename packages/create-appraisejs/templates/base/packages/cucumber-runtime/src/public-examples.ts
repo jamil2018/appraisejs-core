@@ -34,7 +34,7 @@ const readExamples = String.raw`function (needWord, articlesOnly, sensitivePatte
     !e.closest('[hidden],[inert],[aria-hidden=true],nav,footer,aside,form,[contenteditable],[data-private],[data-sensitive]') &&
     e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0
   if (document.readyState !== 'complete' ||
-      document.querySelector('iframe,frame,input[type=password],[autocomplete=current-password],[autocomplete=one-time-code],form[action*="login" i] input[type=email]')) return []
+      document.querySelector('frameset,input[type=password],[autocomplete=current-password],[autocomplete=one-time-code],form[action*="login" i] input[type=email]')) return []
   const heading = 'h1,h2,h3,h4,h5,h6,[role=heading]'
   const card = 'article,[role=article],[data-post-id],[data-article-id]'
   const list = 'li,[role=listitem],[data-product-id],[data-item-id],[data-slot=card]'
@@ -133,7 +133,7 @@ export function absentTerm(examples: PublicExample[]) {
 // sampler. Only an index leaves the isolated world, never the page text.
 const findAbsent = String.raw`function (terms) {
   if (!document.body || document.readyState !== 'complete' ||
-      document.querySelector('iframe,frame,input[type=password],[autocomplete=current-password],[autocomplete=one-time-code],form[action*="login" i] input[type=email]')) return -1
+      document.querySelector('frameset,input[type=password],[autocomplete=current-password],[autocomplete=one-time-code],form[action*="login" i] input[type=email]')) return -1
   const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT)
   const parts=[]
   for(let n=walker.nextNode();n;n=walker.nextNode()){

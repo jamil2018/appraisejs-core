@@ -1304,9 +1304,13 @@ test('moving between scenarios keeps the reader at the scenario, by mouse and by
   // The review opens at its start instead of at the approval below it.
   await expect(page.getByText('Test scenarios', { exact: true })).toBeInViewport()
 
+  // The artifacts load in the browser, so the page responds to clicks once they show.
+  await expect(page.getByRole('region', { name: 'Brief' }).getByText('Original brief')).toBeVisible()
   await next.evaluate(element => element.scrollIntoView({ block: 'start' }))
   for (const scenario of [2, 3, 1, 2]) {
-    await next.click()
+    // A locator click can scroll the page itself when it retries. The plain mouse never does.
+    const button = (await next.boundingBox())!
+    await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2)
     await expect(title).toHaveText(`Checkout scenario ${scenario}`)
     // Wait out the update that used to move the thread after the new height was measured.
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))

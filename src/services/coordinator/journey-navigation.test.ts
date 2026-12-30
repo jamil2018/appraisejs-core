@@ -107,12 +107,12 @@ it.each([
   '/api/list?do=delete',
   '/api/list?logout=1',
   '/api/list?operation=update',
-  '/api/list?access_token=a',
-])('does not treat %s as a harmless filter', async path => {
+])('never sends %s for a page that asks for it while opening, and keeps the page', async path => {
   const { page, guard } = await open()
   await page.evaluate(url => fetch(url).catch(() => null), path)
-  expect(guard.blocked).toBeTruthy()
   expect(hits).toHaveLength(1)
+  expect(guard.ready).toBe(true)
+  expect(guard.held).toBe(true)
   await page.close()
 })
 it.each([
@@ -347,7 +347,7 @@ it('suppresses opaque suggestion writes only within the same-page input window',
   await guard.settle()
   expect(guard.suppressed).toBe(false)
   await suggest()
-  expect(guard.blocked).toBe('UNAPPROVED_REQUEST')
+  expect(guard.ready).toBe(true)
   expect(hits.map(x => x.url)).toEqual(['GET /browse', 'GET /browse'])
   await page.close()
 })

@@ -82,8 +82,8 @@ The original attempt and evidence remain available for audit. The approved crite
 preserved. An uncertain dispatch is never replayed. Repeated clicks on the same failure issue one revision.
 Starting a Journey authorizes read-only browser exploration for a specific
 environment version and requirement. Appraise reserves one exploration before the first analysis send and
-reuses its sanitized result on clarification. A copied brief carries no permission. New grants allow same-origin
-asset and API GET requests. When a required page needs sign-in, the Requirements stage offers one
+reuses its sanitized result on clarification. A copied brief carries no permission. New grants allow asset
+and API GET requests, including cross-origin ones, and share the visible text of signed-out pages. Writes are held. When a required page needs sign-in, the Requirements stage offers one
 local session approval per project and environment. Only the protected document request can use that
 session. The optional automation account goes directly to the local operating system credential store. Optional
 sensitive links are skipped. Required sensitive pages still need permission to visit and share. The designer rechecks observed controls after approval, and typing, search
