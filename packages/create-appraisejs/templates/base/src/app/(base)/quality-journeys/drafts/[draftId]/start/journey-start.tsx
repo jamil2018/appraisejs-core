@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 
 import { AgentWorking } from '@/components/agent-activity/agent-activity'
 import { ProviderIcon } from '@/components/quality-journey/provider-icon'
@@ -71,17 +71,19 @@ export function JourneyStart({
     if (mounted.current) replace(result.href)
   }
 
+  // The first render starts the Journey. Later attempts come from the button.
+  const startOnce = useEffectEvent(() => {
+    if (started.current) return
+    started.current = true
+    void start()
+  })
+
   useEffect(() => {
     mounted.current = true
-    if (!started.current) {
-      started.current = true
-      void start()
-    }
+    startOnce()
     return () => {
       mounted.current = false
     }
-    // The first render starts the Journey. Later attempts come from the button.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   return (
