@@ -1327,7 +1327,10 @@ test('moving between scenarios keeps the reader at the scenario, by mouse and by
   }
   await expect(title).toHaveText('Checkout scenario 2')
 
-  await page.getByRole('button', { name: 'Flow', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Flow', exact: true })).toBeInViewport()
-  await expect(title).toBeInViewport()
+  // Opening the diagram makes the review taller. The place the reader opened it from stays in view.
+  await page.getByText('Scenario details', { exact: true }).click()
+  const diagram = page.getByText('Step diagram', { exact: true })
+  await diagram.click()
+  await expect(page.getByRole('region', { name: 'Step inspector' })).toBeVisible()
+  await expect(diagram).toBeInViewport()
 })
