@@ -20,7 +20,7 @@ describe('design preview', () => {
     expect((await preview('other')).status).toBe(404)
     expect(mocks.read).not.toHaveBeenCalled()
   })
-  it('withholds other designer inputs and past states from the live preview', async () => {
+  it('withholds designer inputs and page observations from the live preview', async () => {
     const observation = { route: '/explore', complete: true, tree: [] }
     const checkpoint = { operation: 'navigate', status: 'DONE' }
     mocks.read.mockResolvedValue({
@@ -39,7 +39,6 @@ describe('design preview', () => {
       journeyId: 'id',
       version: 5,
       status: 'RUNNING',
-      observation,
       checkpoint,
     })
   })
