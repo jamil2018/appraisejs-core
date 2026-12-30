@@ -129,6 +129,8 @@ test('reaches Git & CI by rail, mobile menu and keyboard, and manages providers 
   await expect(repositoryCommand).toHaveAttribute('aria-selected', 'true')
   await page.keyboard.press('Enter')
   await expect(main.getByRole('heading', { name: 'Repository', exact: true })).toBeVisible()
+  // The closing palette hands focus back, which would take it from the menu button below.
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 
   await page.setViewportSize({ width: 320, height: 900 })
   await page.emulateMedia({ reducedMotion: 'reduce' })

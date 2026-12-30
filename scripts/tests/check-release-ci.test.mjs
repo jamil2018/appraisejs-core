@@ -51,6 +51,13 @@ for (const [name, shard] of [
   })
 }
 
+test('release CI rejects browser tests that run only part of the suite', () => {
+  const workflow = fixture('ci-missing-harness.yml')
+  workflow.jobs['root-app'].steps.splice(2, 0, { run: 'npm run check:harness' })
+  workflow.jobs['browser-tests'].strategy.matrix.machine = ['1/3', '2/3']
+  assert.throws(() => validateReleaseCiWorkflow(workflow, dependabot), /Browser test CI must run machines/)
+})
+
 test('release CI rejects a workflow without the capsule-only cutover gate', () => {
   const workflow = fixture('ci-missing-harness.yml')
   workflow.jobs['root-app'].steps.splice(2, 0, { run: 'npm run check:harness' })

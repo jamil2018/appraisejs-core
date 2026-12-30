@@ -66,6 +66,9 @@ test.describe('Chat-first locator picker', () => {
     await page.getByRole('radio', { name: 'Direct URL' }).click()
     await page.getByRole('textbox', { name: 'URL', exact: true }).fill(`${targetUrl}?autopick=${autopick ? '1' : '0'}`)
     await page.getByRole('button', { name: 'Launch Chromium' }).click()
+    // The notice covers Save Locator and stays up for as long as the picker window has the focus.
+    await expect(page.getByText('Chromium launched')).toBeVisible({ timeout: 30_000 })
+    await page.getByLabel('Dismiss notification').click()
   }
 
   test('captures one live local target into the editor and saves the observed selector', async ({ page }) => {
