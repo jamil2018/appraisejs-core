@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import type { DraftDefinition } from './step-definition-draft-helpers'
+import type { DraftDefinition } from '@/lib/step-definition/action-draft-definition'
 import type { ActionDraft } from './use-action-draft'
 
 type Example = DraftDefinition['agent']['examples'][number]

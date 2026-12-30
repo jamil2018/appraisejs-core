@@ -1,5 +1,6 @@
 'use client'
 
+import { readEventLines } from '@/lib/event-lines'
 import { workspaceTitle } from '@/lib/conversation/workspace-title'
 import { AgentWorking, type AgentWork } from '@/components/agent-activity/agent-activity'
 import { ChatActivityLog } from './chat-activity-log'
@@ -196,26 +197,11 @@ export async function streamChatSend(
     body: JSON.stringify(input),
     signal,
   })
-  if (!response.ok || !response.body) throw new Error('Chat delivery could not be confirmed.')
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let pending = ''
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) throw new Error('Chat delivery ended before confirmation.')
-      pending += decoder.decode(value, { stream: true })
-      const frames = pending.split('\n')
-      pending = frames.pop() ?? ''
-      for (const frame of frames) {
-        const event = JSON.parse(frame) as
-          ChatReplyProgress | { kind: 'result'; result: SendResult } | { kind: 'unconfirmed' }
-        if (event.kind === 'result') return event.result
-        if (event.kind === 'unconfirmed') throw new Error('Chat delivery could not be confirmed.')
-        onProgress(event)
-      }
-    }
-  } finally {
-    await reader.cancel().catch(() => undefined)
+  type SendEvent = ChatReplyProgress | { kind: 'result'; result: SendResult } | { kind: 'unconfirmed' }
+  for await (const event of readEventLines<SendEvent>(response)) {
+    if (event.kind === 'result') return event.result
+    if (event.kind === 'unconfirmed') throw new Error('Chat delivery could not be confirmed.')
+    onProgress(event)
   }
+  throw new Error('Chat delivery ended before confirmation.')
 }

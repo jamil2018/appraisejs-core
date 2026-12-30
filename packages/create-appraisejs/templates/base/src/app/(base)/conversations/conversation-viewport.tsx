@@ -45,6 +45,7 @@ export function ConversationViewport({
   journeyArtifacts,
   savedPromptIds,
   emptyContent,
+  embedded = false,
 }: {
   header: ReactNode
   children?: ReactNode
@@ -55,6 +56,8 @@ export function ConversationViewport({
   reviewAnchor?: string
   savedPromptIds?: string[]
   emptyContent?: ReactNode
+  /** Fills the space its parent gives it, instead of the whole page. */
+  embedded?: boolean
   journeyArtifacts?: { journeyId: string; projectId: string }
 }) {
   const live = useChatLiveTurn()
@@ -249,7 +252,13 @@ export function ConversationViewport({
   )
 
   return (
-    <div className="-mx-4 -mb-6 flex h-[calc(100dvh-4rem)] min-w-0 sm:-mx-6 lg:-my-5 lg:h-dvh">
+    <div
+      className={
+        embedded
+          ? 'flex min-h-0 min-w-0 flex-1'
+          : '-mx-4 -mb-6 flex h-[calc(100dvh-4rem)] min-w-0 sm:-mx-6 lg:-my-5 lg:h-dvh'
+      }
+    >
       {journeyArtifacts ? (
         <JourneyArtifactsLayout
           key={JSON.stringify([journeyArtifacts.projectId, journeyArtifacts.journeyId])}

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import type { ActionEditor } from '@/types/action-editor'
 import { actionTemplates } from './action-templates'
 import { StepDefinitionCodeEditor, type CodeProblem } from './step-definition-code-editor'
-import { draftContractSource } from './step-definition-draft-helpers'
+import { draftContractSource } from '@/lib/step-definition/action-draft-definition'
 import type { ActionDraft } from './use-action-draft'
 
 function codeProblems({ diagnostics, tries }: ActionDraft['checks']): CodeProblem[] {
