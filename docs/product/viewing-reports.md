@@ -8,19 +8,24 @@ Until a person approves closure, the results remain a draft.
 For a Journey that used a saved template, the report shows the original template and stage versions
 even after you archive the template.
 
-The **Original brief** shows the saved objective and context from brief revision 1. Follow **View full
-saved brief** for additional intake details. The approved requirements and their revision appear separately.
-If the original cannot be verified, the report marks it unavailable.
+The top of the report answers three questions: did it pass, what failed and why, and what to do next.
+The ring shows how many approved requirements passed. Every other result keeps its own icon and name:
+**Failed**, **Partly run**, **Unverified**, **Skipped** or **Not run**. Only a verified pass counts as passed.
+Accepting risk does not turn a failure into a pass.
 
-The verdict band counts unique generated test scenarios in the closing scope. A scenario shared by two
-requirements counts once. Pass and failure totals use verified results for this attempt only. Missing
-mappings and unverified results are flagged separately. Accepting risk does not turn a failure into a pass.
+**What failed** has one card for each failed test. The bar shows the step where the test stopped. Below it are the
+[likely cause](#what-went-wrong) in plain words and the next step. **Show me where** opens the recorded step. When an older run has no
+plain-word cause, the card shows what the review observed.
+**Not confirmed** lists the requirements that neither passed nor failed, with the reason.
+**Closed with risks accepted** opens to the reason given and the items that were open.
 
-**Requirements and tests** groups each approved expectation with its generated test scenarios, observations,
-assertion links and original **Test Run Report**. Expand **Approved scope and history** for earlier
-revisions and their own evidence. Passing one test alone cannot establish requirement coverage.
-A failed assertion shows its own approved expectation when the recorded mapping identifies it.
-Review observations come from findings. Follow the failed step for runner evidence.
+**What was checked** lists each approved requirement and its expected result. Open one for its generated test scenarios,
+observations, assertion links and original **Test Run Report**. Passing one test alone cannot establish requirement
+coverage. Review observations come from findings. Follow the failed step for runner evidence.
+
+The remaining sections stay closed until you open them. **Brief and approvals** holds the **Original brief**, which shows
+the saved objective and context from brief revision 1. Follow **View full saved brief** for additional intake details.
+The approved revision appears separately. If the original cannot be verified, the report marks it unavailable.
 
 **Changed files** separates project exports from runtime files. In **Test preparation**, or later from the
 results page, open **Inspect prepared actions** for a scenario you approved directly. Select an environment without

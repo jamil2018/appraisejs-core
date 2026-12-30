@@ -360,12 +360,14 @@ A local managed journey against a disposable checkout reached **Results** on Nov
 
 An earlier independent journey revised a criterion in response to feedback and passed its checkout test but lost the proposed report during submission. Its original outcome remains unresolved. New submissions retain the validated proposal so Appraise can recover that same report without sending the worker a second request.
 
-The run cockpit stays in **Run tests** after execution. In **Results**, the test report separates test
-outcomes from step outcomes. Expand a test for individual checks, recorded timings and evidence links.
+The run cockpit stays in **Run tests** after execution. In **Results**, the report leads with how many
+requirements passed, then what failed, why and what to do next. Until the review finishes, it counts tests instead and
+says that they have not been checked against the requirements. Expand a test under **What was tested** for individual
+checks, recorded timings and evidence links.
 In **Scenario review**, expand **How the scenarios verify the requirements** to see each approved outcome,
 the proposed action and assertion, and what would make the check fail. Uncovered outcomes prevent approval.
-Filter multiple tests by outcome. A passing run can still leave a requirement unverified. Expand
-**View recorded check outcomes** for the underlying evidence when approved behavior is missing. Unverified results stay separate from passing tests. Check coverage
+Filter six or more tests by outcome. A passing run can still leave a requirement unverified. **Not confirmed** lists
+those requirements and the reason. Unverified results stay separate from passing tests. Check **Not covered** for
 limitations before deciding whether the run answered the original question. The separate
 assistant report can still fail to publish. If Appraise can verify retained evidence notes from a rejected
 repair proposal, those notes remain available for reading. An accepted report is required for report review.

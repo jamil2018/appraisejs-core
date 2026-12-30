@@ -91,14 +91,15 @@ const triage = {
 }
 
 describe('TriageReportPanel', () => {
-  it('keeps the full report controls and unresolved findings available under the visual report', async () => {
+  it('keeps the full report controls and unresolved findings one click away from the visual report', async () => {
     render(
       <TriageReportPanel compact journeyId="journey-1" stage="REPORT_REVIEW" stateHash={digest('e')} triage={triage} />,
     )
     expect(screen.getByRole('button', { name: 'Approve test correction' })).toBeEnabled()
-    expect(screen.getByText('The target rejected the payment.')).toBeVisible()
+    expect(screen.getByText('The target rejected the payment.')).not.toBeVisible()
     expect(screen.getByText('A complete attributed report.')).not.toBeVisible()
     fireEvent.click(screen.getByText('Analysis and supporting evidence'))
+    expect(screen.getByText('The target rejected the payment.')).toBeVisible()
     expect(screen.getByText('A complete attributed report.')).toBeVisible()
   })
   it('shows exact sealed input lineage and supports only full-report local decisions', async () => {

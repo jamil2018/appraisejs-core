@@ -1,6 +1,6 @@
 import { ProjectExports } from './project-export-history'
 import Link from 'next/link'
-import { ChevronRight, FileCode2, Files } from 'lucide-react'
+import { ChevronRight, FileCode2 } from 'lucide-react'
 import { withProjectScope } from '@/lib/project-scope'
 import type { Data } from './journey-test-scope'
 
@@ -97,17 +97,11 @@ export function RuntimeFiles({ data, projectId }: { data: Data; projectId: strin
   const entries = data.summary.history.flatMap(entry => entry.records.map(row => ({ entry, row })))
   const total = entries.reduce((n, { row }) => n + (row.files?.length ?? 0), 0)
   return (
-    <section aria-label="Changed files" className="min-w-0 divide-y overflow-hidden rounded-xl border bg-card">
-      <header className="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
-        <h2 className="flex items-center gap-2 text-base font-semibold">
-          <Files className="size-4 text-info" />
-          Changed files
-        </h2>
-        <span className="text-xs text-muted-foreground">
-          {total ? total + ' runtime files across runs' : 'Runtime files unavailable'}
-          {total > 0 && data.summary.missingManifests > 0 ? ' · Partial' : ''}
-        </span>
-      </header>
+    <div className="min-w-0 divide-y">
+      <p className="px-5 py-3 text-xs text-muted-foreground">
+        {total ? total + ' runtime files across runs' : 'Runtime files unavailable'}
+        {total > 0 && data.summary.missingManifests > 0 ? ' · Partial' : ''}
+      </p>
       <ProjectExports data={data} />
       <h3 className="px-5 py-3 text-sm font-medium">Runtime files</h3>
       {entries.map(({ entry, row }) =>
@@ -122,6 +116,6 @@ export function RuntimeFiles({ data, projectId }: { data: Data; projectId: strin
       <p className="px-5 py-3 text-xs text-muted-foreground">
         Each run has its own generated files. Expand a file to review verified excerpts. No Git baseline was recorded.
       </p>
-    </section>
+    </div>
   )
 }

@@ -1300,6 +1300,7 @@ test('a historical checkout retains its reviewed failure and rerun evidence', as
       await expect(resultCard).toContainText(variant === 'failed' ? 'Failed' : 'Passed')
       if (variant === 'failed') {
         const accepted = await prisma.qualityJourneyClosure.findUniqueOrThrow({ where: { journeyId } })
+        await resultCard.getByRole('region', { name: 'Tests run' }).locator('summary').first().click()
         await resultCard.getByRole('link', { name: 'Release sign-off preview' }).click()
         await expect(page.getByRole('heading', { name: 'Release sign-off preview' })).toBeVisible()
         await expect(page.getByText(/Failed ·/)).toBeVisible()
