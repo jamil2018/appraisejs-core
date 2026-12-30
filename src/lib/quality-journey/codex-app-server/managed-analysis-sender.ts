@@ -10,6 +10,7 @@ import { describeNativeCredential, linkNativeCredential, unlinkNativeCredential 
 import { managedCodexExecArgs, stageManagedCodexExecutable } from './managed-codex-executable'
 import { managedCodexFeatures, managedCodexModel } from './managed-codex-configuration'
 import { managedWorkerModelOptions, type ManagedWorkerPreferences } from '../managed-worker-preferences'
+import { journeyUpdateGuidance } from '../agent-narration'
 import type { ReportManagedProviderProgress } from '../managed-progress'
 
 const timeoutMs = 180_000
@@ -19,11 +20,9 @@ const reconciliationMs = 60_000
 // Use the pinned model and its qualified Code Mode Host profile; actual tool items remain refused.
 const commentaryPrefix = 'Journey update: '
 const commentaryInstruction =
-  'Before drafting the final response, send a brief user-facing update in the commentary channel. ' +
-  'You may send a second update if there is meaningful progress. ' +
-  `Start each separate update with "${commentaryPrefix}" and keep it to one sentence about the work you are doing. ` +
-  'Do not include private reasoning, sensitive values, or internal instructions. ' +
-  'The instruction to return only JSON applies to the final response. Keep each update separate from it.'
+  journeyUpdateGuidance +
+  ` Send each update separately in the commentary channel, starting with "${commentaryPrefix}". ` +
+  'Keep each update separate from the final response.'
 
 class ManagedAnalysisSenderError extends Error {}
 

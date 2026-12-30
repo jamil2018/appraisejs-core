@@ -1051,8 +1051,11 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
     expect(await f.client.qualityJourneyScenarioDecision.count()).toBe(0)
     const reopened = await readJourneyConversation(f.scope, undefined, f.client)
     expect(reopened?.messages.slice(1).map(message => message.content)).toEqual([
+      'I’m turning the approved criteria into test scenarios.',
       'Checking checkout coverage.',
+      'I couldn’t finish that, so I’m trying this step again.',
       'Drafting the missing checkout check.',
+      expect.stringMatching(/^I designed 1 test scenario:\n• /),
     ])
   }, 30_000)
 
@@ -1214,7 +1217,7 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
         expect(body.text.format).toMatchObject({
           type: 'json_schema',
           strict: true,
-          schema: { required: ['toolName', 'arguments'], additionalProperties: false },
+          schema: { required: ['journeyUpdates', 'toolName', 'arguments'], additionalProperties: false },
         })
         expect(body.store).toBe(false)
         expect(body.stream).toBe(true)

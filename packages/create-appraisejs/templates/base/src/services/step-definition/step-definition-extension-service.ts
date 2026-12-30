@@ -17,6 +17,9 @@ import {
 } from '../../../packages/cucumber-runtime/src/step-definitions/artifact-contract.ts'
 import { ServiceError } from '@/services/shared/errors'
 import { runActionExample } from './action-runner'
+import type { ActionEditor, ActionEditorChanges } from '@/types/action-editor'
+import { linkEditor, readEditorLink, readLinkedHandler, unlinkEditor } from './action-editor-link'
+import { findActionEditors, openInEditor } from './action-editors'
 import { actionTryAddress, tryOnPage, type ActionTryPage, type ActionTryResult } from './action-try'
 import { checkHandlerTypes } from './step-handler-compiler'
 
@@ -76,25 +79,27 @@ function inspectSource(source: string, runtime: string) {
   const sourceFile = ts.createSourceFile('handler.ts', source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS)
   const issues: string[] = []
   const allowedImports = new Set(['./contract.js', ...(runtimeCapabilityImports[runtime] ?? [])])
+  const line = (node: ts.Node) =>
+    `Line ${sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1}: `
   const importIssue = (node: ts.Node) => {
     if (!(ts.isImportDeclaration(node) || ts.isExportDeclaration(node))) return null
     if (!node.moduleSpecifier || !ts.isStringLiteral(node.moduleSpecifier)) return null
     return allowedImports.has(node.moduleSpecifier.text)
       ? null
-      : `Import "${node.moduleSpecifier.text}" is not allowed by the declared runtime.`
+      : `${line(node)}Import "${node.moduleSpecifier.text}" is not allowed by the declared runtime.`
   }
   const globalIssue = (node: ts.Node) => {
     if (!ts.isIdentifier(node) || !forbiddenGlobals.has(node.text)) return null
     if (ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) return null
-    return `Global "${node.text}" is not allowed.`
+    return `${line(node)}Global "${node.text}" is not allowed.`
   }
   const inspectNode = (node: ts.Node) =>
     [
       importIssue(node),
       ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword
-        ? 'Dynamic imports are not allowed.'
+        ? `${line(node)}Dynamic imports are not allowed.`
         : null,
-      ts.isMetaProperty(node) ? 'import.meta is not allowed.' : null,
+      ts.isMetaProperty(node) ? `${line(node)}import.meta is not allowed.` : null,
       globalIssue(node),
     ].filter((issue): issue is string => Boolean(issue))
   const visit = (node: ts.Node) => {
@@ -121,7 +126,11 @@ function compileSource(source: string, runtime: string, contract: string) {
   })
   const diagnostics = (result.diagnostics ?? [])
     .filter(item => item.category === ts.DiagnosticCategory.Error)
-    .map(item => ts.flattenDiagnosticMessageText(item.messageText, '\n'))
+    .map(item => {
+      const message = ts.flattenDiagnosticMessageText(item.messageText, '\n')
+      if (item.start === undefined) return message
+      return `Line ${inspected.sourceFile.getLineAndCharacterOfPosition(item.start).line + 1}: ${message}`
+    })
   if (!diagnostics.length) diagnostics.push(...playwrightImportIssues(result.outputText))
   if (!diagnostics.length) diagnostics.push(...checkHandlerTypes(source, contract, runtime === 'browser'))
   return { compiledSource: diagnostics.length ? null : result.outputText, diagnostics }
@@ -237,8 +246,19 @@ export class StepDefinitionExtensionService {
     private readonly stagingRoot = path.join(process.cwd(), '.appraise', 'step-definitions', 'drafts'),
   ) {}
 
+  private async linkedSource(draftId: string) {
+    return readLinkedHandler(containedDraftDirectory(this.stagingRoot, draftId))
+  }
+
+  /**
+   * Stores the code and examples, and clears every earlier check. While the draft is open in VS Code or Cursor, the
+   * file on disk is the latest code, so it is saved instead of the code passed in. Use the code in the result.
+   */
   async saveDraftArtifact(draftId: string, expectedRevision: number, value: unknown) {
-    const input = stepDefinitionArtifactInputSchema.parse(value)
+    const linkedSource = await this.linkedSource(draftId)
+    const input = stepDefinitionArtifactInputSchema.parse(
+      linkedSource === null ? value : { ...(value as object), handlerSource: linkedSource },
+    )
     const draft = await this.database.stepDefinitionDraft.findUnique({ where: { id: draftId } })
     if (!draft) throw new ServiceError(`Action draft ${draftId} was not found.`, 'NOT_FOUND')
     if (draft.revision !== expectedRevision)
@@ -250,7 +270,8 @@ export class StepDefinitionExtensionService {
     await stageArtifact(this.stagingRoot, draftId, {
       'definition.json': canonicalStepDefinitionJson(definition),
       'contract.ts': contractSource,
-      'handler.ts': input.handlerSource,
+      // Writing it back could undo a save made in the other editor a moment ago.
+      ...(linkedSource === null ? { 'handler.ts': input.handlerSource } : {}),
       'examples.json': canonicalStepDefinitionJson(input.examples),
       'manifest.json': canonicalStepDefinitionJson(manifest),
     })
@@ -278,6 +299,43 @@ export class StepDefinitionExtensionService {
         reviewedArtifactHash: null,
       },
     })
+  }
+
+  /** Opens the saved draft's folder in an installed editor. From then on the file there is the draft's code. */
+  async openDraftInEditor(draftId: string, editorId: ActionEditor['id']): Promise<ActionEditor> {
+    const editor = findActionEditors().find(item => item.id === editorId)
+    if (!editor) throw new ServiceError('That editor isn’t installed on this computer any more.', 'NOT_FOUND')
+    const artifact = await this.database.stepDefinitionDraftArtifact.findUnique({ where: { draftId } })
+    if (!artifact) throw new ServiceError('Save the draft before you open its code.', 'VALIDATION')
+    const directory = containedDraftDirectory(this.stagingRoot, draftId)
+    const before = await readEditorLink(directory)
+    if ((await readLinkedHandler(directory)) === null)
+      await stageArtifact(this.stagingRoot, draftId, {
+        'contract.ts': artifact.contractSource,
+        'handler.ts': artifact.handlerSource,
+      })
+    const opened = { id: editor.id, name: editor.name }
+    await linkEditor(directory, opened)
+    if (await openInEditor(editor, directory, path.join(directory, 'handler.ts'))) return opened
+    await (before ? linkEditor(directory, before) : unlinkEditor(directory))
+    throw new ServiceError(`${editor.name} didn’t open. Open it once yourself, then try again.`, 'CONFLICT')
+  }
+
+  /** Reads what was saved in the other editor. It changes nothing: the page brings it in with a normal save. */
+  async readEditorChanges(draftId: string): Promise<ActionEditorChanges> {
+    const editor = await readEditorLink(containedDraftDirectory(this.stagingRoot, draftId))
+    const source = editor && (await this.linkedSource(draftId))
+    if (!source) return { editor, handlerSource: null }
+    const artifact = await this.database.stepDefinitionDraftArtifact.findUnique({
+      where: { draftId },
+      select: { sourceHash: true },
+    })
+    return { editor, handlerSource: artifact?.sourceHash === stepDefinitionContentHash(source) ? null : source }
+  }
+
+  /** Later saves in the other editor no longer change the draft. */
+  async closeDraftEditor(draftId: string) {
+    await unlinkEditor(containedDraftDirectory(this.stagingRoot, draftId))
   }
 
   /** Checks the code. Also runs the examples, unless the action uses the page: those run in tryDraftArtifact. */

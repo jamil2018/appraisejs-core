@@ -6,6 +6,8 @@ import {
 } from '../../../../packages/cucumber-runtime/src/step-definitions/artifact-contract'
 
 export type DraftDefinition = StepDefinition
+export type SetDefinition = (update: (current: DraftDefinition) => DraftDefinition) => void
+export type PatchDefinition = (patch: Partial<DraftDefinition>) => void
 
 export function canonicalDraftDefinitionJson(definition: DraftDefinition) {
   return canonicalStepDefinitionJson(definition)
@@ -36,7 +38,7 @@ export function applyManagedStepMetadata(definition: DraftDefinition): DraftDefi
   const id = isVersionDraft ? definition.identity.id : stepDefinitionIdFromTitle(definition.intent.title)
   const version = isVersionDraft ? definition.identity.version : '1'
   const title = definition.intent.title.trim()
-  const description = definition.intent.description.trim()
+  const description = definition.intent.description.trim() || title
   const runtime =
     definition.execution.kind === 'reviewed-extension' || definition.execution.kind === 'operation'
       ? definition.execution.runtime
@@ -44,7 +46,12 @@ export function applyManagedStepMetadata(definition: DraftDefinition): DraftDefi
   return {
     ...definition,
     identity: { ...definition.identity, id, version },
-    intent: { ...definition.intent, capabilities: [runtime], searchTerms: deriveStepSearchTerms(definition) },
+    intent: {
+      ...definition.intent,
+      description,
+      capabilities: [runtime],
+      searchTerms: deriveStepSearchTerms(definition),
+    },
     agent: {
       summary: title,
       usageGuidance: description,
@@ -53,6 +60,10 @@ export function applyManagedStepMetadata(definition: DraftDefinition): DraftDefi
         intent: title,
       })),
     },
+    inputs: definition.inputs.map(input => ({
+      ...input,
+      description: input.description.trim() || `The ${readableInputName(input.name)}.`,
+    })),
     human: { ...definition.human, groupId: definition.human.groupId.trim() || 'custom' },
     execution:
       definition.execution.kind === 'reviewed-extension'
@@ -61,8 +72,28 @@ export function applyManagedStepMetadata(definition: DraftDefinition): DraftDefi
   }
 }
 
+export function readableInputName(name: string) {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[-_]+/g, ' ')
+    .trim()
+    .toLowerCase()
+}
+
 export function namedPlaceholders(signature: string) {
   return [...signature.matchAll(/\{([a-z][a-zA-Z0-9-]*)\}/g)].map(match => match[1]!)
+}
+
+/** Says what is wrong with the curly brackets in a sentence, before saving it would fail. */
+export function sentenceProblem(signature: string) {
+  const written = [...signature.matchAll(/\{([^{}]*)\}/g)].map(match => match[1]!)
+  const names = namedPlaceholders(signature)
+  const invalid = written.find(name => !names.includes(name))
+  if (invalid !== undefined)
+    return `Change {${invalid}}. A name in curly brackets starts with a small letter and has no spaces, like {productName}.`
+  const repeated = names.find((name, index) => names.indexOf(name) !== index)
+  if (repeated) return `Use {${repeated}} only once.`
+  return /[{}]/.test(signature.replace(/\{[^{}]*\}/g, '')) ? 'A curly bracket is missing.' : ''
 }
 
 export function defaultStepInputExampleValue(input: DraftDefinition['inputs'][number]): unknown {
@@ -74,12 +105,7 @@ export function defaultStepInputExampleValue(input: DraftDefinition['inputs'][nu
   if (input.type === 'stored-value-ref') return 'savedValue'
   if (input.type === 'artifact-ref') return 'artifact-1'
   if (input.type === 'reviewed-extension-ref') return 'extension-1'
-  const label = (input.label || input.name)
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/[-_]+/g, ' ')
-    .trim()
-    .toLowerCase()
-  return `Example ${label || 'value'}`
+  return `Example ${readableInputName(input.label || input.name) || 'value'}`
 }
 
 function reconcileAgentExampleInputs(

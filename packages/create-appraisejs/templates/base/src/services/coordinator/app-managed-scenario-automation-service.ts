@@ -1,5 +1,7 @@
 import { endedRequestMarker } from './app-managed-ended-request'
 import { DesignFieldError } from './journey-design-gates'
+import { announceJourneyOutcome, announceJourneyWork } from './journey-agent-narration'
+import { designOutcome, preparationOutcome } from '@/lib/quality-journey/agent-narration'
 import { logManagedJourney } from './app-managed-journey-log'
 import { z } from 'zod'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
@@ -196,11 +198,13 @@ async function runAppManagedScenarioAutomation(
     throw error
   }
   const validation = { journeyId: input.journeyId, attemptId: task.binding.attemptId, provider, role: input.role }
+  const attemptScope = { ...input, attemptId: task.binding.attemptId }
   let stage = 'NATIVE_SEND'
   let candidate: unknown
   let compiledCall: unknown
   let normalizedOutput: unknown
   try {
+    await announceJourneyWork(attemptScope, client)
     const raw = await worker.run(
       (signal, reportProgress) =>
         sender.run(task.prompt, task.nativeOutputSchema, { attemptId: task.binding.attemptId, signal, reportProgress }),
@@ -247,6 +251,14 @@ async function runAppManagedScenarioAutomation(
     const accepted = await task.delivery.invoke({ ...compiled, callId: task.submissionIdempotencyKey })
     if (!accepted.receipt.accepted) throw new Error('Preparation has no canonical acceptance.')
     logManagedJourney('validation.accepted', validation)
+    await announceJourneyOutcome(
+      attemptScope,
+      () =>
+        call.toolName === 'quality_journey_scenarios_submit'
+          ? designOutcome(call.arguments.portfolio.scenarios.map(scenario => scenario.behavioralIntent.title))
+          : preparationOutcome(call.arguments.scenarios.length),
+      client,
+    )
     stage = 'REVIEW_PUBLICATION'
     if (input.role === 'TEST_SCENARIO_DESIGNER')
       await publishAppManagedScenarios(input, owner, task.binding.attemptId, client)

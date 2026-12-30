@@ -83,7 +83,7 @@ export async function readRecentJourneyAgentMessages(
       messages: {
         where: { role: 'APPRAISE', id: { startsWith: agentMessagePrefix } },
         orderBy: { ordinal: 'desc' },
-        take: 24,
+        take: 60,
         select: { id: true, ordinal: true, content: true, turnId: true },
       },
     },
@@ -91,7 +91,7 @@ export async function readRecentJourneyAgentMessages(
   return stageAgentMessages(scope, thread?.messages.reverse() ?? [], client)
 }
 
-/** Saves only the commentary already admitted by the managed provider stream. */
+/** Saves an update admitted from the provider stream, or Appraise's own opening and outcome for the attempt. */
 export async function appendJourneyAgentMessage(
   scope: JourneyConversationScope & { attemptId: string },
   content: string,

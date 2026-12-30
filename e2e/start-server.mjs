@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join, resolve } from 'node:path'
+import { delimiter, isAbsolute, join, resolve } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 
 const port = process.argv[2] ?? '3200'
@@ -53,6 +53,8 @@ const server = spawn('npx', ['next', 'start', '-H', '127.0.0.1', '-p', port], {
     DATABASE_URL: databaseUrl,
     ENVIRONMENT: 'local',
     NEXT_TELEMETRY_DISABLED: '1',
+    // Holds a stand-in for VS Code, so tests of "Open in VS Code" don't need it installed and open no windows.
+    PATH: `${resolve('e2e/fixtures/editors')}${delimiter}${process.env.PATH}`,
   },
 })
 

@@ -16,7 +16,7 @@ authoring. The supported draft transition adapters are:
   reviewed-artifact staging only. Review, publication, and deprecation compatibility HTTP routes are deleted.
 
 These adapters parse transport input, preserve optimistic draft revisions, map registry errors, and invalidate the
-shared library view. Business rules remain in `StepDefinitionRegistryService`. The create route opens the schema-driven
+shared library view. Business rules remain in `StepDefinitionRegistryService`. The create route opens the
 Step Definition draft editor; incomplete definitions are saved under a resumable draft URL and only exact reviewed,
 conformant drafts become immutable ready versions.
 
@@ -27,17 +27,31 @@ version from default discovery while preserving exact historical resolution. Pub
 Give each new version a distinct readable Gherkin sentence. A deprecated version keeps its sentence and existing
 scenarios keep their exact reference. If a sentence is already in use, edit the draft, then validate and review it again.
 
-The human editor separates technical execution checks, exact publication review, and immutable publication into
-distinct actions. Untouched generated handler scaffolds cannot pass execution checks. A successful publication keeps
-its version receipt visible until the user explicitly opens the library or starts another draft. The legacy
-`/template-steps` and `/step-definitions` URLs redirect to the canonical `/actions` library.
+Creating and editing happen on one screen: the name, the sentence, the code, "Try it" and publishing. Untouched
+generated handler scaffolds cannot pass a try. "Review and publish" stays off until the current code has passed, and
+the person must confirm that they read the code. Nothing else publishes an action. The legacy `/template-steps` and
+`/step-definitions` URLs redirect to the canonical `/actions` library.
 
-User-owned TypeScript handlers are edited in Monaco with the generated `contract.ts` loaded into the same virtual
-TypeScript workspace. Monaco provides syntax highlighting, completion, and immediate language diagnostics; Appraise
-compilation, static policy, and conformance remain the authoritative readiness gates. Server compilation diagnostics
-are also attached to the editor and retained in the verification phase. The server checks the handler against
+User-owned TypeScript handlers are edited in Monaco, served from the installed `monaco-editor` package, so it works
+offline. The generated `contract.ts` and Playwright's own types are loaded beside the code, which gives completion and
+immediate diagnostics. Appraise compilation, static policy, and conformance remain the authoritative readiness gates.
+Problems the server finds, and the line a try failed on, are marked in the code. The server checks the handler against
 the generated input and output types before running examples, including when you use the plain text editor.
-A mismatched assignment shows its source line.
+
+### Editing in VS Code or Cursor
+
+The Code tab shows "Open in VS Code" and "Open in Cursor" when `src/services/step-definition/action-editors.ts` finds
+them on the computer that runs AppraiseJS. Cursor was renamed Grok Build in November 2026, and the button uses the
+name of the installed copy. It looks at the `PATH` and at the usual install folders on macOS, Windows and Linux.
+
+Opening links the draft to the editor. The link is `editor.json` in `.appraise/step-definitions/drafts/<id>/`:
+
+- While it is there, `handler.ts` in that folder is the draft's latest code. The Code tab is read-only.
+- The page asks for changes while it is open, and brings a save in through the normal draft save, so earlier checks no
+  longer count. A page that isn't open picks up the save the next time someone opens the draft.
+- `saveDraftArtifact` stores the file's code instead of the code passed to it, and never writes the file. Use the code
+  in its result. Any other caller that needs to replace the code must call `closeDraftEditor(draftId)` first.
+- "Edit here instead" removes the link. Later saves in the other editor no longer change the draft.
 
 ### Writing handler code
 

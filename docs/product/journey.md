@@ -12,6 +12,10 @@ The Journey saves this setting with the brief.
 
 ## Review the work
 
+Each stage reads the same way with every provider. It opens with what is starting, lists the steps taken and
+what the agent noticed, and closes with the outcome Appraise saved. The number of findings varies with the
+model. They are the agent's notes, so check the saved criteria, scenarios and results before you approve.
+
 1. Open a new Journey or review a proposed brief in Chat. Try “As a signed-out visitor I can open the
    catalog and see the Products heading. Do not change data.” Check the project, environment, provider,
    model and brief. **Start journey** confirms that brief and enables browser exploration. Your AI provider

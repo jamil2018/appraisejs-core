@@ -36,7 +36,7 @@ export function useHasChanged(values: unknown) {
 }
 
 /** Asks before a person leaves a page whose changes aren't saved. */
-export function UnsavedChangesGuard({ unsaved }: { unsaved: boolean }) {
+export function UnsavedChangesGuard({ unsaved, subject = 'scenario' }: { unsaved: boolean; subject?: string }) {
   const { push } = useRouter()
   const [leave, setLeave] = useState<(() => void) | null>(null)
   const leaving = useRef(false)
@@ -84,7 +84,7 @@ export function UnsavedChangesGuard({ unsaved }: { unsaved: boolean }) {
         <DialogHeader>
           <DialogTitle>Leave without saving?</DialogTitle>
           <DialogDescription>
-            Your changes to this scenario aren’t saved. If you leave now, they’re lost.
+            Your changes to this {subject} aren’t saved. If you leave now, they’re lost.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
