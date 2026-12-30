@@ -63,7 +63,7 @@ test('a custom action is tried on a real page, published and used in a test run'
   page.setDefaultTimeout(20_000)
   // The code editor loads from the internet. Without it, the test is the same on every machine.
   await page.route('https://cdn.jsdelivr.net/**', route => route.abort())
-  await page.goto('/step-definitions/create')
+  await page.goto('/actions/create')
   await page.getByLabel('Title').fill('Check a product price')
   await page.getByLabel('Purpose').fill('Checks the price shown for a product.')
   await page.getByLabel('Readable Gherkin sentence').fill('the price of {product} should be {price}')

@@ -10,6 +10,10 @@ const nextConfig: NextConfig = {
     devIndicators: false,
   }),
   serverExternalPackages: ['@napi-rs/keyring', 'koffi', 'undici'],
+  // Actions were called Step Definitions. Bookmarks, saved links and older guides keep working.
+  async redirects() {
+    return [{ source: '/step-definitions/:path*', destination: '/actions/:path*', permanent: false }]
+  },
   allowedDevOrigins: ['127.0.0.1'],
   // Suppress Turbopack NFT false positive when tracing cwd-based path helpers (import trace lists next.config).
   turbopack: {

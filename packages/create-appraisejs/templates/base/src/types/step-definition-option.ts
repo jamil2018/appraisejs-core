@@ -33,5 +33,6 @@ export type StepDefinitionDraftSummary = {
   proposedVersion: string
   revision: number
   title: string
+  signature?: string
   updatedAt: string
 }

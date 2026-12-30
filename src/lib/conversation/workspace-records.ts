@@ -69,7 +69,7 @@ const creationRoutes = {
   CASE_TEMPLATE: '/template-test-cases/create',
   MODULE: '/modules/create',
   TAG: '/tags/create',
-  STEP_DEFINITION: '/step-definitions/create',
+  STEP_DEFINITION: '/actions/create',
   ENVIRONMENT: '/environments/create',
   LOCATOR: '/locators/create',
   LOCATOR_GROUP: '/locator-groups/create',
@@ -107,8 +107,8 @@ const records: Record<ConversationRecordKind, { label: string; plural: string; r
   STUDIO_STAGE: { label: 'Studio stage', plural: 'Studio stages', route: '/studio' },
   STUDIO_TEMPLATE: { label: 'Journey template', plural: 'Journey templates', route: '/studio' },
   COLLABORATION: { label: 'Collaboration', plural: 'collaboration operations', route: '/collaboration' },
-  STEP_DEFINITION: { label: 'Step definition', plural: 'step definitions', route: '/step-definitions' },
-  STEP_DEFINITION_REVIEW: { label: 'Step version', plural: 'step versions', route: '/step-definitions' },
+  STEP_DEFINITION: { label: 'Action', plural: 'actions', route: '/actions' },
+  STEP_DEFINITION_REVIEW: { label: 'Action version', plural: 'action versions', route: '/actions' },
   QUALITY_JOURNEY: { label: 'Quality Journey', plural: 'Quality Journeys', route: '/quality-journeys' },
 }
 
@@ -142,7 +142,7 @@ export function workspaceRecordHref(
     if (record.kind === 'LOCATOR' && record.editorPrefill.kind === 'locator')
       return withProjectScope(`/locators/create?${query}`, projectId)
     if (record.kind === 'STEP_DEFINITION' && record.editorPrefill.kind === 'step-definition')
-      return withProjectScope(`/step-definitions/create?${query}`, projectId)
+      return withProjectScope(`/actions/create?${query}`, projectId)
   }
   if (record.kind === 'STUDIO_STAGE' && record.stageDefinitionHash) {
     const query = new URLSearchParams({ stage: record.id, hash: record.stageDefinitionHash })
@@ -175,7 +175,7 @@ export function workspaceRecordHref(
       version: record.stepReference.version,
       reference: record.stepReference.definitionHash,
     })
-    return withProjectScope(`/step-definitions?${query}`, projectId)
+    return withProjectScope(`/actions?${query}`, projectId)
   }
   if (record.kind === 'STEP_DEFINITION') {
     if (record.stepReference) {
@@ -184,7 +184,7 @@ export function workspaceRecordHref(
         version: record.stepReference.version,
         definitionHash: record.stepReference.definitionHash,
       })
-      return withProjectScope(`/step-definitions/published?${search}`, projectId)
+      return withProjectScope(`/actions/published?${search}`, projectId)
     }
     return withProjectScope(records.STEP_DEFINITION.route, projectId)
   }

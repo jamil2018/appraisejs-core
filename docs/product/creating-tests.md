@@ -14,7 +14,7 @@ Use **New guided draft** for guided authoring. The manual editor below lets you 
 2. Open **Test scenarios → New scenario → Create manually**. Start without a Scenario Template.
    Enter `Home shows Welcome` as the title and describe the expected heading. Select **Home smoke**
    in **Test Suites**. Use **Filter Tags** if you want to run this scenario by tag later.
-3. Continue to the flow editor. Choose a published navigation step to open the site's home page.
+3. Continue to the flow editor. Choose a navigation action to open the site's home page.
    Use the environment base URL for a portable test. Add a locator for the heading, for example
    `h1` if there is exactly one. Confirm the locator matches the intended element on the target.
    To pick it in Chromium, choose a saved environment or select **Direct URL** and enter the page URL.
@@ -28,6 +28,18 @@ To group consecutive steps in the graph, zoom out until both cards are fully vis
 drag a selection around them, then choose **Create flow block**, name it and select **Group selected nodes**.
 When you start a test scenario from that template, the step order and flow blocks carry over. Edit the inputs
 in each new test scenario and save it separately.
+
+## Using and making actions
+
+Actions are the things AppraiseJS can do in your app, like clicking, typing or checking a price. Each step in a
+test scenario uses one. Earlier versions called them Step Definitions, and old links to that page still work.
+
+Open **Actions** in the side rail to see them all. Search by name or sentence, or filter by category. Choose
+**Made by you** for the ones you added. Built-in actions can't be changed.
+
+Choose **Create action** to make your own. Tests can't use it until you publish it, and unfinished drafts stay under
+**Your drafts**. A published version never changes. To change what it does, open its options and choose **Make a new
+version**. **Retire** stops an action from being offered for new tests. Tests that already use it still work.
 
 ## Editing and saving
 
@@ -60,7 +72,7 @@ first.
 ## Checkpoint
 
 A saved test scenario should belong to the intended suite and have an assertion that can fail.
-A draft alone is insufficient. Reuse [published Step Definitions](../reusable-playwright-step-definitions.md)
+A draft alone is insufficient. Reuse [published actions](../reusable-playwright-step-definitions.md)
 instead of editing generated automation files.
 
 ## Next step

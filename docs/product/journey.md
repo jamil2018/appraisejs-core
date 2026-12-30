@@ -56,6 +56,7 @@ The Journey saves this setting with the brief.
 ## Choose how much Appraise does on its own
 
 Set **Autonomy** in the Chat or Journey composer. The initial setting is **Ask at each step**. Switching modes keeps your choice.
+A checkmark shows the current setting. Select **Learn more** for details about when Appraise always pauses.
 
 | Setting                | Criteria, scenarios and first test run | Changes to data      |
 | ---------------------- | -------------------------------------- | -------------------- |

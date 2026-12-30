@@ -35,7 +35,7 @@ function validationError(error: z.ZodError): ActionResponse {
   return {
     status: 400,
     success: false,
-    error: 'Invalid Step Definition request.',
+    error: 'Invalid action request.',
     details: { issues: error.issues },
   }
 }
@@ -61,15 +61,15 @@ async function respond<T>(operation: () => Promise<T>, revalidate = false): Prom
   try {
     const data = await operation()
     if (revalidate) {
-      revalidatePath('/step-definitions')
-      revalidatePath('/step-definitions/create')
+      revalidatePath('/actions')
+      revalidatePath('/actions/create')
     }
     return { status: 200, success: true, data }
   } catch (error) {
     if (error instanceof z.ZodError) return validationError(error)
     if (error instanceof StepDefinitionRegistryError) return registryError(error)
     if (error instanceof ServiceError) return serviceErrorToActionResponse(error)
-    return unknownErrorToActionResponse(error, 'Step Definition action failed')
+    return unknownErrorToActionResponse(error, 'The action request failed')
   }
 }
 
@@ -143,7 +143,7 @@ export async function listReferencedStepDefinitionOptionsAction(references: unkn
         if (option.reference.definitionHash !== reference.definitionHash) {
           throw new StepDefinitionRegistryError(
             'definition_not_found',
-            `Step Definition ${reference.id}@${reference.version} no longer matches the persisted reference.`,
+            `Action ${reference.id}@${reference.version} no longer matches the persisted reference.`,
           )
         }
         return option

@@ -33,9 +33,9 @@ const quickActions = [
     icon: TestTubeDiagonal,
   },
   {
-    label: 'Create step',
-    description: 'Build a reusable Gherkin step',
-    href: '/step-definitions/create',
+    label: 'Create action',
+    description: 'Teach your tests something new',
+    href: '/actions/create',
     icon: LayoutTemplate,
   },
   {

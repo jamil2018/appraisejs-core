@@ -8,6 +8,6 @@ export default async function LegacyTemplateStepsPage({
   searchParams: Promise<{ project?: string | string[] }>
 }) {
   const { project } = await searchParams
-  const library = '/step-definitions'
+  const library = '/actions'
   permanentRedirect(typeof project === 'string' && project ? withProjectScope(library, project) : library)
 }
