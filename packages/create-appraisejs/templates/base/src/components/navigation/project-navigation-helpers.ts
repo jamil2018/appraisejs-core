@@ -5,6 +5,8 @@ import { usePathname, useSearchParams } from 'next/navigation'
 
 import type { AuthoringModule } from '@/services/authoring/authoring-browser'
 
+import { journeyStudioEnabled } from '@/lib/journey-studio'
+
 export { currentNavigationArea } from '@/lib/navigation-area'
 export type { NavigationArea } from '@/lib/navigation-area'
 
@@ -14,7 +16,7 @@ export const navigationAreas = [
   { id: 'chats', label: 'Chats', href: '/conversations/new', Icon: MessagesSquare },
   { id: 'workspace', label: 'Workspace', href: '/dashboard', Icon: Layers3 },
   { id: 'integrations', label: 'Integrations', href: '/collaboration', Icon: Plug },
-  { id: 'studio', label: 'Studio', href: '/studio', Icon: PanelsTopLeft },
+  ...(journeyStudioEnabled ? ([{ id: 'studio', label: 'Studio', href: '/studio', Icon: PanelsTopLeft }] as const) : []),
   { id: 'settings', label: 'Settings', href: '/settings', Icon: Settings },
 ] as const
 

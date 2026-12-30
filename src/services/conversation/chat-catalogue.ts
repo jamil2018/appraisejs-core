@@ -1,3 +1,4 @@
+import { journeyStudioEnabled } from '@/lib/journey-studio'
 import { markChat, reportChatActivity, completeChatActivity } from './chat-reply-progress'
 import { independentProjectReads } from './independent-project-reads'
 import type { ProjectChatTools } from './project-chat-tools'
@@ -79,7 +80,7 @@ const descriptions = {
     'list or find saved test scenarios, suites, runs and reports by name, navigate, open editors, environments, settings',
   execution: 'run saved tests or suites, results, evidence and rerun review',
   reports: 'feature results, saved reports, steps and assertions',
-  journeys: 'Journey progress, Studio, stages and templates',
+  journeys: journeyStudioEnabled ? 'Journey progress, Studio, stages and templates' : 'Journey progress',
   changes: 'collaboration, test export and CI review',
 }
 type Category = keyof typeof categories

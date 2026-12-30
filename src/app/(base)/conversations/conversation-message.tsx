@@ -7,10 +7,12 @@ import Link from 'next/link'
 
 import { journeyReferenceFromChat } from '@/lib/conversation/chat-context'
 import {
+  isStudioRecord,
   workspaceRecordHref,
   workspaceRecordLabel,
   type ConversationRecord,
 } from '@/lib/conversation/workspace-records'
+import { journeyStudioEnabled } from '@/lib/journey-studio'
 import { withProjectScope } from '@/lib/project-scope'
 import type { ConversationMessage } from '@/services/conversation/conversation-service'
 
@@ -54,6 +56,8 @@ function MessageRecord({
       />
     )
   }
+  // Replies saved while Studio was available can still point at it.
+  if (!journeyStudioEnabled && isStudioRecord(record.kind)) return null
   const attachment =
     !record.destination && (record.kind === 'TEST_CASE' || record.kind === 'TEST_RUN' || record.kind === 'REPORT')
       ? journeyReferenceFromChat({ kind: record.kind, id: record.id })

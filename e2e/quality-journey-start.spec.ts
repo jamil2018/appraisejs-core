@@ -225,8 +225,6 @@ test('Journey returns without saving from guided setup by keyboard at a narrow v
   await page.keyboard.press('Tab')
   await expect(page.getByRole('button', { name: 'Attach a text file' })).toBeFocused()
   await page.keyboard.press('Tab')
-  await expect(page.getByRole('button', { name: /Journey template:/ })).toBeFocused()
-  await page.keyboard.press('Tab')
   await expect(page.getByRole('button', { name: /^Autonomy:/ })).toBeFocused()
   await page.keyboard.press('Tab')
   const settingsPicker = page.getByRole('button', { name: 'Model and effort settings' })
@@ -449,10 +447,6 @@ test('Journey stage map remains readable for incomplete lifecycle snapshots @smo
     // The timeline shows stages with activity. The brief is displayed separately above it.
     const header = page.getByRole('main').locator('header').first()
     await expect(header.getByRole('paragraph').first()).toHaveText(new RegExp(`^${label}(?: · .+)?$`))
-    await expect(header.getByRole('link', { name: 'Journey stages' })).toHaveAttribute(
-      'href',
-      `/quality-journeys/${journey.journeyId}/stages?project=${targetProjectId}`,
-    )
     const stages = page.getByRole('list', { name: 'Agent stages' })
     const current = stages.locator('summary[aria-current="step"]')
     if (summary) {

@@ -1,8 +1,9 @@
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { BackLink } from '@/components/navigation/back-link'
 import PageHeader from '@/components/typography/page-header'
 import prisma from '@/config/db-config'
 import { requireActiveProject } from '@/lib/active-project'
+import { journeyStudioEnabled } from '@/lib/journey-studio'
 import { withProjectScope } from '@/lib/project-scope'
 import { listJourneyStageVersions, readJourneyStagePins } from '@/services/coordinator/journey-stage-registry'
 import { StageEditor } from './stage-editor'
@@ -18,6 +19,8 @@ export default async function JourneyStagesPage({
 }) {
   const [{ journeyId }, query] = await Promise.all([params, searchParams])
   const project = await requireActiveProject(query.project)
+  if (!journeyStudioEnabled)
+    redirect(withProjectScope(`/quality-journeys/${encodeURIComponent(journeyId)}`, project.id))
   const journey = await prisma.qualityJourney.findFirst({
     where: { id: journeyId, targetProjectId: project.id },
     select: {

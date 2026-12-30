@@ -20,6 +20,7 @@ import {
   listJourneyStageVersions,
   previewJourneyStageForPublication,
 } from '@/services/coordinator/journey-stage-registry'
+import { journeyStudioEnabled } from '@/lib/journey-studio'
 import { listJourneyTemplates } from '@/services/coordinator/journey-template-service'
 import { previewPlaywrightProject } from '@/services/coordinator/playwright-project-export'
 import { getQualityJourneyStatusSnapshot } from '@/services/coordinator/quality-journey-query-service'
@@ -178,6 +179,15 @@ const area = z.enum([
   'workspace_settings',
   'agent_setup',
   'ci_status',
+])
+const offeredAreas = area.options.filter(option => journeyStudioEnabled || option !== 'studio')
+const studioTools: ReadonlySet<string> = new Set([
+  'read_studio_inventory',
+  'find_published_stage_versions',
+  'find_current_journey_templates',
+  'review_current_journey_template',
+  'review_published_stage_version',
+  'preview_published_stage',
 ])
 const createArea = z.enum([
   'scenarios',
@@ -338,7 +348,7 @@ export function bindProjectChatTools(
   policy: { approvedMinimalTools?: readonly MinimalTool[]; shareResults?: boolean } = {},
 ) {
   const approved = new Set(policy.approvedMinimalTools)
-  const tools = [
+  const registry = [
     defineTool({
       name: 'read_project_overview',
       kind: 'read',
@@ -514,8 +524,8 @@ export function bindProjectChatTools(
       kind: 'navigation',
       description:
         'Offer a native collection link in this project. Links leave all actions and permissions to the user.',
-      schema: z.object({ area }).strict(),
-      parameters: strictObject({ area: { type: 'string', enum: area.options } }),
+      schema: z.object({ area: area.refine(option => offeredAreas.includes(option)) }).strict(),
+      parameters: strictObject({ area: { type: 'string', enum: offeredAreas } }),
       projection: areaOutput,
       async run({ area: selected }) {
         const [kind, title] = workspaceAreas[selected]
@@ -1168,6 +1178,7 @@ export function bindProjectChatTools(
       },
     }),
   ]
+  const tools = registry.filter(tool => journeyStudioEnabled || !studioTools.has(tool.name))
 
   return {
     capabilities: tools.map(({ name, kind, projection }) => ({

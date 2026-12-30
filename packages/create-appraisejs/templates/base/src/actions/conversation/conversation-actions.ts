@@ -11,7 +11,7 @@ import { requireActiveProjectForMutation } from '@/lib/active-project'
 import { chatAnalysisQuestionSchema, chatAnalysisReviewSchema } from '@/lib/conversation/analysis-review'
 import { isCaseDeletionRequest, parseCaseDeletionRequest } from '@/lib/conversation/case-deletion-review'
 import { chatContextKinds } from '@/lib/conversation/chat-context'
-import { parseChatCommand } from '@/lib/conversation/chat-commands'
+import { listChatCommands, parseChatCommand } from '@/lib/conversation/chat-commands'
 import {
   conversationCollaborationReviewSchema,
   parseConversationCollaborationRequest,
@@ -576,8 +576,7 @@ export async function submitConversationMessage(input: unknown) {
     if (project.id !== projectId) throw new ServiceError('This chat belongs to a different project.', 'CONFLICT')
     if (content.startsWith('/')) {
       const command = parseChatCommand(content)
-      if (!command)
-        throw new ServiceError('Unknown chat command. Try /scenarios, /report, /runs or /inventory.', 'VALIDATION', 400)
+      if (!command) throw new ServiceError(`Unknown chat command. Try ${listChatCommands()}.`, 'VALIDATION', 400)
       if (
         file ||
         result.data.context ||
