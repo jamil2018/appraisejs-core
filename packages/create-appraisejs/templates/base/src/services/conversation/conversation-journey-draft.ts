@@ -33,6 +33,7 @@ export async function prepareConversationJourneyDraft(
       requirement: { objective: input.objective },
       managedWorkerProvider: input.selection?.provider ?? 'CHATGPT',
       managedWorkerModel: input.selection?.model,
+      managedWorkerEffort: input.selection?.effort,
     },
     tx,
   )

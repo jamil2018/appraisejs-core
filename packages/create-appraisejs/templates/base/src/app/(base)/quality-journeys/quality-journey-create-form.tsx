@@ -2,9 +2,11 @@
 import type { AnalysisBrowserGrant } from '@/lib/quality-journey/analysis-browser'
 
 import { useRegressionPlanning, JourneyRegressionReview } from './journey-regression-review'
+import { useComposerDraft } from '@/components/navigation/composer-draft'
+import { ComposerModeSwitch } from '@/components/navigation/composer-mode-switch'
 import { WorkspaceHistorySearch } from '@/components/navigation/workspace-history-search'
 import { AgentWorking } from '@/components/agent-activity/agent-activity'
-import { History, Paperclip } from 'lucide-react'
+import { History, Paperclip, Plus } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -136,10 +138,33 @@ export function QualityJourneyCreateForm({
     recordContext,
   })
   const objectiveRef = useAutoResizeTextarea(state.objective, 144)
+  const newBrief = !draft && !conversationHref && !predecessorJourneyId && !recordContext && !chatOffer
   const keepBriefOpen = Boolean(state.objective.trim() || state.attachedFile)
   const selectedReadiness = providerChoices.readiness[state.managedWorkerProvider]
   const selectedModels = providerChoices.availableModels[state.managedWorkerProvider]
   const knownModels = selectedModels ?? managedWorkerOptions[state.managedWorkerProvider]
+  useComposerDraft(
+    projectId,
+    newBrief ? 'Journey' : undefined,
+    objectiveRef,
+    {
+      autonomy: state.autonomy,
+      selection: {
+        provider: state.managedWorkerProvider,
+        model: state.managedWorkerModel ?? null,
+        effort: state.managedWorkerEffort ?? undefined,
+        defaultModel: defaultManagedWorkerModel[state.managedWorkerProvider] ?? selectedModels?.[0]?.value,
+      },
+    },
+    ({ text, selection, autonomy }) =>
+      update({
+        objective: text,
+        managedWorkerProvider: selection.provider,
+        managedWorkerModel: selection.model,
+        managedWorkerEffort: selection.effort ?? null,
+        autonomy,
+      }),
+  )
   const savedModelMissing =
     Boolean(state.managedWorkerModel) && !knownModels.some(option => option.value === state.managedWorkerModel)
   const chatGpt = state.managedWorkerProvider === 'CHATGPT'
@@ -252,7 +277,7 @@ export function QualityJourneyCreateForm({
       <JourneyRegressionReview review={regression} disabled={isPending} />
       <form
         id={journeyBriefFormId}
-        className="journey-chat-surface journey-composer grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2"
+        className="journey-composer grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2"
         onSubmit={event => {
           event.preventDefault()
           if (canStart && browserScope)
@@ -295,7 +320,7 @@ export function QualityJourneyCreateForm({
             </div>
           </fieldset>
         )}
-        <div className="space-y-2">
+        <div className="flex min-w-0 flex-col gap-2">
           <Label htmlFor="quality-journey-objective" className="sr-only">
             What do you want to validate?
           </Label>
@@ -402,7 +427,7 @@ export function QualityJourneyCreateForm({
             {state.error}
           </p>
         ) : null}
-        <div className="mt-1 flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-2 [&_.journey-composer-send:disabled]:border-border [&_.journey-composer-send:disabled]:bg-muted [&_.journey-composer-send:disabled]:text-muted-foreground [&_.journey-composer-send:disabled]:opacity-100">
+        <div className="flex min-w-0 items-center gap-1">
           <Button
             aria-label="Attach a text file"
             disabled={isPending}
@@ -411,24 +436,24 @@ export function QualityJourneyCreateForm({
             title="Attach a text file (.txt, .md, or .json, up to 6 KB)"
             type="button"
             variant="ghost"
-            className="-ml-1 mr-auto size-9 shrink-0 rounded-full border border-border bg-card p-0"
+            className="size-9 shrink-0 rounded-full text-foreground [&_svg]:size-5"
           >
-            <Paperclip aria-hidden="true" className="size-4" />
+            <Plus aria-hidden="true" />
           </Button>
-          {templateOptions && (
-            <JourneyTemplatePicker
-              options={templateOptions}
-              value={templateVersionId}
-              onChange={setTemplateVersionId}
-              disabled={isPending}
-            />
-          )}
-          <div className="flex min-w-0 max-w-full items-center justify-end gap-1 sm:gap-2">
-            <AutonomyDial
-              value={state.autonomy}
-              onChange={autonomy => update({ autonomy, error: null })}
-              disabled={isPending}
-            />
+          <AutonomyDial
+            value={state.autonomy}
+            onChange={autonomy => update({ autonomy, error: null })}
+            disabled={isPending}
+          />
+          <div className="ml-auto flex min-w-0 items-center justify-end gap-1">
+            {templateOptions && (
+              <JourneyTemplatePicker
+                options={templateOptions}
+                value={templateVersionId}
+                onChange={setTemplateVersionId}
+                disabled={isPending}
+              />
+            )}
             <JourneyComposerSettings
               unavailableProviders={Object.fromEntries(
                 Object.values(providerChoices.readiness)
@@ -459,6 +484,7 @@ export function QualityJourneyCreateForm({
               onEffortChange={effort => update({ managedWorkerEffort: effort, error: null })}
             />
             <ComposerSendButton
+              className="rounded-full"
               accessibleLabel="Start journey"
               label={isPending ? 'Starting…' : 'Start journey'}
               hasDraft={Boolean(requirement.objective)}
@@ -477,7 +503,8 @@ export function QualityJourneyCreateForm({
     )
   return (
     <div className="-mx-4 -mb-6 flex min-h-[calc(100dvh-4rem)] min-w-0 flex-col sm:-mx-6 lg:-my-5 lg:min-h-dvh">
-      <div className="mx-auto flex w-full max-w-[50rem] flex-1 flex-col justify-end px-4 pb-4 pt-6 sm:px-6">
+      <div className="mx-auto flex w-full max-w-[50rem] flex-1 flex-col justify-end px-4 pb-4 pt-4 sm:px-6">
+        {newBrief && <ComposerModeSwitch current="Journey" projectId={projectId} />}
         <header className="flex flex-col items-center gap-2 text-center">
           <div className="relative grid h-12 w-[4.25rem] place-items-center" aria-hidden="true">
             <Image

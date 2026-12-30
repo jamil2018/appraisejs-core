@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
 
+import { chatTurnPolicy } from './chat-turn-policy'
 import { bindChatGptPlainReply, createChatGptReplyProvider } from './chatgpt-reply-provider'
 
 const catalog = () => Response.json({ models: [{ slug: 'gpt-6.2-sol', visibility: 'list' }] })
@@ -12,6 +13,19 @@ const terminal = (output: unknown[]) =>
     { headers: { 'Content-Type': 'text/event-stream' } },
   )
 const reply = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Fixture answer.' }] }
+
+it('passes explicit reasoning effort to the primary ChatGPT request', async () => {
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(catalog())
+    .mockResolvedValueOnce(terminal([reply]))
+  const send = createChatGptReplyProvider(async () => 'fixture-marker', transport)
+  await chatTurnPolicy.run(
+    { project: 'p', conversation: 'c', selection: { provider: 'CHATGPT', model: 'gpt-6.2-sol', effort: 'high' } },
+    () => send('Draft', new AbortController().signal),
+  )
+  expect(JSON.parse(String(transport.mock.calls[1][1]?.body))).toMatchObject({ reasoning: { effort: 'high' } })
+})
 
 it('makes no request until an account authorizes the reply', async () => {
   const transport = vi.fn<typeof fetch>()
