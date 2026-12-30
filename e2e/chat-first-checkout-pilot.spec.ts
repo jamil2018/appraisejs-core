@@ -427,6 +427,17 @@ test('a historical checkout retains its reviewed failure and rerun evidence', as
       }
     }
 
+    // Approval makes the app inspect the page with its own browser. Preparation refuses to start beside it.
+    await expect
+      .poll(
+        async () => {
+          const browsers = await prisma.qualityJourneyOwnedBrowser.findMany({ where: { journeyId } })
+          return browsers.map(browser => browser.status)
+        },
+        { timeout: 30_000 },
+      )
+      .toEqual(['STOP_OBSERVED'])
+
     const prepared = await continuePilot(workspace, baseUrl, journeyId, targetProjectId, async () => {
       await page.goto(chatUrl)
       await expect(page.getByText('Test scenarios', { exact: true })).toBeVisible()

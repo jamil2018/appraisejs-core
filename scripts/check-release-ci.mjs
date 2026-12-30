@@ -5,6 +5,7 @@ import YAML from 'yaml'
 const requiredJobs = [
   'root-app',
   'unit-tests',
+  'browser-tests',
   'appraisejs-package',
   'create-appraisejs-package',
   'security-and-quality',
@@ -84,6 +85,17 @@ function validateUnitTestShards(workflow) {
   )
 }
 
+function validateBrowserTests(workflow) {
+  const machines = String(workflow.jobs['browser-tests'].strategy?.matrix?.machine)
+  if (machines !== '1/3,2/3,3/3') throw new Error('Browser test CI must run machines 1/3, 2/3 and 3/3.')
+  requireBefore(
+    commandsFor(workflow, 'browser-tests'),
+    'npm run build',
+    'npm run validate:e2e -- --machine=${{ matrix.machine }}',
+    'Browser test CI must build the app and then run every part of the browser suite.',
+  )
+}
+
 function validatePackageCommands(workflow) {
   const commands = commandsFor(workflow, 'create-appraisejs-package')
   if (commands[0] !== 'npm ci')
@@ -133,6 +145,7 @@ export function validateReleaseCiWorkflow(workflow, dependabot) {
   validateRequiredJobs(workflow)
   validateRootCommands(workflow)
   validateUnitTestShards(workflow)
+  validateBrowserTests(workflow)
   validatePackageCommands(workflow)
   validateSecurityCommands(workflow)
   validateDependabot(dependabot)

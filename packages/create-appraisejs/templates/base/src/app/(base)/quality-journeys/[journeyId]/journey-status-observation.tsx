@@ -333,6 +333,9 @@ function ScopedJourneyStatusObservation({ stateHash, children, refreshChatSnapsh
       (!refreshChatSnapshot && !newInlineWork && reviewInProgress(scope.stage))
     )
       return
+    // Next.js replaces the page with the browser's error page when a refresh fails.
+    // The check after reconnecting brings a new snapshot, which loads the change.
+    if (!navigator.onLine) return
     loaded.current = revision
     loadNewerVersion()
   }, [observation.snapshot, newerVersionAvailable, newInlineWork, scope.stage, loadNewerVersion, refreshChatSnapshot])
