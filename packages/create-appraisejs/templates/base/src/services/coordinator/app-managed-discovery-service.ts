@@ -20,6 +20,8 @@ import {
   projectAppManagedDiscoverySelection,
   managedDiscoveryNativeOutputSchema,
 } from './app-managed-discovery-projection'
+import { announceJourneyOutcome, announceJourneyWork } from './journey-agent-narration'
+import { discoveryOutcome } from '@/lib/quality-journey/agent-narration'
 import { logManagedJourney } from './app-managed-journey-log'
 import { retryResourceSelection } from './app-managed-discovery-correction'
 import { prepareAppManagedDiscoveryTask } from './app-managed-discovery-task'
@@ -112,6 +114,7 @@ async function runAppManagedDiscovery(
   let selection: unknown
   const started = Date.now()
   const trace = { journeyId: input.journeyId, attemptId: task.binding.attemptId, provider, role: input.role }
+  const attemptScope = { ...input, attemptId: task.binding.attemptId }
   let consumed = false
   let stage = 'RESERVATION'
   try {
@@ -149,6 +152,7 @@ async function runAppManagedDiscovery(
         )
     })
     consumed = true
+    await announceJourneyWork(attemptScope, client)
     stage = 'NATIVE_SEND'
     const raw = await worker.run(
       (signal, reportProgress) =>
@@ -188,6 +192,7 @@ async function runAppManagedDiscovery(
       where: { id: task.binding.attemptId, dispatchAdapterId: adapter },
       data: { dispatchReservedAt: null, dispatchStartedAt: null, failureJson: null },
     })
+    await announceJourneyOutcome(attemptScope, () => discoveryOutcome(call.arguments.bundle), client)
     logManagedJourney('validation.accepted', { ...trace, stage, elapsedMs: Date.now() - started })
     return { discoveryRevisionId: task.discoveryRevisionId, role: input.role, accepted: true as const }
   } catch (error) {

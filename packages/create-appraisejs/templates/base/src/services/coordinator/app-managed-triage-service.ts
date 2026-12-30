@@ -1,4 +1,6 @@
 import { endedRequestMarker } from './app-managed-ended-request'
+import { announceJourneyOutcome, announceJourneyWork } from './journey-agent-narration'
+import { resultsOutcome } from '@/lib/quality-journey/agent-narration'
 import { logManagedJourney } from './app-managed-journey-log'
 import type { PrismaClient } from '@prisma/client'
 import { parseManagedWorkerPreferences } from '@/lib/quality-journey/managed-worker-preferences'
@@ -211,9 +213,11 @@ async function runAppManagedTriage(input: Input, client: PrismaClient, worker: A
     throw error
   }
   const validation = { journeyId: input.journeyId, attemptId: task.binding.attemptId, provider, role: 'TRIAGER' }
+  const attemptScope = { ...input, attemptId: task.binding.attemptId }
   let stage = 'NATIVE_SEND'
   let candidate: ReturnType<typeof compileAppManagedTriageOutput> | undefined
   try {
+    await announceJourneyWork(attemptScope, client)
     const raw = await worker.run(
       (signal, reportProgress) =>
         sender.run(task.prompt, undefined, { attemptId: task.binding.attemptId, signal, reportProgress }),
@@ -256,6 +260,15 @@ async function runAppManagedTriage(input: Input, client: PrismaClient, worker: A
       where: { id: task.binding.attemptId, dispatchAdapterId: marker },
       data: { dispatchReservedAt: null, dispatchStartedAt: null, failureJson: null },
     })
+    await announceJourneyOutcome(
+      attemptScope,
+      () =>
+        resultsOutcome(
+          call.arguments.report.coverage,
+          new Map(task.sealedInput.analysis.content.requirements.map(row => [row.requirementId, row.statement])),
+        ),
+      client,
+    )
     return { accepted: true, reportRevisionId: task.reportIdentity.reportRevisionId }
   } catch (error) {
     if (stage !== 'NATIVE_SEND' && stage !== 'PAGE_EVIDENCE')

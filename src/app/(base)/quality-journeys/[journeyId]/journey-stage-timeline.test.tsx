@@ -97,7 +97,6 @@ it('keeps one plain message for each design task including separate design revis
     { stage: 'SCENARIO_DESIGN' as const, role: 'TEST_SCENARIO_DESIGNER', id: 'revision' },
   ]
   const messages = [
-    'The criteria are approved. Next I’m finding out what can be tested on the pages.',
     'Reviewed the search box.',
     'Matched the search steps.',
     'Drafted the search scenarios.',
@@ -125,7 +124,10 @@ it('keeps one plain message for each design task including separate design revis
     />,
   )
   const list = screen.getByRole('list', { name: 'Stage messages' })
-  expect(Array.from(list.children, item => item.textContent)).toEqual(messages)
+  expect(Array.from(list.children, item => item.textContent)).toEqual([
+    'The criteria are approved. Next I’m finding out what can be tested on the pages.',
+    ...messages,
+  ])
   expect(container.querySelectorAll('summary')).toHaveLength(1)
   expect(container.querySelector('svg')).toBeNull()
   expect(container).not.toHaveTextContent(/Designed test scenarios|Earlier activity/)
