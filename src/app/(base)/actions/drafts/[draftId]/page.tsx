@@ -1,51 +1,22 @@
 import PageHeader from '@/components/typography/page-header'
 import { notFound } from 'next/navigation'
 
-import {
-  listActionTryEnvironmentsAction,
-  readStepDefinitionDraftAction,
-  readStepDefinitionDraftArtifactAction,
-} from '@/actions/step-definition/step-definition-actions'
-import type { ActionTryEnvironment } from '../../action-try-panel'
-import { StepDefinitionDraftEditor, type StepDefinitionEditorDraft } from '../../step-definition-draft-editor'
+import { readActionEditorDraft, readActionEditorOptions } from '../../action-editor-data'
+import { StepDefinitionDraftEditor } from '../../step-definition-draft-editor'
 
 export const metadata = {
   title: 'Continue action',
   description: 'Continue a draft action',
 }
 
-function initialStageFrom(value?: string) {
-  const stage = Number(value)
-  return Number.isInteger(stage) && stage >= 0 && stage <= 3 ? stage : 0
-}
-
-export default async function ResumeStepDefinitionDraftPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ draftId: string }>
-  searchParams: Promise<{ stage?: string }>
-}) {
+export default async function ResumeStepDefinitionDraftPage({ params }: { params: Promise<{ draftId: string }> }) {
   const { draftId } = await params
-  const initialStage = initialStageFrom((await searchParams).stage)
-  const [draftResponse, artifactResponse, environments] = await Promise.all([
-    readStepDefinitionDraftAction(draftId),
-    readStepDefinitionDraftArtifactAction(draftId),
-    listActionTryEnvironmentsAction(),
-  ])
-  if (!draftResponse.success) notFound()
-  const draft = draftResponse.data as StepDefinitionEditorDraft
+  const [draft, options] = await Promise.all([readActionEditorDraft(draftId), readActionEditorOptions()])
+  if (!draft) notFound()
   return (
     <div className="space-y-4">
       <PageHeader>Continue action</PageHeader>
-      <StepDefinitionDraftEditor
-        environments={(environments.data as ActionTryEnvironment[] | undefined) ?? []}
-        initialStage={initialStage}
-        initialDraft={{
-          ...draft,
-          artifact: artifactResponse.success ? (artifactResponse.data as StepDefinitionEditorDraft['artifact']) : null,
-        }}
-      />
+      <StepDefinitionDraftEditor key={draftId} {...options} {...draft} />
     </div>
   )
 }

@@ -37,8 +37,24 @@ test scenario uses one. Earlier versions called them Step Definitions, and old l
 Open **Actions** in the side rail to see them all. Search by name or sentence, or filter by category. Choose
 **Made by you** for the ones you added. Built-in actions can't be changed.
 
-Choose **Create action** to make your own. Tests can't use it until you publish it, and unfinished drafts stay under
-**Your drafts**. A published version never changes. To change what it does, open its options and choose **Make a new
+### Make your own
+
+1. Choose **Create action** and give it a name. You can start from an example.
+2. Open **Sentence and inputs** and write how it reads in a test. Put anything that changes in curly brackets, like
+   `the price of {product} should be {price}`.
+3. Open **Code** and write what it does with [Playwright](https://playwright.dev/docs/api/class-page).
+4. Under **Try it**, choose an environment, a page and example values. Then choose **Try it**. You see whether each
+   example passed, the line that failed and a picture of the page.
+5. Choose **Review and publish**, confirm that you've read the code, and choose **Publish**.
+
+If VS Code or Cursor is installed on the computer that runs AppraiseJS, **Open in VS Code** or **Open in Cursor**
+opens the code there. New copies of Cursor are called Grok Build, and so is the button. Each time you save there, the
+draft here updates and you need to try it again. Choose **Edit here instead** to go back to editing in AppraiseJS.
+
+"Try it" acts on the real page, signed out, so anything it changes there stays changed.
+
+Tests can't use an action until you publish it, and unfinished drafts stay under **Your drafts**.
+A published version never changes. To change what it does, open its options and choose **Make a new
 version**. **Retire** stops an action from being offered for new tests. Tests that already use it still work.
 
 ## Editing and saving

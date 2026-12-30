@@ -1,12 +1,9 @@
 import { cn } from '@/lib/utils'
+import { readableInputName } from './step-definition-draft-helpers'
 
 const placeholder = /\{([^{}]*)\}/
 // Built-in sentences name the value type, not the input. Show the input's own name instead.
 const typeNames = new Set(['string', 'int', 'float', 'number', 'boolean', 'word'])
-
-function readableInputName(name: string) {
-  return name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase()
-}
 
 /** Shows an action's sentence the way a test reads it, with each input as a named chip. */
 export function ActionSentence({
