@@ -286,7 +286,7 @@ export function QualityJourneyCreateForm({
         }}
       >
         {isPending ? (
-          <AgentWorking kind="layout">Preparing the Journey workspace</AgentWorking>
+          <AgentWorking kind="layout">Saving your brief</AgentWorking>
         ) : !eligible.length ? (
           <p className="px-2 py-1 text-sm">
             Add an environment for browser exploration.{' '}

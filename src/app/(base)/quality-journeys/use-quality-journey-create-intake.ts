@@ -5,17 +5,17 @@ import { useReducer, useRef, useTransition } from 'react'
 
 import type { JourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import { withRegressions } from '@/lib/quality-journey/regression-scope'
-import { toast } from '@/hooks/use-toast'
+import { withProjectScope } from '@/lib/project-scope'
 import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
 import { type JourneyRecordContext } from '@/lib/quality-journey/record-context'
 import { hashQualityJourneyRequirementForBrowser } from '@/lib/quality-journey/requirement-browser'
 
 import {
-  confirmQualityJourneyDraftAction,
   createQualityJourneyDraftAction,
   restoreQualityJourneyDraftAction,
   saveQualityJourneyDraftAction,
 } from './quality-journey-actions'
+import { saveJourneyStart } from './journey-start-request'
 import {
   actionId,
   buildBriefRequirement,
@@ -25,18 +25,8 @@ import {
   type IntakeState,
 } from './quality-journey-create-form-shared'
 
-function journeyIdFrom(response: Awaited<ReturnType<typeof confirmQualityJourneyDraftAction>>) {
-  if (!response.success || !isRecord(response.data)) return null
-  return stringProperty(response.data, 'journeyId')
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-}
-
-function stringProperty(record: Record<string, unknown>, key: string) {
-  const value = record[key]
-  return typeof value === 'string' ? value : null
 }
 
 function savedDraftFrom(response: Awaited<ReturnType<typeof createQualityJourneyDraftAction>>) {
@@ -128,21 +118,6 @@ export function useQualityJourneyCreateIntake({
     | undefined
   >(undefined)
   const editRevision = useRef(0)
-  const confirmationRef = useRef<
-    | {
-        revision: number
-        input: {
-          draftId: string
-          expectedVersion: number
-          expectedDraftHash: string
-          requirementHash: string
-          templateVersionId?: string
-          browserGrant: AnalysisBrowserGrant
-          autonomy: JourneyAutonomy
-        }
-      }
-    | undefined
-  >(undefined)
   const [isPending, startTransition] = useTransition()
   const requirement = buildBriefRequirement(state, draft?.requirement, recordContext)
   const snapshot = {
@@ -282,51 +257,30 @@ export function useQualityJourneyCreateIntake({
     }
     startTransition(async () => {
       try {
-        let confirmation = confirmationRef.current
-        if (
-          !confirmation ||
-          confirmation.revision !== editRevision.current ||
-          confirmation.input.templateVersionId !== templateVersionId ||
-          JSON.stringify(confirmation.input.browserGrant) !== JSON.stringify(browserGrant)
-        ) {
-          const verified = await verifyCurrentRequirement(prepare)
-          if (!verified) return
-          const savedLatest = await prepareStart(verified.snapshot)
-          const activeDraft = draftRef.current
-          if (!activeDraft || !savedLatest) return
-          confirmation = {
-            revision: verified.revision,
-            input: {
-              draftId: activeDraft.id,
-              expectedVersion: activeDraft.version,
-              expectedDraftHash: activeDraft.draftHash,
-              requirementHash: verified.hash,
-              ...(templateVersionId ? { templateVersionId } : {}),
-              browserGrant,
-              autonomy: state.autonomy,
-            },
-          }
-          // Retain the exact request if the response is lost after confirmation commits.
-          confirmationRef.current = confirmation
-        }
-        const response = await confirmQualityJourneyDraftAction(confirmation.input, projectId)
-        const journeyId = journeyIdFrom(response)
-        if (!journeyId) {
-          const message = response.error ?? 'Unable to start this Quality Journey.'
-          updateView({ error: message })
-          toast({ title: 'Journey could not start', description: message, variant: 'destructive' })
-          return
-        }
-        const continuationError = isRecord(response.data) ? stringProperty(response.data, 'continuationError') : null
-        toast({
-          title: 'Journey started',
-          description: continuationError ?? 'Appraise is preparing Analysis from your brief.',
+        const verified = await verifyCurrentRequirement(prepare)
+        if (!verified) return
+        const savedLatest = await prepareStart(verified.snapshot)
+        const activeDraft = draftRef.current
+        if (!activeDraft || !savedLatest) return
+        const draftPath = `/quality-journeys/drafts/${encodeURIComponent(activeDraft.id)}`
+        saveJourneyStart({
+          input: {
+            draftId: activeDraft.id,
+            expectedVersion: activeDraft.version,
+            expectedDraftHash: activeDraft.draftHash,
+            requirementHash: verified.hash,
+            ...(templateVersionId ? { templateVersionId } : {}),
+            browserGrant,
+            autonomy: state.autonomy,
+          },
+          editHref: conversationHref ?? withProjectScope(draftPath, projectId),
         })
-        const href = `/quality-journeys/${encodeURIComponent(journeyId)}?project=${encodeURIComponent(projectId)}`
+        // Checking the provider and creating the Journey can take a while. The Journey view shows that wait.
+        const href = withProjectScope(draftPath + '/start', projectId)
         if (chatOffer) updateView({ routedHref: href })
         push(href)
       } catch {
-        updateView({ error: 'The start response was interrupted. Retry to recover the same Journey.' })
+        updateView({ error: 'Your brief could not be saved. Try again.' })
       }
     })
   }
