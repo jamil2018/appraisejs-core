@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
 import type { getQualityJourneyClosure } from '@/services/coordinator/quality-journey-closure-service'
+import { openItemTexts } from './journey-result-summary'
 import { closeQualityJourneyAction } from './closure-actions'
 
 type Props = {
@@ -68,10 +69,6 @@ export function ClosurePanel({ projectId, journeyId, stateHash, closure, compact
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
-        <details>
-          <summary className="cursor-pointer text-xs">Report details</summary>
-          <ReportReference closure={closure} />
-        </details>
         {closure.receipt ? <ClosureReceipt closure={closure} /> : null}
         <UnresolvedItems items={closure.unresolvedItems} />
         {!closure.receipt ? (
@@ -91,6 +88,10 @@ export function ClosurePanel({ projectId, journeyId, stateHash, closure, compact
             {error}
           </p>
         ) : null}
+        <details>
+          <summary className="cursor-pointer text-xs">Report details</summary>
+          <ReportReference closure={closure} />
+        </details>
       </CardContent>
     </Card>
   )
@@ -130,14 +131,12 @@ function UnresolvedItems({ items }: { items: Props['closure']['unresolvedItems']
     <section aria-label="Known failures and limitations">
       <h3 className="font-medium">Known failures and limitations</h3>
       <ul className="mt-2 list-disc space-y-2 pl-5">
-        {items.map(item => (
-          <li key={item.itemId}>{item.summary}</li>
+        {openItemTexts(items).map(text => (
+          <li key={text}>{text}</li>
         ))}
       </ul>
     </section>
-  ) : (
-    <p>No unresolved report items.</p>
-  )
+  ) : null
 }
 function ClosureDecisionForm({
   blockers,

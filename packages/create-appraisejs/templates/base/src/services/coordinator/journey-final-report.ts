@@ -16,6 +16,7 @@ import {
   readJourneyRunEvidence,
   type ConversationJourneyEvidenceRun as Run,
 } from '@/services/conversation/conversation-journey-evidence'
+import { withSortedFailures } from '@/services/report/sorted-failures'
 import { summarizeRunEvidence } from '@/services/test-run/run-evidence-summary-service'
 import { compileQualityJourneyTriageInput, type TriageInput } from './quality-journey-triage-input'
 import { validateQualityJourneyTriageReport, verifiedCoverage } from './quality-journey-triage-validation'
@@ -392,7 +393,9 @@ export async function readJourneyFinalReport(scope: Scope) {
     const current = cycle.id === bound.assignment.executionCycleId
     const row = current ? bound : journey.triageReports.find(r => r.assignment.executionCycleId === cycle.id)
     const verified = approvedScope(journey, cycle, await snapshotFor(scope, cycle, row), current)
-    const runs = await verifiedRuns(scope, cycle.id)
+    const recorded = await verifiedRuns(scope, cycle.id)
+    // The plain-word reason is an aid. An older run that cannot be sorted must still open.
+    const runs = current ? await withSortedFailures(recorded, scope.targetProjectId).catch(() => recorded) : recorded
     attempts.push({
       current,
       ...cycle,

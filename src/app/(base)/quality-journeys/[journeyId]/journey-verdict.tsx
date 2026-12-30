@@ -177,7 +177,7 @@ export function FailedChecks({ failures }: { failures: readonly FailedCheck[] })
           <article
             key={id}
             aria-label={title}
-            className="space-y-2 rounded-xl border border-l-4 border-l-danger bg-card p-4 text-sm [overflow-wrap:anywhere]"
+            className="space-y-2 rounded-xl border border-danger/60 bg-card p-4 text-sm [overflow-wrap:anywhere]"
           >
             <h4 className="font-medium">{title}</h4>
             <StepTrack steps={steps} />
@@ -231,10 +231,10 @@ export function UnconfirmedChecks({ items }: { items: readonly CheckedItem[] }) 
         <div
           key={key}
           className={
-            'space-y-2 rounded-xl border border-l-4 bg-card p-4 text-sm [overflow-wrap:anywhere] ' +
+            'space-y-2 rounded-xl border bg-card p-4 text-sm [overflow-wrap:anywhere] ' +
             (group.state === 'UNVERIFIED' || group.state === 'PARTLY_RUN'
-              ? 'border-l-warning'
-              : 'border-l-muted-foreground')
+              ? 'border-warning/60'
+              : 'border-muted-foreground/60')
           }
         >
           <ResultMark state={group.state} />

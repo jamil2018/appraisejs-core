@@ -354,19 +354,15 @@ export function TriageReportPanel({
   if (compact && !retainedNotes)
     return (
       <div className="space-y-3 [overflow-wrap:anywhere]">
-        {active && (
-          <>
-            <FindingList report={active.report} projectId={projectId} />
-            {stage === 'REPORT_REVIEW' && !active.review && (
-              <ReportReviewControls item={active} journeyId={journeyId} stateHash={stateHash} />
-            )}
-          </>
+        {active && stage === 'REPORT_REVIEW' && !active.review && (
+          <ReportReviewControls item={active} journeyId={journeyId} stateHash={stateHash} />
         )}
         <details className="space-y-3 text-sm">
           <summary className="app-focus w-fit cursor-pointer rounded-sm">Analysis and supporting evidence</summary>
           {active && (
             <>
               <p>{active.report.summary}</p>
+              <FindingList report={active.report} projectId={projectId} />
               <CoverageList report={active.report} projectId={projectId} />
               {active.report.recommendations.length > 0 && !active.report.residualRisks.length && (
                 <ul className="list-disc space-y-1 pl-4">

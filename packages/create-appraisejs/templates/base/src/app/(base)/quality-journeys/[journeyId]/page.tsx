@@ -863,6 +863,20 @@ function journeyReviewBindings(detail: Detail, questionAvailable: boolean) {
   }
 }
 
+/** The report covers the requirements that its own assignment froze, not whatever is approved now. */
+function readReviewedRequirements(
+  report: NonNullable<Detail['triage']>['reports'][number]['report'],
+  assignments: NonNullable<Detail['triage']>['assignments'],
+) {
+  const source = assignments.find(
+    item => item.inputHash === report.inputHash && item.executionCycleId === report.executionCycleId,
+  )
+  return source?.input.analysis.content.requirements.flatMap(({ requirementId, statement }) => {
+    const row = report.coverage.find(item => item.requirementId === requirementId)
+    return row ? [{ ...row, statement }] : []
+  })
+}
+
 async function verifiedRunReport(cycle: Detail['execution']['cycles'][number], projectId: string) {
   if (!cycle.evidence.length) return null
   for (const run of cycle.testRuns) {
@@ -1004,6 +1018,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       item.report.executionCycleId === latestCycle?.id,
   )
   const activeReport = reportItem?.report
+  const reviewedRequirements = activeReport && readReviewedRequirements(activeReport, detail.triage?.assignments ?? [])
   const receiptInTranscript =
     activeAnalysis &&
     thread?.messages.some(
@@ -1253,12 +1268,12 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           <JourneyResultsReport
             key={latestCycle?.id}
             runs={recordedResults}
-            gaps={reportItem?.gaps?.map(g => ({
-              ...g,
-              scenarioRevisionIds:
-                activeReport?.coverage.find(row => row.requirementId === g.requirementId)?.scenarioRevisionIds ?? [],
-              testRunIds: activeReport?.coverage.find(row => row.requirementId === g.requirementId)?.testRunIds ?? [],
-            }))}
+            requirements={reviewedRequirements}
+            closable={stage === 'REPORT_REVIEW'}
+            gaps={reportItem?.gaps?.map(gap => {
+              const row = activeReport?.coverage.find(item => item.requirementId === gap.requirementId)
+              return { ...gap, scenarioRevisionIds: row?.scenarioRevisionIds, testRunIds: row?.testRunIds ?? [] }
+            })}
             scope={{ projectId: project.id, journeyId }}
             browser={latestCycle && browsers[latestCycle.browserEngine]}
             inspectionOnly={inspectionOnly(prepared, recordedResults, latestCycle)}

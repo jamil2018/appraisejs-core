@@ -212,7 +212,7 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
       displayed = confirmation
       await retry(page, cycles[0].id, targetProjectId, testRunId, steps.length)
       // The rerun used the prepared test again, so that test can still be exported.
-      await page.goto(journeyUrl)
+      await page.goto(journeyUrl + '&view=timeline')
       await runExportedCheckout(page, workspace, false)
       return
     }
@@ -410,7 +410,9 @@ async function checkMissingEvidence(page: Page, testRunId: string) {
 /** Supporting detail is closed until someone asks for it. */
 async function openSection(page: Page, name: string) {
   const section = page.getByRole('region', { name, exact: true })
-  await section.locator('summary').first().click()
+  const details = section.locator('details').first()
+  if ((await details.getAttribute('open')) === null) await section.locator('summary').first().click()
+  await expect(details).toHaveAttribute('open')
   return section
 }
 
@@ -544,10 +546,10 @@ async function retryCheckout(page: Page, source: string, targetProjectId: string
   await inspectRuntimeFiles(reader)
   for (const [index, run] of [first, id].entries()) {
     const report = await prisma.report.findFirstOrThrow({ where: { testRunId: run, targetProjectId } })
+    // Going back restores the page with its details closed again.
+    await openSection(reader, 'Execution history')
     await expect(links.nth(index)).toHaveAttribute('href', new RegExp(report.id))
     await expect(history.getByRole('link', { name: 'Run details' }).nth(index)).toHaveAttribute('href', new RegExp(run))
-    // Going back can restore the page with its details closed again.
-    if (index === 0 && !(await links.first().isVisible())) await openSection(reader, 'Execution history')
     const requirement = reader.locator('summary').filter({ hasText: 'Place order' }).first()
     if (index === 1 && !(await reader.getByRole('link', { name: 'View assertion step' }).first().isVisible()))
       await requirement.click()
