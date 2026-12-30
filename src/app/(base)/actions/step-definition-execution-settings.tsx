@@ -16,7 +16,7 @@ import {
   type ReadyCompositionChildContract,
 } from '@/lib/step-definition/composition-authoring'
 import { ActionField as Field } from './action-field'
-import type { DraftDefinition, PatchDefinition, SetDefinition } from './step-definition-draft-helpers'
+import type { DraftDefinition, PatchDefinition, SetDefinition } from '@/lib/step-definition/action-draft-definition'
 
 type Runtime = 'browser' | 'api' | 'node' | 'database'
 

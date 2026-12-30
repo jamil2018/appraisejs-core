@@ -2,7 +2,7 @@ import { dispatchAgentTurn } from '@/services/provider-connection/agent-control-
 import { z } from 'zod'
 import { requireActiveProject } from '@/lib/active-project'
 import { readCoordinatorJson } from '@/lib/coordinator-api/request-guard'
-import { evaluateLocalRequestBoundary } from '@/lib/local-request-boundary'
+import { refusePageRequest } from '@/lib/local-page-request'
 import { qualityJourneyIdentifierSchema as id } from '@/lib/quality-journey/contracts'
 import { assertChatGptJourneyAccount, bindChatGptJourneySender } from '@/services/coordinator/chatgpt-journey-sender'
 import { readJourneyStageAdvisoryContext } from '@/services/coordinator/journey-stage-gate'
@@ -20,18 +20,10 @@ const active = new Set<string>()
 const headers = { 'Cache-Control': 'no-store' }
 
 export async function POST(request: Request) {
-  const url = new URL(request.url)
-  const origin = request.headers.get('origin')
-  const boundary = evaluateLocalRequestBoundary({
-    method: 'POST',
-    host: request.headers.get('host') ?? url.host,
-    origin,
-    forwardedFor: request.headers.get('x-forwarded-for'),
-  })
-  if (!origin || !boundary.allowed) return new Response(null, { status: 403, headers })
-  const requestedProject = id.safeParse(url.searchParams.get('project'))
-  if (!requestedProject.success || request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json')
-    return new Response(null, { status: 400, headers })
+  const refused = refusePageRequest(request)
+  if (refused === 403) return new Response(null, { status: 403, headers })
+  const requestedProject = id.safeParse(new URL(request.url).searchParams.get('project'))
+  if (!requestedProject.success || refused) return new Response(null, { status: 400, headers })
   let claimed: string | undefined
   try {
     const { journeyId, executionCycleId, stageVersionId } = requestFields.parse(

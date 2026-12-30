@@ -1,6 +1,5 @@
 import React from 'react'
 import HeaderSubtitle from '@/components/typography/page-header-subtitle'
-import PageHeader from '@/components/typography/page-header'
 import { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
@@ -45,20 +44,26 @@ const CreateStepDefinition = async ({
     draftId ? readActionEditorDraft(draftId) : null,
   ])
   return (
-    <>
-      <div className="mb-4">
-        <PageHeader>Create action</PageHeader>
-        <HeaderSubtitle>
-          Write the code, try it on a real page, then publish it so your tests can use it.
-        </HeaderSubtitle>
-      </div>
-      {proposal && (
-        <p className="mb-4 rounded-lg border p-3 text-sm text-muted-foreground">
-          Chat proposal from {projectName}. Review or edit the suggested text. Actions are shared across projects.
-        </p>
-      )}
-      <CreateActionEditor {...options} {...draft} proposal={proposal} />
-    </>
+    <CreateActionEditor
+      {...options}
+      {...draft}
+      proposal={proposal}
+      heading={{
+        title: 'Create action',
+        children: (
+          <>
+            <HeaderSubtitle>
+              Write the code, try it on a real page, then publish it so your tests can use it.
+            </HeaderSubtitle>
+            {proposal && (
+              <p className="mt-4 rounded-lg border p-3 text-sm text-muted-foreground">
+                Chat proposal from {projectName}. Review or edit the suggested text. Actions are shared across projects.
+              </p>
+            )}
+          </>
+        ),
+      }}
+    />
   )
 }
 

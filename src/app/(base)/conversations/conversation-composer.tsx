@@ -4,7 +4,7 @@ import { Paperclip, Plus, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, useTransition, type FormEvent, type KeyboardEvent } from 'react'
 
-import { prepareChatReplySelection, readChatReplyCatalog } from '@/actions/conversation/chat-reply-catalog-actions'
+import { prepareChatReplySelection } from '@/actions/conversation/chat-reply-catalog-actions'
 import { recoverSavedChat, submitConversationMessage } from '@/actions/conversation/conversation-actions'
 import { AgentWorking } from '@/components/agent-activity/agent-activity'
 import { CollaborationReviewCard } from '@/components/collaboration/collaboration-review-card'
@@ -23,7 +23,6 @@ import {
   chatReplyProviderRoutes,
   chatReplySelectionSchema,
   resolveChatSelection,
-  type ChatReplyCatalog,
   type ChatReplySelection,
 } from '@/lib/conversation/reply-selection'
 import { isRerunApprovalRequest, type RerunReview } from '@/lib/conversation/rerun-review'
@@ -56,8 +55,9 @@ import { saveChatActivities } from './chat-activity-log'
 import type { CompletedChatActivity } from '@/services/conversation/chat-reply-progress'
 import { streamChatSend, useChatLiveTurn } from './chat-live-turn'
 import { ChatRoutingControls } from './chat-routing-controls'
+import { useChatReplyCatalog } from './use-chat-reply-catalog'
 
-import { JourneyComposerSettings, providerSetupHint } from '../quality-journeys/journey-composer-settings'
+import { JourneyComposerSettings } from '../quality-journeys/journey-composer-settings'
 import { JourneyAutonomyControl } from '../quality-journeys/[journeyId]/journey-autonomy-control'
 import { useJourneyStatusFreshness } from '../quality-journeys/[journeyId]/journey-status-observation'
 
@@ -176,26 +176,7 @@ export function ConversationComposer({
   // Chat requires a concrete model. Retain Journey-only choices until a new model is picked.
   const [journeyModel, setJourneyModel] = useState<ComposerModel>()
   const [primaryOnly, setPrimaryOnly] = useState(false)
-  const [catalog, setCatalog] = useState<ChatReplyCatalog>()
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const [loadingCatalog, setLoadingCatalog] = useState(false)
-  useEffect(() => {
-    if (!settingsOpen) return
-    let cancelled = false
-    let timer: number | undefined
-    async function refreshModels() {
-      const next = await readChatReplyCatalog(projectId).catch(() => undefined)
-      if (cancelled) return
-      setCatalog(next)
-      setLoadingCatalog(Boolean(next?.refreshing))
-      if (next?.refreshing) timer = window.setTimeout(refreshModels, 1000)
-    }
-    void refreshModels()
-    return () => {
-      cancelled = true
-      window.clearTimeout(timer)
-    }
-  }, [projectId, settingsOpen])
+  const { catalog, loading: loadingCatalog, onOpenChange, unavailableProviders } = useChatReplyCatalog(projectId)
   const replyModels = catalog?.[replySelection.provider].models ?? []
   const needsSetup = catalog
     ? !loadingCatalog && !replyModels.length
@@ -789,20 +770,7 @@ export function ConversationComposer({
               mode="chat"
               provider={replySelection.provider}
               loadingModels={loadingCatalog && !replyModels.length}
-              unavailableProviders={Object.fromEntries(
-                (Object.keys(chatReplyProviderNames) as (keyof ChatReplyCatalog)[])
-                  .filter(provider => !catalog?.[provider].models.length)
-                  .map(provider => [
-                    provider,
-                    catalog?.[provider].state === 'sign_in' || catalog?.[provider].state === 'install'
-                      ? providerSetupHint(provider)
-                      : catalog?.[provider].state === 'unsupported'
-                        ? 'Unavailable on this host'
-                        : loadingCatalog
-                          ? 'Loading models…'
-                          : 'Connection or model unavailable',
-                  ]),
-              )}
+              unavailableProviders={unavailableProviders}
               models={
                 replyModels.some(option => option.value === replySelection.model)
                   ? replyModels
@@ -860,10 +828,7 @@ export function ConversationComposer({
                   }}
                 />
               }
-              onOpenChange={open => {
-                setSettingsOpen(open)
-                if (open) setLoadingCatalog(true)
-              }}
+              onOpenChange={onOpenChange}
               disabled={!hydrated || pending}
             />
           )}

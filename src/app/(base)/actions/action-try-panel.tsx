@@ -1,28 +1,49 @@
 'use client'
 
-import { Play } from 'lucide-react'
+import { MessageSquare, Play } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
-import { useId, type Dispatch, type SetStateAction } from 'react'
+import { useId, type ComponentProps, type Dispatch, type SetStateAction } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import type { ActionTry } from '@/types/action-try'
 import { ActionExampleFields } from './action-example-fields'
 import type { ActionDraft } from './use-action-draft'
 
 export type ActionTryEnvironment = { id: string; name: string; baseUrl: string }
 export type ActionTryTarget = { environmentId: string; path: string }
-export type ActionTry = {
-  name: string
-  passed: boolean
-  durationMs: number
-  error?: string
-  line?: number
-  logs: string[]
-  url?: string
-  screenshot?: string
+
+export function ActionEnvironmentSelect({
+  environments,
+  onChange,
+  value,
+  ...trigger
+}: Pick<ComponentProps<typeof SelectTrigger>, 'className' | 'disabled' | 'id' | 'variant'> & {
+  environments: ActionTryEnvironment[]
+  onChange: (environmentId: string) => void
+  value: string
+}) {
+  return (
+    <Select
+      items={Object.fromEntries(environments.map(item => [item.id, item.name]))}
+      value={value}
+      onValueChange={environmentId => environmentId && onChange(environmentId)}
+    >
+      <SelectTrigger aria-label="Environment to try it on" {...trigger}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {environments.map(item => (
+          <SelectItem key={item.id} value={item.id}>
+            {item.name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
 }
 
 /** Which page to try the action on. */
@@ -42,22 +63,13 @@ function ActionTryTargetFields({
         <Label htmlFor={`${id}-environment`} className="font-normal text-muted-foreground">
           on
         </Label>
-        <Select
-          items={Object.fromEntries(environments.map(item => [item.id, item.name]))}
+        <ActionEnvironmentSelect
+          id={`${id}-environment`}
+          className="w-40"
+          environments={environments}
           value={target.environmentId}
-          onValueChange={environmentId => setTarget(current => ({ ...current, environmentId }))}
-        >
-          <SelectTrigger id={`${id}-environment`} aria-label="Environment to try it on" className="w-40">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {environments.map(item => (
-              <SelectItem key={item.id} value={item.id}>
-                {item.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          onChange={environmentId => setTarget(current => ({ ...current, environmentId }))}
+        />
       </div>
       <Input
         aria-label="Page to open first"
@@ -71,7 +83,16 @@ function ActionTryTargetFields({
 }
 
 /** Runs the action with example values and shows what it did. Always in view, below the code. */
-export function ActionTryPanel({ draft, environments }: { draft: ActionDraft; environments: ActionTryEnvironment[] }) {
+export function ActionTryPanel({
+  draft,
+  environments,
+  onFix,
+}: {
+  draft: ActionDraft
+  environments: ActionTryEnvironment[]
+  /** Hands the failed try to the agent. */
+  onFix?: () => void
+}) {
   const { checks, ownCode, usesPage } = draft
   const ready = ownCode ? 'Try it' : 'Check it'
   return (
@@ -113,6 +134,11 @@ export function ActionTryPanel({ draft, environments }: { draft: ActionDraft; en
           </p>
         )}
       </fieldset>
+      {onFix && ownCode && !checks.passed && (checks.diagnostics.length > 0 || checks.tries.length > 0) && (
+        <Button type="button" size="sm" variant="outline" disabled={Boolean(draft.work)} onClick={onFix}>
+          <MessageSquare aria-hidden="true" /> Ask the agent to fix it
+        </Button>
+      )}
       {checks.tries.length > 0 && (
         <div className="grid gap-3 xl:grid-cols-2">
           <ActionTryResults tries={checks.tries} />

@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { runActionExample } from './action-runner'
-import { actionTryAddress, tryOnPage } from './action-try'
+import { actionTryAddress, readActionPage, tryOnPage, type ActionTryOptions } from './action-try'
 
 const shop = `<!doctype html><title>Shop</title><h1>Products</h1>
 <ul><li>Desk lamp <b data-testid="price">$42</b> <button onclick="document.querySelector('output').textContent='1 item'">Add to cart</button></li></ul>
@@ -33,13 +33,19 @@ afterAll(() => {
 })
 
 /** The body of an action, as plain JavaScript so it can also ask for things the type check would refuse. */
-async function tryBody(body: string, inputs: Record<string, unknown> = {}, signal?: AbortSignal) {
+async function tryBody(
+  body: string,
+  inputs: Record<string, unknown> = {},
+  signal?: AbortSignal,
+  options?: ActionTryOptions,
+) {
   const source = `import { expect } from '@playwright/test'\nexport const handler = async (input, { page, baseUrl, resolveLocator }) => {\n${body}\n}`
   const [result] = await tryOnPage(
     { environmentName: 'Local', baseUrl, url: `${baseUrl}/products`, selectors: { Heading: 'h1' } },
     { compiledSource: source, handlerSource: source, runtime: 'browser' },
     [{ name: 'Example', inputs }],
     signal,
+    options,
   )
   return result!
 }
@@ -122,6 +128,34 @@ describe('trying an action on a page', () => {
     setTimeout(() => controller.abort(), 2_000)
     const result = await tryBody('while (true) {}', {}, controller.signal)
     expect(result).toMatchObject({ ok: false, error: 'The check was cancelled.' })
+  })
+
+  it.concurrent(
+    'holds back a change even when the code hides that it failed',
+    async () => {
+      const save = `await page.evaluate(() => fetch('/save', { method: 'PUT' }).catch(() => undefined))`
+      const [held, allowed, reading] = await Promise.all([
+        tryBody(save, {}, undefined, { holdChanges: true }),
+        tryBody(save),
+        tryBody(`await page.goto('/help')`, {}, undefined, { holdChanges: true }),
+      ])
+      expect(held).toMatchObject({ ok: false, held: ['PUT /save'] })
+      expect(allowed.ok).toBe(true)
+      expect(reading.ok).toBe(true)
+    },
+    20_000,
+  )
+
+  it.concurrent('describes the page with what is needed to find things on it', async () => {
+    const { page, title } = await readActionPage({
+      environmentName: 'Local',
+      baseUrl,
+      url: `${baseUrl}/products`,
+      selectors: {},
+    })
+    expect(title).toBe('Shop')
+    expect(page).toContain('<b data-testid="price">$42</b>')
+    expect(page).toContain('<input type="file">')
   })
 
   it('only opens pages of the chosen environment', () => {

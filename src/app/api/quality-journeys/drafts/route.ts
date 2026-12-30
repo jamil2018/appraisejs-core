@@ -5,7 +5,7 @@ import {
   saveQualityJourneyDraftAction,
 } from '@/app/(base)/quality-journeys/quality-journey-actions'
 import { readCoordinatorJson } from '@/lib/coordinator-api/request-guard'
-import { evaluateLocalRequestBoundary } from '@/lib/local-request-boundary'
+import { refusePageRequest } from '@/lib/local-page-request'
 import { ServiceError } from '@/services/shared/errors'
 
 const maxDraftBytes = 1024 * 1024
@@ -19,22 +19,14 @@ const projectIdSchema = z
 
 /** A brief can finish saving after its composer and original project route have unmounted. */
 export async function POST(request: Request) {
-  const url = new URL(request.url)
-  const origin = request.headers.get('origin')
-  // Next may normalize its internal URL to localhost even when the browser uses 127.0.0.1.
-  const boundary = evaluateLocalRequestBoundary({
-    method: 'POST',
-    host: request.headers.get('host') ?? url.host,
-    origin,
-    forwardedFor: request.headers.get('x-forwarded-for'),
-  })
-  if (!origin || !boundary.allowed) {
+  const refused = refusePageRequest(request)
+  if (refused === 403) {
     return Response.json({ success: false, error: 'Draft saves require the same Appraise origin.' }, { status: 403 })
   }
-  if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') {
+  if (refused) {
     return Response.json({ success: false, error: 'Draft saves require JSON.' }, { status: 415 })
   }
-  const project = projectIdSchema.safeParse(url.searchParams.get('project'))
+  const project = projectIdSchema.safeParse(new URL(request.url).searchParams.get('project'))
   if (!project.success) {
     return Response.json({ success: false, error: 'Select a project to save this brief.' }, { status: 400 })
   }
