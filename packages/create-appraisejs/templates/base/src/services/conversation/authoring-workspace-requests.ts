@@ -11,7 +11,7 @@ type AuthoringRequest = { kind: AuthoringKind; query: string }
 
 const lookupVerb = /^(?:please\s+)?(?:find|show|list|search for|look up)\s+/i
 const subject = /^(?:(?:me|my|the|recent)\s+)*(modules?|tags?)\b/i
-const readySearch = /^(?:please\s+)?find\s+ready\s+step\s+definitions\s+for\s+(.+?)\??$/i
+const readySearch = /^(?:please\s+)?find\s+(?:ready\s+step\s+definitions|(?:ready\s+)?actions)\s+for\s+(.+?)\??$/i
 const readyResultSchema = z
   .object({
     matches: z
@@ -58,8 +58,8 @@ async function answerReadyStepSearch(query: string) {
   }
   return {
     content: records.length
-      ? `Found ${records.length} ready step definition${records.length === 1 ? '' : 's'}. Open a result to review its exact published version.`
-      : 'No ready step definitions matched this request.',
+      ? `Found ${records.length} action${records.length === 1 ? '' : 's'}. Open one to see its published version.`
+      : 'No actions matched this request.',
     records,
   }
 }
@@ -70,12 +70,12 @@ const creations = {
   'scenario template': 'CASE_TEMPLATE',
   module: 'MODULE',
   tag: 'TAG',
-  'step definition': 'STEP_DEFINITION',
+  action: 'STEP_DEFINITION',
 } as const
 
 function parseAuthoringContinuation(content: string) {
   const match =
-    /^(?:please\s+)?(create|add|edit|open)\s+(?:(?:a|an|the|new)\s+)*(test case|test scenario|test suite|case template|scenario template|step definition|module|tag)\b(?:\s+(.*?))?[.!?]?$/i.exec(
+    /^(?:please\s+)?(create|add|edit|open)\s+(?:(?:a|an|the|new)\s+)*(test case|test scenario|test suite|case template|scenario template|step definition|action(?=[.!?]?$|\s+(?:named|called|for|to|that|which)\b)|module|tag)\b(?:\s+(.*?))?[.!?]?$/i.exec(
       content.trim(),
     )
   if (!match) return undefined
@@ -83,7 +83,8 @@ function parseAuthoringContinuation(content: string) {
   const label = match[2]!
     .toLowerCase()
     .replace(/^test case$/, 'test scenario')
-    .replace(/^case template$/, 'scenario template') as keyof typeof creations
+    .replace(/^case template$/, 'scenario template')
+    .replace(/^step definition$/, 'action') as keyof typeof creations
   return { create: verb === 'create' || verb === 'add', label, query: match[3]?.trim() ?? '' }
 }
 
@@ -124,10 +125,10 @@ export async function answerAuthoringWorkspaceRequest(input: {
       ],
     }
   }
-  if (continuation?.label === 'step definition')
+  if (continuation?.label === 'action')
     return {
-      content: 'Open Step definitions to choose the exact definition and review its current draft.',
-      records: [{ kind: 'STEP_DEFINITION', id: input.targetProjectId, title: 'Open step definitions' }],
+      content: 'Open Actions to choose one or continue a draft.',
+      records: [{ kind: 'STEP_DEFINITION', id: input.targetProjectId, title: 'Open Actions' }],
     }
   const lookup = continuation ? `Find ${continuation.label}s ${continuation.query}` : input.content
   if (continuation && !['module', 'tag'].includes(continuation.label)) {

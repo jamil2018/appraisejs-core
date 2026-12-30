@@ -115,7 +115,7 @@ export function GithubSetupForm({
             {result.matchesCheckout
               ? 'Local HEAD matches the selected branch.'
               : 'Local HEAD differs from the selected branch.'}{' '}
-            Write, pull request, and Actions permissions are checked separately.
+            Write, pull request, and GitHub Actions permissions are checked separately.
           </p>
         </div>
       )}

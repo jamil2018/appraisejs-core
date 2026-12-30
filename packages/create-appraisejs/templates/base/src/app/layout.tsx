@@ -1,3 +1,4 @@
+import { listStepDefinitionDraftsAction } from '@/actions/step-definition/step-definition-actions'
 import { ComposerDraftProvider } from '@/components/navigation/composer-draft'
 import type { Metadata, Viewport } from 'next'
 import { headers } from 'next/headers'
@@ -19,6 +20,7 @@ import {
   staleProjectScopeReturnTo,
 } from '@/lib/project-scope'
 import { currentNavigationArea } from '@/lib/navigation-area'
+import type { StepDefinitionDraftSummary } from '@/types/step-definition-option'
 import { listAuthoringModules } from '@/services/authoring/authoring-browser'
 import { isJourneyArtifactViewerRequest } from '@/lib/quality-journey/artifact-viewer'
 
@@ -122,15 +124,21 @@ export default async function RootLayout({
   const projectIds = projectOptions.map(project => project.id)
   const linkProjectId = new URL(requestTarget, 'http://appraise.local').searchParams.get('project')
   const currentProjectId = linkProjectId || cookieProjectId
-  const [recentJourneys, chats, authoringNavigation] = await Promise.all([
+  const [recentJourneys, chats, draftResponse, authoringNavigation] = await Promise.all([
     listRecentJourneyNavigation(projectIds),
     listRecentProjectConversations(projectIds),
+    listStepDefinitionDraftsAction(),
     currentProjectId && registeredProjectIds.has(currentProjectId) && currentNavigationArea(pathname) === 'workspace'
       ? listAuthoringModules(currentProjectId)
           .then(modules => ({ projectId: currentProjectId, pathname, modules }))
           .catch(() => undefined)
       : undefined,
   ])
+  // The library is shared, so drafts are the same in every project. A failed read only hides the shortcuts.
+  const actionDrafts = ((draftResponse.data ?? []) as StepDefinitionDraftSummary[]).map(({ id, title }) => ({
+    id,
+    title,
+  }))
   const recentItems = Object.fromEntries(
     projectIds.map(id => {
       const items: RecentWorkspaceItem[] = (chats[id] ?? []).map(chat => ({ ...chat, kind: 'chat', status: 'CHAT' }))
@@ -152,6 +160,7 @@ export default async function RootLayout({
               Skip to main content
             </a>
             <AppSidebar
+              actionDrafts={actionDrafts}
               authoringNavigation={authoringNavigation}
               projects={projectOptions}
               cookieProjectId={cookieProjectId}
@@ -159,6 +168,7 @@ export default async function RootLayout({
             />
             <div className="fixed inset-x-0 top-0 z-40 lg:hidden">
               <MobileNavigation
+                actionDrafts={actionDrafts}
                 recentItems={recentItems}
                 authoringNavigation={authoringNavigation}
                 projects={projectOptions}

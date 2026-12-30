@@ -10,7 +10,7 @@ Codex is available only for Journeys. Chat shows its own provider when you switc
 Journey to resume with Codex, or pick a different provider or model in Chat to carry it back instead.
 
 In Chat, send a message with the arrow button or Enter. Shift+Enter adds a line.
-Use Ctrl+K (⌘K on macOS) to open the command palette and find tags, locator groups, scenario templates or step definitions.
+Use Ctrl+K (⌘K on macOS) to open the command palette and find tags, locator groups, scenario templates or actions.
 
 In an empty chat composer, click **+** or type `/`, choose `/scenarios` and press Enter.
 Compare the active count with your saved scenarios. A bare command works locally without a provider.

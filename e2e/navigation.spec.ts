@@ -34,7 +34,7 @@ test.describe('Navigation @navigation', () => {
     { path: '/tags', heading: 'Tags' },
     { path: '/locator-groups', heading: 'Locator Groups' },
     { path: '/locators', heading: 'Locators' },
-    { path: '/step-definitions', heading: 'Step Definitions' },
+    { path: '/actions', heading: 'Actions' },
     { path: '/template-test-cases', heading: 'Scenario Templates' },
     { path: '/test-suites', heading: 'Test Suites' },
     { path: '/test-cases', heading: 'Test scenarios' },
@@ -49,7 +49,7 @@ test.describe('Navigation @navigation', () => {
     { path: '/tags/create', heading: 'Create Tag' },
     { path: '/locator-groups/create', heading: 'Create Locator Group' },
     { path: '/locators/create', heading: 'Create Locator' },
-    { path: '/step-definitions/create', heading: 'Create reusable step' },
+    { path: '/actions/create', heading: 'Create action' },
     { path: '/template-test-cases/create', heading: 'Create Scenario Template' },
     { path: '/test-suites/create', heading: 'Create Test Suite' },
     { path: '/test-cases/create', heading: 'Create scenario manually' },
@@ -59,6 +59,25 @@ test.describe('Navigation @navigation', () => {
 
   test('primary list and create routes render expected headings', async ({ page }) => {
     await visitRoutes(page, [...listRoutes, ...createRoutes])
+  })
+
+  test('Actions opens from the rail and from old Step Definitions links', async ({ page }) => {
+    const project = seededIds.targetProject
+    await page.goto(`/dashboard?project=${project}`)
+    const rail = page.getByRole('navigation', { name: 'App sections' })
+    await rail.getByRole('link', { name: 'Actions', exact: true }).click()
+    await expectPageHeading(page, 'Actions')
+    await expect(rail.getByRole('link', { name: 'Actions', exact: true })).toHaveAttribute('aria-current', 'true')
+    await page
+      .getByRole('navigation', { name: 'Section navigation' })
+      .getByRole('link', { name: 'Create action' })
+      .click()
+    await expectPageHeading(page, 'Create action')
+
+    await page.goto(`/step-definitions?project=${project}&step=missing`)
+    expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(`/actions?project=${project}&step=missing`)
+    await page.goto(`/step-definitions/create?project=${project}`)
+    await expectPageHeading(page, 'Create action')
   })
 
   test('home opens the project brief and Workspace opens the metrics dashboard', async ({ page }) => {

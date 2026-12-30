@@ -385,7 +385,7 @@ function EmptyFlowCanvas({ canAddFirst, onAddFirst }: Pick<FlowGraphCanvasProps,
         </span>
         <span className="mt-3 text-sm font-medium text-foreground">Add first step</span>
         <span className="mt-1 text-xs text-muted-foreground">
-          {canAddFirst ? 'Open step details to configure this node' : 'No ready Step Definitions are available'}
+          {canAddFirst ? 'Open step details to configure this node' : 'No actions are available'}
         </span>
       </button>
     </div>
