@@ -19,6 +19,8 @@ model. They are the agent's notes, so check the saved criteria, scenarios and re
 1. Open a new Journey or review a proposed brief in Chat. Try “As a signed-out visitor I can open the
    catalog and see the Products heading. Do not change data.” Check the project, environment, provider,
    model and brief. **Start journey** confirms that brief and enables browser exploration. In Chat you can also type **Start journey**.
+   The Journey view opens straight away and shows that it is preparing. If the start fails, the view gives the reason, with
+   **Try again** and **Edit brief**.
 2. In **Requirements**, inspect **Browser exploration**, answer open questions and approve the revised
    criteria only if they describe success. Design checks and tests start signed out, even after you sign in for exploration.
    Ask questions in **Message the assistant**. Discussion leaves approval pending. Expand **Review criteria**

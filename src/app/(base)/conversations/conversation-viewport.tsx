@@ -64,6 +64,7 @@ export function ConversationViewport({
   const following = useRef(followLatest)
   const lastTop = useRef(0)
   const lastRevision = useRef(followRevision)
+  const actedOnStage = useRef(false)
   const [showLatest, setShowLatest] = useState(false)
 
   useEffect(() => {
@@ -96,12 +97,18 @@ export function ConversationViewport({
 
   useEffect(() => {
     if (lastRevision.current === followRevision) return
+    const stageChanged = lastRevision.current?.split(':')[0] !== followRevision?.split(':')[0]
     lastRevision.current = followRevision
+    if (stageChanged) {
+      // The person's decision moved the Journey on. Show them what happens next.
+      if (actedOnStage.current && !reviewAnchor) following.current = true
+      actedOnStage.current = false
+    }
     if (!followLatest || window.location.hash || !following.current) return
     const scroller = viewport.current
     if (!scroller) return
     scroller.scrollTop = scroller.scrollHeight
-  }, [followRevision, followLatest])
+  }, [followRevision, followLatest, reviewAnchor])
 
   // Your own new message is always worth showing, even after reading back.
   const startedAt = live?.turn?.startedAt
@@ -129,6 +136,17 @@ export function ConversationViewport({
     scroller.scrollTop += offset
   }, [answered, promptId])
 
+  // Reading a review means moving between its scenarios, criteria and views. That changes the height of the
+  // thread, so following its end would carry the reader away from the control they just used.
+  function keepReadingPosition(target: EventTarget, usedArrowKey = false) {
+    const button = target instanceof Element ? target.closest('#current-work button') : null
+    if (!button) return
+    const switchesView = button.matches('[aria-pressed], [aria-expanded]')
+    if (reviewAnchor || switchesView) following.current = false
+    else if (!usedArrowKey) following.current = true
+    if (!switchesView && !usedArrowKey) actedOnStage.current = true
+  }
+
   const conversation = (
     <div
       className="@container group/chat flex min-w-0 flex-1 flex-col overflow-y-auto"
@@ -152,9 +170,7 @@ export function ConversationViewport({
           aria-label={label}
           className="app-focus absolute inset-0 overflow-y-auto px-4 [scrollbar-color:rgb(var(--input-rgb)/0.38)_transparent] [scrollbar-width:thin] focus-visible:outline-offset-[-2px] sm:px-6"
           onClickCapture={event => {
-            if (event.target instanceof Element && event.target.closest('#current-work button')) {
-              following.current = true
-            }
+            keepReadingPosition(event.target)
             const summary = event.target instanceof Element ? event.target.closest('summary') : null
             const details = summary?.parentElement
             if (!(details instanceof HTMLDetailsElement) || details.open) return
@@ -170,11 +186,15 @@ export function ConversationViewport({
               if (offset > 0) scroller.scrollTop += offset
             })
           }}
+          onKeyDownCapture={event => {
+            if (event.key.startsWith('Arrow')) keepReadingPosition(event.target, true)
+          }}
           onScroll={event => {
             const { scrollTop } = event.currentTarget
             const atLatest = nearBottom(event.currentTarget)
             // A new message also leaves the thread short of its end. Only moving up means reading back.
-            if (atLatest) following.current = true
+            // Content that got shorter also moves the thread up to its end. That isn't a wish to follow it.
+            if (atLatest) following.current ||= scrollTop >= lastTop.current
             else if (scrollTop < lastTop.current) following.current = false
             lastTop.current = scrollTop
             setShowLatest(!atLatest)
