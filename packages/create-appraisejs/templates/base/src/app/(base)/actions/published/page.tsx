@@ -7,7 +7,7 @@ import { PublishedStepSuccess } from '../step-definition-draft-phases'
 import { parsePublishedReceiptParams, resolvePublishedReceipt } from './published-receipt-helpers'
 
 export const metadata: Metadata = {
-  title: 'Step Definition published',
+  title: 'Action published',
 }
 
 type PublishedReceiptPageProps = {

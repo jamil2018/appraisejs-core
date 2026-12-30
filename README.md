@@ -49,8 +49,8 @@ Follow [installation](docs/product/installation.md) and the [quick start](docs/p
 For a generated project, check the [CLI version and setup](packages/create-appraisejs/README.md).
 The [npm default](https://www.npmjs.com/package/create-appraisejs) may differ from this branch.
 
-Reusable browser behavior is discovered, drafted, reviewed, and published as versioned Step Definitions in the
-Appraise hub. Authored test records store exact Step Invocations; no local legacy-step installer or registry is
+Reusable browser behavior is discovered, drafted, reviewed, and published as versioned Actions (called Step
+Definitions in the code) in the Appraise hub. Authored test records store exact Step Invocations; no local legacy-step installer or registry is
 supported.
 
 ## How to Contribute

@@ -92,7 +92,7 @@ The ZIP also holds `.github/workflows/appraise-playwright.yml`. It needs no AI k
 
 1. Copy `appraise-playwright` and `.github/workflows/appraise-playwright.yml` into your repository, or use
    **Set up GitHub Actions** on the same page.
-2. In GitHub, open **Settings**, **Secrets and variables**, **Actions**, **Variables**. Add `APPRAISE_BASE_URL` with the
+2. In GitHub, open **Settings**, **Secrets and variables**, **Actions** (GitHub Actions), **Variables**. Add `APPRAISE_BASE_URL` with the
    address of the site to test. GitHub must be able to reach it. A run without it fails and says so.
 
 The tests run on every push, once a day at 03:17 UTC and when you start the workflow yourself. GitHub runs the

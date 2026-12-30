@@ -1,6 +1,6 @@
 'use client'
 
-import { Layers3, MessagesSquare, Plug, Settings, PanelsTopLeft } from 'lucide-react'
+import { Layers3, MessagesSquare, MousePointerClick, Plug, Settings, PanelsTopLeft } from 'lucide-react'
 import { usePathname, useSearchParams } from 'next/navigation'
 
 import type { AuthoringModule } from '@/services/authoring/authoring-browser'
@@ -15,6 +15,7 @@ import { getSidebarNavigationSections } from './nav-command-helpers'
 export const navigationAreas = [
   { id: 'chats', label: 'Chats', href: '/conversations/new', Icon: MessagesSquare },
   { id: 'workspace', label: 'Workspace', href: '/dashboard', Icon: Layers3 },
+  { id: 'actions', label: 'Actions', href: '/actions', Icon: MousePointerClick },
   { id: 'integrations', label: 'Integrations', href: '/collaboration', Icon: Plug },
   ...(journeyStudioEnabled ? ([{ id: 'studio', label: 'Studio', href: '/studio', Icon: PanelsTopLeft }] as const) : []),
   { id: 'settings', label: 'Settings', href: '/settings', Icon: Settings },
@@ -22,7 +23,10 @@ export const navigationAreas = [
 
 export type AuthoringNavigationSeed = { projectId: string; pathname: string; modules: AuthoringModule[] }
 
+export type ActionDraftLink = { id: string; title: string }
+
 export type ProjectNavigationProps = {
+  actionDrafts?: ActionDraftLink[]
   authoringNavigation?: AuthoringNavigationSeed
   projects?: Array<{
     id: string

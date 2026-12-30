@@ -67,7 +67,7 @@ describe('StepInvocationEditor', () => {
 
     fireEvent.change(screen.getByLabelText('Gherkin label (optional)'), { target: { value: 'Open cart' } })
     expect(onPresentationLabelChange).toHaveBeenCalledWith('Open cart')
-    expect(screen.getByText(/Step Definition remains the execution identity/)).toBeVisible()
+    expect(screen.getByText(/still runs the selected action/)).toBeVisible()
   })
 
   it('focuses the first field and omits an untouched optional boolean on keyboard form submission', () => {

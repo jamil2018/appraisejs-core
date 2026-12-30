@@ -34,7 +34,7 @@ export function StepDefinitionPicker({
 }: StepDefinitionPickerProps) {
   const params = useSearchParams()
   const projectId = params?.get('project')
-  const manageHref = projectId ? withProjectScope('/step-definitions', projectId) : '/step-definitions'
+  const manageHref = projectId ? withProjectScope('/actions', projectId) : '/actions'
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const filtered = useMemo(() => {
@@ -48,7 +48,7 @@ export function StepDefinitionPicker({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-2 sm:min-w-64">
-      <Label htmlFor={id}>{showReusableSteps ? 'Reusable steps' : 'Step Definition'}</Label>
+      <Label htmlFor={id}>Action</Label>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
           render={
@@ -57,21 +57,19 @@ export function StepDefinitionPicker({
               type="button"
               variant="outline"
               role="combobox"
-              aria-label="Step Definition results"
+              aria-label="Action"
               aria-expanded={open}
               aria-controls={`${id}-list`}
               className="h-9 w-full justify-between px-3 py-2 text-left font-normal"
             >
-              <span className="min-w-0 truncate">
-                {value ? value.title : showReusableSteps ? 'Choose a reusable step' : 'Select a ready Step Definition'}
-              </span>
+              <span className="min-w-0 truncate">{value ? value.title : 'Choose an action'}</span>
               <ChevronsUpDown data-icon="inline-end" className="text-muted-foreground" aria-hidden />
             </Button>
           }
         />
         <PopoverContent align="start" className="w-[var(--anchor-width)] overflow-hidden p-0">
           <Command className="bg-transparent" shouldFilter={false}>
-            <CommandInput value={query} placeholder="Search ready Step Definitions" onValueChange={setQuery} />
+            <CommandInput value={query} placeholder="Search actions" onValueChange={setQuery} />
             <CommandList
               className="overscroll-contain [scrollbar-color:rgba(255,255,255,0.18)_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:border [&::-webkit-scrollbar-thumb]:border-border [&::-webkit-scrollbar-thumb]:bg-accent [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-2"
               id={`${id}-list`}
@@ -81,8 +79,8 @@ export function StepDefinitionPicker({
                 event.currentTarget.scrollTop += event.deltaY
               }}
             >
-              <CommandEmpty>No ready Step Definitions match.</CommandEmpty>
-              <CommandGroup heading={showReusableSteps ? 'Reusable steps' : 'Ready Step Definitions'}>
+              <CommandEmpty>No actions match.</CommandEmpty>
+              <CommandGroup heading="Actions">
                 {filtered.map(definition => {
                   const selected = value ? keyOf(value) === keyOf(definition) : false
                   return (
@@ -123,7 +121,7 @@ export function StepDefinitionPicker({
                 rel="noopener"
                 className="app-focus inline-flex items-center gap-1 text-info underline"
               >
-                Manage reusable steps <ExternalLink className="size-3" aria-hidden="true" />
+                Manage actions <ExternalLink className="size-3" aria-hidden="true" />
                 <span className="sr-only"> (opens in a new tab)</span>
               </Link>
             </div>
@@ -132,7 +130,7 @@ export function StepDefinitionPicker({
       </Popover>
       {definitions.length === 0 ? (
         <p className="rounded-lg border border-warning-border bg-warning-surface p-3 text-sm text-warning">
-          No ready Step Definitions are available.
+          No actions are available.
         </p>
       ) : null}
     </div>

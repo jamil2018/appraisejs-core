@@ -12,6 +12,7 @@ import { workspaceHistoryLabel } from '@/lib/conversation/workspace-history'
 
 import { useSidebarPreferences } from './sidebar-preferences'
 import { SidebarArchive, RecentItemLink, recentWorkspaceItems, type RecentWorkspaceItem } from './app-sidebar'
+import ActionsNavigation from './actions-navigation'
 import WorkspaceNavigation from './workspace-navigation'
 import NavCommand from './nav-command'
 import { aiProvidersNavigationItem, integrationNavigationItems } from './nav-command-helpers'
@@ -29,6 +30,7 @@ const mobileLinkClass =
   'app-nav-item app-focus flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-muted'
 
 export default function MobileNavigation({
+  actionDrafts,
   authoringNavigation,
   projects = emptyNavigationProjects,
   cookieProjectId,
@@ -166,6 +168,15 @@ export default function MobileNavigation({
             <WorkspaceNavigation
               authoringNavigation={authoringNavigation}
               sections={sections}
+              pathname={pathname}
+              projectId={projectId}
+              onNavigate={close}
+            />
+          )}
+          {area === 'actions' && (
+            <ActionsNavigation
+              drafts={actionDrafts}
+              linkClass={mobileLinkClass}
               pathname={pathname}
               projectId={projectId}
               onNavigate={close}

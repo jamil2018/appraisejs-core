@@ -86,7 +86,7 @@ async function exercise() {
 
     async function step(label: RegExp, literal?: string) {
       await page.getByRole('button', { name: 'Open step details' }).click()
-      await page.getByRole('combobox', { name: 'Step Definition results' }).click()
+      await page.getByRole('combobox', { name: 'Action' }).click()
       await page.getByRole('option', { name: label }).click()
       if (literal !== undefined) await page.getByRole('textbox', { name: 'expected', exact: true }).fill(literal)
       await page.getByRole('button', { name: 'Save step' }).click()

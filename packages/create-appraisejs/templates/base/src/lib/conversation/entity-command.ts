@@ -33,9 +33,12 @@ export const lookupParameters = editorParameters
   .strict()
 export type EntityLookup = z.infer<typeof lookupParameters>
 
-// Saved chats and older guides say “test case” and “case template”. Keep understanding both.
+// Saved chats and older guides say “test case”, “case template” and “step definition”. Keep understanding them.
 const currentNoun = (noun?: string) =>
-  noun?.replace(/^(?:test )?case template(s?)$/, 'scenario template$1').replace(/^test case(s?)$/, 'test scenario$1')
+  noun
+    ?.replace(/^(?:test )?case template(s?)$/, 'scenario template$1')
+    .replace(/^test case(s?)$/, 'test scenario$1')
+    .replace(/^step definitions$/, 'actions')
 
 export function parseEntityCommand(text: string) {
   const open = /^open (?:the )?(.+)$/i.exec(text)

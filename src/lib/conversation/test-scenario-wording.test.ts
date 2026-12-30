@@ -50,6 +50,12 @@ it.each([
   )
 })
 
+it('opens Actions by its new and old name', () => {
+  const actions = { id: 'OPEN_COLLECTION', parameters: { kind: 'STEP_DEFINITION' } }
+  expect(parseEntityCommand('Open actions')).toEqual(actions)
+  expect(parseEntityCommand('Open the step definitions')).toEqual(actions)
+})
+
 it('adds saved test scenarios to a suite only when their titles are quoted', () => {
   expect(
     parseNamedCasesSuiteAdd('Add test scenarios "Pay now", "Pay later" to suite "Smoke" in module "Store"'),

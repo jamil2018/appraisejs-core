@@ -36,6 +36,7 @@ it.each([
   '/environments/modify/staging',
   '/locator-groups/create',
   '/locators/picker',
+  '/actions',
   '/step-definitions',
   '/collaboration',
 ])('uses the displayed project on %s while another project is active', async path => {
