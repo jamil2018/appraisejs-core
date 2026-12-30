@@ -15,6 +15,7 @@ const { root, tx, sessions } = vi.hoisted(() => {
     sessions: { getSession: vi.fn(), markSaving: vi.fn(), markReadyAfterSave: vi.fn() },
   }
 })
+vi.mock('@/services/shared/locators-in-use', () => ({ refuseWhileLocatorsAreInUse: vi.fn() }))
 vi.mock('@/config/db-config', () => ({ default: root }))
 vi.mock('@/lib/locator-picker/session-manager', () => ({ locatorPickerSessionManager: sessions }))
 vi.mock('@/services/locator-group/locator-group-service', () => ({ createLocatorGroup: vi.fn() }))

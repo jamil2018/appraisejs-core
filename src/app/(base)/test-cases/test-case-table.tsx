@@ -1,3 +1,4 @@
+import { KEEPS_PAST_RUNS } from '@/components/table/table-actions'
 import { deleteTestCaseAction } from '@/actions/test-case/test-case-actions'
 import { DataTable } from '@/components/ui/data-table'
 import type { TestCasePickerRow } from '@/types/test-case-picker'
@@ -18,6 +19,7 @@ export default function TestCaseTable({ rows }: { rows: TestCasePickerRow[] }) {
       modifyLink="/test-cases/modify"
       modifyLinkProjectId={rows[0].targetProjectId}
       deleteAction={deleteTestCaseAction}
+      deleteNote={KEEPS_PAST_RUNS}
       density="compact"
       initialColumnVisibility={{ description: false, createdAt: false }}
     />

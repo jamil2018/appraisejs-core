@@ -86,7 +86,7 @@ beforeEach(() => {
     const row = tags.get(where.id)
     return row ? { ...row, testSuites: [{ id: 'suite-1', targetProjectId: project }], testCases: [], testRuns: [] } : null
   })
-  tx.testRunTestCase.findFirst.mockResolvedValue(null)
+  tx.testRunTestCase.findMany.mockResolvedValue([])
   prepare.mockImplementation(async () => { events.push('prepare') })
   tx.tag.create.mockImplementation(async () => { events.push('tag-create'); return { id: 'new-identifier' } })
   tx.testSuite.create.mockImplementation(async ({ data }) => { events.push('suite-create'); return { id: data.id, name: data.name } })
@@ -269,11 +269,13 @@ describe('deleteTestSuitesByIds', () => {
     noWrite()
     expect(tx.testSuite.findMany.mock.calls[0][0].where).toEqual({ id: { in: ['missing', 'suite-1'] } })
   })
-  it('refuses any incoming run association before tombstones or destructive SET NULL', async () => {
-    tx.testRunTestCase.findFirst.mockResolvedValue({ id: 'historical-link' })
-    await expect(deleteTestSuitesByIds(['suite-1'], project)).rejects.toMatchObject({ statusCode: 409 })
-    noWrite()
-    expect(tx.testRunTestCase.findFirst).toHaveBeenCalledWith({ where: { testSuiteId: { in: ['suite-1'] } }, select: { id: true } })
+  it('hides a suite that has run and erases one that has not', async () => {
+    suites.set('suite-2', suite('suite-2')); oldTags = []; oldCases = []
+    tx.testRunTestCase.findMany.mockResolvedValue([{ testSuiteId: 'suite-1' }])
+    await deleteTestSuitesByIds(['suite-1', 'suite-2'], project)
+    expect(tx.testSuite.update.mock.calls[0][0]).toMatchObject({ where: { id: 'suite-1' }, data: { archivedAt: expect.any(Date), testCases: { set: [] } } })
+    expect(tx.testSuite.deleteMany.mock.calls[0][0].where.id).toEqual({ in: ['suite-2'] })
+    expect(prepare.mock.calls.map(call => call[2].deleted)).toEqual([[], [{ kind: 'TEST_SUITE', resourceId: 'suite-2' }]])
   })
   it('deduplicates requests and keeps archived old Case members LIVE in the batch', async () => {
     oldTags = []; cases.set('case-old', caseRow('case-old', { archivedAt: new Date() }))

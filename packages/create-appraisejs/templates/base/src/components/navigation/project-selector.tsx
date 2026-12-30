@@ -18,6 +18,7 @@ import { toast } from '@/hooks/use-toast'
 import { authoringReturnTo } from '@/lib/authoring-location'
 import { playwrightExportPath } from '@/lib/project-export/playwright-export-links'
 import { withProjectScope } from '@/lib/project-scope'
+import { leavePage } from '@/lib/unsaved-changes'
 import { cn } from '@/lib/utils'
 import { resolveNavigationProjectId, type ProjectNavigationProps } from './project-navigation-helpers'
 
@@ -66,7 +67,6 @@ export default function ProjectSelector({
   const activeProject = projects.find(project => project.id === activeProjectId)
 
   function switchProject(targetProjectId: string) {
-    if (activeProjectId === targetProjectId) return
     startTransition(async () => {
       const response = await selectTargetProjectAction({ targetProjectId })
       const fromAuthoring =
@@ -114,7 +114,7 @@ export default function ProjectSelector({
             <DropdownMenuItem
               key={project.id}
               aria-current={project.id === activeProjectId ? 'true' : undefined}
-              onClick={() => switchProject(project.id)}
+              onClick={() => project.id !== activeProjectId && leavePage(() => switchProject(project.id))}
               aria-label={project.displayName}
               title={project.canonicalPath}
             >

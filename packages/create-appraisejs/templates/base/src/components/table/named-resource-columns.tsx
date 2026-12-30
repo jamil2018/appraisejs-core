@@ -20,6 +20,7 @@ export function namedResourceColumns<Row extends NamedResource>(
   collectionPath: string,
   deleteRows: (ids: string[]) => Promise<ActionResponse>,
   resourceColumns: ColumnDef<Row>[],
+  deleteNote?: string,
 ): ColumnDef<Row>[] {
   return [
     createDataTableSelectionColumn<Row>(row => row.name),
@@ -44,6 +45,7 @@ export function namedResourceColumns<Row extends NamedResource>(
       cell: ({ row: { original } }) => (
         <TableActions
           rowName={original.name}
+          deleteNote={deleteNote}
           modifyLink={withProjectScope(`${collectionPath}/modify/${original.id}`, original.targetProjectId)}
           deleteHandler={() => deleteRows([original.id])}
         />

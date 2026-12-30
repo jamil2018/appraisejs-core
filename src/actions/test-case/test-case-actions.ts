@@ -28,7 +28,7 @@ export async function deleteTestCaseAction(ids: string[]): Promise<ActionRespons
     await deleteTestCasesByIds(ids, project.id)
     revalidatePath('/test-cases')
     return { message: 'Test scenario(s) deleted successfully' }
-  }, unknownErrorToActionResponse)
+  })
 }
 
 export async function createTestCaseAction(value: z.infer<typeof testCaseSchema>): Promise<ActionResponse> {

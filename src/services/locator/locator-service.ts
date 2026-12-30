@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { readLocatorDependentCases } from '@/services/shared/locator-dependent-cases'
+import { refuseWhileLocatorsAreInUse } from '@/services/shared/locators-in-use'
 import { ServiceError } from '@/services/shared/errors'
 import { normalizeRoute } from '@/lib/locator-picker/suggestions'
 import { locatorPickerSessionManager } from '@/lib/locator-picker/session-manager'
@@ -199,6 +200,12 @@ export async function deleteLocators(ids: string[], targetProjectId: string) {
       throw new ServiceError('Collaboration-managed locators must be archived, not deleted.', 'CONFLICT', 409)
     const active = found.filter(row => row.archivedAt === null)
     if (!active.length) return { count: 0 }
+    await refuseWhileLocatorsAreInUse(
+      tx,
+      targetProjectId,
+      active.map(row => row.id),
+      'locator',
+    )
     const existing = await collectLocatorEffects(tx, targetProjectId, active)
     await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
       existing,

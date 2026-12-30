@@ -373,7 +373,7 @@ export default function AuthoringNavigation({
           if (!open) setModuleToDelete(null)
         }}
         dialogTitle="Delete module"
-        dialogDescription="Deleting a module also removes its child modules, test suites, and locators."
+        dialogDescription="Deleting a module also removes its child modules, test suites, and locators. Past runs and their reports are kept."
         confirmationText={moduleToDelete ? `Delete “${moduleToDelete.label}”?` : ''}
         deleteHandler={deleteSelectedModule}
       />

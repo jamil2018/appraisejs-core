@@ -83,6 +83,19 @@ test.describe('Test authoring @authoring', () => {
     await expect(page.locator('.cm-content')).toContainText('Given the user navigates to the / url')
   })
 
+  test('leaving with unsaved changes asks first', async ({ page }) => {
+    await page.goto(`/test-cases/modify/${seededIds.testCase}?project=${seededIds.targetProject}`)
+    const title = page.getByRole('textbox', { name: 'Title' })
+    await title.fill('Half finished')
+    await page.getByRole('link', { name: 'Dashboard' }).first().click()
+    const ask = page.getByRole('dialog', { name: 'Leave without saving?' })
+    await ask.getByRole('button', { name: 'Keep editing' }).click()
+    await expect(title).toHaveValue('Half finished')
+    await page.getByRole('link', { name: 'Dashboard' }).first().click()
+    await ask.getByRole('button', { name: 'Leave without saving' }).click()
+    await expect(page).toHaveURL(/\/dashboard/)
+  })
+
   test('full create flow adds a Step Definition invocation before saving', async ({ page }) => {
     await createTestCaseWithSeededStep(page, 'E2E Authored Case')
     await page.goto('/test-cases')

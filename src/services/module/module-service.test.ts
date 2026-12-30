@@ -8,14 +8,15 @@ import { createModule, deleteModules, getModuleByIdOrThrow, listModules, updateM
 
 const { tx, root } = vi.hoisted(() => {
   const delegates = () => ({
-    findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), deleteMany: vi.fn(),
+    findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn(),
   })
   return {
-    tx: { module: delegates(), testRunTestCase: { findFirst: vi.fn() } },
+    tx: { module: delegates(), testSuite: delegates(), locatorGroup: delegates(), testRunTestCase: { findFirst: vi.fn() } },
     root: { module: delegates(), $transaction: vi.fn() },
   }
 })
 
+vi.mock('@/services/shared/locators-in-use', () => ({ refuseWhileLocatorsAreInUse: vi.fn() }))
 vi.mock('@/config/db-config', () => ({ default: root }))
 vi.mock('@/services/coordinator/quality-journey-shared-resource-module-mutation-effects-service', () => ({
   collectSharedModuleMutationEffectsInTransaction: vi.fn(),
@@ -390,14 +391,18 @@ describe('deleteModules', () => {
     expectNoPreparationOrWrite()
   })
 
-  it('refuses any incoming run association with no target, status or archive filtering before preparation', async () => {
+  it('hides the modules and suites of a tree that has run, because past runs still name them', async () => {
     setEffects(['module-1', 'child-1'], ['active-suite', 'archived-suite'])
     tx.testRunTestCase.findFirst.mockResolvedValueOnce({ id: 'historical-link' })
-    await expect(deleteModules(['module-1'], targetProjectId)).rejects.toMatchObject({ statusCode: 409 })
-    expect(tx.testRunTestCase.findFirst).toHaveBeenCalledExactlyOnceWith({
-      where: { testSuiteId: { in: ['active-suite', 'archived-suite'] } }, select: { id: true },
-    })
-    expectNoPreparationOrWrite()
+    tx.testSuite.findMany.mockResolvedValueOnce([{ id: 'active-suite' }])
+    tx.module.updateMany.mockResolvedValueOnce({ count: 2 })
+    await deleteModules(['module-1'], targetProjectId)
+    expect(tx.module.deleteMany).not.toHaveBeenCalled()
+    expect(tx.testSuite.update.mock.calls[0][0]).toMatchObject({ where: { id: 'active-suite' }, data: { testCases: { set: [] } } })
+    expect(tx.module.updateMany.mock.calls[0][0].where.id).toEqual({ in: ['module-1', 'child-1'] })
+    expect(prepare.mock.calls[0][2].deleted).toEqual([
+      { kind: 'LOCATOR_GROUP', resourceId: 'group-1' }, { kind: 'LOCATOR', resourceId: 'locator-1' },
+    ])
   })
 
   it('does not query history for an empty affected Suite set', async () => {

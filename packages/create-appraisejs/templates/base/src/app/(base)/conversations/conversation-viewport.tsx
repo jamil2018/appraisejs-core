@@ -62,6 +62,7 @@ export function ConversationViewport({
   const viewport = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const following = useRef(followLatest)
+  const lastTop = useRef(0)
   const lastRevision = useRef(followRevision)
   const [showLatest, setShowLatest] = useState(false)
 
@@ -74,13 +75,23 @@ export function ConversationViewport({
     if (typeof ResizeObserver === 'undefined') return
 
     const observer = new ResizeObserver(() => {
-      if (scroller.querySelector(':active')) following.current = false
-      if (following.current) scroller.scrollTop = scroller.scrollHeight
+      // Moving the thread under a pressed control would drop its click. Catch up on release.
+      if (following.current && !scroller.querySelector(':active')) scroller.scrollTop = scroller.scrollHeight
       setShowLatest(!nearBottom(scroller))
     })
     observer.observe(thread)
     observer.observe(scroller)
-    return () => observer.disconnect()
+    const catchUp = () => {
+      // Runs after the click that this release completes, which may open a panel and stop following.
+      window.setTimeout(() => {
+        if (following.current) scroller.scrollTop = scroller.scrollHeight
+      })
+    }
+    scroller.addEventListener('pointerup', catchUp)
+    return () => {
+      observer.disconnect()
+      scroller.removeEventListener('pointerup', catchUp)
+    }
   }, [empty, followLatest, reviewAnchor, journeyArtifacts?.journeyId, journeyArtifacts?.projectId])
 
   useEffect(() => {
@@ -91,6 +102,19 @@ export function ConversationViewport({
     if (!scroller) return
     scroller.scrollTop = scroller.scrollHeight
   }, [followRevision, followLatest])
+
+  // Your own new message is always worth showing, even after reading back.
+  const startedAt = live?.turn?.startedAt
+  const latestMessage = live?.turn || journeyArtifacts || !followLatest ? undefined : savedPromptIds?.at(-1)
+  const shownMessage = useRef(latestMessage)
+  useEffect(() => {
+    const saved = latestMessage !== undefined && latestMessage !== shownMessage.current
+    if (latestMessage !== undefined) shownMessage.current = latestMessage
+    const scroller = viewport.current
+    if ((!startedAt && !saved) || !scroller) return
+    following.current = true
+    scroller.scrollTop = scroller.scrollHeight
+  }, [startedAt, latestMessage])
 
   // A Journey shows its review cards below the saved discussion. Bring the new answer into view, not the cards.
   const promptId = live?.turn?.savedPromptId
@@ -146,12 +170,14 @@ export function ConversationViewport({
               if (offset > 0) scroller.scrollTop += offset
             })
           }}
-          onPointerDownCapture={() => {
-            following.current = false
-          }}
           onScroll={event => {
-            following.current = nearBottom(event.currentTarget)
-            setShowLatest(!following.current)
+            const { scrollTop } = event.currentTarget
+            const atLatest = nearBottom(event.currentTarget)
+            // A new message also leaves the thread short of its end. Only moving up means reading back.
+            if (atLatest) following.current = true
+            else if (scrollTop < lastTop.current) following.current = false
+            lastTop.current = scrollTop
+            setShowLatest(!atLatest)
           }}
           ref={viewport}
           role="region"
@@ -169,6 +195,7 @@ export function ConversationViewport({
           data-visible={showLatest}
           onClick={() => {
             const scroller = viewport.current
+            following.current = true
             const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
             scroller?.scrollTo({ top: scroller.scrollHeight, behavior: reducedMotion ? 'instant' : 'smooth' })
             scroller?.focus({ preventScroll: true })

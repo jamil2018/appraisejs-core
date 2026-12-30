@@ -44,6 +44,17 @@ If a saved step is no longer available, the message identifies the scenario and 
 Open the scenario, replace that step and save. To run the other scenarios first, choose
 **By Test Suites** and select only the scenarios you want to run.
 
+A run that Appraise refuses after you choose **Start** is listed as **Not started**. It doesn't count as a failed
+run, and you can use its name again. If a locator was deleted, the message names the scenario and step that need it.
+
+## Cancelling and deleting runs
+
+You can cancel a run at any time, including before its browser opens. If the browser is still opening, Appraise
+waits for it so that it can close it.
+
+Deleting a finished run also deletes its report and files. A run that is still going must be cancelled first.
+Runs made by a Journey can't be deleted because the Journey keeps them as its evidence.
+
 ## Checkpoint
 
 Check the recorded selection and wait for the final result. The run captures its inputs.

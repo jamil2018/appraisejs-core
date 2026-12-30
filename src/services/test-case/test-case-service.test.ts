@@ -120,7 +120,7 @@ beforeEach(() => {
   tx.testCaseFlowBlockNode.findMany.mockImplementation(async query => selected(nodes, query))
   tx.testCaseMetrics.findMany.mockImplementation(async query => selected(metrics, query))
   for (const delegate of [tx.testRunTestCase, tx.review, tx.linkedJiraTicket, tx.reportTestCase,
-    tx.qualityJourneyAutomationMaterialization, tx.qualityJourneyAutomationTargetBinding]) delegate.findFirst.mockResolvedValue(null)
+    tx.qualityJourneyAutomationMaterialization, tx.qualityJourneyAutomationTargetBinding]) delegate.findMany.mockResolvedValue([])
   tx.coverageDecision.findMany.mockResolvedValue([])
   prepare.mockImplementation(async () => { events.push('prepare') })
   tx.tag.create.mockImplementation(async query => { events.push('identifier'); return { id: 'identifier-new', ...structuredClone(query.data) } })
@@ -330,18 +330,14 @@ describe('deleteTestCasesByIds', () => {
     tx.testCase.findMany.mockImplementationOnce(async query => { ids[0] = 'foreign'; return selected([caseRow()], query) })
     await deleteTestCasesByIds(ids, project); expect(tx.testCase.deleteMany.mock.calls[0][0].where.id.in).toEqual(['case-1'])
   })
-  it('refuses incoming run review and Jira history before any guard or child writer', async () => {
-    for (const delegate of [tx.testRunTestCase, tx.review, tx.linkedJiraTicket]) {
-      delegate.findFirst.mockResolvedValueOnce({ id: 'history' })
-      await expect(deleteTestCasesByIds(['case-1'], project)).rejects.toMatchObject({ details: { reason: 'HISTORICAL_CASE_REFERENCE' } }); noWrites()
-    }
-  })
-  it('refuses report and bare Journey Case identities without erasing historical rows', async () => {
-    for (const delegate of [tx.reportTestCase, tx.qualityJourneyAutomationMaterialization, tx.qualityJourneyAutomationTargetBinding]) {
-      delegate.findFirst.mockResolvedValueOnce({ id: 'history' })
-      await expect(deleteTestCasesByIds(['case-1'], project)).rejects.toThrow(); noWrites()
-    }
-  })
+  it.each(['testRunTestCase', 'review', 'linkedJiraTicket', 'reportTestCase', 'qualityJourneyAutomationMaterialization', 'qualityJourneyAutomationTargetBinding'] as const)(
+    'hides a Case that %s still names and keeps its steps', async delegate => {
+      tx[delegate].findMany.mockResolvedValue([{ testCaseId: 'case-1' }])
+      await deleteTestCasesByIds(['case-1'], project)
+      expect(tx.testCase.update.mock.calls[0][0]).toMatchObject({ where: { id: 'case-1' }, data: { archivedAt: expect.any(Date), TestSuite: { set: [] } } })
+      expect(events).toEqual(['tx', 'prepare', 'case-update', 'commit'])
+      expect(prepare.mock.calls[0][2].deleted).toEqual([])
+    })
   it('validates a nonsemantic metrics cascade without adding a projection guard', async () => {
     metrics = [{ id: 'metrics-1', testCaseId: 'case-1', targetProjectId: project }]
     await deleteTestCasesByIds(['case-1'], project)

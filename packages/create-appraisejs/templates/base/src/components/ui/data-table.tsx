@@ -58,6 +58,7 @@ export type DataTableProps<TData, TValue> = {
   modifyLink?: string
   modifyLinkProjectId?: string
   deleteConfirmation?: string
+  deleteNote?: string
   deleteAction?: (id: string[]) => Promise<ActionResponse>
   multiOptionCreateButton?: boolean
   createButtonOptions?: DataTableCreateButtonOption[]
@@ -166,6 +167,7 @@ export function DataTable<TData, TValue>({
   viewLink,
   deleteAction,
   deleteConfirmation = 'Are you sure you want to delete the selected item(s)?',
+  deleteNote,
   showSelectedRows = true,
   density = 'standard',
   initialColumnVisibility,
@@ -226,11 +228,9 @@ export function DataTable<TData, TValue>({
 
     toast({
       title: 'Error deleting item(s)',
-      description: res.message,
+      description: res.error || res.message,
       variant: 'destructive',
     })
-
-    return false
   }
 
   return (
@@ -329,7 +329,9 @@ export function DataTable<TData, TValue>({
               <DeletePrompt
                 isDisabled={selectedIds.length === 0}
                 dialogTitle="Delete Item"
-                dialogDescription={`${tableLabel} · ${selectedIds.length} selected`}
+                dialogDescription={[`${tableLabel} · ${selectedIds.length} selected`, deleteNote]
+                  .filter(Boolean)
+                  .join('. ')}
                 confirmationText={deleteConfirmation}
                 deleteHandler={deleteHandler}
                 triggerLabel="Delete selected item(s)"

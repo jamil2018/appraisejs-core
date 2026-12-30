@@ -6,7 +6,7 @@ import { DiscussRecordLink } from '@/components/navigation/discuss-record-link'
 
 import { EntityHeader } from '@/components/data-state/entity-screen'
 import { ViewReportButton } from '@/components/test-run/view-report-button'
-import { EvidenceWarning, TestRunResultBadge } from '@/components/test-run/test-run-report-badges'
+import { EvidenceWarning, TestRunResultBadge, TestRunStatusBadge } from '@/components/test-run/test-run-report-badges'
 import { Button } from '@/components/ui/button'
 import { journeyRecordBriefHref } from '@/lib/quality-journey/record-context'
 import { TestRunResult, TestRunTestCaseResult } from '@prisma/client'
@@ -98,6 +98,8 @@ export function TestRunHeader({
         <div className="flex flex-wrap items-center gap-2">
           {summary?.ownershipUnconfirmed ? (
             <span className="text-sm font-medium text-warning">Needs attention</span>
+          ) : summary?.neverStarted ? (
+            <TestRunStatusBadge status={testRun.status} neverStarted />
           ) : (
             <TestRunResultBadge result={testRun.result} />
           )}

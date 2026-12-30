@@ -10,6 +10,7 @@ import { Save } from 'lucide-react'
 import { z } from 'zod'
 
 import ErrorMessage from '@/components/form/error-message'
+import { UnsavedChangesGuard, useHasChanged } from '@/components/form/unsaved-changes-guard'
 import { TestScenarioPreview } from '@/components/test-case/test-scenario-preview'
 import { flowFromNodeOrder, nodeOrderFromFlow, type AuthoredFlow } from '@/components/diagram/authored-flow-model'
 import {
@@ -287,6 +288,12 @@ const TemplateTestCaseForm = ({
     expectedUpdatedAt,
   })
   const { nodesOrder, setNodesOrder } = form
+  const unsaved = useHasChanged({
+    title: form.title,
+    description: form.description,
+    steps: buildScenarioSteps(nodesOrder),
+    flowBlocks: form.flowBlocks,
+  })
   const flow = useMemo(() => flowFromNodeOrder(nodesOrder), [nodesOrder])
   const invocationDefinitions = useMergedStepDefinitionOptions(stepDefinitions, editorDefinitions)
   const publishFlow = useCallback(
@@ -307,6 +314,7 @@ const TemplateTestCaseForm = ({
 
   return (
     <div className="flex flex-col gap-4">
+      <UnsavedChangesGuard unsaved={unsaved} />
       <TemplateTestCaseMetadata
         title={form.title}
         description={form.description}

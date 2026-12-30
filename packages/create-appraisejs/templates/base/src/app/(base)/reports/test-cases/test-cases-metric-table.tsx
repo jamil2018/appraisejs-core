@@ -1,3 +1,4 @@
+import { KEEPS_PAST_RUNS } from '@/components/table/table-actions'
 import { DataTable } from '@/components/ui/data-table'
 import { testCasesMetricTableCols } from './test-cases-metric-table-columns'
 import { TestCaseMetrics, TestCase, Tag } from '@prisma/client'
@@ -28,6 +29,7 @@ const TestCasesMetricTable = async ({
         filterColumn="testCase.title"
         filterPlaceholder="Filter by name..."
         deleteAction={deleteTestCaseAction}
+        deleteNote={KEEPS_PAST_RUNS}
         density="compact"
         viewKey={`report-cases:${projectId}:${filter}`}
       />

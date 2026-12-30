@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import path from 'node:path'
-import { TestRunResult, TestRunStatus, type Environment, type Prisma, type PrismaClient } from '@prisma/client'
+import { TestRunStatus, type Environment, type Prisma, type PrismaClient } from '@prisma/client'
 
 import prisma from '@/config/db-config'
 import { repositoryHead } from '@/services/reconciliation/repository-signals'
@@ -28,6 +28,7 @@ import {
   reconcileCancelledCapsuleTestRun,
   registerCapsuleTerminalCallback,
 } from './runtime-capsule-stop-service'
+import { refusedAtStart } from './test-run-helpers'
 import { scheduleTestRunCompletion } from './test-run-service'
 
 type CapsuleIntent = 'INDEPENDENT' | 'QUALITY_JOURNEY'
@@ -449,9 +450,9 @@ export class RuntimeCapsuleTestRunService {
         status: { in: [TestRunStatus.QUEUED, TestRunStatus.RUNNING] },
       },
       data: {
-        status: TestRunStatus.COMPLETED,
-        result: TestRunResult.FAILED,
-        evidenceHealth: 'infrastructure_failure',
+        ...(input.intent === 'INDEPENDENT'
+          ? refusedAtStart
+          : { status: 'COMPLETED', result: 'FAILED', evidenceHealth: 'infrastructure_failure' }),
         completedAt,
       },
     })

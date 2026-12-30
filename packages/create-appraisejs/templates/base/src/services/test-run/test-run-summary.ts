@@ -2,6 +2,7 @@ import { readVerifiedAttemptPreflight } from '@/lib/runtime-capsule/command-rece
 import type { Environment, TestRun, Prisma } from '@prisma/client'
 import { restoreJourneyExecutionEnvironment } from '@/lib/quality-journey/execution-environment'
 import { processManager } from '@/lib/test-run/process-manager'
+import { wasRefusedAtStart } from './test-run-helpers'
 import { verifiedStopObservation } from './runtime-capsule-stop-service'
 
 export const unverifiedTermination = 'Owned process termination is unverified; reconcile before retry.'
@@ -74,6 +75,7 @@ export function withRunSummary<T extends SummarySource>(run: T) {
         }),
       attempt: attempt ? { id: attempt.id, state: attempt.state } : null,
       neverStarted:
+        wasRefusedAtStart(run) ||
         (attempt?.state === 'CANCELLED' && verifiedStopObservation(attempt, run.id, run.runId) === 'never_started') ||
         (attempt?.state === 'FAILED' &&
           !attempt.startedAt &&

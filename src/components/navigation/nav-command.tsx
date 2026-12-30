@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import type { ComponentProps } from 'react'
 
 import { isProjectScopedPath, withProjectScope } from '@/lib/project-scope'
+import { leavePage } from '@/lib/unsaved-changes'
 import { cn } from '@/lib/utils'
 
 import { Button } from '../ui/button'
@@ -73,11 +74,11 @@ export default function NavCommand({
 
   const handleNavigate = (href: string) => {
     const destination = new URL(href, 'http://appraise.local')
-    push(
+    const target =
       projectId && isProjectScopedPath(destination.pathname) && !destination.searchParams.has('project')
         ? withProjectScope(destination.pathname + destination.search, projectId) + destination.hash
-        : href,
-    )
+        : href
+    leavePage(() => push(target))
     setOpen(false)
     onNavigate?.()
   }

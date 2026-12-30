@@ -72,7 +72,7 @@ if (process.platform === 'win32' && process.channel && process.env.TEST_RUN_ID) 
   process.channel.unref()
 } else if (process.platform !== 'win32') {
   process.on('SIGTERM', () => {
-    if (!launchPromise) return
+    // Before the launch there is nothing to close, and carrying on would open a browser nobody stops.
     void closeBrowser().finally(() => process.exit(143))
   })
 }

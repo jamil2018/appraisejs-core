@@ -2,7 +2,7 @@
 
 import { DataTableColumnHeader } from '@/components/ui/data-table-column-header'
 import { ColumnDef } from '@tanstack/react-table'
-import TableActions from '@/components/table/table-actions'
+import TableActions, { KEEPS_PAST_RUNS } from '@/components/table/table-actions'
 import { Tag, TestCase, TestCaseMetrics } from '@prisma/client'
 import { deleteTestCaseAction } from '@/actions/test-case/test-case-actions'
 import { DateTimeCell, NameCell } from '@/components/table/table-cells'
@@ -89,6 +89,7 @@ export const testCasesMetricTableCols: ColumnDef<TestCaseMetrics & { testCase: T
           deleteSubject="test scenario"
           deleteActionText="Delete test scenario"
           rowName={row.original.testCase.title}
+          deleteNote={KEEPS_PAST_RUNS}
           modifyLink={withProjectScope(
             `/test-cases/modify/${encodeURIComponent(testCaseId)}`,
             row.original.testCase.targetProjectId,

@@ -28,6 +28,12 @@ function send(message) {
   })
 }
 
+// Launch intent is always reported before a browser opens, so 'none' after the child's pipe closed
+// proves that no browser was opened. A killed group's last bytes may be unread, so it proves nothing there.
+function browserEvidence() {
+  return { browserClosed: resourceState === 'closed', browserNeverLaunched: childClosed && resourceState === 'none' }
+}
+
 function members() {
   return new Promise((resolve, reject) => {
     const inspection = execFile('ps', ['-axo', 'pid=,pgid=,stat='], (error, stdout) => {
@@ -69,7 +75,7 @@ async function terminateMembers(termWaitMs) {
 
 async function escalateGroup() {
   // The callback flushes protocol evidence before self-inclusive SIGKILL.
-  await send({ type: 'escalating', browserClosed: resourceState === 'closed' })
+  await send({ type: 'escalating', ...browserEvidence() })
   process.kill(-process.pid, 'SIGKILL')
 }
 
@@ -80,14 +86,16 @@ async function drain(termWaitMs = 1500, killWaitMs = 2000) {
     if (windows) {
       // Cooperative browser shutdown first. Exiting the supervisor forcibly reaps any
       // remaining members via kill-on-close, but an incomplete drain never earns a receipt.
-      if (!childExited && child.connected) child.send({ type: 'appraise.browser.stop.v1' }, () => {})
+      // Before the launch nothing in the child listens for that message, so end it directly.
+      if (!childExited && resourceState === 'none') child.kill()
+      else if (!childExited && child.connected) child.send({ type: 'appraise.browser.stop.v1' }, () => {})
       if (!(await waitForChildClose(termWaitMs + killWaitMs))) throw new Error('Child did not close.')
       const deadline = Date.now() + killWaitMs
       while (!jobDrained()) {
         if (Date.now() >= deadline) throw new Error('Job did not drain.')
         await new Promise(resolve => setTimeout(resolve, 25))
       }
-      await send({ type: 'finished', jobDrained: true, browserClosed: resourceState === 'closed' })
+      await send({ type: 'finished', jobDrained: true, ...browserEvidence() })
       process.exit(completionCode())
     }
     await finishDrain(termWaitMs, killWaitMs)
@@ -109,7 +117,7 @@ async function finishDrain(termWaitMs, killWaitMs) {
     process.kill(-process.pid, 'SIGKILL')
     return
   }
-  await send({ type: 'finished', browserClosed: resourceState === 'closed' })
+  await send({ type: 'finished', ...browserEvidence() })
   process.exit(completionCode())
 }
 

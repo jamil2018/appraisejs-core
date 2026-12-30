@@ -23,7 +23,7 @@ export async function deleteModuleAction(ids: string[], projectId?: string): Pro
     await deleteModules(ids, project.id)
     revalidatePath('/modules')
     return { message: 'Modules deleted successfully' }
-  }, unknownErrorToActionResponse)
+  })
 }
 
 export async function createModuleAction(projectId: string, value: z.infer<typeof moduleSchema>) {

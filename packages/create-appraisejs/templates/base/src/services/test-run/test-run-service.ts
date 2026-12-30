@@ -61,6 +61,7 @@ import {
   buildTestRunsWhereClause,
   isCancelledOrCancellingStatus,
   normalizeSuiteSelection,
+  refusedAtStart,
 } from '@/services/test-run/test-run-helpers'
 import { executeRun } from '@/services/test-run/stages/execute-run'
 import { collectRunOutput, resolveCollectedRunOutcome } from '@/services/test-run/stages/collect-run-evidence'
@@ -72,6 +73,7 @@ import {
   type Page,
   type PageRequest,
 } from '@/lib/pagination'
+import { resolveRuntimeCapsulePaths } from '@/lib/runtime-capsule/storage'
 import { readLogTail } from '@/lib/test-run/log-tail-reader'
 import { spawnTask, taskSpawner, waitForTask } from '@/lib/process/task-spawner'
 import { credentialRedactor, redactCucumberReport } from '@/lib/runtime-capsule/secret-redaction'
@@ -86,6 +88,7 @@ export async function isTestRunNameTaken(name: string, targetProjectId: string, 
     where: {
       name,
       targetProjectId,
+      NOT: refusedAtStart,
       ...(excludeId && { id: { not: excludeId } }),
     },
   })
@@ -1198,27 +1201,60 @@ export async function diagnoseTestRunEvidence(
   }
 }
 
+async function removeRunFiles(
+  runs: Array<{ runId: string; runtimeCapsule: { validationHash: string } | null }>,
+  projectId: string,
+) {
+  const appraiseRoot = path.join(/* turbopackIgnore: true */ process.cwd(), '.appraise')
+  for (const { runId, runtimeCapsule } of runs) {
+    if (!runtimeCapsule) continue
+    try {
+      const { validationHash } = runtimeCapsule
+      const { capsuleRoot } = resolveRuntimeCapsulePaths({ appraiseRoot, projectId, validationHash, runId })
+      await fs.rm(capsuleRoot, { recursive: true, force: true })
+    } catch (error) {
+      console.error(`[TestRunService] Files of deleted run ${runId} could not be removed:`, error)
+    }
+  }
+}
+
 export async function deleteTestRunsByIds(ids: string[], targetProjectId: string): Promise<void> {
   const testRuns = await prisma.testRun.findMany({
     where: { id: { in: ids }, targetProjectId },
     select: {
+      id: true,
       runId: true,
-      logPath: true,
-      reportPath: true,
-      testCases: {
-        select: {
-          testCaseId: true,
-          tracePath: true,
-        },
-      },
+      status: true,
+      intent: true,
+      runtimeCapsule: { select: { id: true, validationHash: true } },
+      testCases: { select: { testCaseId: true } },
     },
   })
+  if (testRuns.some(run => run.intent === 'QUALITY_JOURNEY'))
+    throw new ServiceError(
+      'Runs made by a Journey can’t be deleted, because the Journey keeps them as its evidence.',
+      'CONFLICT',
+      409,
+    )
+  if (testRuns.some(run => run.status !== TestRunStatus.COMPLETED && run.status !== TestRunStatus.CANCELLED))
+    throw new ServiceError('A run that hasn’t finished can’t be deleted. Cancel it first.', 'CONFLICT', 409)
 
   const deletedRunTestCaseIds = testRuns.flatMap(testRun => testRun.testCases.map(testCase => testCase.testCaseId))
 
-  await prisma.testRun.deleteMany({
-    where: { id: { in: ids }, targetProjectId },
+  const runIds = testRuns.map(run => run.id)
+  await prisma.$transaction(async tx => {
+    // The run's own files and attempt block its removal until they go with it.
+    await tx.runtimeCapsuleExecutionAttempt.deleteMany({ where: { testRunId: { in: runIds } } })
+    await tx.runtimeCapsule.deleteMany({ where: { testRunId: { in: runIds }, targetProjectId } })
+    await tx.testRun.deleteMany({
+      where: {
+        id: { in: runIds },
+        targetProjectId,
+        status: { in: [TestRunStatus.COMPLETED, TestRunStatus.CANCELLED] },
+      },
+    })
   })
+  await removeRunFiles(testRuns, targetProjectId)
 
   const { recalculateMetricsForTestCases, updateDashboardMetrics } = await import('@/lib/metrics/metric-calculator')
 

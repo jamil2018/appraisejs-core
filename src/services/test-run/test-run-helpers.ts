@@ -4,6 +4,21 @@ import { RECENT_PERIOD_DAYS } from '@/services/shared/constants'
 import { Prisma, TestRunResult, TestRunStatus } from '@prisma/client'
 import { z } from 'zod'
 
+/** How a run is recorded when it was refused before any test ran. It isn't a failure and doesn't keep its name. */
+export const refusedAtStart = {
+  status: TestRunStatus.COMPLETED,
+  result: TestRunResult.CANCELLED,
+  evidenceHealth: 'infrastructure_failure',
+} as const
+
+export function wasRefusedAtStart(run: { status: string; result: string; evidenceHealth: string }): boolean {
+  return (
+    run.status === refusedAtStart.status &&
+    run.result === refusedAtStart.result &&
+    run.evidenceHealth === refusedAtStart.evidenceHealth
+  )
+}
+
 export function buildOrExpression(expressions: string[]): string | null {
   if (expressions.length === 0) {
     return null
