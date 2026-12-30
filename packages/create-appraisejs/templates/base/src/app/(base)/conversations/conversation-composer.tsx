@@ -821,9 +821,7 @@ export function ConversationComposer({
                 ? command.question
                   ? `${chatReplyProviderNames[replySelection.provider]} receives your question and a limited summary of this lookup.`
                   : 'Appraise runs this lookup locally. Add a question to share a limited summary with your selected agent.'
-                : replySelection.provider === 'CHATGPT'
-                  ? 'ChatGPT receives this message, recent ChatGPT turns in this chat and limited project tool results.'
-                  : `${chatReplyProviderNames[replySelection.provider]} receives this message and recent turns with this provider in this chat.`}{' '}
+                : `${chatReplyProviderNames[replySelection.provider]} receives this message, recent turns with it in this chat, and any project data it looks up, including test steps, errors and logs. Known passwords and sign-in tokens are removed.`}{' '}
             Workspace changes and approvals are handled in Appraise.
             {(showProviderSetup || needsSetup) && (
               <a

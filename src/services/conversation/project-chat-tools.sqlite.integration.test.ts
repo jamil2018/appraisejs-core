@@ -67,7 +67,7 @@ it('returns exact, isolated read evidence and offers a real suite editor before 
     expect(alpha.definitions.every(tool => tool.strict && Object.keys(tool.parameters).length > 0)).toBe(true)
     expect(alpha.definitions.map(tool => tool.name)).toContain('preview_published_stage')
     const catalogue = createChatCatalogue(alpha)
-    expect(catalogue.definitions()).toHaveLength(5)
+    expect(catalogue.definitions()).toHaveLength(11)
     expect(catalogue.allowed('draft_test_suite')).toBe(false)
     for (const invalid of [
       ['__proto__'],

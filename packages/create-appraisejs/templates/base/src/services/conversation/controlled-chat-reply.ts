@@ -1,4 +1,5 @@
-import { historyScope, recentChatContext } from './chat-history'
+import { historyScope, lookupHistoryScope, recentChatContext } from './chat-history'
+import { projectChatDeadlineMs } from './chatgpt-project-continuation'
 import { chatTurnPolicy, replyPrefix } from './chat-turn-policy'
 import { createHash } from 'node:crypto'
 import prisma from '@/config/db-config'
@@ -25,6 +26,8 @@ type Reply =
       records?: readonly ConversationRecord[]
       analysis?: boolean
       localOutput?: boolean
+      /** The provider wrote the text from project lookups, so it can inform the next message. */
+      lookup?: boolean
     }
   | { status: keyof typeof rejectedReplies | 'connect' | 'unconfirmed' }
 type Bound = ((content: string, signal: AbortSignal, onDelta: (text: string) => void) => Promise<Reply>) & {
@@ -59,6 +62,11 @@ function oneShot(ask: Bound, receive: (result: Reply) => void, refuse: (error: u
   }
 }
 
+function informsNextMessage(result: Extract<Reply, { text: string }>, prompt: string) {
+  const ownWords = result.status === 'completed' && !result.localOutput
+  return ownWords && (result.lookup === true || !result.records?.length) && !prompt.trimStart().startsWith('/')
+}
+
 export async function controlledChatReply(
   ask: Bound,
   selection: ChatReplySelection,
@@ -68,7 +76,7 @@ export async function controlledChatReply(
 ) {
   const observe = chatReplyProgress.getStore()
   const cancellation = chatReplyCancellation.getStore()
-  const timeout = AbortSignal.timeout(selection.provider === 'CHATGPT' ? 45_000 : 180_000)
+  const timeout = AbortSignal.timeout(selection.provider === 'CHATGPT' ? projectChatDeadlineMs : 180_000)
   const identity = ask.identity
   const runtime =
     'bundleSha256' in identity
@@ -82,6 +90,7 @@ export async function controlledChatReply(
     journeyId ? JSON.stringify([identity.accountFingerprint, journeyId]) : identity.accountFingerprint,
   )
   let reusable = false
+  let lookup = false
   let records: readonly ConversationRecord[] = []
   let grounded = false
   let local = false
@@ -102,7 +111,7 @@ export async function controlledChatReply(
       policy: 'project-catalogue-v1',
     },
     generation: owner.generation,
-    journal: chatJournal(prisma, owner, () => (reusable ? scope : 'excluded')),
+    journal: chatJournal(prisma, owner, () => (reusable ? (lookup ? lookupHistoryScope(scope) : scope) : 'excluded')),
     prompt,
     get prefix() {
       return local ? '' : replyPrefix(name)
@@ -148,11 +157,8 @@ export async function controlledChatReply(
       const receive = (result: Reply) => {
         if ('text' in result) {
           records = result.records ?? []
-          reusable =
-            result.status === 'completed' &&
-            !result.localOutput &&
-            !records.length &&
-            !prompt.trimStart().startsWith('/')
+          lookup = result.lookup === true
+          reusable = informsNextMessage(result, prompt)
           grounded = result.status === 'grounded'
           local = grounded && !result.analysis
         } else if (result.status === 'connect') {

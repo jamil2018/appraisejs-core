@@ -67,6 +67,7 @@ import {
 } from '@/services/conversation/chat-historical-rerun'
 import { finishRerun } from '@/services/test-run/historical-rerun-service'
 import { answerRunStatus } from '@/services/conversation/run-status-request'
+import { answerNewestRun } from '@/services/conversation/project-insight'
 import { answerFeatureResults, featureResultsRequest } from '@/services/conversation/feature-results'
 import { answerProjectRunStats } from '@/services/conversation/project-run-stats'
 import { countSavedScenarios } from '@/services/test-case/test-case-service'
@@ -392,10 +393,17 @@ async function answerLocalWorkspaceRequest(
       return answerRunFailure(targetProjectId, reference.runId, reference.selected)
     }
     case 'RUN_STATUS': {
-      if (!context && conversationId && !action.parameters.query) {
-        const reference = await resolveFailureReference({ projectId: targetProjectId, conversationId, query: '' })
-        if (reference.status === 'clarify') return reference.reply
-        return answerRunStatus(targetProjectId, '', { kind: 'TEST_RUN', id: reference.runId })
+      // “The run” is the one just discussed, or the newest one here.
+      if (!action.parameters.query && (!context || context.kind === 'QUALITY_JOURNEY')) {
+        const reference =
+          conversationId &&
+          (await resolveFailureReference({ projectId: targetProjectId, conversationId, query: '', context }))
+        if (reference && reference.status === 'resolved')
+          return answerRunStatus(targetProjectId, '', { kind: 'TEST_RUN', id: reference.runId })
+        const journeyId =
+          context?.id ??
+          (conversationId ? await getLatestConversationJourney({ targetProjectId, conversationId }) : undefined)
+        return answerNewestRun(targetProjectId, journeyId ?? undefined)
       }
       return answerRunStatus(targetProjectId, action.parameters.query, action.parameters.query ? undefined : context)
     }

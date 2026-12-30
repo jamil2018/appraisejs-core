@@ -10,6 +10,9 @@ export function historyScope(provider: ChatReplySelection['provider'], account: 
     .digest('hex')
 }
 
+/** The provider session holds only the lookup request, so the next message must carry this answer again. */
+export const lookupHistoryScope = (scope: string) => scope + ':lookup'
+
 export async function recentChatHistory(
   client: PrismaClient,
   owner: { project: string; conversation: string; messageId: string; generation: string },
@@ -62,7 +65,8 @@ export async function recentChatContext(
   const prefix = chatReplyProviderNames[provider] + ' reply · '
   for (let i = 0; i < rows.length - 1; i++) {
     const answer = rows[i],
-      question = rows[i + 1]
+      question = rows[i + 1],
+      lookup = answer.chatTurn?.historyScope === lookupHistoryScope(scope)
     if (
       answer.role !== 'APPRAISE' ||
       question.role !== 'USER' ||
@@ -71,18 +75,20 @@ export async function recentChatContext(
       !answer.content.startsWith(prefix) ||
       answer.contextJson ||
       (journeyId ? !matchesJourney(question.contextJson, journeyId) : question.contextJson) ||
-      [answer, question].some(row => row.recordsJson || row.caseDeletionReviewJson) ||
+      (answer.recordsJson && !lookup) ||
+      question.recordsJson ||
+      [answer, question].some(row => row.caseDeletionReviewJson) ||
       question.content.trimStart().startsWith('/')
     )
       continue
     // A legacy exchange cannot be attributed to the current provider account.
-    if (answer.chatTurn.historyScope !== scope) continue
+    if (answer.chatTurn.historyScope !== scope && !lookup) continue
     const split = answer.content.indexOf('\n\n')
     if (split <= 0) continue
     const text = answer.content.slice(split + 2)
     remaining -= question.content.length + text.length
     if (remaining < 0) break
-    if (i === 0) previousTurn = answer.id
+    if (i === 0 && !lookup) previousTurn = answer.id
     if (text) history.unshift({ role: 'assistant', content: text })
     history.unshift({ role: 'user', content: question.content })
   }

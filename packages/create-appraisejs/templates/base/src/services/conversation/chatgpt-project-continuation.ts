@@ -9,8 +9,8 @@ import { chatGptFunctionCall, readChatGptResponseTerminal } from './chatgpt-read
 import { asChatGptRequestError } from '../provider-connection/chatgpt-request-error'
 import type { ProjectChatTools } from './project-chat-tools'
 
-export const projectChatToolLimit = 4
-export const projectChatDeadlineMs = 45_000
+export const projectChatToolLimit = 6
+export const projectChatDeadlineMs = 120_000
 const maxRecords = 8
 const maxObservationLength = 1_800
 
@@ -82,6 +82,8 @@ export async function settleProjectChat(
   const calls = new Set<string>()
   const operations = new Set<string>()
   let reviewRecords: ConversationRecord[] = []
+  // The provider writes the answer only when it has seen the result of every lookup.
+  let shared = true
   const settle = (note?: string) => {
     const reviewKeys = new Set(reviewRecords.map(recordKey))
     const collected = [...records.entries()].filter(([key]) => !reviewKeys.has(key)).map(([, value]) => value)
@@ -105,7 +107,17 @@ export async function settleProjectChat(
         item => !reasoning.safeParse(item).success && !message.safeParse(item).success,
       )
       if (!actions.length) {
-        if (observations.length) return settle()
+        if (observations.length) {
+          const answer = shared && replyText(output).slice(0, 7900)
+          return answer
+            ? ({
+                status: 'completed',
+                text: answer,
+                records: [...records.values()].slice(0, maxRecords),
+                lookup: true,
+              } as const)
+            : settle()
+        }
         const text = replyText(output).slice(0, 7900)
         return text ? ({ status: 'completed', text } as const) : ({ status: 'unconfirmed' } as const)
       }
@@ -182,11 +194,17 @@ export async function settleProjectChat(
             ? settle('The selected project is no longer available.')
             : { status: 'scope_unavailable' as const }
         if (execution.status === 'ok') {
+          if ((execution.requiresReview || execution.saved) && shared) {
+            // Those lookups only led here. The review or the saved tests are the answer.
+            observations.length = 0
+            records.clear()
+          }
           observations.push(execution.result.text.slice(0, maxObservationLength))
           if (execution.requiresReview || execution.saved) {
             reviewRecords = [...new Map(execution.result.records.map(record => [recordKey(record), record])).values()]
             return settle(execution.saved ? undefined : permission)
           }
+          shared &&= execution.shared === true
           for (const record of execution.result.records) {
             const key = recordKey(record)
             if (!records.has(key)) records.set(key, record)
@@ -195,7 +213,7 @@ export async function settleProjectChat(
           observations.push('Appraise could not read this project right now. Try again.')
         }
       }
-      onObserved?.(observations.join('\n\n'))
+      if (!shared) onObserved?.(observations.join('\n\n'))
       if (!(await untilAborted(signal, accountIsCurrent)))
         return settle('The ChatGPT connection changed. Send a new message after reconnecting.')
       const opaque = output.flatMap(item => {
