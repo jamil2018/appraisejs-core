@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpenCheck, HelpCircle, TestTubeDiagonal, TestTubes, type LucideIcon } from 'lucide-react'
+import { ArrowRight, HelpCircle, TestTubeDiagonal, TestTubes, type LucideIcon } from 'lucide-react'
 import Link from 'next/link'
 
 interface DataCardProps {
@@ -10,7 +10,6 @@ interface DataCardProps {
 const entityIcons: Record<string, LucideIcon> = {
   'Test scenarios': TestTubeDiagonal,
   'Test suites': TestTubes,
-  'Step Definitions': BookOpenCheck,
 }
 
 export default function DataCard({ title, value, link }: DataCardProps) {

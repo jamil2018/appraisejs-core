@@ -23,7 +23,7 @@ describe('StepDefinitionPicker', () => {
   it('scrolls the results list on wheel input', () => {
     render(<StepDefinitionPicker definitions={definitions} onChange={vi.fn()} id="definition-picker" />)
 
-    fireEvent.click(screen.getByRole('combobox', { name: 'Step Definition results' }))
+    fireEvent.click(screen.getByRole('combobox', { name: 'Action' }))
 
     const list = screen.getByRole('listbox')
 

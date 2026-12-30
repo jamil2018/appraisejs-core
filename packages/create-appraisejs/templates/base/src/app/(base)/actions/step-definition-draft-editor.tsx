@@ -64,7 +64,7 @@ function sameDefinition(left: DraftDefinition | undefined, right: DraftDefinitio
 }
 
 function actionError(response: ActionResponse) {
-  return response.error ?? response.message ?? 'The Step Definition request failed.'
+  return response.error ?? response.message ?? 'The action request failed.'
 }
 
 function hasDefinitionDetails(definition: DraftDefinition) {
@@ -237,10 +237,10 @@ async function persistDraftData({
   if (!artifactSaved) return null
   if (!draft) {
     const stageQuery = targetStage === undefined ? '' : `?stage=${targetStage}`
-    const href = `/step-definitions/drafts/${record.id}${stageQuery}`
+    const href = `/actions/drafts/${record.id}${stageQuery}`
     router.push(offer ? withProjectScope(href, offer.projectId) : href)
   }
-  toast({ title: 'Draft saved', description: `Revision ${record.revision} is ready to resume.` })
+  toast({ title: 'Draft saved', description: `Revision ${record.revision} is ready to continue.` })
   return record
 }
 
@@ -396,7 +396,7 @@ async function publishReviewedDraft({
       return
     }
     toast({
-      title: 'Step Definition published',
+      title: 'Action published',
       description: `${definition.identity.id}@${definition.identity.version}`,
     })
     const receiptData = publication.data as PublicationData
@@ -410,7 +410,7 @@ async function publishReviewedDraft({
       version: receiptData.step.version,
       definitionHash: receiptData.definitionHash,
     })
-    router.replace(`/step-definitions/published?${receipt.toString()}`)
+    router.replace(`/actions/published?${receipt.toString()}`)
   } catch {
     toast({
       title: 'Publication failed',

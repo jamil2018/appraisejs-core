@@ -64,7 +64,7 @@ function stepReferences(records: CollaborationRecord[]) {
       const reference = `${step.invocation.step.id}@${step.invocation.step.version}`
       const previous = references.get(reference)
       if (previous && previous !== step.invocation.step.definitionHash)
-        throw new ServiceError(`Required Step Definition ${reference} has conflicting shared hashes.`, 'CONFLICT', 409)
+        throw new ServiceError(`Required action ${reference} has conflicting shared hashes.`, 'CONFLICT', 409)
       references.set(reference, step.invocation.step.definitionHash)
     }
   }
@@ -80,13 +80,13 @@ async function validateStepReference(transaction: Transaction, reference: string
     select: { id: true, version: true, status: true, definitionJson: true },
   })
   if (!definition || definition.id !== id || definition.version !== version || definition.status !== 'ready') {
-    throw new ServiceError(`Required Step Definition ${reference} is not ready locally.`, 'CONFLICT', 409)
+    throw new ServiceError(`Required action ${reference} is not ready locally.`, 'CONFLICT', 409)
   }
   const actualHash = computeStepReferenceHash(
     stepDefinitionSchema.parse(JSON.parse(definition.definitionJson) as unknown),
   )
   if (actualHash !== expectedHash) {
-    throw new ServiceError(`Required Step Definition ${reference} does not match the shared hash.`, 'CONFLICT', 409)
+    throw new ServiceError(`Required action ${reference} does not match the shared hash.`, 'CONFLICT', 409)
   }
 }
 

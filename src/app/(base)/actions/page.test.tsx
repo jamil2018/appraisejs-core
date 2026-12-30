@@ -40,7 +40,7 @@ describe('StepDefinitionsPage', () => {
 
     render(await StepDefinitionsPage())
 
-    expect(screen.getByText('No ready Step Definitions found')).toBeInTheDocument()
+    expect(screen.getByText('No actions yet')).toBeInTheDocument()
   })
 
   it('renders a bounded error when either collection fails', async () => {

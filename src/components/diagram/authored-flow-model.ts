@@ -87,7 +87,7 @@ export function assertValidAuthoredFlow(items: AuthoredFlow, definitions?: StepD
       !item.node.invocation.step.version ||
       !item.node.invocation.step.definitionHash
     ) {
-      throw new Error(`Step ${item.nodeId} must retain an exact Step Definition reference.`)
+      throw new Error(`Step ${item.nodeId} must retain an exact action reference.`)
     }
     const definition = definitions?.find(
       option =>

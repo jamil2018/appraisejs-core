@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils'
 import { resolveNavigationProjectId, type ProjectNavigationProps } from './project-navigation-helpers'
 
 const COLLECTION_ROUTES = new Set([
+  'actions',
   'authoring',
   'environments',
   'locator-groups',
@@ -30,7 +31,6 @@ const COLLECTION_ROUTES = new Set([
   'modules',
   'reports',
   'tags',
-  'step-definitions',
   'template-test-cases',
   'test-cases',
   'test-runs',

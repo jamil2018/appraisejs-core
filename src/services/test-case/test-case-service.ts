@@ -68,7 +68,7 @@ const refuse: (reason: string) => never = reason => {
 }
 const relationships: () => never = () => {
   throw new ServiceError(
-    'Test scenario project relationships are invalid or a referenced Step Definition is not ready and exact',
+    'Test scenario project relationships are invalid or a step uses an action version that is not available',
     'VALIDATION',
     400,
   )
