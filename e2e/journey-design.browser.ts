@@ -722,7 +722,11 @@ test('one Journey checks four pages of a shop, from its brief to its results and
     await expect(page.getByText('Page controls other than Show sizes and View cart')).toBeVisible()
     await photo('1-criteria')
     await approve.click()
+    const liveBrowser = page.getByRole('figure', { name: 'Live browser' })
+    await expect(liveBrowser.getByRole('img', { name: 'The page the agent is looking at' })).toBeVisible()
+    await photo('2-live-browser')
     await expect(page.getByRole('button', { name: 'Approve pending scenarios' })).toBeVisible()
+    await expect(liveBrowser).toHaveCount(0)
     await photo('2-scenarios')
     await verifyFresh(journeyId, id, 4)
 

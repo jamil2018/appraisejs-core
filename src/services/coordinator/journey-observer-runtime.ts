@@ -2,11 +2,14 @@ import { chromium, type Page } from 'playwright'
 import { guardVerifiedPage } from '../../../packages/cucumber-runtime/src/verified-navigation'
 export { requiredForVisibility } from '../../../packages/cucumber-runtime/src/verified-navigation'
 import type { ObserverScope } from './journey-observer-contract'
+import { showJourneyBrowser, type LiveViewScope } from './journey-live-view'
 
 /** Dedicated ephemeral browser. Never adopt a provider's browser or a user's signed-in session. */
-export async function startJourneyObserver() {
+export async function startJourneyObserver(view?: LiveViewScope) {
   const browser = await chromium.launch({ headless: true, timeout: 15000 })
+  let endView: (() => void) | undefined
   const close = async () => {
+    endView?.()
     await browser.close()
     if (browser.isConnected()) throw new Error('OBSERVER_CLOSE_UNCERTAIN')
   }
@@ -19,6 +22,7 @@ export async function startJourneyObserver() {
     })
     const page = await context.newPage()
     issued.add(page)
+    if (view) endView = await showJourneyBrowser(page, view).catch(() => undefined)
     return { page, close }
   } catch {
     await close()

@@ -15,7 +15,10 @@ The Journey saves this setting with the brief.
 1. Open a new Journey or review a proposed brief in Chat. Try “As a signed-out visitor I can open the
    catalog and see the Products heading. Do not change data.” Check the project, environment, provider,
    model and brief. **Start journey** confirms that brief and enables browser exploration. In Chat you can also type **Start journey**.
-2. In **Requirements**, inspect **Browser exploration**, answer open questions and approve the revised
+2. While Appraise explores, the Journey shows its browser live and outlines what the agent is looking at.
+   The picture stays in memory on your computer. It isn't saved or sent to the provider. Signed-in and account pages
+   stay covered until you choose **Show page**.
+   In **Requirements**, inspect **Browser exploration**, answer open questions and approve the revised
    criteria only if they describe success. Design checks and tests start signed out, even after you sign in for exploration.
    Ask questions in **Message the assistant**. Discussion leaves approval pending. Expand **Review criteria**
    below the reply and use **Request change** for edits or **Approve criteria** to accept that revision.

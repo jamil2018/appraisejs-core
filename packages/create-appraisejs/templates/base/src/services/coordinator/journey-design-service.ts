@@ -1247,7 +1247,10 @@ export async function saveJourneyDesigner(input: Request, client: PrismaClient =
     reservation = await client.$transaction(tx => reserve(next, tx, { read, examples }))
     if (reservation && 'probe' in reservation) {
       const discover = async (probe: ObserverProbe) => {
-        const browser = await startJourneyObserver()
+        const browser = await startJourneyObserver({
+          journeyId: input.journeyId,
+          targetProjectId: input.targetProjectId,
+        })
         try {
           const [check] = await observeJourney(
             browser.page,
