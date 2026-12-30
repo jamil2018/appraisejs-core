@@ -14,11 +14,15 @@ import { toast } from '@/hooks/use-toast'
 import type { StepDraftOffer } from '@/services/conversation/editor-handoff'
 import type { ActionEditor, ActionEditorChanges } from '@/types/action-editor'
 import type { ActionResponse } from '@/types/form/actionHandler'
-import type { ActionTry, ActionTryTarget } from './action-try-panel'
-import { canonicalDraftDefinitionJson, type DraftDefinition } from './step-definition-draft-helpers'
+import type { ActionChecks, ActionTry } from '@/types/action-try'
+import type { ActionTryTarget } from './action-try-panel'
+import {
+  canonicalDraftDefinitionJson,
+  draftExamples,
+  type DraftDefinition,
+} from '@/lib/step-definition/action-draft-definition'
 
 export type DraftRecord = { id: string; revision: number; definition: DraftDefinition }
-export type ActionChecks = { diagnostics: string[]; passed: boolean; tries: ActionTry[] }
 
 function requestError(response: ActionResponse) {
   return response.error ?? response.message ?? 'The request failed.'
@@ -27,10 +31,6 @@ function requestError(response: ActionResponse) {
 function failed(title: string, response: ActionResponse) {
   toast({ title, description: requestError(response), variant: 'destructive' })
   return null
-}
-
-export function draftExamples(definition: DraftDefinition) {
-  return definition.agent.examples.map(({ inputs }, index) => ({ name: `Example ${index + 1}`, inputs }))
 }
 
 /** What a save would store. The hashes of checked code are left out, because every check changes them. */

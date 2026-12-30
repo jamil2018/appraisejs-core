@@ -10,13 +10,13 @@ import {
   draftContractSource,
   reconcileNamedInputs,
   stepDefinitionIdFromTitle,
-} from './step-definition-draft-helpers'
+} from './action-draft-definition'
 
 describe('Step Definition draft helpers', () => {
   it.each([
-    ['draft helpers', './step-definition-draft-helpers.ts'],
-    ['composition authoring', '../../../lib/step-definition/composition-authoring.ts'],
-    ['test-case step schema', '../../../constants/form-opts/test-case-step-form-opts.ts'],
+    ['draft helpers', './action-draft-definition.ts'],
+    ['composition authoring', './composition-authoring.ts'],
+    ['test-case step schema', '../../constants/form-opts/test-case-step-form-opts.ts'],
   ])('bundles %s for browsers without Node built-in dependencies', async (_label, relativePath) => {
     await expect(
       build({

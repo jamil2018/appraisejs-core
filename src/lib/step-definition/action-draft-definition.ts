@@ -1,9 +1,9 @@
-import type { StepDefinition } from '../../../../packages/cucumber-runtime/src/step-definitions/index'
-import { canonicalOperationJson as canonicalStepDefinitionJson } from '../../../../packages/cucumber-runtime/src/canonical-json'
+import type { StepDefinition } from '../../../packages/cucumber-runtime/src/step-definitions/index'
+import { canonicalOperationJson as canonicalStepDefinitionJson } from '../../../packages/cucumber-runtime/src/canonical-json'
 import {
   generateStepDefinitionContract,
   generateStepDefinitionHandlerBoilerplate,
-} from '../../../../packages/cucumber-runtime/src/step-definitions/artifact-contract'
+} from '../../../packages/cucumber-runtime/src/step-definitions/artifact-contract'
 
 export type DraftDefinition = StepDefinition
 export type SetDefinition = (update: (current: DraftDefinition) => DraftDefinition) => void
@@ -24,7 +24,7 @@ export function stepDefinitionIdFromTitle(title: string) {
   return `custom.${slug || 'untitled'}`
 }
 
-export function deriveStepSearchTerms(definition: DraftDefinition) {
+function deriveStepSearchTerms(definition: DraftDefinition) {
   const phrases = [definition.intent.title, definition.intent.description, definition.human.signature]
   const words = phrases
     .join(' ')
@@ -80,7 +80,7 @@ export function readableInputName(name: string) {
     .toLowerCase()
 }
 
-export function namedPlaceholders(signature: string) {
+function namedPlaceholders(signature: string) {
   return [...signature.matchAll(/\{([a-z][a-zA-Z0-9-]*)\}/g)].map(match => match[1]!)
 }
 
@@ -212,6 +212,11 @@ export function createHumanStepDraft(now = new Date().toISOString()): DraftDefin
     },
     lifecycle: {},
   }
+}
+
+/** The values "Try it" runs the action with. */
+export function draftExamples(definition: DraftDefinition) {
+  return definition.agent.examples.map(({ inputs }, index) => ({ name: `Example ${index + 1}`, inputs }))
 }
 
 export function draftContractSource(definition: DraftDefinition) {

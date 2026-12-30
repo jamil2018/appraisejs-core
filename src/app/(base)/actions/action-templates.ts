@@ -1,4 +1,8 @@
-import { reconcileNamedInputs, updateStepInputType, type DraftDefinition } from './step-definition-draft-helpers'
+import {
+  reconcileNamedInputs,
+  updateStepInputType,
+  type DraftDefinition,
+} from '@/lib/step-definition/action-draft-definition'
 
 export type ActionTemplate = {
   label: string

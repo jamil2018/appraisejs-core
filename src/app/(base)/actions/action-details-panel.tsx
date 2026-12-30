@@ -2,7 +2,11 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { ActionField } from './action-field'
-import { reconcileNamedInputs, updateStepInputType, type DraftDefinition } from './step-definition-draft-helpers'
+import {
+  reconcileNamedInputs,
+  updateStepInputType,
+  type DraftDefinition,
+} from '@/lib/step-definition/action-draft-definition'
 import { ExecutionSettings } from './step-definition-execution-settings'
 import type { ActionDraft } from './use-action-draft'
 

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import ts from 'typescript'
 import { z } from 'zod'
@@ -15,16 +15,25 @@ import {
   generateStepDefinitionContract,
   generateStepDefinitionHandlerBoilerplate,
 } from '../../../packages/cucumber-runtime/src/step-definitions/artifact-contract.ts'
+import { actionChatEntrySchema, type ActionChatEntry } from '@/lib/step-definition/action-chat'
 import { ServiceError } from '@/services/shared/errors'
 import { runActionExample } from './action-runner'
 import type { ActionEditor, ActionEditorChanges } from '@/types/action-editor'
 import { linkEditor, readEditorLink, readLinkedHandler, unlinkEditor } from './action-editor-link'
 import { findActionEditors, openInEditor } from './action-editors'
-import { actionTryAddress, tryOnPage, type ActionTryPage, type ActionTryResult } from './action-try'
+import {
+  actionTryAddress,
+  readActionPage,
+  tryOnPage,
+  type ActionTryOptions,
+  type ActionTryPage,
+  type ActionTryResult,
+} from './action-try'
 import { checkHandlerTypes } from './step-handler-compiler'
 
 const MAX_SOURCE_BYTES = 65_536
 const EXAMPLE_TIMEOUT_MS = 1_000
+const CHAT_FILE = 'chat.json'
 const forbiddenGlobals = new Set([
   'Bun',
   'Deno',
@@ -211,6 +220,15 @@ function conformanceEvidence(
 }
 
 /** Without a page, an action that uses one can only have its code checked. */
+function compileHandler(source: string, definition: StepDefinition, runtime: Parameters<typeof compileSource>[1]) {
+  if (!isUntouchedHandlerScaffold(source, definition))
+    return compileSource(source, runtime, generateStepDefinitionContract(definition))
+  return {
+    compiledSource: null,
+    diagnostics: ['Replace the generated handler placeholder with an implementation before running conformance.'],
+  }
+}
+
 async function executeExamples(
   compiledSource: string | null,
   handlerSource: string,
@@ -218,13 +236,14 @@ async function executeExamples(
   examples: DraftExample[],
   page: ActionTryPage | null,
   signal?: AbortSignal,
+  options?: ActionTryOptions,
 ): Promise<ActionTryReport[]> {
   if (!compiledSource || definition.execution.kind !== 'reviewed-extension') return []
   const { runtime } = definition.execution
   if (runtime === 'browser' && !page) return []
   const runnable = { compiledSource, handlerSource, runtime }
   const results = page
-    ? await tryOnPage(page, runnable, examples, signal)
+    ? await tryOnPage(page, runnable, examples, signal, options)
     : await Promise.all(
         examples.map(async ({ name, inputs }) => {
           const started = Date.now()
@@ -354,8 +373,36 @@ export class StepDefinitionExtensionService {
     expectedRevision: number,
     target: ActionTryTarget | null,
     signal?: AbortSignal,
+    options?: ActionTryOptions,
   ) {
-    return this.checkDraftArtifact(draftId, expectedRevision, target ?? 'missing', signal)
+    return this.checkDraftArtifact(draftId, expectedRevision, target ?? 'missing', signal, options)
+  }
+
+  /** What a signed-out visitor sees on a page, for the agent to write against. */
+  async readPage(target: ActionTryTarget, signal?: AbortSignal) {
+    return readActionPage(await this.tryPage(target), signal)
+  }
+
+  /** The chat that made the draft, or null when it wasn't made in one. */
+  async readDraftChat(draftId: string): Promise<ActionChatEntry[] | null> {
+    const file = path.join(containedDraftDirectory(this.stagingRoot, draftId), CHAT_FILE)
+    const saved = await readFile(file, 'utf8').catch(() => null)
+    if (saved === null) return null
+    try {
+      return z.array(actionChatEntrySchema).parse(JSON.parse(saved))
+    } catch {
+      return null
+    }
+  }
+
+  async saveDraftChat(draftId: string, entries: readonly ActionChatEntry[]) {
+    await stageArtifact(this.stagingRoot, draftId, { [CHAT_FILE]: JSON.stringify(entries) })
+  }
+
+  private async chosenPage(target: ActionTryTarget | 'missing' | null) {
+    if (target === 'missing')
+      throw new ServiceError('Choose an environment and a page to try the action on.', 'VALIDATION')
+    return target && this.tryPage(target)
   }
 
   private async tryPage(target: ActionTryTarget): Promise<ActionTryPage> {
@@ -399,18 +446,11 @@ export class StepDefinitionExtensionService {
     expectedRevision: number,
     target: ActionTryTarget | 'missing' | null,
     signal?: AbortSignal,
+    options?: ActionTryOptions,
   ) {
     const { artifact, definition, execution } = await this.savedDraftArtifact(draftId, expectedRevision)
-    const usesPage = execution.runtime === 'browser'
-    if (usesPage && target === 'missing')
-      throw new ServiceError('Choose an environment and a page to try the action on.', 'VALIDATION')
-    const page = usesPage && target && target !== 'missing' ? await this.tryPage(target) : null
-    const result = isUntouchedHandlerScaffold(artifact.handlerSource, definition)
-      ? {
-          compiledSource: null,
-          diagnostics: ['Replace the generated handler placeholder with an implementation before running conformance.'],
-        }
-      : compileSource(artifact.handlerSource, execution.runtime, generateStepDefinitionContract(definition))
+    const page = execution.runtime === 'browser' ? await this.chosenPage(target) : null
+    const result = compileHandler(artifact.handlerSource, definition, execution.runtime)
     const compiledHash = result.compiledSource ? stepDefinitionContentHash(result.compiledSource) : null
     const examples = JSON.parse(artifact.examplesJson) as DraftExample[]
     const tries = await executeExamples(
@@ -420,7 +460,10 @@ export class StepDefinitionExtensionService {
       examples,
       page,
       signal,
+      options,
     )
+    // A try the person stopped says nothing about the code.
+    if (page && signal?.aborted) throw new ServiceError('Trying the action was stopped.', 'CONFLICT')
     const exampleResults = tries.map(({ name, passed, error }) => ({ name, passed, ...(error ? { error } : {}) }))
     const conformance = conformanceEvidence(result, examples, exampleResults, page)
     const conformanceHash = stepDefinitionContentHash(conformance)

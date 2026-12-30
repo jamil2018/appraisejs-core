@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import { readableInputName } from './step-definition-draft-helpers'
+import { readableInputName } from '@/lib/step-definition/action-draft-definition'
 
 const placeholder = /\{([^{}]*)\}/
 // Built-in sentences name the value type, not the input. Show the input's own name instead.

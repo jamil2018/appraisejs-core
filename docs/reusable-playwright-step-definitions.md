@@ -38,6 +38,22 @@ immediate diagnostics. Appraise compilation, static policy, and conformance rema
 Problems the server finds, and the line a try failed on, are marked in the code. The server checks the handler against
 the generated input and output types before running examples, including when you use the plain text editor.
 
+### Making an action in Chat
+
+`/actions/create` opens on Chat when a project is open. `POST /api/actions/agent` runs one reply and streams what
+happens as JSON lines (`src/lib/step-definition/action-chat.ts`). `DELETE` with the reply's ID stops it.
+
+- `action-agent.ts` runs the reply. The provider has no tools. It answers each request with one move: ask, look at a
+  page, write the action, or answer. AppraiseJS carries the move out through the same draft services as the Code tab.
+- A reply makes at most 12 requests and 5 tries. It ends when a try passes, when it asks something, or when it stops.
+- During a try, requests other than GET, HEAD and OPTIONS are held back. A held try never counts as passed, and the
+  person must allow the change. That covers one reply. A site that changes data on GET isn't caught by this.
+- The agent never publishes. It won't write over a change made in another window or editor, and it closes the link to
+  VS Code or Cursor before it writes.
+- The chat is saved as `chat.json` in the draft's folder.
+- The provider gets the chat, the draft's code and examples, and the text and structure of opened pages. Saved
+  passwords and values that look like tokens are removed from the pages and results, not from what the person types.
+
 ### Editing in VS Code or Cursor
 
 The Code tab shows "Open in VS Code" and "Open in Cursor" when `src/services/step-definition/action-editors.ts` finds

@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ActionEditor } from '@/types/action-editor'
-import { createHumanStepDraft } from './step-definition-draft-helpers'
+import { createHumanStepDraft } from '@/lib/step-definition/action-draft-definition'
 import { StepDefinitionDraftEditor } from './step-definition-draft-editor'
 
 const mocks = vi.hoisted(() => ({

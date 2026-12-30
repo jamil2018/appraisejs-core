@@ -15,9 +15,10 @@ import {
   saveCode,
   saveDefinition,
   tryDraft,
-  type ActionChecks,
   type DraftRecord,
 } from './action-draft-requests'
+import type { ActionChatDraft, ActionChatRequest } from '@/lib/step-definition/action-chat'
+import type { ActionChecks } from '@/types/action-try'
 import type { ActionTemplate } from './action-templates'
 import type { ActionTryEnvironment, ActionTryTarget } from './action-try-panel'
 import {
@@ -27,7 +28,7 @@ import {
   reconcileNamedInputs,
   sentenceProblem,
   type DraftDefinition,
-} from './step-definition-draft-helpers'
+} from '@/lib/step-definition/action-draft-definition'
 
 export type StepDefinitionEditorDraft = {
   id: string
@@ -46,7 +47,7 @@ export type ActionDraftOptions = {
   onCreated?: (draftId: string) => void
 }
 type Saved = { draft: DraftRecord | null; fingerprint: string; hasCode: boolean }
-type Work = 'saving' | 'trying' | 'opening' | 'publishing'
+type Work = 'saving' | 'trying' | 'opening' | 'publishing' | 'agent'
 
 const EDITOR_CHECK_MS = 1_500
 const untried: ActionChecks = { diagnostics: [], passed: false, tries: [] }
@@ -95,6 +96,11 @@ function checkedStatus({ diagnostics, passed, tries }: ActionChecks) {
   if (passed) return 'Tried and passed'
   if (diagnostics.length) return /^Line \d+/.exec(diagnostics[0]!)?.[0].replace('Line', 'Fix line') ?? 'Fix the problem'
   return tries.length ? 'The last try failed' : 'Try it before you publish'
+}
+
+function workStatus(work: Work | null) {
+  if (!work) return null
+  return work === 'agent' ? 'The agent is working…' : 'Working…'
 }
 
 const unboundStatus = (ownCode: boolean) => (ownCode ? 'Write the code' : 'Choose what it runs')
@@ -178,7 +184,7 @@ function useWork() {
       setWork(null)
     }
   }
-  return { during, work }
+  return { during, setAgentWorking: (working: boolean) => setWork(working ? 'agent' : null), work }
 }
 
 /** The link to VS Code or Cursor. `take` saves the code that comes back and says whether it was stored. */
@@ -230,12 +236,60 @@ function useLinkedEditor(
       await bringIn()
       if (await closeOtherEditor(draft.id)) setEditor(null)
     },
+    /** The agent closed the link before it changed the code. */
+    closed: () => setEditor(null),
+  }
+}
+
+function usePublishing(draft: DraftRecord | null, during: ReturnType<typeof useWork>['during']) {
+  const router = useRouter()
+  const [published, setPublished] = useState<{ id: string; version: string; signature: string } | null>(null)
+  const publish = () =>
+    during('publishing', 'Not published', async () => {
+      const receipt = draft && (await publishDraft(draft))
+      if (!receipt) return
+      const { step, definitionHash } = receipt
+      setPublished({ ...step, signature: draft.definition.human.signature })
+      const query = new URLSearchParams({ id: step.id, version: step.version, definitionHash })
+      router.replace(`/actions/published?${query.toString()}`)
+    })
+  return { publish, published }
+}
+
+/** Which example fields hold something that can't be read as a value. */
+function useExampleValidity() {
+  const [invalid, setInvalid] = useState<ReadonlySet<string>>(new Set())
+  return {
+    invalid: invalid.size > 0,
+    reset: () => setInvalid(new Set()),
+    set: (key: string, valid: boolean) =>
+      setInvalid(current => new Set([...[...current].filter(item => item !== key), ...(valid ? [] : [key])])),
+  }
+}
+
+/** Work that has no name or sentence yet, so it can't be saved. The agent still gets to see it. */
+function unsavedWork(definition: DraftDefinition, written: string | null) {
+  if (isUntouched(definition, written)) return null
+  const { human, intent } = definition
+  return {
+    title: intent.title,
+    sentence: human.signature,
+    code: written ?? draftHandlerBoilerplate(definition),
+  }
+}
+
+/** Tells the page about a new draft once, whoever saved it first. */
+function useAnnouncement(savedId: string | undefined, onCreated: ActionDraftOptions['onCreated']) {
+  const known = useRef(savedId)
+  return (draftId: string) => {
+    if (known.current === draftId) return
+    known.current = draftId
+    onCreated?.(draftId)
   }
 }
 
 /** The draft behind the create screen: its text, its code, what was saved, tried and opened in another editor. */
 export function useActionDraft(options: ActionDraftOptions) {
-  const router = useRouter()
   const offer = options.proposal?.scope
   const [start] = useState(() => starting(options))
   const [definition, setDefinition] = useState(start.definition)
@@ -244,16 +298,18 @@ export function useActionDraft(options: ActionDraftOptions) {
   const [saved, setSaved] = useState(start.saved)
   const [checks, setChecks] = useState(start.checks)
   const [target, setTarget] = useState(start.target)
-  const [invalidExamples, setInvalidExamples] = useState<ReadonlySet<string>>(new Set())
-  const { during, work } = useWork()
-  const [published, setPublished] = useState<{ id: string; version: string; signature: string } | null>(null)
+  const examples = useExampleValidity()
+  const { during, setAgentWorking, work } = useWork()
+  const announce = useAnnouncement(start.saved.draft?.id, options.onCreated)
+
+  const { publish, published } = usePublishing(saved.draft, during)
 
   const source = written ?? draftHandlerBoilerplate(definition)
   const managed = useMemo(() => applyManagedStepMetadata(definition), [definition])
   const dirty = draftFingerprint(managed, source) !== saved.fingerprint
   const reading = readDraft(definition, written, checks, {
     environmentId: target.environmentId,
-    invalid: invalidExamples.size > 0,
+    invalid: examples.invalid,
   })
 
   const change = (update: (current: DraftDefinition) => DraftDefinition) => {
@@ -284,7 +340,7 @@ export function useActionDraft(options: ActionDraftOptions) {
   const store = async (purpose: 'keep' | 'open' | 'try'): Promise<DraftRecord | null> => {
     const draft = await saveDefinition(saved.draft, managed, offer)
     if (!draft) return null
-    if (!saved.draft) options.onCreated?.(draft.id)
+    announce(draft.id)
     const saveIt = needsCodeSave(purpose, {
       changed: dirty || draft !== saved.draft,
       hasCode: saved.hasCode,
@@ -319,6 +375,37 @@ export function useActionDraft(options: ActionDraftOptions) {
       setChecks(result.checks)
     })
 
+  /** Saves what is here before the agent works on it. Null when it can't, after saying why. */
+  const prepareForAgent = async (): Promise<Pick<ActionChatRequest, 'draftId' | 'unsaved'> | null> => {
+    if (reading.canSave && (dirty || !saved.draft)) {
+      const draft = await during('saving', 'Draft not saved', () => store('keep'))
+      return draft && { draftId: draft.id, unsaved: null }
+    }
+    if (saved.draft && dirty) {
+      toast({ title: reading.status, description: 'Then the agent can work on it.', variant: 'destructive' })
+      return null
+    }
+    await linked.bringIn()
+    if (saved.draft) return { draftId: saved.draft.id, unsaved: null }
+    return { draftId: null, unsaved: unsavedWork(definition, written) }
+  }
+
+  /** Shows what the agent saved, in place of what was here. */
+  const adopt = ({ checks, draft, handlerSource, path }: ActionChatDraft) => {
+    linked.closed()
+    examples.reset()
+    setDefinition(draft.definition)
+    setWritten(handlerSource)
+    setSaved({
+      draft,
+      fingerprint: draftFingerprint(applyManagedStepMetadata(draft.definition), handlerSource),
+      hasCode: true,
+    })
+    setChecks(checks)
+    setTarget(current => ({ ...current, path }))
+    announce(draft.id)
+  }
+
   const openIn = (next: ActionEditor) =>
     during('opening', `${next.name} didn’t open`, async () => {
       const draft = await store('open')
@@ -328,16 +415,6 @@ export function useActionDraft(options: ActionDraftOptions) {
   /** False when newer code just arrived, so nobody publishes code they haven't seen. */
   const readyToReview = async () => !(await linked.bringIn())
 
-  const publish = () =>
-    during('publishing', 'Not published', async () => {
-      const receipt = saved.draft && (await publishDraft(saved.draft))
-      if (!receipt) return
-      const { step, definitionHash } = receipt
-      setPublished({ ...step, signature: definition.human.signature })
-      const query = new URLSearchParams({ id: step.id, version: step.version, definitionHash })
-      router.replace(`/actions/published?${query.toString()}`)
-    })
-
   const startFrom = (template: ActionTemplate) => {
     change(template.apply)
     setWritten(template.code)
@@ -345,6 +422,7 @@ export function useActionDraft(options: ActionDraftOptions) {
   }
 
   return {
+    adopt,
     attempt,
     broughtIn: linked.broughtIn,
     ...reading,
@@ -358,17 +436,18 @@ export function useActionDraft(options: ActionDraftOptions) {
     editor: linked.editor,
     isNew: isUntouched(definition, written),
     openIn,
+    prepareForAgent,
     publish,
     published,
     readyToReview,
     save,
     savedDraft: saved.draft,
-    setExampleValidity: (key: string, valid: boolean) =>
-      setInvalidExamples(current => new Set([...[...current].filter(item => item !== key), ...(valid ? [] : [key])])),
+    setExampleValidity: examples.set,
+    setAgentWorking,
     setTarget,
     source,
     startFrom,
-    status: work ? 'Working…' : reading.status,
+    status: workStatus(work) ?? reading.status,
     target,
     work,
   }

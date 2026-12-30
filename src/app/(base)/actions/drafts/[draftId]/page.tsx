@@ -1,4 +1,3 @@
-import PageHeader from '@/components/typography/page-header'
 import { notFound } from 'next/navigation'
 
 import { readActionEditorDraft, readActionEditorOptions } from '../../action-editor-data'
@@ -14,9 +13,11 @@ export default async function ResumeStepDefinitionDraftPage({ params }: { params
   const [draft, options] = await Promise.all([readActionEditorDraft(draftId), readActionEditorOptions()])
   if (!draft) notFound()
   return (
-    <div className="space-y-4">
-      <PageHeader>Continue action</PageHeader>
-      <StepDefinitionDraftEditor key={draftId} {...options} {...draft} />
-    </div>
+    <StepDefinitionDraftEditor
+      key={draftId}
+      {...options}
+      {...draft}
+      heading={{ title: 'Continue action', children: null }}
+    />
   )
 }

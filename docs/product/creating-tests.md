@@ -39,10 +39,26 @@ Open **Actions** in the side rail to see them all. Search by name or sentence, o
 
 ### Make your own
 
-1. Choose **Create action** and give it a name. You can start from an example.
+**Create action** opens on **Chat**. Describe what the action should do or check, and the agent makes it with you:
+
+1. Pick the environment to try it on and the AI provider in the message box. Then describe the action, such as
+   "Check that a product shows the price I give it".
+2. Answer its questions. It opens the page, writes the action, tries it and fixes what fails. You see each step.
+3. If the action has to change something on the site, such as adding to a cart, the agent stops and asks first. The
+   site is only changed after you choose **Let it change** and the environment's name.
+4. Choose **Read the code**, ask for changes if you want any, then choose **Review and publish**. The agent can't
+   publish.
+
+The provider receives the chat, the action's code and the text of the pages the agent opens. The chat stays with the
+draft, so you can close it and carry on later. Switch between **Chat** and **Code** at the top at any time. If a try
+fails in Code, choose **Ask the agent to fix it**.
+
+To write the action yourself:
+
+1. Choose **Create action**, then **Code**, and give it a name. You can start from an example.
 2. Open **Sentence and inputs** and write how it reads in a test. Put anything that changes in curly brackets, like
    `the price of {product} should be {price}`.
-3. Open **Code** and write what it does with [Playwright](https://playwright.dev/docs/api/class-page).
+3. Open the **Code** tab and write what it does with [Playwright](https://playwright.dev/docs/api/class-page).
 4. Under **Try it**, choose an environment, a page and example values. Then choose **Try it**. You see whether each
    example passed, the line that failed and a picture of the page.
 5. Choose **Review and publish**, confirm that you've read the code, and choose **Publish**.

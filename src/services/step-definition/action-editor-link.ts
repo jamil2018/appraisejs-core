@@ -26,9 +26,16 @@ const typeScriptSettings = {
 // Only the code and the types it is written against are for the person to read.
 const editorSettings = {
   'files.exclude': Object.fromEntries(
-    ['.vscode', 'definition.json', LINK_FILE, 'examples.json', 'handler.mjs', 'manifest.json', 'tsconfig.json'].map(
-      name => [name, true],
-    ),
+    [
+      '.vscode',
+      'chat.json',
+      'definition.json',
+      LINK_FILE,
+      'examples.json',
+      'handler.mjs',
+      'manifest.json',
+      'tsconfig.json',
+    ].map(name => [name, true]),
   ),
 }
 
