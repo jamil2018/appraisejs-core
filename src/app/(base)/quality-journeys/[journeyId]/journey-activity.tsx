@@ -194,7 +194,7 @@ function liveWork(
 ): [AgentWork, string] {
   if (phase === 'INSPECTING' || (!phase && progress === 'INSPECTING'))
     return ['browser', phase ? message : 'Inspecting the connected app']
-  if (progress === 'CHECKING_RESPONSE') return ['verify', 'Checking the response']
+  if (progress === 'CHECKING_RESPONSE') return ['verify', 'Checking the work']
   if (progress === 'RESPONSE_STARTED') {
     if (state.stage === 'SCENARIO_DESIGN') return ['layout', 'Building the scenario review']
     if (state.stage === 'ANALYSIS') return ['write', 'Drafting acceptance criteria']
@@ -202,14 +202,9 @@ function liveWork(
     if (state.stage === 'TRIAGE') return ['write', 'Summarizing test results']
     return ['write', 'Writing the inspection summary']
   }
-  if (progress === 'DISPATCHING') return ['query', 'Handing the assignment to the agent']
-  if (progress === 'VERIFYING_ACCOUNT') return ['query', 'Checking the selected account']
-  if (progress === 'RUNTIME_STARTING') return ['connect', 'Starting the agent']
-  if (progress === 'RUNTIME_REUSED') return ['layout', 'Reusing the verified provider setup']
-  if (progress === 'SENDING_REQUEST') return ['query', 'Sending the assignment']
-  if (progress === 'REQUEST_SENT') return ['search', 'Waiting for the agent’s response']
-  if (progress === 'TURN_STARTED') return ['search', 'The agent is working on the assignment']
-  if (progress === 'ASSIGNMENT_PREPARED' && !phase) return ['query', 'Preparing the agent request']
+  if (progress === 'REQUEST_SENT' || progress === 'TURN_STARTED') return ['search', 'Thinking']
+  // Everything before that is setup, and the providers differ in which steps they report.
+  if (progress && (progress !== 'ASSIGNMENT_PREPARED' || !phase)) return ['connect', 'Getting ready']
   if (state.stage === 'DISCOVERY') return [role === 'RESOURCE_EXPLORER' ? 'query' : 'search', message]
   if (state.stage === 'SCENARIO_DESIGN') return ['layout', message]
   if (state.stage === 'AUTOMATION') return ['write', message]
@@ -219,7 +214,7 @@ function liveWork(
 }
 
 export function JourneyActivity(props: Activity) {
-  const { work, commentary } = useContext(StageMessageContext)
+  const { work } = useContext(StageMessageContext)
   const { snapshot, isOutdated } = useJourneyStatusObservationContext()
   const { newerVersionAvailable, loadingNewerVersion, loadNewerVersion } = useJourneyStatusFreshness()
   const activity = snapshot?.activity
@@ -355,7 +350,6 @@ export function JourneyActivity(props: Activity) {
       !['ANALYSIS_REVIEW', 'SCENARIO_REVIEW', 'REPORT_REVIEW'].includes(currentState.stage)
     ) {
       live = liveWork(currentState, message, latest, activity?.phase?.kind, activity?.role ?? activeProgress?.role)
-      if (commentary && !activity?.phase?.retry && latest !== 'CHECKING_RESPONSE') live[1] = commentary
     }
   }
 

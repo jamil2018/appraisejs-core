@@ -138,7 +138,7 @@ describe('managed native Analysis sender without model execution', () => {
     expect(args.at(-1)).toBe('-')
     const [configPath, config, writeOptions] = mocks.writeFile.mock.calls[0]
     expect(configPath).toBe(`${root}/codex/config.toml`)
-    expect(config).toContain('send a brief user-facing update in the commentary channel')
+    expect(config).toContain('Send each update separately in the commentary channel')
     expect(writeOptions).toEqual({ mode: 0o600, flag: 'wx' })
     for (const [key, value] of Object.entries(managedCodexFeatures))
       expect(config).toContain(`features.${key} = ${value}\n`)

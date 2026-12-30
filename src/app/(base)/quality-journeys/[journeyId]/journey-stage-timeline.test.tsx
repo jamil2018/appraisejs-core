@@ -78,11 +78,11 @@ it('logs observed pages and merges a live completion with its saved attempt exac
     }
     live.snapshot = snapshot
     const view = render(<JourneyStageTimeline {...props} activity={[]} />)
-    expect(screen.queryByText(/Browsed application/)).toBeNull()
+    expect(screen.queryByText(/in the browser/)).toBeNull()
     expect(screen.getByText('Analyzed requirements')).toBeVisible()
     live.snapshot = { ...snapshot, browsedPages: 2 }
     view.rerender(<JourneyStageTimeline {...props} activity={activity} />)
-    expect(screen.getByRole('list', { name: 'Stage messages' })).toHaveTextContent('Browsed application · 2 pages')
+    expect(screen.getByRole('list', { name: 'Stage messages' })).toHaveTextContent('Opened 2 pages in the browser')
     expect(screen.getAllByText('Analyzed requirements')).toHaveLength(1)
   } finally {
     live.snapshot = null
@@ -97,6 +97,7 @@ it('keeps one plain message for each design task including separate design revis
     { stage: 'SCENARIO_DESIGN' as const, role: 'TEST_SCENARIO_DESIGNER', id: 'revision' },
   ]
   const messages = [
+    'The criteria are approved. Next I’m finding out what can be tested on the pages.',
     'Reviewed the search box.',
     'Matched the search steps.',
     'Drafted the search scenarios.',
@@ -220,7 +221,7 @@ it('shows the current step and live outcomes from the existing run cockpit only 
   const view = render(<JourneyStageTimeline {...props} runningTestIds={['run']} />)
   try {
     expect(await screen.findByText('Running step 2 of 2 · Check the results')).toBeVisible()
-    expect(screen.getByRole('list', { name: 'Stage messages' })).toHaveTextContent('Step 1 · Open the page · Passed')
+    expect(screen.getByRole('list', { name: 'Stage messages' })).toHaveTextContent('Open the page')
     expect(read).toHaveBeenCalledOnce()
     expect(screen.queryByRole('region', { name: 'Test steps' })).toBeNull()
     expect(screen.queryByRole('region', { name: 'Active tests' })).toBeNull()
@@ -313,4 +314,21 @@ it('keeps discussion immediately before the active stage after approval advances
   expect(discussionLine()).toHaveClass('absolute', 'top-5', '-bottom-5', 'left-1')
   expect(discussionLine()?.parentElement).toHaveClass('relative')
   expect(list.querySelectorAll('#current-work')).toHaveLength(1)
+})
+
+it('keeps the messages about the results once the report is ready', () => {
+  live.snapshot = null
+  render(
+    <JourneyStageTimeline
+      activity={[]}
+      hasReport
+      stage="REPORT_REVIEW"
+      status="ACTIVE"
+      followLive
+      isPartialHistory={false}
+      lastSavedOrdinal={1}
+      messages={[{ id: 'outcome', ordinal: 1, stage: 'TRIAGE', content: 'I checked the results: 4 passed.' }]}
+    />,
+  )
+  expect(screen.getByText('I checked the results: 4 passed.')).toBeVisible()
 })

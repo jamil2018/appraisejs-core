@@ -435,7 +435,7 @@ describe('QualityJourneyDetailPage', () => {
     expect(within(timeline).getByRole('button', { name: 'Retry design' })).toBeVisible()
   })
 
-  it('replaces the active stage message in place and keeps one plain statement on completion', async () => {
+  it('keeps every agent message in order beside one plain working status', async () => {
     let receive: ((event: MessageEvent<string>) => void) | undefined
     class TestEventSource {
       close() {}
@@ -469,13 +469,13 @@ describe('QualityJourneyDetailPage', () => {
         const board = within(screen.getByRole('list', { name: 'Conversation messages' }))
         push({ ...snapshot, targetProjectId: 'another-project', observedAt: '2026-11-29T10:00:00.000Z' })
         const timeline = screen.getByRole('region', { name: 'Journey timeline' })
-        expect(timeline).not.toHaveTextContent('Handing the assignment to the agent')
+        expect(timeline).not.toHaveTextContent('Getting ready')
         push({ ...snapshot, observedAt: '2026-11-29T10:00:01.000Z' })
-        expect(timeline).toHaveTextContent('Handing the assignment to the agent')
+        expect(timeline).toHaveTextContent('Getting ready')
         for (const [event, label] of [
-          ['VERIFYING_ACCOUNT', 'Checking the selected account'],
-          ['RUNTIME_REUSED', 'Reusing the verified provider setup'],
-          ['REQUEST_SENT', 'Waiting for the agent’s response'],
+          ['VERIFYING_ACCOUNT', 'Getting ready'],
+          ['RUNTIME_REUSED', 'Getting ready'],
+          ['REQUEST_SENT', 'Thinking'],
         ]) {
           push({
             ...snapshot,
@@ -488,20 +488,22 @@ describe('QualityJourneyDetailPage', () => {
         const progress = { ...snapshot.agentProgress, events: ['TURN_STARTED'], messages: [commentary] }
         push({ ...snapshot, observedAt: '2026-11-29T10:00:02.000Z', agentProgress: progress })
         const status = within(timeline).getByRole('status')
-        expect(status).toHaveTextContent(commentary)
+        expect(status).toHaveTextContent('Thinking')
+        expect(within(timeline).getAllByText(commentary)).toHaveLength(1)
         expect(status.querySelector('[data-agent-icon="search"]')).toBeVisible()
         expect(timeline.querySelectorAll('[data-agent-icon]')).toHaveLength(1)
         expect(board.queryByText(commentary)).toBeNull()
         const final = 'Identified two questions about search.'
-        const note = { id: 'note', stage: 'ANALYSIS', attemptId: 'running-attempt', ordinal: 5, content: final }
+        const note = { id: 'note', stage: 'ANALYSIS', attemptId: 'running-attempt', ordinal: 5, content: commentary }
         push({
           ...snapshot,
           observedAt: '2026-11-29T10:00:03.000Z',
           agentProgress: { ...progress, events: ['RESPONSE_STARTED'], messages: [commentary, final] },
           agentMessages: [note],
         })
-        expect(timeline).not.toHaveTextContent(commentary)
-        expect(within(timeline).getAllByText(final)).toHaveLength(1)
+        const said = () =>
+          Array.from(within(timeline).getByRole('list', { name: 'Stage messages' }).children, item => item.textContent)
+        expect(said()).toEqual([commentary, final])
         expect(status.querySelector('[data-agent-icon="write"]')).toBeVisible()
         push({
           ...snapshot,
@@ -509,10 +511,9 @@ describe('QualityJourneyDetailPage', () => {
           activity: { ...snapshot.activity, running: false },
           observedAt: '2026-11-29T10:00:04.000Z',
           agentProgress: { ...progress, active: false, events: ['RESULT_RECORDED'] },
-          agentMessages: [note],
+          agentMessages: [note, { ...note, id: 'final-note', ordinal: 6, content: final }],
         })
-        expect(within(timeline).getAllByText(final)).toHaveLength(1)
-        expect(within(timeline).getByRole('list', { name: 'Stage messages' })).toHaveTextContent(final)
+        expect(said()).toEqual([commentary, final])
         expect(timeline.querySelector('[data-agent-icon]')).toBeNull()
         expect(timeline).not.toHaveTextContent('Analyzed requirements')
         expect(board.queryByRole('log')).toBeNull()
@@ -1043,9 +1044,7 @@ describe('QualityJourneyDetailPage', () => {
       },
     ])
     await renderPage()
-    expect(screen.getByRole('region', { name: 'Journey timeline' })).toHaveTextContent(
-      'Prepared 2 actions · Recheck confirmation',
-    )
+    expect(screen.getByRole('region', { name: 'Journey timeline' })).toHaveTextContent('Prepared Recheck confirmation')
     await user.click(screen.getByText('Test preparation', { selector: 'summary' }))
     await user.click(screen.getByText('Inspect prepared actions'))
     expect(screen.getByText('Earlier checkout')).toBeVisible()
