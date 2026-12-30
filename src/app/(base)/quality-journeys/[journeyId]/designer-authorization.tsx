@@ -49,8 +49,8 @@ export function PagePermission({
         ) : (
           <>
             This page may contain sensitive information. Appraise will use the selected browser access to visit it and
-            share its path, visible control labels and availability with the agent for this Journey. Appraise won’t sign
-            in, type or submit anything.
+            share its path, visible text and controls with the agent for this Journey. Text from pages you sign in to
+            isn’t shared. Appraise won’t sign in, type or submit anything.
           </>
         )}
       </p>

@@ -685,7 +685,8 @@ export async function readJourneyDesigner(scope: Scope, client: PrismaClient = p
       preview &&
       (!revision ||
         access.some(env => env.environmentId === preview.environmentId && env.targetOrigin === preview.origin))
-        ? preview.pages
+        ? // The review shows controls. The wording was only read for the agent.
+          preview.pages.map(page => ({ ...page, headings: undefined, text: undefined }))
         : undefined,
     targetChoice,
     automatic: Boolean(

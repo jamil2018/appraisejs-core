@@ -348,7 +348,12 @@ export async function guardVerifiedRun(
       selector === expectedTextSelector(expected) &&
       ['search', 'empty', 'activate', 'type'].includes(policy.kind)
     const results = state.tree.filter(
-      n => n.name === expected && n.enabled && !!n.locator && (byText || n.locator === selector),
+      n =>
+        n.name === expected &&
+        (!n.loose || !!policy.targetRole) &&
+        n.enabled &&
+        !!n.locator &&
+        (byText || n.locator === selector),
     )
     if (!expected || !selector || results.length !== 1) refuse()
     const target = results[0]
@@ -574,6 +579,7 @@ export async function guardVerifiedRun(
       (network.emptySearchList || (policy.fieldName && !state.resultSignals.includes(target.ref)))
     )
       refuse()
+    if (policy.kind === 'empty' && network.held && !network.confirmedEmpty && !network.emptySearchList) refuse()
     if (
       policy.kind === 'empty' &&
       !(network.emptySearchList && state.countedEmptyRef === target.ref) &&

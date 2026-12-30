@@ -14,7 +14,8 @@ The Journey saves this setting with the brief.
 
 1. Open a new Journey or review a proposed brief in Chat. Try “As a signed-out visitor I can open the
    catalog and see the Products heading. Do not change data.” Check the project, environment, provider,
-   model and brief. **Start journey** confirms that brief and enables browser exploration. In Chat you can also type **Start journey**.
+   model and brief. **Start journey** confirms that brief and enables browser exploration. Your AI provider
+   then receives the visible text of the signed-out pages that Appraise explores, without anything that looks like a password or token. In Chat you can also type **Start journey**.
 2. In **Requirements**, inspect **Browser exploration**, answer open questions and approve the revised
    criteria only if they describe success. Design checks and tests start signed out, even after you sign in for exploration.
    Ask questions in **Message the assistant**. Discussion leaves approval pending. Expand **Review criteria**
