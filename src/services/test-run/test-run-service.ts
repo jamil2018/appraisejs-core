@@ -3,6 +3,7 @@ import { entityQuery } from '@/lib/entity-search'
 import { moduleRunWhere } from '@/services/module/module-execution-scope'
 import {
   journeyRunBindingSelection,
+  nativeRunReceiptSelection,
   runAttemptSelection,
   unverifiedTermination,
   withRunSummary,
@@ -139,6 +140,7 @@ async function getTestRunPageItems(input: {
       tags: { select: { id: true, name: true, type: true } },
       environment: true,
       runtimeCapsuleExecutionAttempt: runAttemptSelection,
+      engineNativeQualification: nativeRunReceiptSelection,
       qualityJourneyExecutionBinding: journeyRunBindingSelection,
     },
     orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
@@ -179,6 +181,7 @@ export async function getTestRunByIdOrThrow(id: string, targetProjectId: string)
       tags: true,
       environment: true,
       runtimeCapsuleExecutionAttempt: runAttemptSelection,
+      engineNativeQualification: nativeRunReceiptSelection,
       qualityJourneyExecutionBinding: journeyRunBindingSelection,
       reports: true,
     },
@@ -913,6 +916,102 @@ export async function createTestRunFromValidatedValue(
   })
 }
 
+/** Resolve the same suite/tag selection as ordinary TestRun authoring, but never
+ * materialize a legacy runtime capsule. Used by the native source review lane. */
+async function resolveNativeFixtureSelection(value: TestRunFormValue, targetProjectId: string, moduleId?: string) {
+  if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW !== '1')
+    throw new ServiceError('Native source review is not enabled.', 'CONFLICT', 409)
+  if (value.browserEngine !== 'CHROMIUM' || (value.testWorkersCount ?? 1) !== 1)
+    throw new ServiceError('The native fixture preview requires Chromium and one worker.', 'VALIDATION', 400)
+  if (moduleId && (value.tags.length || !value.testSuites.length))
+    throw new ServiceError('Choose suites from this module.', 'VALIDATION', 400)
+  const { tags, testRunTestCases } = await resolveTestRunFilters(value, targetProjectId)
+  const membership = [...new Map(testRunTestCases.map(m => [m.testCaseId + '@' + m.testSuiteId, m])).values()].sort(
+    (a, b) => a.testCaseId.localeCompare(b.testCaseId),
+  )
+  if (
+    !membership.length ||
+    membership.length > 50 ||
+    new Set(membership.map(m => m.testCaseId)).size !== membership.length
+  )
+    throw new ServiceError('Choose 1–50 distinct scenarios, each from only one suite.', 'VALIDATION', 400)
+  if (moduleId) {
+    const suites = [...new Set(membership.map(m => m.testSuiteId).filter((s): s is string => !!s))]
+    if (
+      (await prisma.testSuite.count({
+        where: {
+          id: { in: suites },
+          targetProjectId,
+          moduleId,
+          archivedAt: null,
+          module: { is: { targetProjectId, archivedAt: null } },
+        },
+      })) !== suites.length
+    )
+      throw new ServiceError('Choose suites from this module.', 'VALIDATION', 400)
+  }
+  const cases = await prisma.testCase.findMany({
+    where: { id: { in: membership.map(m => m.testCaseId) }, targetProjectId, archivedAt: null },
+    select: { id: true, updatedAt: true },
+  })
+  if (cases.length !== membership.length)
+    throw new ServiceError('Native TestRun scenario selection changed.', 'CONFLICT', 409)
+  return {
+    cases: membership.map(m => ({
+      caseId: m.testCaseId,
+      expectedUpdatedAt: cases.find(c => c.id === m.testCaseId)!.updatedAt,
+    })),
+    membership,
+    tagIds: tags.map(t => t.id),
+  }
+}
+export async function prepareNativeFixtureRunSource(
+  value: TestRunFormValue,
+  targetProjectId: string,
+  moduleId?: string,
+) {
+  const selection = await resolveNativeFixtureSelection(value, targetProjectId, moduleId)
+  const { prepareSavedNativeSelectionInTransaction } = await import('@/services/engine-native/saved-scenario-source')
+  const prepared = await prisma.$transaction(
+    tx => prepareSavedNativeSelectionInTransaction(tx, { projectId: targetProjectId, cases: selection.cases }),
+    { timeout: 30000 },
+  )
+  return {
+    artifactHash: prepared.artifactHash,
+    engine: prepared.artifact.engine,
+    executableHash: prepared.artifact.executableHash,
+    files: prepared.artifact.files.map(({ path, source }) => ({ path, source })),
+    caseCount: prepared.artifact.cases.length,
+  }
+}
+export async function startNativeFixtureRunFromValue(
+  value: TestRunFormValue,
+  targetProjectId: string,
+  artifactHash: string,
+  requestId: string,
+  moduleId?: string,
+) {
+  const selection = await resolveNativeFixtureSelection(value, targetProjectId, moduleId)
+  const { startSavedNativeQualification, defaultNativeQualificationRoot } =
+    await import('@/services/engine-native/run-qualification')
+  return startSavedNativeQualification({
+    client: prisma,
+    projectId: targetProjectId,
+    ...selection.cases[0],
+    additionalCases: selection.cases.slice(1),
+    artifactHash,
+    requestId,
+    managedRoot: defaultNativeQualificationRoot(),
+    createQualificationTestRun: true,
+    runSelection: {
+      name: value.name,
+      environmentId: value.environmentId,
+      membership: selection.membership,
+      tagIds: selection.tagIds,
+    },
+  })
+}
+
 export type IndependentAuthoredSelectionInput = {
   /** Chat saves the run's id before the run exists, so one reply can start only one run. */
   id?: string
@@ -1193,6 +1292,36 @@ export async function deleteTestRunsByIds(ids: string[], targetProjectId: string
   await updateDashboardMetrics(targetProjectId)
 }
 
+function nativeQualificationLogs(receipt: {
+  engine: string
+  artifactHash: string
+  startedAt: Date
+  completedAt: Date | null
+  status: string
+  cancellationRequestedAt: Date | null
+  cancelledAt: Date | null
+}): LogEntry[] {
+  const logs: LogEntry[] = [
+    {
+      type: 'status',
+      timestamp: receipt.startedAt,
+      message: 'Native ' + receipt.engine + ' run reserved for retained source ' + receipt.artifactHash,
+    },
+  ]
+  if (receipt.cancellationRequestedAt)
+    logs.push({ type: 'status', timestamp: receipt.cancellationRequestedAt, message: 'Native cancellation requested.' })
+  if (receipt.completedAt)
+    logs.push({
+      type: 'status',
+      timestamp: receipt.completedAt,
+      message: receipt.cancelledAt
+        ? 'Native run cancelled with verified ownership.'
+        : receipt.status === 'COMPLETED'
+          ? 'Native runner completed; verify the retained report.'
+          : 'Native runner did not produce verified completed evidence.',
+    })
+  return logs
+}
 export async function getTestRunLogsService(
   testRunId: string,
   expectedTargetProjectId?: string,
@@ -1201,8 +1330,27 @@ export async function getTestRunLogsService(
 ): Promise<LogEntry[]> {
   const capsule = await client.testRun.findUnique({
     where: { runId: testRunId },
-    select: { runtimeCapsule: { select: { id: true } } },
+    select: {
+      targetProjectId: true,
+      runtimeCapsule: { select: { id: true } },
+      engineNativeQualification: {
+        select: {
+          engine: true,
+          artifactHash: true,
+          startedAt: true,
+          completedAt: true,
+          status: true,
+          cancellationRequestedAt: true,
+          cancelledAt: true,
+        },
+      },
+    },
   })
+  if (capsule?.engineNativeQualification) {
+    if (expectedTargetProjectId && capsule.targetProjectId !== expectedTargetProjectId)
+      throw new ServiceError('Test run not found.', 'NOT_FOUND', 404)
+    return nativeQualificationLogs(capsule.engineNativeQualification)
+  }
   if (!capsule?.runtimeCapsule) throw new ServiceError('TestRun has no immutable runtime capsule.', 'CONFLICT', 409)
   const text = await readTestRunArtifactText(
     createTestRunArtifactAccess(createTestRunArtifactContext(appraiseRoot), client),
@@ -1220,8 +1368,38 @@ export async function getTestRunLogTailService(
 ) {
   const capsule = await client.testRun.findUnique({
     where: { runId: testRunId },
-    select: { runtimeCapsule: { select: { id: true } } },
+    select: {
+      targetProjectId: true,
+      runtimeCapsule: { select: { id: true } },
+      engineNativeQualification: {
+        select: {
+          engine: true,
+          artifactHash: true,
+          startedAt: true,
+          completedAt: true,
+          status: true,
+          cancellationRequestedAt: true,
+          cancelledAt: true,
+        },
+      },
+    },
   })
+  if (capsule?.engineNativeQualification) {
+    if (capsule.targetProjectId !== expectedTargetProjectId)
+      throw new ServiceError('Test run not found.', 'NOT_FOUND', 404)
+    const text = formatLogsForStorage(nativeQualificationLogs(capsule.engineNativeQualification))
+    const bytes = Buffer.from(text, 'utf8')
+    const start = Math.max(0, bytes.length - Math.max(0, Math.min(maxBytes, 1048576)))
+    const selected = bytes.subarray(start).toString('utf8')
+    return {
+      text: selected,
+      truncated: start > 0,
+      startOffset: start,
+      endOffset: bytes.length,
+      partialStart: start > 0,
+      logs: parseStoredLogs(selected),
+    }
+  }
   if (!capsule?.runtimeCapsule) throw new ServiceError('TestRun has no immutable runtime capsule.', 'CONFLICT', 409)
   const access = createTestRunArtifactAccess(createTestRunArtifactContext(appraiseRoot), client)
   const artifact = await access.resolve({ runId: testRunId, kind: 'log', expectedTargetProjectId })

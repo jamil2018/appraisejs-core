@@ -92,5 +92,64 @@ function createCancellation() {
     },
   }
 }
-module.exports = {createBrowserLifecycle,createCancellation}
+// ChromeDriver serializes classic WebDriver commands. A blocked navigation
+// would otherwise queue QUIT behind it. CDP cancellation is a separate owned
+// browser transport, used only after the managed stop sentinel was observed.
+// Test interactions are still ordinary native WebDriver commands.
+async function stopOwnedChromeLoading(driver) {
+  const caps=await driver.getCapabilities()
+  if(caps.get('browserName')!=='chrome')throw new Error('Managed navigation interruption requires owned Chrome')
+  const debuggerAddress=caps.get('goog:chromeOptions')?.debuggerAddress
+  if(typeof debuggerAddress!=='string')throw new Error('Owned Chrome debugger address missing')
+  const endpoint=new URL('http://'+debuggerAddress)
+  const loopback=hostname=>['localhost','127.0.0.1','[::1]'].includes(hostname)
+  if(!loopback(endpoint.hostname)||!endpoint.port||endpoint.username||endpoint.password||endpoint.pathname!=='/'||endpoint.search||endpoint.hash)
+    throw new Error('Refusing a non-loopback Chrome debugger endpoint')
+  const response=await fetch(new URL('/json/version',endpoint),{redirect:'error',signal:AbortSignal.timeout(1500)})
+  if(!response.ok)throw new Error('Owned Chrome debugger is unavailable')
+  const raw=await response.text()
+  if(raw.length>16384)throw new Error('Invalid Chrome debugger metadata')
+  const websocket=new URL(JSON.parse(raw).webSocketDebuggerUrl)
+  if(websocket.protocol!=='ws:'||!loopback(websocket.hostname)||websocket.port!==endpoint.port||
+     websocket.username||websocket.password||websocket.search||websocket.hash||!(websocket.pathname.startsWith('/devtools/browser/')&&/^[A-Za-z0-9-]+$/.test(websocket.pathname.slice('/devtools/browser/'.length))))
+    throw new Error('Chrome debugger websocket differs from the owned session endpoint')
+  const socket=new WebSocket(websocket)
+  const pending=new Map()
+  let next=0
+  const rejectAll=error=>{for(const job of pending.values()){clearTimeout(job.timer);job.reject(error)}pending.clear()}
+  socket.addEventListener('message',event=>{
+    let reply
+    try {reply=JSON.parse(event.data)} catch {return rejectAll(new Error('Invalid Chrome debugger reply'))}
+    const job=pending.get(reply.id)
+    if(!job)return
+    pending.delete(reply.id);clearTimeout(job.timer)
+    if(reply.error)job.reject(new Error('Chrome cancellation command rejected: '+String(reply.error.message??'error')))
+    else job.resolve(reply.result)
+  })
+  socket.addEventListener('error',()=>rejectAll(new Error('Owned Chrome debugger error')))
+  socket.addEventListener('close',()=>rejectAll(new Error('Owned Chrome debugger closed')))
+  const send=(method,params={},sessionId)=>new Promise((resolve,reject)=>{
+    const id=++next
+    const timer=setTimeout(()=>{pending.delete(id);reject(new Error('Chrome cancellation command timed out'))},1000)
+    pending.set(id,{resolve,reject,timer})
+    try{socket.send(JSON.stringify({id,method,params,...(sessionId?{sessionId}:{})}))}
+    catch(error){pending.delete(id);clearTimeout(timer);reject(error)}
+  })
+  try{
+    await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(new Error('Owned Chrome debugger connection timed out')),1000)
+      socket.addEventListener('open',()=>{clearTimeout(timer);resolve()},{once:true})
+      socket.addEventListener('error',()=>{clearTimeout(timer);reject(new Error('Owned Chrome debugger connection failed'))},{once:true})
+    })
+    const {targetInfos}=await send('Target.getTargets')
+    const pages=targetInfos.filter(target=>target.type==='page')
+    if(!pages.length||pages.length>128)throw new Error('Unexpected owned Chrome page targets')
+    const attempts=await Promise.allSettled(pages.map(async target=>{
+      const attached=await send('Target.attachToTarget',{targetId:target.targetId,flatten:true})
+      await send('Page.stopLoading',{},attached.sessionId)
+    }))
+    if(attempts.some(result=>result.status==='rejected'))throw new Error('Chrome could not interrupt every loading page')
+  }finally{socket.close()}
+}
+module.exports = {createBrowserLifecycle,createCancellation,stopOwnedChromeLoading}
 `

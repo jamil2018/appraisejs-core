@@ -89,7 +89,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
       expect(failed.tries?.[0]?.error).toContain('$10')
       await expect(registry.issueHumanReviewReceipt(draft.id, failed.revision)).rejects.toThrow()
       shipping = 'Free'
-      const passed = await extensions.tryDraftArtifact(draft.id, failed.revision, target)
+      let passed = await extensions.tryDraftArtifact(draft.id, failed.revision, target)
       expect(passed.diagnostics).toEqual([])
       expect(passed.conformance).toMatchObject({
         passed: true,
@@ -97,6 +97,34 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
         trial: 'native-webdriver-isolated-v1',
       })
       expect(passed.tries?.[0]).toMatchObject({ passed: true, url: baseUrl + '/' })
+      const currentDefinition = JSON.parse(
+        (await database.stepDefinitionDraft.findUniqueOrThrow({ where: { id: draft.id } })).draftJson,
+      ) as StepDefinition
+      const revised = await registry.updateDraft(draft.id, passed.revision, {
+        ...currentDefinition,
+        inputs: currentDefinition.inputs.map(input =>
+          input.name === 'expected'
+            ? { ...input, constraints: { ...(input.constraints ?? {}), pattern: '^Paid$' } }
+            : input,
+        ),
+      })
+      const beforeStaleTrial = requests
+      await expect(extensions.tryDraftArtifact(draft.id, revised.revision, target)).rejects.toThrow(
+        /definition or source changed/,
+      )
+      expect(requests).toBe(beforeStaleTrial)
+      const invalidatedArtifact = await database.stepDefinitionDraftArtifact.findUniqueOrThrow({
+        where: { draftId: draft.id },
+      })
+      expect(invalidatedArtifact.compiledSource).toBeNull()
+      expect(invalidatedArtifact.conformanceHash).toBeNull()
+      await expect(registry.issueHumanReviewReceipt(draft.id, revised.revision)).rejects.toThrow(
+        /must compile and pass conformance/,
+      )
+      const restored = await registry.updateDraft(draft.id, revised.revision, currentDefinition)
+      await extensions.saveDraftArtifact(draft.id, restored.revision, value)
+      passed = await extensions.tryDraftArtifact(draft.id, restored.revision, target)
+      expect(passed.conformance.passed).toBe(true)
       await database.stepDefinitionDraftArtifact.update({
         where: { draftId: draft.id },
         data: { automationFramework: 'PLAYWRIGHT' },
@@ -225,6 +253,18 @@ it('compiles native Selenium authoring against isolated types without awarding u
     expect(compiled.compiledSource).toBe(extension.compiledSource)
     expect(compiled.conformance.passed).toBe(false)
     await expect(registry.issueHumanReviewReceipt(draft.id, compiled.revision)).rejects.toThrow()
+    const current = JSON.parse(
+      (await database.stepDefinitionDraft.findUniqueOrThrow({ where: { id: draft.id } })).draftJson,
+    ) as StepDefinition
+    const revised = await registry.updateDraft(draft.id, compiled.revision, {
+      ...current,
+      inputs: current.inputs.map(input =>
+        input.name === 'expected' ? { ...input, constraints: { pattern: '^Paid$' } } : input,
+      ),
+    })
+    await expect(extensions.compileDraftArtifact(draft.id, revised.revision)).rejects.toThrow(
+      /definition or source changed/,
+    )
   } finally {
     await database.$disconnect()
     await rm(root, { recursive: true, force: true })

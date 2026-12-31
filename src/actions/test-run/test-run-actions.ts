@@ -8,6 +8,8 @@ import {
   cancelTestRunService,
   checkTraceViewerStatusService,
   createTestRunFromValidatedValue,
+  prepareNativeFixtureRunSource,
+  startNativeFixtureRunFromValue,
   deleteTestRunsByIds,
   getTestRunLogsService,
   getTestRunByIdOrThrow,
@@ -111,6 +113,8 @@ export async function createTestRunAction(
     testRunSchema.parse(value)
 
     const project = await requireActiveProjectForMutation(scope?.projectId)
+    if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1')
+      throw new ServiceError('Prepare and review the selected native source before starting a run.', 'CONFLICT', 409)
     const result = await createTestRunFromValidatedValue(value, project.id, scope?.moduleId)
     await new RuntimeCapsuleTestRunService().startIndependentAuthored({ testRunDbId: result.id })
 
@@ -127,6 +131,36 @@ export async function createTestRunAction(
     }
     return unknownErrorToActionResponse(error)
   }
+}
+
+export async function prepareNativeTestRunAction(
+  value: unknown,
+  scope: { projectId: string; moduleId?: string },
+): Promise<ActionResponse> {
+  return runProjectAction(async () => {
+    const parsed = testRunSchema.parse(value)
+    const project = await requireActiveProjectForMutation(scope.projectId)
+    return { data: await prepareNativeFixtureRunSource(parsed, project.id, scope.moduleId) }
+  }, unknownErrorToActionResponse)
+}
+export async function createNativeTestRunAction(
+  value: unknown,
+  artifactHash: string,
+  requestId: string,
+  scope: { projectId: string; moduleId?: string },
+): Promise<ActionResponse> {
+  return runProjectAction(async () => {
+    const parsed = testRunSchema.parse(value)
+    const hash = z
+      .string()
+      .regex(/^sha256:[a-f0-9]{64}$/)
+      .parse(artifactHash)
+    const request = z.guid().parse(requestId)
+    const project = await requireActiveProjectForMutation(scope.projectId)
+    const run = await startNativeFixtureRunFromValue(parsed, project.id, hash, request, scope.moduleId)
+    revalidatePath('/test-runs')
+    return { data: { testRunId: run.runId, id: run.id } }
+  }, unknownErrorToActionResponse)
 }
 
 export async function checkTraceViewerStatusAction(testRunId: string, testCaseId: string): Promise<ActionResponse> {

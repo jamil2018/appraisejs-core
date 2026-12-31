@@ -39,9 +39,11 @@ import {
   validateTestSuiteSelections,
 } from './test-run-form-helpers'
 import { useTestRunNameValidation } from './use-test-run-name-validation'
+import { prepareNativeTestRunAction, createNativeTestRunAction } from '@/actions/test-run/test-run-actions'
 
 type TestRunFormProps = {
   projectId: string
+  nativeReview?: boolean
   moduleId?: string
   defaultValues?: TestRun
   successTitle: string
@@ -74,6 +76,7 @@ function TestRunFieldErrors({ errors, isTouched }: TestRunFieldErrorsProps) {
 
 const TestRunForm = ({
   projectId,
+  nativeReview = false,
   moduleId,
   defaultValues,
   successTitle,
@@ -92,7 +95,20 @@ const TestRunForm = ({
   const testSelectionTypeRef = useRef<TestSelectionType>(testSelectionType)
 
   const [readyAccount, setReadyAccount] = useState('')
+  type NativePrepared = {
+    fingerprint: string
+    requestId: string
+    artifactHash: string
+    engine: 'playwright' | 'selenium'
+    executableHash: string
+    files: { path: string; source: string }[]
+    caseCount: number
+  }
+  const [nativePrepared, setNativePrepared] = useState<NativePrepared | null>(null)
+  const [nativeFile, setNativeFile] = useState('')
+
   function requiredAccount(values: TestRun) {
+    if (nativeReview) return
     const env = environments.find(e => e.id === values.environmentId)
     if (!env || env.username || env.credentialState !== 'NONE') return
     const { testSuites: chosen, tags } = buildTestRunSubmitValue(values, testSelectionType)
@@ -112,7 +128,30 @@ const TestRunForm = ({
       const account = requiredAccount(value)
       if (account && account.identity !== readyAccount) return
       const submitValue = buildTestRunSubmitValue(value, testSelectionType)
-      const res = await onSubmitAction(undefined, submitValue, id)
+      const fingerprint = JSON.stringify(submitValue)
+      if (nativeReview && (!nativePrepared || nativePrepared.fingerprint !== fingerprint)) {
+        setNativePrepared(null)
+        const prepared = await prepareNativeTestRunAction(submitValue, { projectId, moduleId })
+        if (prepared.status !== 200 || !prepared.data) {
+          toast({
+            title: 'Native source review failed',
+            description: getActionErrorMessage(prepared),
+            variant: 'destructive',
+          })
+          return
+        }
+        const data = prepared.data as Omit<NativePrepared, 'fingerprint' | 'requestId'>
+        setNativePrepared({ ...data, fingerprint, requestId: crypto.randomUUID() })
+        setNativeFile(data.files.find(f => f.path.startsWith('tests/'))?.path ?? data.files[0]?.path ?? '')
+        return
+      }
+      const res =
+        nativeReview && nativePrepared
+          ? await createNativeTestRunAction(submitValue, nativePrepared.artifactHash, nativePrepared.requestId, {
+              projectId,
+              moduleId,
+            })
+          : await onSubmitAction(undefined, submitValue, id)
       if (res.status === 200) {
         toast({
           title: successTitle,
@@ -120,19 +159,9 @@ const TestRunForm = ({
         })
         push(moduleExecutionHref(getTestRunSuccessPath(res.data), projectId, moduleId))
       }
-      if (res.status === 400) {
-        toast({
-          title: 'Error',
-          description: getActionErrorMessage(res),
-          variant: 'destructive',
-        })
-      }
-      if (res.status === 500) {
-        toast({
-          title: 'Error',
-          description: getActionErrorMessage(res),
-          variant: 'destructive',
-        })
+      if (res.status !== 200) {
+        if (nativeReview) setNativePrepared(null)
+        toast({ title: 'Error', description: getActionErrorMessage(res), variant: 'destructive' })
       }
     },
   })
@@ -413,6 +442,11 @@ const TestRunForm = ({
           <form.Subscribe selector={s => ({ values: s.values, canSubmit: s.canSubmit, isSubmitting: s.isSubmitting })}>
             {({ values, canSubmit, isSubmitting }) => {
               const account = requiredAccount(values)
+              const currentNative =
+                nativeReview &&
+                nativePrepared?.fingerprint === JSON.stringify(buildTestRunSubmitValue(values, testSelectionType))
+                  ? nativePrepared
+                  : null
               return (
                 <>
                   {account && (
@@ -423,10 +457,74 @@ const TestRunForm = ({
                       onReady={setReadyAccount}
                     />
                   )}
+                  {nativeReview && (
+                    <Card>
+                      <CardHeader className="p-4 pb-2">
+                        <CardTitle className="text-sm">Native source review</CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-3 p-4 pt-0">
+                        <p className="text-sm text-muted-foreground">
+                          Review the selected engine's exact source before starting. Fixture preview requires one
+                          anonymous configured Chromium environment and one worker.
+                        </p>
+                        {currentNative && (
+                          <>
+                            <p className="text-xs text-muted-foreground">
+                              {currentNative.engine} · {currentNative.caseCount} scenarios ·{' '}
+                              {currentNative.executableHash.slice(0, 19)}
+                            </p>
+                            <Label htmlFor="native-source-file">Review executable file</Label>
+                            <select
+                              id="native-source-file"
+                              className="w-full rounded border bg-background p-2 text-sm"
+                              value={nativeFile}
+                              onChange={e => setNativeFile(e.target.value)}
+                            >
+                              {currentNative.files.map(f => (
+                                <option key={f.path} value={f.path}>
+                                  {f.path}
+                                </option>
+                              ))}
+                            </select>
+                            <pre className="max-h-96 overflow-auto rounded border bg-muted p-3 text-xs">
+                              {currentNative.files.find(f => f.path === nativeFile)?.source}
+                            </pre>
+                            <Button
+                              nativeButton={false}
+                              variant="outline"
+                              size="sm"
+                              render={
+                                <a
+                                  href={
+                                    '/api/authoring/native-export?' +
+                                    new URLSearchParams({ project: projectId, artifact: currentNative.artifactHash })
+                                  }
+                                />
+                              }
+                            >
+                              Download exact source
+                            </Button>
+                          </>
+                        )}
+                      </CardContent>
+                    </Card>
+                  )}
                   <div>
                     <Button type="submit" disabled={!canSubmit || (!!account && readyAccount !== account.identity)}>
                       <Play className="size-4" />
-                      <span className="font-medium">{isSubmitting ? 'Starting…' : 'Start'}</span>
+                      <span className="font-medium">
+                        {nativeReview
+                          ? isSubmitting
+                            ? currentNative
+                              ? 'Starting native run…'
+                              : 'Preparing source…'
+                            : currentNative
+                              ? 'Start reviewed native run'
+                              : 'Review native source'
+                          : isSubmitting
+                            ? 'Starting…'
+                            : 'Start'}
+                      </span>
                     </Button>
                   </div>
                 </>

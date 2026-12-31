@@ -54,6 +54,7 @@ const CreateTestRun = async ({
       />
       <TestRunForm
         projectId={project.id}
+        nativeReview={process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1'}
         moduleId={selectedModule?.id}
         testSuites={
           selectedModule

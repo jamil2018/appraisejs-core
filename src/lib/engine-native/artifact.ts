@@ -80,7 +80,7 @@ const generatedArtifactSchema = z
     engine: engineSchema,
     files: z.array(fileSchema).min(1).max(512),
     stepMappings: z.array(stepMappingSchema).min(1).max(6400),
-    entrypoint: z.array(z.string().max(240)).min(2).max(32),
+    entrypoint: z.array(z.string().max(240)).min(2).max(64),
     // The engine compiler's own digest is diagnostic; the common sealing code
     // independently hashes the reviewed bytes and complete identity.
     sourceHash: z.string().min(1).max(256),
@@ -107,11 +107,15 @@ const artifactSchema = z
     planHash: hash,
     executableHash: hash,
     cases: z
-      .array(z.object({ caseId: opaque, scenarioRevisionId: opaque }).strict())
+      .array(
+        z
+          .object({ caseId: opaque, scenarioRevisionId: opaque, title: z.string().min(1).max(2000).optional() })
+          .strict(),
+      )
       .min(1)
       .max(50),
     stepMappings: z.array(stepMappingSchema).min(1).max(6400),
-    entrypoint: z.array(z.string().max(240)).min(2).max(32),
+    entrypoint: z.array(z.string().max(240)).min(2).max(64),
     extensions: z
       .array(
         z.object({ id: opaque, version: opaque, artifactHash: hash, sourceHash: hash, compiledHash: hash }).strict(),
@@ -174,6 +178,7 @@ function assertFileList(engine: NativeEngine, files: { path: string; source: str
   // Every additional token must name a retained source file, or the config switch.
   const sourcePaths = new Set(files.map(f => f.path))
   for (const arg of entrypoint.slice(2)) {
+    if (engine === 'selenium' && arg === '--test-concurrency=1') continue
     const file = arg.startsWith('--config=')
       ? arg.slice('--config='.length)
       : arg === '--test-reporter=./reporter.cjs' && engine === 'selenium'
@@ -257,7 +262,11 @@ export function sealNativeArtifact(input: {
     engine,
     planHash: digest(canonical({ engine, plan })),
     executableHash: executableHash(files),
-    cases: plan.cases.map(({ caseId, scenarioRevisionId }) => ({ caseId, scenarioRevisionId })),
+    cases: plan.cases.map(({ caseId, scenarioRevisionId, title }) => ({
+      caseId,
+      scenarioRevisionId,
+      ...(plan.cases.length > 1 ? { title } : {}),
+    })),
     stepMappings: mapping,
     entrypoint: generated.entrypoint,
     ...(extensions.length ? { extensions } : {}),

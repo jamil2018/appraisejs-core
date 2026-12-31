@@ -10,8 +10,7 @@ import { launchMaterializedNativeQualification, NativeQualificationCancelled } f
 import { readNativeQualificationResult } from '@/lib/engine-native/result'
 import { persistNativeTestRunReport } from './native-test-run-report'
 import { registerNativeFixtureRunControl, unregisterNativeFixtureRunControl } from './native-test-run-stop'
-import { readSavedNativeScenarioPlan } from './saved-scenario-source'
-import { isIndependentNativePreview } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
+import { readSavedNativeSelectionPlan } from './saved-scenario-source'
 
 const exec = promisify(execFile)
 /** Explicit in-app qualification of an exact artifact on an operator-configured,
@@ -21,12 +20,20 @@ export async function runSavedNativeQualification(input: {
   projectId: string
   caseId: string
   expectedUpdatedAt: Date
+  additionalCases?: Array<{ caseId: string; expectedUpdatedAt: Date }>
   artifactHash: string
   requestId: string
   managedRoot: string
   /** Internal fixture TestRun binding, not admitted from the ordinary UI until lifecycle parity. */
   qualificationTestRunId?: string
   createQualificationTestRun?: boolean
+  runSelection?: {
+    name: string
+    environmentId: string
+    membership: Array<{ testCaseId: string; testSuiteId?: string | null }>
+    tagIds: string[]
+  }
+  onAdmitted?: (run: { id: string; runId: string }) => void
 }) {
   if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW !== '1') throw Error('Native source review is not enabled.')
   const configured = process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN
@@ -44,110 +51,178 @@ export async function runSavedNativeQualification(input: {
   )
     throw Error('Native qualification requires an exact owned loopback origin, not AppraiseJS itself.')
   const repository = new EngineNativeArtifactRepository(input.client)
-  const { receipt, engine, baseUrl } = await input.client.$transaction(async tx => {
-    if (!(await isIndependentNativePreview(tx, input.projectId, input.caseId)))
-      throw Error('Journey-owned scenarios require their approved Journey execution boundary.')
-    const { engine, plan } = await readSavedNativeScenarioPlan(tx, input)
-    if (plan.changesData)
-      throw Error('The first native qualification preview only admits non-modifying independent tests.')
-    const retained = await new EngineNativeArtifactRepository(tx).read({
-      projectId: input.projectId,
-      engine,
-      artifactHash: input.artifactHash,
-    })
-    if (
-      retained.artifact.cases.length !== 1 ||
-      retained.artifact.cases[0].caseId !== input.caseId ||
-      retained.artifact.cases[0].scenarioRevisionId !== plan.cases[0].scenarioRevisionId
-    )
-      throw Error('Prepared native source is stale. Review a new native revision first.')
-    const eligible = await tx.environment.findMany({
-      where: {
-        targetProjectId: input.projectId,
-        archivedAt: null,
-        credentialState: 'NONE',
-        username: null,
-        passwordEnvironmentVariable: null,
-      },
-      select: { id: true, baseUrl: true },
-      take: 100,
-    })
-    const matches = eligible.filter(env => {
-      try {
-        return new URL(env.baseUrl).origin === origin.origin
-      } catch {
-        return false
-      }
-    })
-    if (matches.length !== 1)
-      throw Error('Register exactly one anonymous environment at the configured native fixture origin.')
-    const env = matches[0]!
-    const prior = await tx.engineNativeQualificationReceipt.findUnique({
-      where: { targetProjectId_requestId: { targetProjectId: input.projectId, requestId: input.requestId } },
-    })
-    if (prior) throw Error('This native qualification request was already submitted. It was not launched again.')
-    let testRunId = input.qualificationTestRunId
-    if (input.createQualificationTestRun) {
-      if (testRunId) throw Error('Choose one native fixture TestRun admission path.')
-      const created = await tx.testRun.create({
-        data: {
-          name: 'Native fixture: ' + plan.cases[0].title.slice(0, 90) + ' (' + input.requestId.slice(0, 8) + ')',
-          targetProjectId: input.projectId,
-          environmentId: env.id,
-          testCases: { create: { testCaseId: input.caseId } },
-        },
+  const { receipt, engine, baseUrl } = await input.client.$transaction(
+    async tx => {
+      const { engine, plan } = await readSavedNativeSelectionPlan(tx, {
+        projectId: input.projectId,
+        cases: [{ caseId: input.caseId, expectedUpdatedAt: input.expectedUpdatedAt }, ...(input.additionalCases ?? [])],
       })
-      testRunId = created.id
-    }
-    if (testRunId) {
-      const run = await tx.testRun.findFirst({
-        where: {
-          id: testRunId,
-          targetProjectId: input.projectId,
-          environmentId: env.id,
-          intent: 'INDEPENDENT',
-          status: 'QUEUED',
-          result: 'PENDING',
-          runtimeCapsule: null,
-          runtimeCapsuleExecutionAttempt: null,
-          engineNativeQualification: null,
-        },
-        include: { testCases: true, reports: { select: { id: true } } },
+      if (plan.changesData)
+        throw Error('The first native qualification preview only admits non-modifying independent tests.')
+      const retained = await new EngineNativeArtifactRepository(tx).read({
+        projectId: input.projectId,
+        engine,
+        artifactHash: input.artifactHash,
       })
       if (
-        !run ||
-        run.reports.length ||
-        run.browserEngine !== 'CHROMIUM' ||
-        run.testWorkersCount !== 1 ||
-        run.testCases.length !== 1 ||
-        run.testCases[0].testCaseId !== input.caseId ||
-        run.testCases[0].status !== 'PENDING' ||
-        run.testCases[0].result !== 'UNTESTED'
+        retained.artifact.cases.length !== plan.cases.length ||
+        retained.artifact.cases.some(
+          (c, i) => c.caseId !== plan.cases[i].caseId || c.scenarioRevisionId !== plan.cases[i].scenarioRevisionId,
+        )
       )
-        throw Error('Native fixture TestRun is not an exact unstarted independent selection.')
-      const updated = await tx.testRun.updateMany({
-        where: { id: run.id, status: 'QUEUED', result: 'PENDING' },
-        data: { status: 'RUNNING' },
+        throw Error('Prepared native source is stale. Review a new native revision first.')
+      const eligible = await tx.environment.findMany({
+        where: {
+          targetProjectId: input.projectId,
+          archivedAt: null,
+          credentialState: 'NONE',
+          username: null,
+          passwordEnvironmentVariable: null,
+        },
+        select: { id: true, baseUrl: true },
+        take: 100,
       })
-      if (updated.count !== 1) throw Error('Native fixture TestRun is already reserved.')
-      await tx.testRunTestCase.update({ where: { id: run.testCases[0].id }, data: { status: 'RUNNING' } })
-    }
-    const receipt = await tx.engineNativeQualificationReceipt.create({
-      data: {
-        targetProjectId: input.projectId,
-        requestId: input.requestId,
-        testRunId,
-        caseTitle: testRunId ? plan.cases[0].title : undefined,
-        artifactHash: input.artifactHash,
-        caseId: input.caseId,
-        environmentId: env.id,
-        fixtureOrigin: origin.origin,
-        engine,
-        status: 'RUNNING',
-      },
+      const matches = eligible.filter(env => {
+        try {
+          return new URL(env.baseUrl).origin === origin.origin
+        } catch {
+          return false
+        }
+      })
+      if (matches.length !== 1)
+        throw Error('Register exactly one anonymous environment at the configured native fixture origin.')
+      const env = matches[0]!
+      if (input.runSelection) {
+        const selection = input.runSelection
+        if (
+          !input.createQualificationTestRun ||
+          selection.environmentId !== env.id ||
+          selection.membership.length !== plan.cases.length ||
+          new Set(selection.membership.map(m => m.testCaseId)).size !== plan.cases.length ||
+          selection.membership.some(m => !plan.cases.some(c => c.caseId === m.testCaseId))
+        )
+          throw Error('Native TestRun selection changed.')
+        for (const m of selection.membership) {
+          if (!m.testSuiteId) continue
+          const suite = await tx.testSuite.findFirst({
+            where: {
+              id: m.testSuiteId,
+              targetProjectId: input.projectId,
+              archivedAt: null,
+              module: { is: { targetProjectId: input.projectId, archivedAt: null } },
+              testCases: { some: { id: m.testCaseId, targetProjectId: input.projectId, archivedAt: null } },
+            },
+            select: { id: true },
+          })
+          if (!suite) throw Error('Native reviewed suite membership changed.')
+        }
+        const tagCount = await tx.tag.count({
+          where: { id: { in: selection.tagIds }, targetProjectId: input.projectId, archivedAt: null },
+        })
+        if (tagCount !== selection.tagIds.length) throw Error('Native reviewed tags changed.')
+        if (await tx.testRun.count({ where: { name: selection.name, targetProjectId: input.projectId } }))
+          throw Error('Choose a unique native TestRun name.')
+      }
+
+      const prior = await tx.engineNativeQualificationReceipt.findUnique({
+        where: { targetProjectId_requestId: { targetProjectId: input.projectId, requestId: input.requestId } },
+      })
+      if (prior) throw Error('This native qualification request was already submitted. It was not launched again.')
+      if (
+        await tx.engineNativeQualificationReceipt.findFirst({
+          where: { targetProjectId: input.projectId, artifactHash: input.artifactHash, status: 'RUNNING' },
+          select: { id: true },
+        })
+      )
+        throw Error('This native source already has an active owned fixture run.')
+
+      let testRunId = input.qualificationTestRunId
+      if (input.createQualificationTestRun) {
+        if (testRunId) throw Error('Choose one native fixture TestRun admission path.')
+        const created = await tx.testRun.create({
+          data: {
+            name:
+              input.runSelection?.name ??
+              'Native fixture: ' +
+                (plan.cases.length === 1 ? plan.cases[0].title.slice(0, 90) : plan.cases.length + ' scenarios') +
+                ' (' +
+                input.requestId.slice(0, 8) +
+                ')',
+            targetProjectId: input.projectId,
+            environmentId: env.id,
+            testCases: { create: input.runSelection?.membership ?? plan.cases.map(c => ({ testCaseId: c.caseId })) },
+            ...(input.runSelection?.tagIds.length
+              ? { tags: { connect: input.runSelection.tagIds.map(id => ({ id })) } }
+              : {}),
+          },
+        })
+        testRunId = created.id
+      }
+      if (testRunId) {
+        const run = await tx.testRun.findFirst({
+          where: {
+            id: testRunId,
+            targetProjectId: input.projectId,
+            environmentId: env.id,
+            intent: 'INDEPENDENT',
+            status: 'QUEUED',
+            result: 'PENDING',
+            runtimeCapsule: null,
+            runtimeCapsuleExecutionAttempt: null,
+            engineNativeQualification: null,
+          },
+          include: { testCases: true, reports: { select: { id: true } } },
+        })
+        if (
+          !run ||
+          run.reports.length ||
+          run.browserEngine !== 'CHROMIUM' ||
+          run.testWorkersCount !== 1 ||
+          run.testCases.length !== plan.cases.length ||
+          new Set(run.testCases.map(c => c.testCaseId)).size !== plan.cases.length ||
+          run.testCases.some(
+            c =>
+              !plan.cases.some(item => item.caseId === c.testCaseId) ||
+              c.status !== 'PENDING' ||
+              c.result !== 'UNTESTED',
+          )
+        )
+          throw Error('Native fixture TestRun is not an exact unstarted independent selection.')
+        const updated = await tx.testRun.updateMany({
+          where: { id: run.id, status: 'QUEUED', result: 'PENDING' },
+          data: { status: 'RUNNING' },
+        })
+        if (updated.count !== 1) throw Error('Native fixture TestRun is already reserved.')
+        await tx.testRunTestCase.updateMany({
+          where: { testRunId: run.id, status: 'PENDING' },
+          data: { status: 'RUNNING' },
+        })
+      }
+      const receipt = await tx.engineNativeQualificationReceipt.create({
+        data: {
+          targetProjectId: input.projectId,
+          requestId: input.requestId,
+          testRunId,
+          caseTitle: testRunId ? plan.cases[0].title : undefined,
+          artifactHash: input.artifactHash,
+          caseId: input.caseId,
+          environmentId: env.id,
+          fixtureOrigin: origin.origin,
+          engine,
+          status: 'RUNNING',
+        },
+      })
+      return { receipt, engine, baseUrl: env.baseUrl }
+    },
+    { timeout: 30000 },
+  )
+  if (input.onAdmitted && receipt.testRunId) {
+    const run = await input.client.testRun.findUniqueOrThrow({
+      where: { id: receipt.testRunId },
+      select: { id: true, runId: true },
     })
-    return { receipt, engine, baseUrl: env.baseUrl }
-  })
+    input.onAdmitted(run)
+  }
   const requested = async () =>
     receipt.testRunId
       ? (
@@ -303,3 +378,23 @@ export async function runSavedNativeQualification(input: {
 
 export const defaultNativeQualificationRoot = () =>
   path.join(/* turbopackIgnore: true */ process.cwd(), '.appraise', 'engine-native-qualification')
+
+/** Starts the owned native fixture run without blocking the Create Run screen until completion.
+ * A successful return means admission was committed, not that tests passed. */
+export function startSavedNativeQualification(input: Parameters<typeof runSavedNativeQualification>[0]) {
+  if (!input.createQualificationTestRun && !input.qualificationTestRunId)
+    throw Error('Native asynchronous run must be bound to a TestRun.')
+  return new Promise<{ id: string; runId: string }>((resolve, reject) => {
+    let admitted = false
+    void runSavedNativeQualification({
+      ...input,
+      onAdmitted: run => {
+        admitted = true
+        resolve(run)
+      },
+    }).catch(error => {
+      if (!admitted) reject(error)
+      else console.error('Owned native fixture execution ended without a passing completion.')
+    })
+  })
+}

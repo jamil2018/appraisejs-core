@@ -331,6 +331,23 @@ async function summarizeNativeRunEvidence(testRun: TestRunForEvidence, client: E
     testRun.runtimeCapsuleExecutionAttempt
   )
     return invalid('Native TestRun has no exact independent receipt binding.')
+  if (receipt.cancelledAt && testRun.status === 'CANCELLED' && testRun.result === 'CANCELLED') {
+    if (receipt.ownedProcessGroupId !== null) {
+      try {
+        const closure = JSON.parse(receipt.closureJson ?? 'null')
+        if (
+          closure.kind !== 'group_exit_observed' ||
+          closure.groupId !== receipt.ownedProcessGroupId ||
+          !['NEVER_LAUNCHED', 'CLOSE_ACKNOWLEDGED'].includes(closure.runtimeBrowserCleanup) ||
+          closure.supervisorProtocol !== 'appraise.owned-supervisor/v1'
+        )
+          throw Error('closure')
+      } catch {
+        return invalid('Native cancellation has no verified browser/process closure.', 'infrastructure_failure')
+      }
+    }
+    return invalid('Native execution was stopped; no completed test evidence is available.', 'invalid_missing_report')
+  }
   if (receipt.status !== 'COMPLETED')
     return invalid(
       receipt.status === 'RUNNING' ? 'Native qualification is in progress.' : 'Native qualification did not complete.',
@@ -378,7 +395,8 @@ async function summarizeNativeRunEvidence(testRun: TestRunForEvidence, client: E
       )
         throw Error('Native TestRun case mapping changed.')
       const scenario = matching[0]
-      if (!receipt.caseTitle || scenario.name !== receipt.caseTitle) throw Error('Native report title changed.')
+      const title = retained.artifact.cases.find(item => item.caseId === c.caseId)?.title ?? receipt.caseTitle
+      if (!title || scenario.name !== title) throw Error('Native report title changed.')
       const links = reports[0].testCases.filter(
         link =>
           link.testCaseId === c.caseId && link.reportScenarioId === scenario.id && link.testRunTestCaseId === m.id,

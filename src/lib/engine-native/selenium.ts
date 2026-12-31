@@ -209,7 +209,7 @@ export function prepareSeleniumArtifact(value: {
         private: true,
         type: 'commonjs',
         engines: { node: '>=22' },
-        scripts: { test: 'node --test --test-reporter=./reporter.cjs tests/*.test.cjs' },
+        scripts: { test: 'node --test --test-concurrency=1 --test-reporter=./reporter.cjs tests/*.test.cjs' },
         devDependencies: {
           'selenium-webdriver': '4.55.0',
           ...(extensions.length && { '@types/selenium-webdriver': '4.35.7' }),
@@ -285,7 +285,7 @@ export function prepareSeleniumArtifact(value: {
 const { Builder } = require('selenium-webdriver')
 const chrome = require('selenium-webdriver/chrome')
 const actions = require('../actions.cjs')
-const {createBrowserLifecycle,createCancellation} = require('../lifecycle.cjs')
+const {createBrowserLifecycle,createCancellation,stopOwnedChromeLoading} = require('../lifecycle.cjs')
 
 test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPRAISE_ALLOW_CHANGES !== 'true'" : 'false'}}, async t => {
   const record = event => t.diagnostic('APPRAISE_SELENIUM_STEP ' + JSON.stringify(event))
@@ -304,6 +304,11 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   const close = () => {
     if (!driver) return
     closePromise ??= (async () => {
+      if (cancellation.signal.aborted) {
+        // Unblock an outstanding classic navigation before asking ChromeDriver to quit.
+        // Failure to interrupt can never synthesize a browser-close acknowledgement.
+        await stopOwnedChromeLoading(driver).catch(() => undefined)
+      }
       await driver.quit()
       recordLifecycle('driver-quit-completed')
       await lifecycle.closed()
@@ -336,6 +341,7 @@ ${calls}  } finally {
     entrypoint: [
       'node',
       '--test',
+      '--test-concurrency=1',
       '--test-reporter=./reporter.cjs',
       ...files.filter(f => f.path.startsWith('tests/')).map(f => f.path),
     ],

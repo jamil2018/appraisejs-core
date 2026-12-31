@@ -32,6 +32,7 @@ import {
 import { checkHandlerTypes } from './step-handler-compiler'
 import {
   generateSeleniumActionContract,
+  seleniumDraftDefinitionHash,
   validateSeleniumActionModule,
 } from '@/lib/engine-native/selenium-custom-action'
 import { tryOnSeleniumPage } from './action-selenium-try'
@@ -169,7 +170,9 @@ function artifactManifest(
     extension: { id: definition.execution.extensionId, version: definition.execution.extensionVersion },
     exportName: definition.execution.exportName,
     runtime: definition.execution.runtime,
-    ...(engine === 'SELENIUM' ? { automationFramework: engine } : {}),
+    ...(engine === 'SELENIUM'
+      ? { automationFramework: engine, definitionContractHash: seleniumDraftDefinitionHash(definition) }
+      : {}),
     capabilities: [...definition.intent.capabilities].sort(),
     sourceHash,
     contractHash,
@@ -517,8 +520,34 @@ export class StepDefinitionExtensionService {
     options?: ActionTryOptions,
   ) {
     const { artifact, definition, execution } = await this.savedDraftArtifact(draftId, expectedRevision)
-    const page = execution.runtime === 'browser' ? await this.chosenPage(target) : null
     const selenium = artifact.automationFramework === 'SELENIUM'
+    if (selenium) {
+      try {
+        const manifest = JSON.parse(artifact.manifestJson)
+        if (
+          manifest.definitionContractHash !== seleniumDraftDefinitionHash(definition) ||
+          manifest.automationFramework !== 'SELENIUM' ||
+          artifact.contractSource !== generateSeleniumActionContract(definition) ||
+          stepDefinitionContentHash(artifact.handlerSource) !== artifact.sourceHash ||
+          artifact.manifestJson !==
+            canonicalStepDefinitionJson(
+              artifactManifest(
+                definition,
+                artifact.sourceHash,
+                stepDefinitionContentHash(artifact.contractSource),
+                'SELENIUM',
+              ),
+            )
+        )
+          throw new Error('Selenium Action contract changed')
+      } catch {
+        throw new ServiceError(
+          'The Selenium Action definition or source changed. Save the draft and try it again.',
+          'CONFLICT',
+        )
+      }
+    }
+    const page = execution.runtime === 'browser' ? await this.chosenPage(target) : null
     if (page && target && target !== 'missing') {
       const project = await this.database.targetProject.findUniqueOrThrow({
         where: { id: target.projectId },
@@ -562,7 +591,14 @@ export class StepDefinitionExtensionService {
     const exampleResults = tries.map(({ name, passed, error }) => ({ name, passed, ...(error ? { error } : {}) }))
     const baseConformance = conformanceEvidence(result, examples, exampleResults, page)
     const conformance = selenium
-      ? { ...baseConformance, automationFramework: 'SELENIUM', trial: 'native-webdriver-isolated-v1' }
+      ? {
+          ...baseConformance,
+          automationFramework: 'SELENIUM',
+          trial: 'native-webdriver-isolated-v1',
+          definitionContractHash: seleniumDraftDefinitionHash(definition),
+          sourceHash: artifact.sourceHash,
+          compiledHash,
+        }
       : baseConformance
     const conformanceHash = stepDefinitionContentHash(conformance)
     const { sourceHash, examplesJson } = artifact

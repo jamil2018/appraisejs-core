@@ -148,6 +148,21 @@ export function validateSeleniumActionModule(source: string, exportName: string,
   visit(parsed)
 }
 
+/** Bind the meaning of the reviewed contract, not mutable review/provenance or compiled hashes. */
+export function seleniumDraftDefinitionHash(definition: StepDefinition) {
+  if (definition.execution.kind !== 'reviewed-extension' || definition.execution.runtime !== 'browser')
+    throw new Error('A Selenium Action requires a native browser reviewed-extension binding')
+  const { id, version } = definition.identity
+  const { extensionId, extensionVersion, exportName, runtime } = definition.execution
+  return stepDefinitionContentHash({
+    identity: { id, version },
+    execution: { extensionId, extensionVersion, exportName, runtime },
+    inputs: definition.inputs,
+    outputs: definition.outputs,
+    capabilities: [...definition.intent.capabilities].sort(),
+  })
+}
+
 /** Generate review-time native Action types; no reference to Playwright types or runner. */
 export function generateSeleniumActionContract(definition: StepDefinition) {
   if (definition.outputs.length || definition.inputs.some(input => !allowedTypes.has(input.type)))

@@ -13,6 +13,7 @@ import { isNativeSeleniumMutating, seleniumSupportedOperationIds } from '@/lib/e
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import { engineNativePlanSchema, type NativeEngine } from '@/lib/engine-native/artifact'
 import { ServiceError } from '@/services/shared/errors'
+import { isIndependentNativePreview } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 
 function selectedEngine(framework: string | null): NativeEngine {
   if (framework === 'PLAYWRIGHT') return 'playwright'
@@ -226,6 +227,61 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
 /** Explicit preparation on a previously saved scenario. Never called by Run or Export. */
 export async function prepareSavedNativeScenarioInTransaction(tx: Prisma.TransactionClient, selection: Selection) {
   const { engine, plan } = await readSavedNativeScenarioPlan(tx, selection)
+  return prepareReviewedEngineSource({
+    repository: new EngineNativeArtifactRepository(tx),
+    projectId: selection.projectId,
+    engine,
+    plan,
+  })
+}
+
+type NativeSelection = { projectId: string; cases: Array<{ caseId: string; expectedUpdatedAt: Date }> }
+/** Explicit review-time selection, up to fifty saved independent scenarios.
+ * Native Run can compare the retained revision identities without invoking an emitter. */
+export async function readSavedNativeSelectionPlan(tx: Prisma.TransactionClient, selection: NativeSelection) {
+  if (
+    !selection.cases.length ||
+    selection.cases.length > 50 ||
+    new Set(selection.cases.map(c => c.caseId)).size !== selection.cases.length
+  )
+    throw Error('Choose 1–50 distinct saved scenarios for native preparation.')
+  const individual = []
+  for (const c of selection.cases) {
+    if (!(await isIndependentNativePreview(tx, selection.projectId, c.caseId)))
+      throw Error('The native independent selection contains a Journey-owned or unverified scenario.')
+    individual.push(await readSavedNativeScenarioPlan(tx, { projectId: selection.projectId, ...c }))
+  }
+  const engine = individual[0]!.engine
+  if (individual.some(r => r.engine !== engine)) throw Error('Native selection engine changed.')
+  const extensions = new Map<string, ReviewedNativeExtension>()
+  for (const r of individual) {
+    for (const ext of r.plan.reviewedExtensions ?? []) {
+      const key = canonicalContractJson(ext.action)
+      const prior = extensions.get(key)
+      if (prior) {
+        const { locatorBindings: priorBindings, ...priorSource } = prior
+        const { locatorBindings: newBindings, ...newSource } = ext
+        if (canonicalContractJson(priorSource) !== canonicalContractJson(newSource))
+          throw Error('Native Action source changed within the selected scenarios.')
+        for (const [id, selector] of Object.entries(newBindings))
+          if (id in priorBindings && priorBindings[id] !== selector)
+            throw Error('Native Action locator changed within selected scenarios.')
+        extensions.set(key, { ...prior, locatorBindings: { ...priorBindings, ...newBindings } })
+      } else extensions.set(key, ext)
+    }
+  }
+  const plan = engineNativePlanSchema.parse({
+    cases: individual.flatMap(r => r.plan.cases),
+    changesData: individual.some(r => r.plan.changesData),
+    ...(extensions.size ? { reviewedExtensions: [...extensions.values()] } : {}),
+  })
+  return { engine, plan }
+}
+export async function prepareSavedNativeSelectionInTransaction(
+  tx: Prisma.TransactionClient,
+  selection: NativeSelection,
+) {
+  const { engine, plan } = await readSavedNativeSelectionPlan(tx, selection)
   return prepareReviewedEngineSource({
     repository: new EngineNativeArtifactRepository(tx),
     projectId: selection.projectId,

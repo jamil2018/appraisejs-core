@@ -1,3 +1,4 @@
+import { statefulParityFunctions } from './playwright-parity'
 import { validateNativeCatalogInputs, type PlaywrightNativeFunction } from './playwright-coverage'
 
 const action = (name: string, body: string, mutates = false): PlaywrightNativeFunction => ({
@@ -76,7 +77,8 @@ export const statefulPlaywrightFunctions: Record<string, PlaywrightNativeFunctio
 }
 
 export function validateStatefulPlaywrightInputs(operationId: string, input: unknown) {
-  if (!Object.hasOwn(statefulPlaywrightFunctions, operationId)) throw Error('Unknown stateful action.')
+  if (!Object.hasOwn(statefulPlaywrightFunctions, operationId) && !Object.hasOwn(statefulParityFunctions, operationId))
+    throw Error('Unknown stateful action.')
   const validated = validateNativeCatalogInputs(operationId, input)
   for (const key of ['variableName', 'attribute', 'key', 'elementName', 'fieldName']) {
     if (typeof validated[key] === 'string' && sensitive.test(validated[key]))
@@ -90,8 +92,10 @@ export function validateStatefulPlaywrightInputs(operationId: string, input: unk
 // All state and pending receipts are created anew per test. Nothing is written
 // to disk or printed by the variable helpers. Runtime values cannot be used as
 // a file path, module specifier, executable code or cross-origin navigation.
-export const playwrightStatefulSource = `function createActionState(annotations) {
-  return { variables: new Map(), dialogs: [], annotations }
+export const playwrightStatefulSource = `function createActionState(annotations,page) {
+  const state = { variables: new Map(), dialogs: [], annotations }
+  if (page) attachDiagnostics(state,page)
+  return state
 }
 
 async function readSafeField(locator, kind, attribute) {
@@ -177,6 +181,7 @@ async function finishActionState(state) {
     }
   } finally {
     for (const receipt of state.dialogs) if (receipt.listener) receipt.page.off('dialog',receipt.listener)
+    state.detachDiagnostics?.()
     state.variables.clear()
   }
 }

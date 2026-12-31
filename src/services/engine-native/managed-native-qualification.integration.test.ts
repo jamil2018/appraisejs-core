@@ -13,11 +13,14 @@ import {
   builtInStepDefinitions,
   computeStepReferenceHash,
 } from '../../../packages/cucumber-runtime/src/step-definitions'
-import { prepareSavedNativeScenarioInTransaction } from './saved-scenario-source'
+import {
+  prepareSavedNativeScenarioInTransaction,
+  prepareSavedNativeSelectionInTransaction,
+} from './saved-scenario-source'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import { exportRetainedNativeArtifact } from '@/lib/engine-native/export'
 import { createTestCaseFromInputInTransaction } from '@/services/test-case/test-case-service'
-import { runSavedNativeQualification } from './run-qualification'
+import { runSavedNativeQualification, startSavedNativeQualification } from './run-qualification'
 import { readLatestNativeQualification } from './qualification-history'
 import { requestNativeFixtureRunCancellation } from './native-test-run-stop'
 import { summarizeRunEvidence } from '@/services/test-run/run-evidence-summary-service'
@@ -196,6 +199,97 @@ it.runIf(process.platform !== 'win32' && (ioEngine === 'playwright' || ioEngine 
       }
       expect((await exportRetainedNativeArtifact(scope)).equals(zip)).toBe(true)
       expect(await client.engineNativeQualificationReceipt.count()).toBe(2)
+      // Explicit group-source review produces one versioned native package for the chosen scenarios.
+      const second = await client.$transaction(tx =>
+        createTestCaseFromInputInTransaction(
+          tx,
+          {
+            title: 'Independent changed title',
+            description: 'Owned fixture',
+            testSuiteIds: [],
+            steps: [
+              {
+                order: 1,
+                label: 'Open checkout',
+                gherkinStep: 'Given checkout is open',
+                icon: 'NAVIGATION',
+                parameters: [],
+                invocation: invocation('browser.navigation.goto', { url: '/checkout' }),
+              },
+              {
+                order: 2,
+                label: 'Check changed title',
+                gherkinStep: 'Then title is Changed',
+                icon: 'VALIDATION',
+                parameters: [],
+                invocation: invocation('browser.browser.assertion.assert.page.title', { expected: 'Changed' }),
+              },
+            ],
+          },
+          project.id,
+          'person',
+        ),
+      )
+      const module = await client.module.create({ data: { name: 'Checkout', targetProjectId: project.id } })
+      const suite = await client.testSuite.create({
+        data: {
+          name: 'Checkout suite',
+          targetProjectId: project.id,
+          moduleId: module.id,
+          testCases: { connect: [{ id: saved.id }, { id: second.id }] },
+        },
+      })
+      const groupCases = await Promise.all(
+        [saved.id, second.id].map(async caseId => ({
+          caseId,
+          expectedUpdatedAt: (await client.testCase.findUniqueOrThrow({ where: { id: caseId } })).updatedAt,
+        })),
+      )
+      const group = await client.$transaction(tx =>
+        prepareSavedNativeSelectionInTransaction(tx, { projectId: project.id, cases: groupCases }),
+      )
+      const groupScope = { ...scope, artifactHash: group.artifactHash }
+      const groupZip = await exportRetainedNativeArtifact(groupScope)
+      title = 'Checkout'
+      const grouped = await startSavedNativeQualification({
+        client,
+        createQualificationTestRun: true,
+        projectId: project.id,
+        ...groupCases[0],
+        additionalCases: groupCases.slice(1),
+        artifactHash: group.artifactHash,
+        requestId: randomUUID(),
+        managedRoot: path.join(root, 'runs'),
+        runSelection: {
+          name: 'Reviewed native group run',
+          environmentId: environment.id,
+          membership: groupCases.map(c => ({ testCaseId: c.caseId, testSuiteId: suite.id })),
+          tagIds: [],
+        },
+      })
+      const pendingGroup = await client.testRun.findUniqueOrThrow({ where: { id: grouped.id } })
+      expect(pendingGroup.status).toBe('RUNNING')
+      const groupDeadline = Date.now() + 180000
+      while (Date.now() < groupDeadline) {
+        const current = await client.testRun.findUniqueOrThrow({ where: { id: grouped.id }, select: { status: true } })
+        if (current.status === 'COMPLETED') break
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+      const groupRun = await client.testRun.findUniqueOrThrow({
+        where: { id: grouped.id },
+        include: { testCases: true, engineNativeQualification: true },
+      })
+      expect(
+        JSON.parse(groupRun.engineNativeQualification!.resultJson!).cases.map((c: { status: string }) => c.status),
+      ).toEqual(['passed', 'failed'])
+      expect(groupRun).toMatchObject({ status: 'COMPLETED', result: 'FAILED', evidenceHealth: 'valid' })
+      expect(groupRun.testCases).toHaveLength(2)
+      expect(await summarizeRunEvidence(groupRun.runId, client)).toMatchObject({
+        grade: 'valid',
+        counts: { expectedTestCases: 2, matchedScenarios: 2, steps: 5 },
+      })
+      expect(await exportRetainedNativeArtifact(groupScope)).toEqual(groupZip)
+
       if (process.env.APPRAISE_NATIVE_CANCELLATION_PROOF === '1') {
         hold = true
         const requestId = randomUUID()
@@ -204,7 +298,7 @@ it.runIf(process.platform !== 'win32' && (ioEngine === 'playwright' || ioEngine 
           createQualificationTestRun: true,
           projectId: project.id,
           caseId: saved.id,
-          expectedUpdatedAt: saved.updatedAt,
+          expectedUpdatedAt: groupCases[0].expectedUpdatedAt,
           artifactHash: prepared.artifactHash,
           requestId,
           managedRoot: path.join(root, 'runs'),

@@ -59,7 +59,10 @@ export async function persistNativeTestRunReport(
     const scenario = await tx.reportScenario.create({
       data: {
         reportFeatureId: feature.id,
-        name: run.engineNativeQualification!.caseTitle ?? member.testCase.title,
+        name:
+          input.artifact.artifact.cases.find(s => s.caseId === c.caseId)?.title ??
+          run.engineNativeQualification!.caseTitle ??
+          member.testCase.title,
         line: 0,
         keyword: 'Native test',
         type: 'native',

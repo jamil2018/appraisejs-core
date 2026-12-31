@@ -22,7 +22,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx --no-install prisma generate
       - run: npx --no-install playwright install --with-deps chromium
-      - run: npx --no-install vitest run src/lib/engine-native/playwright.test.ts src/lib/engine-native/playwright-coverage.test.ts src/lib/engine-native/playwright-stateful.test.ts src/lib/engine-native/playwright-cancellation.test.ts src/lib/engine-native/playwright-reviewed-extension.test.ts src/services/engine-native/reviewed-native-extension.integration.test.ts src/lib/engine-native/playwright.integration.test.ts src/lib/engine-native/playwright-result.test.ts src/lib/engine-native/playwright-lifecycle.test.ts src/services/engine-native/managed-native-qualification.integration.test.ts --reporter=default
+      - run: npx --no-install vitest run src/lib/engine-native/playwright.test.ts src/lib/engine-native/playwright-coverage.test.ts src/lib/engine-native/playwright-stateful.test.ts src/lib/engine-native/playwright-parity.test.ts src/lib/engine-native/playwright-cancellation.test.ts src/lib/engine-native/playwright-reviewed-extension.test.ts src/services/engine-native/reviewed-native-extension.integration.test.ts src/lib/engine-native/playwright.integration.test.ts src/lib/engine-native/playwright-result.test.ts src/lib/engine-native/playwright-lifecycle.test.ts src/services/engine-native/managed-native-qualification.integration.test.ts --reporter=default
   selenium:
     name: Selenium native execution
     runs-on: ubuntu-latest

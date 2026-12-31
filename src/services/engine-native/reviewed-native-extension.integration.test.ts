@@ -199,7 +199,7 @@ it.runIf(engine === 'playwright' || engine === 'selenium')(
       const scope = {
         repository,
         projectId: project.id,
-        engine,
+        engine: prepared.artifact.engine,
         artifactHash: prepared.artifactHash,
       }
       const zip = await exportRetainedNativeArtifact(scope)
