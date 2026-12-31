@@ -2,6 +2,7 @@
 export const seleniumLifecycleSource = `// AppraiseJS optional managed lifecycle signalling. Native WebDriver execution stays intact.
 const {randomUUID} = require('node:crypto')
 const net = require('node:net')
+const fs = require('node:fs')
 
 function signal(socketPath, type, id) {
   return new Promise((resolve, reject) => {
@@ -57,5 +58,39 @@ function createBrowserLifecycle() {
     },
   }
 }
-module.exports = {createBrowserLifecycle}
+// The optional private sentinel is supplied only to managed runs. Exported tests retain these same bytes.
+function createCancellation() {
+  const filename = process.env.APPRAISE_NATIVE_CANCEL_FILE
+  const controller = new AbortController()
+  const poll = () => {
+    if (filename && fs.existsSync(filename) && !controller.signal.aborted)
+      controller.abort(new Error('Managed native Selenium run was cancelled'))
+  }
+  const timer = filename ? setInterval(poll, 50) : undefined
+  poll()
+  return {
+    signal: controller.signal,
+    check() { poll(); controller.signal.throwIfAborted() },
+    stop() { if (timer) clearInterval(timer); if (!controller.signal.aborted) controller.abort(new Error('Native Selenium case finished')) },
+    async step(action) {
+      poll()
+      controller.signal.throwIfAborted()
+      if (!filename) return action()
+      let abort
+      const cancelled = new Promise((_,reject) => {
+        abort = () => reject(controller.signal.reason)
+        controller.signal.addEventListener('abort',abort,{once:true})
+      })
+      try {
+        const result = await Promise.race([Promise.resolve().then(action),cancelled])
+        poll()
+        controller.signal.throwIfAborted()
+        return result
+      } finally {
+        controller.signal.removeEventListener('abort',abort)
+      }
+    },
+  }
+}
+module.exports = {createBrowserLifecycle,createCancellation}
 `
