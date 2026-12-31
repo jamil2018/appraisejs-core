@@ -1,0 +1,21 @@
+name: Native Playwright cancellation qualification
+on:
+  push:
+    branches: [codex/engine-native-playwright-cancellation]
+permissions:
+  contents: read
+jobs:
+  cancellation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: npx vitest run src/lib/engine-native/playwright.test.ts src/lib/engine-native/playwright.integration.test.ts src/lib/engine-native/playwright-result.test.ts src/lib/engine-native/playwright-lifecycle.test.ts src/lib/engine-native/playwright-coverage.test.ts src/lib/engine-native/playwright-reviewed-extension.test.ts src/lib/engine-native/playwright-stateful.test.ts src/lib/engine-native/playwright-cancellation.test.ts
