@@ -1,3 +1,4 @@
+import { generateSeleniumActionContract, seleniumDraftDefinitionHash } from '@/lib/engine-native/selenium-custom-action'
 import { randomUUID } from 'node:crypto'
 
 import { Prisma, type PrismaClient, type StepDefinitionStatus, type StepExecutionKind } from '@prisma/client'
@@ -226,6 +227,26 @@ function assertArtifactConformance(artifact: DraftArtifact) {
 
 function assertArtifactBinding(definition: StepDefinition, artifact: DraftArtifact) {
   if (definition.execution.kind !== 'reviewed-extension') return
+  if (artifact.automationFramework === 'SELENIUM') {
+    try {
+      const manifest = JSON.parse(artifact.manifestJson)
+      const conformance = JSON.parse(artifact.conformanceJson ?? '{}')
+      const expected = seleniumDraftDefinitionHash(definition)
+      if (
+        manifest.definitionContractHash !== expected ||
+        conformance.definitionContractHash !== expected ||
+        conformance.sourceHash !== artifact.sourceHash ||
+        conformance.compiledHash !== artifact.compiledHash ||
+        artifact.contractSource !== generateSeleniumActionContract(definition)
+      )
+        throw new Error('Selenium definition binding differs')
+    } catch {
+      throw new StepDefinitionRegistryError(
+        'review_stale',
+        'The Selenium Action definition changed after its native trial.',
+      )
+    }
+  }
   if (
     definition.execution.sourceHash !== artifact.sourceHash ||
     definition.execution.compiledHash !== artifact.compiledHash
