@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto'
 import playwrightPackageLock from './playwright-package-lock.json'
 import playwrightFakerPackageLock from './playwright-faker-package-lock.json'
+import {
+  isStructuredPlaywrightOperation,
+  prepareStructuredPlaywrightInvocation,
+  structuredLocatorId,
+  structuredPageId,
+} from './playwright-structured'
 import { artifactStagingFunctions, artifactStagingSource } from './playwright-artifact-staging'
 import {
   diagnosticOperationIds,
@@ -115,6 +121,7 @@ const isStateful = (id: string) =>
 export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
   if (!input.cases.length || input.cases.length > 256) throw Error('Expected one to 256 cases.')
   const reviewedIndex = indexReviewedPlaywrightExtensions(input.reviewedExtensions)
+  const structuredFunctions = new Map<string, PlaywrightNativeFunction>()
   const reviewedFunctions = new Map<string, { name: string; body: string; reviewed: true }>()
   const reviewedFiles = new Map<string, { path: string; source: string }>()
   const caseIds = new Set<string>()
@@ -163,6 +170,17 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
           '), ' +
           stringify(reviewed.locatorBindings) +
           ')'
+      } else if (isStructuredPlaywrightOperation(step.operationId)) {
+        if (step.locatorMode === 'strict')
+          throw Error('Strict legacy locator mode is unsupported for native structured Actions.')
+        const specialized = prepareStructuredPlaywrightInvocation(step.operationId, step.inputs)
+        structuredFunctions.set(specialized.implementation.name, specialized.implementation)
+        call =
+          'await actions.' +
+          specialized.implementation.name +
+          '(activePage, baseURL, ' +
+          stringify(specialized.inputs) +
+          ')'
       } else {
         const implementation = functions[step.operationId]
         // The previous strict native projection has a different locator semantic.
@@ -210,7 +228,11 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     const requiresChanges =
       input.changesData ||
       testCase.steps.some(
-        step => step.reviewedExtension || mutating.has(step.operationId) || functions[step.operationId]?.mutates,
+        step =>
+          step.reviewedExtension ||
+          isStructuredPlaywrightOperation(step.operationId) ||
+          mutating.has(step.operationId) ||
+          functions[step.operationId]?.mutates,
       )
     const observesDiagnostics = testCase.steps.some(
       step => !step.reviewedExtension && diagnosticOperationIds.has(step.operationId),
@@ -254,6 +276,11 @@ ${
   const definitions = [...used]
     .sort()
     .map(id => ({ ...functions[id], reviewed: false, stateful: isStateful(id) }))
+    .concat(
+      [...structuredFunctions.values()]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map(item => ({ ...item, reviewed: false, stateful: false })),
+    )
     .concat([...reviewedFunctions.values()].map(item => ({ ...item, reviewed: true, stateful: false })))
   const includesState = definitions.some(item => item.stateful)
   const includesDiagnostics = [...used].some(id => diagnosticOperationIds.has(id))
@@ -313,4 +340,6 @@ module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, time
   return { engine: 'playwright' as const, files, stepMappings, entrypoint: ['playwright', 'test'], sourceHash }
 }
 
-export const nativePlaywrightOperationIds = Object.freeze(Object.keys(functions).sort())
+export const nativePlaywrightOperationIds = Object.freeze(
+  [...Object.keys(functions), structuredLocatorId, structuredPageId].sort(),
+)
