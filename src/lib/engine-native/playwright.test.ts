@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { preparePlaywrightArtifact, type PlaywrightArtifactInput } from './playwright'
 import { journeyOperation } from '@/lib/native-compiler/journey-steps'
@@ -43,6 +44,41 @@ describe('native Playwright artifact', () => {
     expect(artifact.files.find(f => f.path === 'actions.cjs')?.source).toContain('async function checkEquals')
     expect(artifact.files.find(f => f.path.endsWith('.spec.cjs'))?.source).toContain('test.step("check"')
     expect(artifact.entrypoint).toEqual(['playwright', 'test'])
+  })
+  it('ships the exact engine-only npm lock and preserves multi-case source order', () => {
+    const multi = structuredClone(input)
+    multi.cases.push({ ...structuredClone(multi.cases[0]), caseId: 'case-43', scenarioRevisionId: 'rev-2' })
+    const artifact = preparePlaywrightArtifact(multi)
+    const lockSource = artifact.files.find(f => f.path === 'package-lock.json')!.source
+    expect(lockSource).toBe(readFileSync(new URL('./playwright-package-lock.json', import.meta.url), 'utf8'))
+    const lock = JSON.parse(lockSource)
+    const pkg = JSON.parse(artifact.files.find(f => f.path === 'package.json')!.source)
+    expect(lock.packages[''].dependencies).toEqual(pkg.dependencies)
+    expect(pkg.dependencies).toEqual({ '@playwright/test': '1.61.1' })
+    expect(lock.packages['node_modules/@playwright/test'].version).toBe('1.61.1')
+    expect(Object.keys(lock.packages).sort()).toEqual([
+      '',
+      'node_modules/@playwright/test',
+      'node_modules/fsevents',
+      'node_modules/playwright',
+      'node_modules/playwright-core',
+    ])
+    expect(artifact.files.map(f => f.path)).toEqual([
+      'actions.cjs',
+      'package-lock.json',
+      'package.json',
+      'playwright.config.cjs',
+      'tests/case-1.spec.cjs',
+      'tests/case-2.spec.cjs',
+    ])
+    expect(
+      artifact.stepMappings.map(({ caseId, scenarioRevisionId, stepId }) => [caseId, scenarioRevisionId, stepId]),
+    ).toEqual([
+      ['case-42', 'rev-1', 'open'],
+      ['case-42', 'rev-1', 'check'],
+      ['case-43', 'rev-2', 'open'],
+      ['case-43', 'rev-2', 'check'],
+    ])
   })
   it('rejects unsupported and invalid inputs before source preparation', () => {
     const changed = structuredClone(input)

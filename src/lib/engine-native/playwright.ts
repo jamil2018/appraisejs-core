@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import playwrightPackageLock from './playwright-package-lock.json'
 import { nativeOperation, nativeContracts } from '@/lib/native-compiler/capabilities'
 import { journeyOperation, journeyContract } from '@/lib/native-compiler/journey-steps'
 
@@ -173,6 +174,7 @@ module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, time
           2,
         ) + '\n',
     },
+    { path: 'package-lock.json', source: JSON.stringify(playwrightPackageLock, null, 2) + '\n' },
     ...specs,
   ].sort((a, b) => a.path.localeCompare(b.path))
   const sourceHash = 'sha256:' + createHash('sha256').update(JSON.stringify(files)).digest('hex')
