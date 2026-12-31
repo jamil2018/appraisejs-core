@@ -1,0 +1,56 @@
+name: Engine-native qualification
+on:
+  push:
+    branches: [codex/engine-native-runtime-review]
+permissions:
+  contents: read
+jobs:
+  playwright:
+    name: Playwright native execution
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: npx --no-install vitest run src/lib/engine-native/playwright.test.ts src/lib/engine-native/playwright.integration.test.ts --reporter=default
+  selenium:
+    name: Selenium native execution
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Require native Chrome and ChromeDriver
+        shell: bash
+        run: |
+          set -euo pipefail
+          chrome="$(command -v google-chrome)"
+          driver="$(command -v chromedriver)"
+          "$chrome" --version
+          "$driver" --version
+          echo "CHROME_BIN=$chrome" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$driver" >> "$GITHUB_ENV"
+      - run: npx --no-install vitest run src/lib/engine-native/selenium.test.ts src/lib/engine-native/selenium-browser.integration.test.ts --reporter=default
+  artifact:
+    name: Retained artifact source identity
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+        env:
+          DATABASE_URL: file:./native-qualification.db
+      - run: npx --no-install vitest run src/lib/engine-native/artifact.test.ts src/lib/engine-native/repository.sqlite.integration.test.ts --reporter=default

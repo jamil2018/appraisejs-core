@@ -1,0 +1,182 @@
+import { createHash } from 'node:crypto'
+import playwrightPackageLock from './playwright-package-lock.json'
+import { nativeOperation, nativeContracts } from '@/lib/native-compiler/capabilities'
+import { journeyOperation, journeyContract } from '@/lib/native-compiler/journey-steps'
+
+export type PlaywrightActionIdentity = { id: string; version: string; definitionHash: string }
+export type PlaywrightArtifactStep = {
+  stepId: string
+  operationId: string
+  version: '1'
+  inputs: Record<string, string | number | boolean | string[]>
+  action: PlaywrightActionIdentity
+  locatorMode?: 'strict' | 'journey'
+}
+export type PlaywrightArtifactCase = {
+  caseId: string
+  scenarioRevisionId: string
+  title: string
+  steps: PlaywrightArtifactStep[]
+}
+export type PlaywrightArtifactInput = {
+  cases: PlaywrightArtifactCase[]
+  changesData?: boolean
+}
+
+const stringify = (value: unknown) => JSON.stringify(value)
+const op = journeyOperation
+const native = nativeOperation
+const mutating = new Set<string>([op.fill, op.clear, op.click, op.press])
+
+/**
+ * User inputs are serialized as JSON literals, never interpolated as executable JS.
+ * The function table is deliberately restricted to the qualified, readable native
+ * actions below. An unknown handler or incompatible input is a preparation error.
+ */
+const functions: Record<string, { name: string; body: string }> = {
+  [native.navigate]: { name: 'openEnvironment', body: 'await page.goto(baseURL)' },
+  [native.reload]: { name: 'reloadPage', body: 'await page.reload()' },
+  [native.title]: { name: 'checkTitle', body: 'await expect(page).toHaveTitle(input.expected)' },
+  [op.goto]: {
+    name: 'openPage',
+    body: "const target = new URL(input.url, baseURL); if (target.origin !== new URL(baseURL).origin) throw Error('Page path is outside the selected environment.'); await page.goto(target.href)",
+  },
+  [op.route]: {
+    name: 'checkRoute',
+    body: 'await expect.poll(() => new URL(page.url()).pathname).toBe(input.route.toLowerCase())',
+  },
+  [op.fill]: { name: 'fillField', body: 'await page.locator(input.target).fill(input.value)' },
+  [op.clear]: { name: 'clearField', body: 'await page.locator(input.elementName).clear()' },
+  [op.click]: { name: 'clickElement', body: 'await page.locator(input.target).click()' },
+  [op.press]: { name: 'pressKey', body: 'await page.locator(input.elementName).press(input.key)' },
+  [op.wait]: { name: 'waitForElement', body: 'await page.locator(input.elementName).waitFor({ state: input.state })' },
+  [op.visible]: { name: 'checkVisible', body: 'await expect(page.locator(input.target)).toBeVisible()' },
+  [op.text]: {
+    name: 'checkText',
+    body: "await expect.poll(async () => await page.locator(input.target).textContent() ?? '').toContain(input.text)",
+  },
+  [op.contains]: {
+    name: 'checkContains',
+    body: "const read = () => page.locator(input.elementName).textContent(); if (input.shouldContain) await expect.poll(async () => await read() ?? '').toContain(input.elementText); else await expect.poll(async () => { const text = await read() ?? ''; return text !== '' && !text.includes(input.elementText) }).toBe(true)",
+  },
+  [op.equals]: {
+    name: 'checkEquals',
+    body: "const read = () => page.locator(input.elementName).textContent(); if (input.shouldEqual) await expect.poll(read).toBe(input.elementText); else await expect.poll(async () => { const text = await read(); return ![null, '', input.elementText].includes(text) }).toBe(true)",
+  },
+  [op.value]: { name: 'checkValue', body: 'await expect(page.locator(input.target)).toHaveValue(input.value)' },
+  [op.enabled]: {
+    name: 'checkEnabled',
+    body: 'const locator = page.locator(input.elementName); if (input.expected) await expect(locator).toBeEnabled(); else await expect(locator).toBeDisabled()',
+  },
+  [op.count]: { name: 'checkCount', body: 'await expect(page.locator(input.elementName)).toHaveCount(input.expected)' },
+  [op.orderedTexts]: {
+    name: 'checkOrderedTexts',
+    body: 'await expect.poll(() => page.locator(input.target).allTextContents()).toEqual(input.expectedTexts)',
+  },
+}
+
+export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
+  if (!input.cases.length || input.cases.length > 256) throw Error('Expected one to 256 cases.')
+  const caseIds = new Set<string>()
+  const used = new Set<string>()
+  const stepMappings: Array<{
+    caseId: string
+    scenarioRevisionId: string
+    stepId: string
+    action: PlaywrightActionIdentity
+  }> = []
+  const specs: Array<{ path: string; source: string }> = []
+  for (const [index, testCase] of input.cases.entries()) {
+    if (
+      !testCase.caseId ||
+      !testCase.scenarioRevisionId ||
+      caseIds.has(testCase.caseId) ||
+      !testCase.steps.length ||
+      testCase.steps.length > 128
+    )
+      throw Error('Invalid or duplicate case, or unsupported step count.')
+    caseIds.add(testCase.caseId)
+    if (![native.navigate, op.goto].includes(testCase.steps[0].operationId as typeof native.navigate | typeof op.goto))
+      throw Error('The first native step must open the environment.')
+    const ids = new Set<string>()
+    const calls = testCase.steps.map(step => {
+      const implementation = functions[step.operationId]
+      // The previous strict native projection has a different locator semantic.
+      // Do not silently replace it with a Journey operation.
+      const contract =
+        step.locatorMode === 'strict'
+          ? undefined
+          : (journeyContract(step.operationId) ?? nativeContracts.get(step.operationId))
+      if (!implementation || !contract || step.version !== '1' || !step.stepId || ids.has(step.stepId))
+        throw Error('Unsupported native Playwright step: ' + step.stepId + ' (' + step.operationId + ').')
+      if (!step.action?.id || !step.action.version || !step.action.definitionHash)
+        throw Error('Missing reviewed Action identity for ' + step.stepId)
+      const validated = contract.inputs.parse(step.inputs)
+      ids.add(step.stepId)
+      used.add(step.operationId)
+      stepMappings.push({
+        caseId: testCase.caseId,
+        scenarioRevisionId: testCase.scenarioRevisionId,
+        stepId: step.stepId,
+        action: { ...step.action },
+      })
+      return `  await test.step(${stringify(step.stepId)}, async () => actions.${implementation.name}(page, baseURL, ${stringify(validated)}))`
+    })
+    const requiresChanges = input.changesData || testCase.steps.some(step => mutating.has(step.operationId))
+    specs.push({
+      path: `tests/case-${index + 1}.spec.cjs`,
+      source: `const { test } = require('@playwright/test')
+const actions = require('../actions.cjs')
+
+test(${stringify(testCase.caseId + ': ' + testCase.title)}, async ({ page }) => {
+${requiresChanges ? "  test.skip(process.env.APPRAISE_ALLOW_CHANGES !== 'true', 'This test may change the target; set APPRAISE_ALLOW_CHANGES=true.')\n" : ''}  const baseURL = actions.environmentURL()
+${calls.join('\n')}
+})
+`,
+    })
+  }
+  const definitions = [...used].sort().map(id => functions[id])
+  const actionsSource = `const { expect } = require('@playwright/test')
+
+function environmentURL() {
+  const url = new URL(process.env.APPRAISE_BASE_URL)
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash)
+    throw Error('Invalid environment URL.')
+  return url.href
+}
+
+${definitions.map(({ name, body }) => `async function ${name}(page, baseURL, input) {\n  ${body}\n}`).join('\n\n')}
+
+module.exports = { environmentURL, ${definitions.map(({ name }) => name).join(', ')} }
+`
+  const files = [
+    { path: 'actions.cjs', source: actionsSource },
+    {
+      path: 'playwright.config.cjs',
+      source: `const { defineConfig } = require('@playwright/test')
+module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, timeout: 60000,
+  use: { browserName: 'chromium', headless: true },
+  reporter: [['list'], ['json', { outputFile: 'test-results/report.json' }]] })
+`,
+    },
+    {
+      path: 'package.json',
+      source:
+        JSON.stringify(
+          {
+            name: 'appraise-playwright-tests',
+            private: true,
+            type: 'commonjs',
+            scripts: { test: 'playwright test' },
+            dependencies: { '@playwright/test': '1.61.1' },
+          },
+          null,
+          2,
+        ) + '\n',
+    },
+    { path: 'package-lock.json', source: JSON.stringify(playwrightPackageLock, null, 2) + '\n' },
+    ...specs,
+  ].sort((a, b) => a.path.localeCompare(b.path))
+  const sourceHash = 'sha256:' + createHash('sha256').update(JSON.stringify(files)).digest('hex')
+  return { engine: 'playwright' as const, files, stepMappings, entrypoint: ['playwright', 'test'], sourceHash }
+}

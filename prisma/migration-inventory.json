@@ -524,6 +524,10 @@
     {
       "name": "20261229120000_resources_outside_journeys",
       "checksum": "257c58f59527acac8e3ec21b53cb53f95a12d9bf0301aa660478026846a7a10c"
+    },
+    {
+      "name": "20270101040000_engine_native_artifact",
+      "checksum": "90488b0e9dca0ae71f4cc71cee41b349a2f3089f46aca3940446257c2f004c23"
     }
   ]
 }

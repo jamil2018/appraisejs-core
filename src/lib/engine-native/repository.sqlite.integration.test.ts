@@ -1,0 +1,86 @@
+import { execFile } from 'node:child_process'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { promisify } from 'node:util'
+import { PrismaClient } from '@prisma/client'
+import { expect, it } from 'vitest'
+import { EngineNativeArtifactRepository } from './repository'
+import { prepareReviewedEngineSource } from './prepare'
+import { preparePlaywrightArtifact } from './playwright'
+import type { EngineNativePlan, NativeEngine } from './artifact'
+
+const exec = promisify(execFile)
+const action = { id: 'open', version: '1', definitionHash: 'sha256:' + 'a'.repeat(64) }
+const plan: EngineNativePlan = {
+  cases: [
+    {
+      caseId: 'case-50',
+      scenarioRevisionId: 'rev-1',
+      title: 'Free shipping',
+      steps: [
+        { stepId: 'open', operationId: 'browser.navigation.goto', version: '1', inputs: { url: '/checkout' }, action },
+        {
+          stepId: 'check',
+          operationId: 'browser.text.assertion.assert.element.equals.text',
+          version: '1',
+          inputs: { elementName: '#shipping', elementText: 'Free', shouldEqual: true },
+          action: { ...action, id: 'check' },
+        },
+      ],
+    },
+  ],
+}
+
+it('retains independently prepared engine artifacts in SQLite, serves identical bytes and preserves historical revisions', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'appraise-native-artifact-db-'))
+  const url = 'file:' + path.join(dir, 'native.db')
+  const client = new PrismaClient({ datasources: { db: { url } } })
+  try {
+    await exec(
+      process.execPath,
+      [path.resolve('node_modules/prisma/build/index.js'), 'db', 'push', '--skip-generate'],
+      {
+        env: { ...process.env, DATABASE_URL: url },
+        timeout: 90000,
+      },
+    )
+    const project = await client.targetProject.create({
+      data: {
+        kind: 'REMOTE_BLACK_BOX',
+        canonicalIdentity: 'fixture:native-artifact',
+        displayName: 'Fixture',
+        fingerprint: 'sha256:' + 'c'.repeat(64),
+      },
+    })
+    const other = await client.targetProject.create({
+      data: {
+        kind: 'REMOTE_BLACK_BOX',
+        canonicalIdentity: 'fixture:other-artifact',
+        displayName: 'Other Fixture',
+        fingerprint: 'sha256:' + 'd'.repeat(64),
+      },
+    })
+    const repository = new EngineNativeArtifactRepository(client)
+    for (const engine of ['playwright', 'selenium'] as NativeEngine[]) {
+      const prepared = await prepareReviewedEngineSource({ repository, projectId: project.id, engine, plan })
+      const selection = { projectId: project.id, engine, artifactHash: prepared.artifactHash }
+      expect(await repository.files(selection)).toEqual(await repository.files(selection))
+      expect(await repository.read(selection)).toEqual(prepared)
+      expect(await prepareReviewedEngineSource({ repository, projectId: project.id, engine, plan })).toEqual(prepared)
+      await expect(repository.read({ ...selection, projectId: other.id })).rejects.toThrow(/project/)
+    }
+    expect(await client.engineNativeArtifact.count({ where: { targetProjectId: project.id } })).toBe(2)
+    const generated = preparePlaywrightArtifact(plan)
+    generated.files[0].source += '\n// different emitter bytes'
+    await expect(repository.prepare({ projectId: project.id, engine: 'playwright', plan, generated })).rejects.toThrow(
+      /different retained source/,
+    )
+    const revised = { cases: plan.cases.map(c => ({ ...c, scenarioRevisionId: 'rev-2' })) }
+    await prepareReviewedEngineSource({ repository, projectId: project.id, engine: 'playwright', plan: revised })
+    expect(await client.engineNativeArtifact.count({ where: { targetProjectId: project.id } })).toBe(3)
+  } finally {
+    await client.$disconnect()
+    await rm(dir, { recursive: true, force: true })
+  }
+}, 120000)
