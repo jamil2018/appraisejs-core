@@ -1242,7 +1242,11 @@ export type CancelTestRunOutcome =
 export async function cancelTestRunService(testRunId: string): Promise<CancelTestRunOutcome> {
   const testRun = await prisma.testRun.findUnique({
     where: { runId: testRunId },
-    include: { qualityJourneyExecutionBinding: true, runtimeCapsule: { select: { id: true } } },
+    include: {
+      qualityJourneyExecutionBinding: true,
+      runtimeCapsule: { select: { id: true } },
+      engineNativeQualification: { select: { id: true } },
+    },
   })
   if (!testRun) {
     return { kind: 'not_found' }
@@ -1260,6 +1264,14 @@ export async function cancelTestRunService(testRunId: string): Promise<CancelTes
       kind: 'invalid_state',
       message: 'Test run is not running, queued, or already being cancelled',
     }
+  }
+
+  if (testRun.engineNativeQualification) {
+    const { requestNativeFixtureRunCancellation } = await import('@/services/engine-native/native-test-run-stop')
+    const requested = await requestNativeFixtureRunCancellation(prisma, testRun.id)
+    return requested
+      ? { kind: 'already_cancelling' }
+      : { kind: 'invalid_state', message: 'Native run is no longer cancellable.' }
   }
 
   if (testRun.runtimeCapsule) {

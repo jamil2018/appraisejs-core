@@ -263,6 +263,10 @@ const bounds: Record<string, Record<string, z.ZodType>> = {
 
 export function validateExpandedPlaywrightInputs(operationId: string, input: unknown) {
   if (!Object.hasOwn(expandedPlaywrightFunctions, operationId)) throw Error('Unknown expanded Playwright operation.')
+  return validateNativeCatalogInputs(operationId, input)
+}
+
+export function validateNativeCatalogInputs(operationId: string, input: unknown) {
   const definition = catalogById.get(operationId)
   if (
     !definition ||

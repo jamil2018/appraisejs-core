@@ -119,6 +119,7 @@ export const isNativeSeleniumMutating = (id: string) => byId.get(id)?.[3] === tr
 const actions = `// Reviewed reusable Selenium WebDriver functions. No Cucumber or Playwright.
 const { By } = require('selenium-webdriver')
 const assert = require('node:assert/strict')
+const {setTimeout: sleep} = require('node:timers/promises')
 const css = selector => selector.replace(/^css=/, '')
 
 async function one(driver, selector) {
@@ -157,8 +158,8 @@ async function assertTextEquality({driver}, {elementName, shouldEqual, elementTe
 async function assertValue({driver}, {target, value}) {
   assert.equal(await (await one(driver, target)).getProperty('value'), value)
 }
-async function waitMilliseconds({driver}, {timeout}) { await driver.sleep(timeout) }
-async function waitSeconds({driver}, {duration}) { await driver.sleep(duration * 1000) }
+async function waitMilliseconds({signal}, {timeout}) { await sleep(timeout,undefined,{signal}) }
+async function waitSeconds({signal}, {duration}) { await sleep(duration*1000,undefined,{signal}) }
 async function click({driver}, {target}) { await (await one(driver, target)).click() }
 async function clear({driver}, {elementName}) { await (await one(driver, elementName)).clear() }
 async function fill({driver}, {target, value}) {
@@ -248,7 +249,7 @@ export function prepareSeleniumArtifact(value: {
           stepId: s.stepId,
           action: s.action,
         })
-        return `    // Reviewed Action ${literal(s.action)} artifact ${literal(reviewed.extension.artifactHash)}\n    {const extension=await import(${literal('../' + reviewed.handlerPath)}); await actions.runReviewedAction(extension[${literal(reviewed.extension.exportName)}], JSON.parse(${literal(literal(inputs))}), context, JSON.parse(${literal(literal(bindings))}), controller.signal)}\n`
+        return `    // Reviewed Action ${literal(s.action)} artifact ${literal(reviewed.extension.artifactHash)}\n    {const extension=await import(${literal('../' + reviewed.handlerPath)}); await actions.runReviewedAction(extension[${literal(reviewed.extension.exportName)}], JSON.parse(${literal(literal(inputs))}), context, JSON.parse(${literal(literal(bindings))}), cancellation.signal)}\n`
       }
       const entry = byId.get(s.operationId)
       if (!entry) throw new Error('Unsupported Selenium operation: ' + s.operationId)
@@ -271,7 +272,7 @@ export function prepareSeleniumArtifact(value: {
     const calls = lines
       .map(
         (line, i) =>
-          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n${line}        record({...identity, status:'passed', durationMs:performance.now()-started})\n      } catch (error) {\n        const message = String(error?.message ?? error).slice(0,4000)\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})\n      }\n    }\n`,
+          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n        await cancellation.step(async () => {\n${line}        })\n        record({...identity, status:'passed', durationMs:performance.now()-started})\n      } catch (error) {\n        const message = String(error?.message ?? error).slice(0,4000)\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})\n      }\n    }\n`,
       )
       .join('')
     return { c, calls }
@@ -284,7 +285,7 @@ export function prepareSeleniumArtifact(value: {
 const { Builder } = require('selenium-webdriver')
 const chrome = require('selenium-webdriver/chrome')
 const actions = require('../actions.cjs')
-const {createBrowserLifecycle} = require('../lifecycle.cjs')
+const {createBrowserLifecycle,createCancellation} = require('../lifecycle.cjs')
 
 test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPRAISE_ALLOW_CHANGES !== 'true'" : 'false'}}, async t => {
   const record = event => t.diagnostic('APPRAISE_SELENIUM_STEP ' + JSON.stringify(event))
@@ -297,19 +298,31 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   const builder = new Builder().forBrowser('chrome').setChromeOptions(options)
   if (process.env.CHROMEDRIVER_PATH) builder.setChromeService(new chrome.ServiceBuilder(process.env.CHROMEDRIVER_PATH))
   const lifecycle = createBrowserLifecycle()
-  await lifecycle.launch()
-  recordLifecycle('launch-intent')
-  const driver = await builder.build()
-  recordLifecycle('session-created')
-  const controller = new AbortController()
+  const cancellation = createCancellation()
+  let driver
+  let closePromise
+  const close = () => {
+    if (!driver) return
+    closePromise ??= (async () => {
+      await driver.quit()
+      recordLifecycle('driver-quit-completed')
+      await lifecycle.closed()
+    })()
+    return closePromise
+  }
   try {
-    await driver.manage().setTimeouts({pageLoad: 15000, script: 15000, implicit: 0})
-    const context = {driver, baseURL: target.href}
+    cancellation.check()
+    await lifecycle.launch()
+    recordLifecycle('launch-intent')
+    // The launch intent is acknowledged before starting a session. If stop races
+    // with the launch, await its actual result and close any created driver.
+    driver = await builder.build()
+    recordLifecycle('session-created')
+    cancellation.check()
+    await cancellation.step(() => driver.manage().setTimeouts({pageLoad: 15000, script: 15000, implicit: 0}))
+    const context = {driver, baseURL: target.href, signal:cancellation.signal}
 ${calls}  } finally {
-    controller.abort()
-    await driver.quit()
-    recordLifecycle('driver-quit-completed')
-    await lifecycle.closed()
+    try { await close(); cancellation.check() } finally { cancellation.stop() }
   }
 })
 `

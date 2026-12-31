@@ -34,9 +34,14 @@ export type StepDefinitionEditorDraft = {
   id: string
   revision: number
   definition: DraftDefinition
-  artifact?: { handlerSource?: string; conformance?: { passed?: boolean } | null } | null
+  artifact?: {
+    automationFramework?: 'PLAYWRIGHT' | 'SELENIUM' | null
+    handlerSource?: string
+    conformance?: { passed?: boolean } | null
+  } | null
 }
 export type ActionDraftOptions = {
+  automationFramework?: 'PLAYWRIGHT' | 'SELENIUM' | null
   /** Where an action that uses the page can be tried. */
   environments?: ActionTryEnvironment[]
   proposal?: { scope: StepDraftOffer; prefill: Extract<EditorPrefill, { kind: 'step-definition' }> }
@@ -64,9 +69,20 @@ function startingTarget({ environments }: ActionDraftOptions): ActionTryTarget {
   return { environmentId: environments?.[0]?.id ?? '', path: '/' }
 }
 
+function starterCode(definition: DraftDefinition, options: ActionDraftOptions) {
+  const engine = options.initialDraft?.artifact?.automationFramework ?? options.automationFramework
+  if (
+    engine === 'SELENIUM' &&
+    definition.execution.kind === 'reviewed-extension' &&
+    definition.execution.runtime === 'browser'
+  )
+    return "import type { ActionHandler } from './contract.js'\nexport const handler: ActionHandler = async (input, { driver, resolveLocator }) => {\n  // Your code goes here.\n  throw new Error('Implement this Action before trying it.')\n}\n"
+  return draftHandlerBoilerplate(definition)
+}
+
 function starting(options: ActionDraftOptions) {
   const definition = startingDefinition(options)
-  const starter = draftHandlerBoilerplate(definition)
+  const starter = starterCode(definition, options)
   const { initialDraft: draft, initialEditor: editor = null } = options
   const artifact = draft?.artifact
   const source = artifact?.handlerSource ?? starter
@@ -304,7 +320,7 @@ export function useActionDraft(options: ActionDraftOptions) {
 
   const { publish, published } = usePublishing(saved.draft, during)
 
-  const source = written ?? draftHandlerBoilerplate(definition)
+  const source = written ?? starterCode(definition, options)
   const managed = useMemo(() => applyManagedStepMetadata(definition), [definition])
   const dirty = draftFingerprint(managed, source) !== saved.fingerprint
   const reading = readDraft(definition, written, checks, {

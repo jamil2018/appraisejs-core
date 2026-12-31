@@ -50,6 +50,7 @@ export async function runNativeSourceQualificationAction(input: unknown) {
       artifactHash: value.artifactHash,
       requestId: value.requestId,
       managedRoot: defaultNativeQualificationRoot(),
+      createQualificationTestRun: true,
     })
     return { ok: true as const, ...run }
   } catch (error) {

@@ -542,8 +542,16 @@
       "checksum": "1bf93a52196c122c8db8a4f158f1fca1e62b1565b8dc6d641d3981c7ce484521"
     },
     {
+      "name": "20270101044000_reviewed_draft_engine_binding",
+      "checksum": "c9b1041c29b79ddc87817df5da014cae756d5f474bf9aa0d30ceda78f82957cb"
+    },
+    {
       "name": "20270101045000_native_qualification_test_run_binding",
       "checksum": "c89a34db37efc848ef21efd9592c2894b7bf7e78b1f492ff6a63c78ae1761deb"
+    },
+    {
+      "name": "20270101046000_native_qualification_cancellation",
+      "checksum": "a40682c0442fd92ba702354a304e3de50a05c764749c583c81b51d5fa10c99e2"
     }
   ]
 }

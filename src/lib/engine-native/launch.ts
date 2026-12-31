@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { readFile, realpath, stat } from 'node:fs/promises'
+import { readFile, realpath, stat, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { spawnOwnedProcessGroup, stopOwnedProcessGroup } from '@/lib/process/owned-process-stop'
@@ -8,6 +9,12 @@ import type { EngineNativeArtifactRepository } from './repository'
 import type { NativeEngine } from './artifact'
 import type { materializeRetainedNativeArtifact } from './materialize'
 
+export type NativeCancellationControl = { groupId: number; requestCancellation: () => Promise<void> }
+export class NativeQualificationCancelled extends Error {
+  constructor(readonly closure: Awaited<ReturnType<typeof stopOwnedProcessGroup>> | null) {
+    super('Native qualification cancelled.')
+  }
+}
 type Materialized = Awaited<ReturnType<typeof materializeRetainedNativeArtifact>>
 const digest = (bytes: Buffer) => 'sha256:' + createHash('sha256').update(bytes).digest('hex')
 const runtimeFields = [
@@ -61,6 +68,7 @@ export async function launchMaterializedNativeQualification(input: {
   timeoutMs?: number
   /** Explicitly allowed only on the approved owned synthetic fixture. */
   allowFixtureChanges?: boolean
+  onControl?: (control: NativeCancellationControl) => Promise<void>
 }) {
   if (process.platform === 'win32') throw Error('Native browser ownership still requires Windows qualification.')
   const target = new URL(input.baseUrl)
@@ -114,38 +122,74 @@ export async function launchMaterializedNativeQualification(input: {
   // This bounded fixture qualification does not auto-grant data-changing operations.
   const bridge = path.resolve('scripts/engine-native-browser-bridge.mjs')
   const supervisorPath = path.resolve('scripts/owned-process-supervisor.mjs')
-  const spawned = await spawnOwnedProcessGroup(process.execPath, [bridge, process.execPath, ...argv], {
-    supervisorPath,
-    cwd: root,
-    env,
-    streamLogs: false,
-    captureOutput: true,
-    requireRuntimeBrowserClose: true,
+  const cancelDirectory = input.onControl ? await mkdtemp(path.join(tmpdir(), 'appraise-native-cancel-')) : null
+  let cancelled = false
+  let controlClosed = false
+  let notifyCancel: (() => void) | undefined
+  const cancelEvent = new Promise<void>(resolve => {
+    notifyCancel = resolve
   })
+  if (cancelDirectory) env.APPRAISE_NATIVE_CANCEL_FILE = path.join(cancelDirectory, 'requested')
   try {
-    await awaitExit(spawned, input.timeoutMs ?? 120000)
-  } catch (error) {
-    await stopOwnedProcessGroup(spawned)
-    throw error
-  }
-  const closure = await stopOwnedProcessGroup(spawned)
-  if (closure.runtimeBrowserCleanup !== 'CLOSE_ACKNOWLEDGED')
-    throw Error('The native runner did not prove an actual browser closed.')
-  for (const file of artifact.files)
-    if (digest(await readFile(path.join(root, file.path))) !== file.hash)
-      throw Error('Retained native test source changed while the runner was executing.')
-  const reportText =
-    input.engine === 'playwright'
-      ? await readFile(path.join(root, 'test-results/report.json'), 'utf8')
-      : spawned.output.stdout.join('')
-  if (Buffer.byteLength(reportText) > 20 * 1024 * 1024) throw Error('Native report exceeded the bounded evidence size.')
-  return {
-    artifactHash: retained.artifactHash,
-    executableHash: artifact.executableHash,
-    engine: artifact.engine,
-    exitCode: spawned.exitCode,
-    reportText,
-    closure,
-    reportHash: digest(Buffer.from(reportText)),
+    const spawned = await spawnOwnedProcessGroup(process.execPath, [bridge, process.execPath, ...argv], {
+      supervisorPath,
+      cwd: root,
+      env,
+      streamLogs: false,
+      captureOutput: true,
+      requireRuntimeBrowserClose: true,
+    })
+    try {
+      if (input.onControl) {
+        if (!spawned.pid || !cancelDirectory) throw Error('Native cancellation control has no owned process identity.')
+        await input.onControl({
+          groupId: spawned.pid,
+          requestCancellation: async () => {
+            if (cancelled || controlClosed) return
+            try {
+              await writeFile(path.join(cancelDirectory, 'requested'), 'cancel', { mode: 0o600 })
+            } catch (error) {
+              if (controlClosed) return
+              throw error
+            }
+            cancelled = true
+            notifyCancel?.()
+          },
+        })
+      }
+      await Promise.race([
+        awaitExit(spawned, input.timeoutMs ?? 120000),
+        cancelEvent.then(() => awaitExit(spawned, 12000)),
+      ])
+    } catch (error) {
+      const closure = await stopOwnedProcessGroup(spawned)
+      if (cancelled) throw new NativeQualificationCancelled(closure)
+      throw error
+    }
+    const closure = await stopOwnedProcessGroup(spawned)
+    if (cancelled) throw new NativeQualificationCancelled(closure)
+    if (closure.runtimeBrowserCleanup !== 'CLOSE_ACKNOWLEDGED')
+      throw Error('The native runner did not prove an actual browser closed.')
+    for (const file of artifact.files)
+      if (digest(await readFile(path.join(root, file.path))) !== file.hash)
+        throw Error('Retained native test source changed while the runner was executing.')
+    const reportText =
+      input.engine === 'playwright'
+        ? await readFile(path.join(root, 'test-results/report.json'), 'utf8')
+        : spawned.output.stdout.join('')
+    if (Buffer.byteLength(reportText) > 20 * 1024 * 1024)
+      throw Error('Native report exceeded the bounded evidence size.')
+    return {
+      artifactHash: retained.artifactHash,
+      executableHash: artifact.executableHash,
+      engine: artifact.engine,
+      exitCode: spawned.exitCode,
+      reportText,
+      closure,
+      reportHash: digest(Buffer.from(reportText)),
+    }
+  } finally {
+    controlClosed = true
+    if (cancelDirectory) await rm(cancelDirectory, { recursive: true, force: true })
   }
 }

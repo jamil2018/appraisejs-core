@@ -7,7 +7,7 @@ import {
 import type { SealedRuntimeStepDefinition } from '@/lib/runtime-capsule/step-definition-closure'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
 import { reviewableText } from '@/lib/repository-collaboration/review-text'
-import type { ReviewedNativeExtension } from '@/lib/engine-native/artifact'
+import type { NativeEngine, ReviewedNativeExtension } from '@/lib/engine-native/artifact'
 
 const byteHash = (text: string) => 'sha256:' + createHash('sha256').update(text).digest('hex')
 const matches = (text: string, hash: string) => hash === byteHash(text) || hash === stepDefinitionContentHash(text)
@@ -15,21 +15,22 @@ const canonical = (value: unknown) => byteHash(canonicalContractJson(value))
 const sensitiveName =
   /pass(?:word|code|phrase)|passwd|\bpwd\b|secret|token|api[-_ ]?key|credential|\botp\b|\bpin\b|\bcvv\b|\bcvc\b|card[-_ ]?number|session[-_ ]?id/i
 
-/** Exact reviewed Playwright extension source. This does not compile, execute,
+/** Exact selected-engine reviewed extension source. This does not compile, execute,
  * create an Action or grant review/publishing authority. */
-export async function readReviewedPlaywrightExtension(
+export async function readReviewedNativeExtension(
   tx: Prisma.TransactionClient,
   input: {
+    engine: NativeEngine
     sealed: SealedRuntimeStepDefinition
     invocations: StepInvocation[]
     locators: { id: string; value: string; name: string }[]
   },
 ): Promise<ReviewedNativeExtension> {
-  const { sealed, invocations, locators } = input
+  const { engine, sealed, invocations, locators } = input
   const definition = sealed.definition
   const binding = definition.execution
   if (binding.kind !== 'reviewed-extension' || binding.runtime !== 'browser')
-    throw Error('Only reviewed browser extensions use this native Playwright path.')
+    throw Error('Only reviewed browser extensions use this native engine path.')
   if (definition.outputs.length || invocations.some(i => i.store))
     throw Error('Custom Action outputs and stored values are not yet qualified for native execution.')
   const [row, publication] = await Promise.all([
@@ -44,7 +45,7 @@ export async function readReviewedPlaywrightExtension(
     !row ||
     row.revokedAt ||
     row.runtime !== 'browser' ||
-    row.automationFramework !== 'PLAYWRIGHT' ||
+    row.automationFramework !== engine.toUpperCase() ||
     row.exportName !== binding.exportName ||
     row.sourceHash !== binding.sourceHash ||
     row.compiledHash !== binding.compiledHash ||
@@ -58,6 +59,9 @@ export async function readReviewedPlaywrightExtension(
   const conformance = JSON.parse(row.conformanceJson)
   if (
     conformance.passed !== true ||
+    (engine === 'selenium' &&
+      (conformance.automationFramework !== 'SELENIUM' || conformance.trial !== 'native-webdriver-isolated-v1')) ||
+    (engine === 'playwright' && conformance.automationFramework === 'SELENIUM') ||
     (row.conformanceHash !== stepDefinitionContentHash(conformance) && row.conformanceHash !== canonical(conformance))
   )
     throw Error('The native Action does not have matching passed conformance evidence.')
@@ -80,7 +84,7 @@ export async function readReviewedPlaywrightExtension(
     }
   }
   return {
-    engine: 'playwright',
+    engine,
     action: sealed.step,
     definition,
     source: row.source,

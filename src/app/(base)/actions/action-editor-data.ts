@@ -19,7 +19,7 @@ import type { StepDefinitionEditorDraft } from './use-action-draft'
 /** Who can do the work in Chat. Undefined when no project is open, or when this copy may not use AI providers. */
 async function readAgentSetup(): Promise<ActionAgentSetup | undefined> {
   const project = isChatGptReviewMode() ? null : await requireActiveProjectForMutation().catch(() => null)
-  if (!project) return undefined
+  if (!project || project.automationFramework === 'SELENIUM') return undefined
   const { availableModels, readiness, refreshing } = await readCurrentManagedJourneyProviderChoices({
     targetProjectId: project.id,
     returnTo: withProjectScope('/actions/create', project.id),
@@ -30,13 +30,15 @@ async function readAgentSetup(): Promise<ActionAgentSetup | undefined> {
 
 /** What the create screen needs besides the draft: where to try the action and what to open its code in. */
 export async function readActionEditorOptions() {
-  const [environments, editors, agent] = await Promise.all([
+  const [environments, editors, agent, active] = await Promise.all([
     listActionTryEnvironmentsAction(),
     listActionEditorsAction(),
     readAgentSetup(),
+    requireActiveProjectForMutation().catch(() => null),
   ])
   return {
     agent,
+    automationFramework: active?.automationFramework,
     environments: (environments.data as ActionTryEnvironment[] | undefined) ?? [],
     editors: (editors.data as ActionEditor[] | undefined) ?? [],
   }

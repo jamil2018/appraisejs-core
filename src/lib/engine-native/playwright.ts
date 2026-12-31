@@ -11,6 +11,11 @@ import {
   prepareReviewedPlaywrightInvocation,
   type ReviewedPlaywrightExtension,
 } from './playwright-reviewed-extension'
+import {
+  statefulPlaywrightFunctions,
+  validateStatefulPlaywrightInputs,
+  playwrightStatefulSource,
+} from './playwright-stateful'
 import { nativeOperation, nativeContracts } from '@/lib/native-compiler/capabilities'
 import { journeyOperation, journeyContract } from '@/lib/native-compiler/journey-steps'
 
@@ -48,6 +53,7 @@ const mutating = new Set<string>([op.fill, op.clear, op.click, op.press])
  */
 const functions: Record<string, PlaywrightNativeFunction> = {
   ...expandedPlaywrightFunctions,
+  ...statefulPlaywrightFunctions,
   [native.navigate]: { name: 'openEnvironment', body: 'await page.goto(baseURL)' },
   [native.reload]: { name: 'reloadPage', body: 'await page.reload()' },
   [native.title]: { name: 'checkTitle', body: 'await expect(page).toHaveTitle(input.expected)' },
@@ -148,11 +154,14 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
             ? undefined
             : (journeyContract(step.operationId) ?? nativeContracts.get(step.operationId))
         const expanded = Object.hasOwn(expandedPlaywrightFunctions, step.operationId) && step.locatorMode !== 'strict'
-        if (!implementation || (!contract && !expanded))
+        const stateful = Object.hasOwn(statefulPlaywrightFunctions, step.operationId) && step.locatorMode !== 'strict'
+        if (!implementation || (!contract && !expanded && !stateful))
           throw Error('Unsupported native Playwright step: ' + step.stepId + ' (' + step.operationId + ').')
-        const validated = expanded
-          ? validateExpandedPlaywrightInputs(step.operationId, step.inputs)
-          : contract!.inputs.parse(step.inputs)
+        const validated = stateful
+          ? validateStatefulPlaywrightInputs(step.operationId, step.inputs)
+          : expanded
+            ? validateExpandedPlaywrightInputs(step.operationId, step.inputs)
+            : contract!.inputs.parse(step.inputs)
         used.add(step.operationId)
         call =
           (implementation.returnsPage ? 'activePage = ' : '') +
@@ -160,6 +169,7 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
           implementation.name +
           '(activePage, baseURL, ' +
           stringify(validated) +
+          (stateful ? ', state, ' + stringify(step.stepId) : '') +
           ')'
       }
       ids.add(step.stepId)
@@ -182,6 +192,9 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
       testCase.steps.some(
         step => step.reviewedExtension || mutating.has(step.operationId) || functions[step.operationId]?.mutates,
       )
+    const usesState = testCase.steps.some(
+      step => !step.reviewedExtension && Object.hasOwn(statefulPlaywrightFunctions, step.operationId),
+    )
     specs.push({
       path: `tests/case-${index + 1}.spec.cjs`,
       source: `const { test } = require('../playwright-fixtures.cjs')
@@ -190,15 +203,29 @@ const actions = require('../actions.cjs')
 test(${stringify(testCase.caseId + ': ' + testCase.title)}, { annotation: { type: 'appraise.caseId', description: ${stringify(testCase.caseId)} } }, async ({ page }) => {
 ${requiresChanges ? "  test.skip(process.env.APPRAISE_ALLOW_CHANGES !== 'true', 'This test may change the target; set APPRAISE_ALLOW_CHANGES=true.')\n" : ''}  const baseURL = actions.environmentURL()
   let activePage = page
-${calls.join('\n')}
+${
+  usesState
+    ? '  const state = actions.createActionState(test.info().annotations)\n  try {\n' +
+      calls
+        .map(call =>
+          call
+            .split('\n')
+            .map(line => '  ' + line)
+            .join('\n'),
+        )
+        .join('\n') +
+      '\n  } finally { await actions.finishActionState(state) }'
+    : calls.join('\n')
+}
 })
 `,
     })
   }
   const definitions = [...used]
     .sort()
-    .map(id => ({ ...functions[id], reviewed: false }))
-    .concat([...reviewedFunctions.values()].map(item => ({ ...item, reviewed: true })))
+    .map(id => ({ ...functions[id], reviewed: false, stateful: Object.hasOwn(statefulPlaywrightFunctions, id) }))
+    .concat([...reviewedFunctions.values()].map(item => ({ ...item, reviewed: true, stateful: false })))
+  const includesState = definitions.some(item => item.stateful)
   const actionsSource = `const { expect } = require('@playwright/test')
 
 function environmentURL() {
@@ -208,9 +235,10 @@ function environmentURL() {
   return url.href
 }
 
-${definitions.map(({ name, body, reviewed }) => `async function ${name}(page, baseURL, input${reviewed ? ', locatorBindings' : ''}) {\n  ${body}\n}`).join('\n\n')}
+${includesState ? playwrightStatefulSource : ''}
+${definitions.map(({ name, body, reviewed, stateful }) => `async function ${name}(page, baseURL, input${reviewed ? ', locatorBindings' : stateful ? ', state, stepId' : ''}) {\n  ${body}\n}`).join('\n\n')}
 
-module.exports = { environmentURL, ${definitions.map(({ name }) => name).join(', ')} }
+module.exports = { environmentURL, ${includesState ? 'createActionState, finishActionState, ' : ''}${definitions.map(({ name }) => name).join(', ')} }
 `
   const files = [
     { path: 'actions.cjs', source: actionsSource },

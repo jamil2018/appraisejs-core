@@ -19,6 +19,7 @@ import { exportRetainedNativeArtifact } from '@/lib/engine-native/export'
 import { createTestCaseFromInputInTransaction } from '@/services/test-case/test-case-service'
 import { runSavedNativeQualification } from './run-qualification'
 import { readLatestNativeQualification } from './qualification-history'
+import { requestNativeFixtureRunCancellation } from './native-test-run-stop'
 import { summarizeRunEvidence } from '@/services/test-run/run-evidence-summary-service'
 
 const exec = promisify(execFile)
@@ -32,11 +33,17 @@ it.runIf(process.platform !== 'win32' && (ioEngine === 'playwright' || ioEngine 
     await copyMigratedTestDatabase(db)
     const client = new PrismaClient({ datasources: { db: { url: 'file:' + db } } })
     let title = 'Checkout'
-    const server = createServer((_, res) =>
-      res
-        .writeHead(200, { 'Content-Type': 'text/html' })
-        .end('<!doctype html><title>' + title + '</title><h1>Checkout</h1>'),
-    )
+    let hold = false
+    let heldRequest = false
+    const server = createServer((_, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/html' })
+      if (hold) {
+        heldRequest = true
+        res.write('<!doctype html><title>Checkout</title>')
+        return
+      }
+      res.end('<!doctype html><title>' + title + '</title><h1>Checkout</h1><input id="shipping" />')
+    })
     try {
       await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
       const address = server.address()
@@ -56,7 +63,10 @@ it.runIf(process.platform !== 'win32' && (ioEngine === 'playwright' || ioEngine 
       const environment = await client.environment.create({
         data: { name: 'Fixture', baseUrl, targetProjectId: project.id },
       })
-      const invocation = (id: string, inputs: Record<string, string>) => {
+      const locator = await client.locator.create({
+        data: { name: 'Shipping control', value: '#shipping', targetProjectId: project.id },
+      })
+      const invocation = (id: string, inputs: Record<string, string | boolean>) => {
         const d = builtInStepDefinitions.find(d => d.identity.id === id)!
         return {
           step: { id, version: d.identity.version, definitionHash: computeStepReferenceHash(d) },
@@ -81,6 +91,17 @@ it.runIf(process.platform !== 'win32' && (ioEngine === 'playwright' || ioEngine 
               },
               {
                 order: 2,
+                label: 'Check shipping input',
+                gherkinStep: 'Then shipping is enabled',
+                icon: 'VALIDATION',
+                parameters: [],
+                invocation: invocation('browser.element.state.assertion.assert.element.enabled', {
+                  elementName: locator.id,
+                  expected: true,
+                }),
+              },
+              {
+                order: 3,
                 label: 'Check title',
                 gherkinStep: 'Then title is Checkout',
                 icon: 'VALIDATION',
@@ -116,17 +137,9 @@ it.runIf(process.platform !== 'win32' && (ioEngine === 'playwright' || ioEngine 
       }
       for (const correct of [true, false]) {
         title = correct ? 'Checkout' : 'Wrong title'
-        const testRun = await client.testRun.create({
-          data: {
-            name: correct ? 'Native correct checkout' : 'Native changed checkout',
-            targetProjectId: project.id,
-            environmentId: environment.id,
-            testCases: { create: { testCaseId: saved.id } },
-          },
-        })
         const selection = {
           client,
-          qualificationTestRunId: testRun.id,
+          createQualificationTestRun: true,
           projectId: project.id,
           caseId: saved.id,
           expectedUpdatedAt: saved.updatedAt,
@@ -138,6 +151,7 @@ it.runIf(process.platform !== 'win32' && (ioEngine === 'playwright' || ioEngine 
         const result = launched.result
         const receipt = await client.engineNativeQualificationReceipt.findUniqueOrThrow({ where: { id: launched.id } })
         expect(receipt.status).toBe('COMPLETED')
+        expect(launched.testRunRunId).toBeTruthy()
         expect(receipt.exitCode).toBe(correct ? 0 : 1)
         expect(JSON.parse(receipt.closureJson!).runtimeBrowserCleanup).toBe('CLOSE_ACKNOWLEDGED')
         expect(await readLatestNativeQualification(client, project.id, saved.id)).toMatchObject({
@@ -149,9 +163,9 @@ it.runIf(process.platform !== 'win32' && (ioEngine === 'playwright' || ioEngine 
         expect(result.cases[0].caseId).toBe(saved.id)
         expect(result.cases[0].status).toBe(correct ? 'passed' : 'failed')
         expect(result.cases[0].steps.map(s => s.stepId)).toEqual(saved.steps.map(s => s.id))
-        expect(result.cases[0].steps.map(s => s.status)).toEqual(['passed', correct ? 'passed' : 'failed'])
+        expect(result.cases[0].steps.map(s => s.status)).toEqual(['passed', 'passed', correct ? 'passed' : 'failed'])
         const run = await client.testRun.findUniqueOrThrow({
-          where: { id: testRun.id },
+          where: { runId: launched.testRunRunId! },
           include: {
             reports: {
               include: { features: { include: { scenarios: { include: { steps: { orderBy: { order: 'asc' } } } } } } },
@@ -167,21 +181,61 @@ it.runIf(process.platform !== 'win32' && (ioEngine === 'playwright' || ioEngine 
         expect(run.reports).toHaveLength(1)
         const steps = run.reports[0].features[0].scenarios[0].steps
         expect(steps.map(s => s.matchLocation)).toEqual(saved.steps.map(s => 'native:' + s.id))
-        expect(steps.map(s => s.status)).toEqual(['PASSED', correct ? 'PASSED' : 'FAILED'])
+        expect(steps.map(s => s.status)).toEqual(['PASSED', 'PASSED', correct ? 'PASSED' : 'FAILED'])
         expect(await summarizeRunEvidence(run.runId, client)).toMatchObject({
           grade: 'valid',
-          counts: { expectedTestCases: 1, matchedScenarios: 1, steps: 2 },
+          counts: { expectedTestCases: 1, matchedScenarios: 1, steps: 3 },
         })
-        await client.reportStep.update({ where: { id: steps[1].id }, data: { status: correct ? 'FAILED' : 'PASSED' } })
+        await client.reportStep.update({ where: { id: steps[2].id }, data: { status: correct ? 'FAILED' : 'PASSED' } })
         expect(await summarizeRunEvidence(run.runId, client)).toMatchObject({
           grade: 'invalid',
           evidenceHealth: 'invalid_stale_runtime',
         })
-        await client.reportStep.update({ where: { id: steps[1].id }, data: { status: correct ? 'PASSED' : 'FAILED' } })
+        await client.reportStep.update({ where: { id: steps[2].id }, data: { status: correct ? 'PASSED' : 'FAILED' } })
         expect(await summarizeRunEvidence(run.runId, client)).toMatchObject({ grade: 'valid' })
       }
       expect((await exportRetainedNativeArtifact(scope)).equals(zip)).toBe(true)
       expect(await client.engineNativeQualificationReceipt.count()).toBe(2)
+      if (process.env.APPRAISE_NATIVE_CANCELLATION_PROOF === '1') {
+        hold = true
+        const requestId = randomUUID()
+        const selection = {
+          client,
+          createQualificationTestRun: true,
+          projectId: project.id,
+          caseId: saved.id,
+          expectedUpdatedAt: saved.updatedAt,
+          artifactHash: prepared.artifactHash,
+          requestId,
+          managedRoot: path.join(root, 'runs'),
+        }
+        const running = runSavedNativeQualification(selection)
+        const rejected = expect(running).rejects.toThrow(/cancelled/i)
+        const deadline = Date.now() + 120000
+        while (!heldRequest && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50))
+        expect(heldRequest).toBe(true)
+        const bound = await client.engineNativeQualificationReceipt.findUniqueOrThrow({
+          where: { targetProjectId_requestId: { targetProjectId: project.id, requestId } },
+        })
+        expect(bound.ownedProcessGroupId).not.toBeNull()
+        expect(await requestNativeFixtureRunCancellation(client, bound.testRunId!)).toBe(true)
+        await rejected
+        const cancelled = await client.engineNativeQualificationReceipt.findUniqueOrThrow({ where: { id: bound.id } })
+        expect(cancelled.cancelledAt).not.toBeNull()
+        expect(JSON.parse(cancelled.closureJson!).runtimeBrowserCleanup).toBe('CLOSE_ACKNOWLEDGED')
+        const run = await client.testRun.findUniqueOrThrow({
+          where: { id: bound.testRunId! },
+          include: { testCases: true, reports: true },
+        })
+        expect(run).toMatchObject({
+          status: 'CANCELLED',
+          result: 'CANCELLED',
+          reports: [],
+          testCases: [{ status: 'CANCELLED', result: 'UNTESTED' }],
+        })
+        expect(await summarizeRunEvidence(run.runId, client)).toMatchObject({ grade: 'invalid' })
+        await expect(runSavedNativeQualification(selection)).rejects.toThrow(/already submitted/)
+      }
     } finally {
       vi.unstubAllEnvs()
       server.closeAllConnections()

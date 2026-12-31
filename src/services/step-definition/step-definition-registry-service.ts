@@ -187,7 +187,39 @@ function requireReviewableArtifact(
 }
 
 function assertArtifactConformance(artifact: DraftArtifact) {
-  const conformance = JSON.parse(artifact.conformanceJson ?? '{}') as { passed?: boolean }
+  const conformance = JSON.parse(artifact.conformanceJson ?? '{}') as {
+    passed?: boolean
+    automationFramework?: string
+    trial?: string
+  }
+  const manifest = JSON.parse(artifact.manifestJson) as {
+    automationFramework?: string
+    runtime?: string
+    sourceHash?: string
+    contractHash?: string
+  }
+  if (artifact.automationFramework === 'SELENIUM') {
+    if (
+      manifest.automationFramework !== 'SELENIUM' ||
+      manifest.runtime !== 'browser' ||
+      conformance.automationFramework !== 'SELENIUM' ||
+      conformance.trial !== 'native-webdriver-isolated-v1' ||
+      manifest.sourceHash !== artifact.sourceHash ||
+      manifest.contractHash !== stepDefinitionContentHash(artifact.contractSource) ||
+      stepDefinitionContentHash(artifact.handlerSource) !== artifact.sourceHash ||
+      stepDefinitionContentHash(artifact.compiledSource) !== artifact.compiledHash ||
+      stepDefinitionContentHash(conformance) !== artifact.conformanceHash
+    )
+      throw new StepDefinitionRegistryError(
+        'review_stale',
+        'The Selenium engine or native trial evidence does not match the reviewed artifact.',
+      )
+  } else if (manifest.automationFramework === 'SELENIUM' || conformance.automationFramework === 'SELENIUM') {
+    throw new StepDefinitionRegistryError(
+      'review_stale',
+      'Selenium native evidence cannot authorize another browser engine.',
+    )
+  }
   if (!conformance.passed)
     throw new StepDefinitionRegistryError('validation_failed', 'The reviewed extension has conformance blockers.')
 }
@@ -409,6 +441,8 @@ async function publishReviewedExtension(
 ) {
   if (definition.execution.kind !== 'reviewed-extension') return
   const artifact = requirePublishedReviewedArtifact(draft.artifact)
+  assertArtifactConformance(artifact)
+  assertArtifactBinding(definition, artifact)
   const artifactHash = reviewedExtensionArtifactHash(artifact)
   assertReviewedArtifactIsCurrent(artifact, artifactHash)
   await assertReviewedExtensionIsActive(transaction, definition.execution)
@@ -418,7 +452,8 @@ async function publishReviewedExtension(
       version: definition.execution.extensionVersion,
       exportName: definition.execution.exportName,
       runtime: definition.execution.runtime,
-      automationFramework: definition.execution.runtime === 'browser' ? 'PLAYWRIGHT' : null,
+      automationFramework:
+        definition.execution.runtime === 'browser' ? (artifact.automationFramework ?? 'PLAYWRIGHT') : null,
       capabilitiesJson: canonicalStepDefinitionJson(definition.intent.capabilities),
       contractSource: artifact.contractSource,
       source: artifact.handlerSource,

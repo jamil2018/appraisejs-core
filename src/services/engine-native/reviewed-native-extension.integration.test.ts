@@ -69,9 +69,12 @@ const definition: StepDefinition = {
   },
   lifecycle: {},
 }
-it.runIf(process.env.APPRAISE_NATIVE_MANAGED_ENGINE === 'playwright')(
+const engine = process.env.APPRAISE_NATIVE_MANAGED_ENGINE
+it.runIf(engine === 'playwright' || engine === 'selenium')(
   'uses the real author, trial, review and publication service then executes its exact native Action and rejects revoked source',
   async () => {
+    if (engine !== 'playwright' && engine !== 'selenium') throw Error('Native engine is required.')
+    const automationFramework = engine === 'playwright' ? 'PLAYWRIGHT' : 'SELENIUM'
     const root = await mkdtemp(path.join(tmpdir(), 'appraise-native-reviewed-action-'))
     const db = path.join(root, 'appraise.db')
     await copyMigratedTestDatabase(db)
@@ -80,7 +83,7 @@ it.runIf(process.env.APPRAISE_NATIVE_MANAGED_ENGINE === 'playwright')(
     const server = createServer((_, response) =>
       response
         .writeHead(200, { 'Content-Type': 'text/html' })
-        .end('<!doctype html><title>Checkout</title><h1>' + heading + '</h1>'),
+        .end('<!doctype html><title>' + heading + '</title><h1>' + heading + '</h1>'),
     )
     try {
       await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -94,7 +97,7 @@ it.runIf(process.env.APPRAISE_NATIVE_MANAGED_ENGINE === 'playwright')(
         fingerprint: 'sha256:native:reviewed:action',
         displayName: 'Native reviewed Action fixture',
         canonicalIdentity: 'native:reviewed:action',
-        automationFramework: 'PLAYWRIGHT',
+        automationFramework,
       })
       const environment = await client.environment.create({
         data: { name: 'Owned checkout fixture', targetProjectId: project.id, baseUrl },
@@ -102,15 +105,27 @@ it.runIf(process.env.APPRAISE_NATIVE_MANAGED_ENGINE === 'playwright')(
       const registry = new StepDefinitionRegistryService(client)
       const extensions = new StepDefinitionExtensionService(client, path.join(root, 'draft-artifacts'))
       const draft = await registry.createDraft(definition)
-      const original = [
-        "import { expect } from '@playwright/test'",
-        "import type { ActionHandler } from './contract.js'",
-        'export const handler: ActionHandler = async ({ expected }, { page }) => {',
-        "  await expect(page.getByRole('heading')).toHaveText(expected, { timeout: 1000 })",
-        '  return {}',
-        '}',
-      ].join('\n')
+      const original = (
+        engine === 'playwright'
+          ? [
+              "import { expect } from '@playwright/test'",
+              "import type { ActionHandler } from './contract.js'",
+              'export const handler: ActionHandler = async ({ expected }, { page }) => {',
+              "  await expect(page.getByRole('heading')).toHaveText(expected, { timeout: 1000 })",
+              '  return {}',
+              '}',
+            ]
+          : [
+              "import assert from 'node:assert/strict'",
+              "import type { ActionHandler } from './contract.js'",
+              'export const handler: ActionHandler = async ({ expected }, { driver }) => {',
+              '  assert.equal(await driver.getTitle(), expected)',
+              '  return {}',
+              '}',
+            ]
+      ).join('\n')
       await extensions.saveDraftArtifact(draft.id, draft.revision, {
+        automationFramework,
         handlerSource: original,
         examples: [{ name: 'Checkout', inputs: { expected: 'Checkout' } }],
       })
@@ -129,7 +144,7 @@ it.runIf(process.env.APPRAISE_NATIVE_MANAGED_ENGINE === 'playwright')(
       const extension = await client.stepReviewedExtension.findUniqueOrThrow({
         where: { id_version: { id: definition.identity.id, version: '1' } },
       })
-      expect(extension.automationFramework).toBe('PLAYWRIGHT')
+      expect(extension.automationFramework).toBe(automationFramework)
       const nav = builtInStepDefinitions.find(d => d.identity.id === 'browser.navigation.goto')!
       const scenario = await client.testCase.create({
         data: {
@@ -184,7 +199,7 @@ it.runIf(process.env.APPRAISE_NATIVE_MANAGED_ENGINE === 'playwright')(
       const scope = {
         repository,
         projectId: project.id,
-        engine: 'playwright' as const,
+        engine,
         artifactHash: prepared.artifactHash,
       }
       const zip = await exportRetainedNativeArtifact(scope)

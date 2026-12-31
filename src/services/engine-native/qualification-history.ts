@@ -20,12 +20,14 @@ export async function readLatestNativeQualification(client: PrismaClient, projec
   const row = await client.engineNativeQualificationReceipt.findFirst({
     where: { targetProjectId: projectId, caseId },
     orderBy: { startedAt: 'desc' },
+    include: { testRun: { select: { runId: true } } },
   })
   if (!row) return null
   if (row.status !== 'COMPLETED')
     return {
       id: row.id,
-      status: row.status,
+      testRunRunId: row.testRun?.runId ?? null,
+      status: row.cancelledAt ? 'CANCELLED' : row.status,
       result: null,
       message: row.errorMessage ?? 'Native qualification has no completed receipt.',
     }
@@ -34,11 +36,12 @@ export async function readLatestNativeQualification(client: PrismaClient, projec
     const engine = z.enum(['playwright', 'selenium']).parse(row.engine)
     const retained = await repository.readHistorical({ projectId, engine, artifactHash: row.artifactHash })
     const result = verifyNativeQualificationReceipt(row, retained)
-    return { id: row.id, status: 'COMPLETED', result, message: null }
+    return { id: row.id, status: 'COMPLETED', result, message: null, testRunRunId: row.testRun?.runId ?? null }
   } catch {
     return {
       id: row.id,
       status: 'ERROR',
+      testRunRunId: row.testRun?.runId ?? null,
       result: null,
       message: 'Retained native qualification evidence could not be verified.',
     }

@@ -216,7 +216,10 @@ export function prepareSeleniumReviewedExtension(value: SeleniumReviewedExtensio
 }
 
 /** Resolve only explicitly reviewed scalar/default/locator values; no stored/runtime references. */
-export function seleniumReviewedInputs(extension: SeleniumReviewedExtension, supplied: Record<string, unknown>) {
+export function seleniumReviewedInputs(
+  extension: Pick<SeleniumReviewedExtension, 'definition' | 'locatorBindings'>,
+  supplied: Record<string, unknown>,
+) {
   const definition = extension.definition
   const names = new Set(definition.inputs.map(input => input.name))
   if (Object.keys(supplied).some(name => !names.has(name))) throw new Error('Unknown reviewed Selenium Action input')

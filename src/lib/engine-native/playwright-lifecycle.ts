@@ -4,6 +4,7 @@
  */
 export const playwrightLifecycleSource = `const { randomUUID } = require('node:crypto')
 const net = require('node:net')
+const { existsSync } = require('node:fs')
 
 function message(socketPath, type, id) {
   return new Promise((resolve, reject) => {
@@ -49,17 +50,45 @@ async function withOwnedBrowser(launch, use) {
   }
   // A launch rejection never earns a closure acknowledgement.
   const browser = await launch()
+  // Managed cancellation and normal teardown share exactly one close/ack.
+  // The private signal is existence-only; no artifact data or code is read.
+  const cancelFile = socketPath && process.env.APPRAISE_NATIVE_CANCEL_FILE
+  let closePromise
+  let cancelled = false
+  let timer
+  function closeOwnedBrowser(reason) {
+    if (!closePromise) closePromise = (async () => {
+      // Already disconnected is not positive close evidence (e.g. browser crash).
+      const wasConnected = browser.isConnected()
+      await browser.close({ reason })
+      if (socketPath) {
+        if (!wasConnected || browser.isConnected())
+          throw Error('Cannot acknowledge a browser without observed closure.')
+        await message(socketPath, 'closed', id)
+      }
+    })()
+    return closePromise
+  }
+  function checkCancellation() {
+    if (!cancelFile || cancelled || !existsSync(cancelFile)) return
+    cancelled = true
+    if (timer) clearInterval(timer)
+    // A rejection must remain observable in teardown, not an unhandled
+    // promise or a fabricated acknowledgement. Parent may force termination.
+    void closeOwnedBrowser('Managed native run cancelled.').catch(() => {})
+  }
+  if (cancelFile) {
+    timer = setInterval(checkCancellation, 100)
+    timer.unref()
+    checkCancellation()
+  }
   try {
+    if (cancelled) throw Error('Managed native run cancelled.')
     await use(browser)
   } finally {
-    // Already disconnected is not positive close evidence (e.g. browser crash).
-    const wasConnected = browser.isConnected()
-    await browser.close({ reason: 'Test ended.' })
-    if (socketPath) {
-      if (!wasConnected || browser.isConnected())
-        throw Error('Cannot acknowledge a browser without observed closure.')
-      await message(socketPath, 'closed', id)
-    }
+    if (timer) clearInterval(timer)
+    await closeOwnedBrowser(cancelled ? 'Managed native run cancelled.' : 'Test ended.')
+    if (cancelled) throw Error('Managed native run cancelled.')
   }
 }
 

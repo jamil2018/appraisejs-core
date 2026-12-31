@@ -6,9 +6,10 @@ import path from 'node:path'
 import type { PrismaClient } from '@prisma/client'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import { materializeRetainedNativeArtifact } from '@/lib/engine-native/materialize'
-import { launchMaterializedNativeQualification } from '@/lib/engine-native/launch'
+import { launchMaterializedNativeQualification, NativeQualificationCancelled } from '@/lib/engine-native/launch'
 import { readNativeQualificationResult } from '@/lib/engine-native/result'
 import { persistNativeTestRunReport } from './native-test-run-report'
+import { registerNativeFixtureRunControl, unregisterNativeFixtureRunControl } from './native-test-run-stop'
 import { readSavedNativeScenarioPlan } from './saved-scenario-source'
 import { isIndependentNativePreview } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 
@@ -25,6 +26,7 @@ export async function runSavedNativeQualification(input: {
   managedRoot: string
   /** Internal fixture TestRun binding, not admitted from the ordinary UI until lifecycle parity. */
   qualificationTestRunId?: string
+  createQualificationTestRun?: boolean
 }) {
   if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW !== '1') throw Error('Native source review is not enabled.')
   const configured = process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN
@@ -84,10 +86,23 @@ export async function runSavedNativeQualification(input: {
       where: { targetProjectId_requestId: { targetProjectId: input.projectId, requestId: input.requestId } },
     })
     if (prior) throw Error('This native qualification request was already submitted. It was not launched again.')
-    if (input.qualificationTestRunId) {
+    let testRunId = input.qualificationTestRunId
+    if (input.createQualificationTestRun) {
+      if (testRunId) throw Error('Choose one native fixture TestRun admission path.')
+      const created = await tx.testRun.create({
+        data: {
+          name: 'Native fixture: ' + plan.cases[0].title.slice(0, 90) + ' (' + input.requestId.slice(0, 8) + ')',
+          targetProjectId: input.projectId,
+          environmentId: env.id,
+          testCases: { create: { testCaseId: input.caseId } },
+        },
+      })
+      testRunId = created.id
+    }
+    if (testRunId) {
       const run = await tx.testRun.findFirst({
         where: {
-          id: input.qualificationTestRunId,
+          id: testRunId,
           targetProjectId: input.projectId,
           environmentId: env.id,
           intent: 'INDEPENDENT',
@@ -121,8 +136,8 @@ export async function runSavedNativeQualification(input: {
       data: {
         targetProjectId: input.projectId,
         requestId: input.requestId,
-        testRunId: input.qualificationTestRunId,
-        caseTitle: input.qualificationTestRunId ? plan.cases[0].title : undefined,
+        testRunId,
+        caseTitle: testRunId ? plan.cases[0].title : undefined,
         artifactHash: input.artifactHash,
         caseId: input.caseId,
         environmentId: env.id,
@@ -133,7 +148,17 @@ export async function runSavedNativeQualification(input: {
     })
     return { receipt, engine, baseUrl: env.baseUrl }
   })
+  const requested = async () =>
+    receipt.testRunId
+      ? (
+          await input.client.engineNativeQualificationReceipt.findUniqueOrThrow({
+            where: { id: receipt.id },
+            select: { cancellationRequestedAt: true },
+          })
+        ).cancellationRequestedAt !== null
+      : false
   try {
+    if (await requested()) throw new NativeQualificationCancelled(null)
     const scope = { repository, projectId: input.projectId, engine, artifactHash: input.artifactHash }
     const materialized = await materializeRetainedNativeArtifact({ ...scope, managedRoot: input.managedRoot })
     // Exact engine dependency installation, with package lifecycle scripts disabled.
@@ -143,12 +168,27 @@ export async function runSavedNativeQualification(input: {
       timeout: 120000,
       maxBuffer: 1024 * 1024,
     })
+    if (await requested()) throw new NativeQualificationCancelled(null)
     const launched = await launchMaterializedNativeQualification({
       ...scope,
       materialized,
       baseUrl,
       approvedFixtureOrigin: origin.origin,
+      ...(receipt.testRunId
+        ? {
+            onControl: async control => {
+              registerNativeFixtureRunControl(receipt.testRunId!, control)
+              const observed = await input.client.engineNativeQualificationReceipt.updateMany({
+                where: { id: receipt.id, status: 'RUNNING', ownedProcessGroupId: null },
+                data: { ownedProcessGroupId: control.groupId },
+              })
+              if (observed.count !== 1) throw Error('Could not bind the owned native process.')
+              if (await requested()) await control.requestCancellation()
+            },
+          }
+        : {}),
     })
+    if (await requested()) throw new NativeQualificationCancelled(launched.closure)
     const result = await readNativeQualificationResult({ repository, projectId: input.projectId, result: launched })
     const receiptHash =
       'sha256:' +
@@ -171,7 +211,7 @@ export async function runSavedNativeQualification(input: {
     const completedAt = new Date()
     await input.client.$transaction(async tx => {
       const changed = await tx.engineNativeQualificationReceipt.updateMany({
-        where: { id: receipt.id, status: 'RUNNING' },
+        where: { id: receipt.id, status: 'RUNNING', cancellationRequestedAt: null },
         data: {
           status: 'COMPLETED',
           completedAt,
@@ -183,7 +223,11 @@ export async function runSavedNativeQualification(input: {
           receiptHash,
         },
       })
-      if (changed.count !== 1) throw Error('Native qualification receipt state changed.')
+      if (changed.count !== 1) {
+        const current = await tx.engineNativeQualificationReceipt.findUniqueOrThrow({ where: { id: receipt.id } })
+        if (current.cancellationRequestedAt) throw new NativeQualificationCancelled(launched.closure)
+        throw Error('Native qualification receipt state changed.')
+      }
       if (receipt.testRunId) {
         const retained = await new EngineNativeArtifactRepository(tx).read({
           projectId: input.projectId,
@@ -199,35 +243,61 @@ export async function runSavedNativeQualification(input: {
         })
       }
     })
-    return { id: receipt.id, result, reportHash: launched.reportHash }
+    const testRun = receipt.testRunId
+      ? await input.client.testRun.findUnique({ where: { id: receipt.testRunId }, select: { runId: true } })
+      : null
+    return { id: receipt.id, result, reportHash: launched.reportHash, testRunRunId: testRun?.runId ?? null }
   } catch (error) {
     const message = (error instanceof Error ? error.message : 'Native qualification infrastructure failed.').slice(
       0,
       2000,
     )
     await input.client.$transaction(async tx => {
+      const current = await tx.engineNativeQualificationReceipt.findUniqueOrThrow({ where: { id: receipt.id } })
+      if (current.status !== 'RUNNING') return
+      const cancelled =
+        error instanceof NativeQualificationCancelled &&
+        current.cancellationRequestedAt &&
+        (error.closure !== null || current.ownedProcessGroupId === null)
+      // Never claim a cancelled launched browser unless the supervisor acknowledged its drain and close.
+      if (current.cancellationRequestedAt && !cancelled && current.ownedProcessGroupId !== null) {
+        await tx.engineNativeQualificationReceipt.updateMany({
+          where: { id: receipt.id, status: 'RUNNING' },
+          data: { errorMessage: 'Native cancellation closure remains unverified.' },
+        })
+        return
+      }
       const failed = await tx.engineNativeQualificationReceipt.updateMany({
         where: { id: receipt.id, status: 'RUNNING' },
-        data: { status: 'ERROR', completedAt: new Date(), errorMessage: message },
+        data: {
+          status: 'ERROR',
+          completedAt: new Date(),
+          errorMessage: message,
+          ...(cancelled
+            ? { cancelledAt: new Date(), closureJson: error.closure ? JSON.stringify(error.closure) : undefined }
+            : {}),
+        },
       })
       if (failed.count === 1 && receipt.testRunId) {
         const terminal = await tx.testRun.updateMany({
-          where: { id: receipt.testRunId, status: 'RUNNING' },
+          where: { id: receipt.testRunId, status: { in: ['RUNNING', 'CANCELLING'] } },
           data: {
-            status: 'COMPLETED',
-            result: 'BLOCKED',
-            evidenceHealth: 'infrastructure_failure',
+            status: cancelled ? 'CANCELLED' : 'COMPLETED',
+            result: cancelled ? 'CANCELLED' : 'BLOCKED',
+            evidenceHealth: cancelled ? 'invalid_missing_report' : 'infrastructure_failure',
             completedAt: new Date(),
           },
         })
         if (terminal.count === 1)
           await tx.testRunTestCase.updateMany({
             where: { testRunId: receipt.testRunId, status: 'RUNNING' },
-            data: { status: 'COMPLETED', result: 'UNTESTED' },
+            data: { status: cancelled ? 'CANCELLED' : 'COMPLETED', result: 'UNTESTED' },
           })
       }
     })
     throw Error(message)
+  } finally {
+    if (receipt.testRunId) unregisterNativeFixtureRunControl(receipt.testRunId)
   }
 }
 

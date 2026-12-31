@@ -4,6 +4,7 @@ import {
   prepareNativeSourceAction,
   runNativeSourceQualificationAction,
 } from '@/actions/engine-native/native-source-actions'
+import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
@@ -20,7 +21,13 @@ export function NativeSourceReview({
   caseId: string
   expectedUpdatedAt: string
   runEnabled: boolean
-  previousRun?: { id: string; status: string; result: NativeRun['result'] | null; message: string | null } | null
+  previousRun?: {
+    id: string
+    status: string
+    result: NativeRun['result'] | null
+    message: string | null
+    testRunRunId?: string | null
+  } | null
 }) {
   const [run, setRun] = useState<NativeRun | null>(null)
   const [running, startRun] = useTransition()
@@ -74,8 +81,8 @@ export function NativeSourceReview({
       <CardContent className="space-y-3 p-4 pt-0">
         <p className="text-xs text-muted-foreground">
           Prepare and inspect the selected engine&apos;s executable source. Download copies this exact retained
-          revision. The native Run preview admits only an explicitly configured owned fixture; it is not a normal
-          TestRun or Journey verdict.
+          revision. The native Run preview records a native TestRun for the explicitly configured owned fixture only; it
+          is not a production or Journey verdict.
         </p>
         <Button type="button" variant="outline" size="sm" onClick={prepare} disabled={pending || running}>
           {pending ? 'Preparing…' : 'Prepare native source'}
@@ -93,6 +100,14 @@ export function NativeSourceReview({
             </p>
             {previousRun.message && <p className="text-xs text-muted-foreground">{previousRun.message}</p>}
             <p className="text-xs text-muted-foreground">Receipt {previousRun.id}</p>
+            {previousRun.testRunRunId && (
+              <Link
+                className="text-sm underline"
+                href={'/test-runs/' + previousRun.testRunRunId + '?project=' + projectId}
+              >
+                View fixture TestRun
+              </Link>
+            )}
           </div>
         )}
         {prepared && (
@@ -154,6 +169,11 @@ export function NativeSourceReview({
                   </div>
                 ))}
                 <p className="text-xs text-muted-foreground">Receipt {run.id}</p>
+                {run.testRunRunId && (
+                  <Link className="text-sm underline" href={'/test-runs/' + run.testRunRunId + '?project=' + projectId}>
+                    View fixture TestRun
+                  </Link>
+                )}
               </div>
             )}
           </div>

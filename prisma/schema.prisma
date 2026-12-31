@@ -110,6 +110,7 @@ model StepDefinitionSearchReceipt {
 }
 
 model StepDefinitionDraftArtifact {
+  automationFramework ProjectAutomationFramework?
   draftId              String              @id
   contractSource       String
   handlerSource        String
@@ -593,6 +594,9 @@ model EngineNativeQualificationReceipt {
   requestId         String
   testRunId         String? @unique
   caseTitle         String?
+  ownedProcessGroupId Int?
+  cancellationRequestedAt DateTime?
+  cancelledAt DateTime?
   testRun           TestRun? @relation(fields: [testRunId], references: [id], onDelete: Cascade)
   targetProjectId   String
   artifactHash      String
