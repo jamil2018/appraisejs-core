@@ -6,6 +6,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { preparePlaywrightArtifact } from './playwright'
+import { parsePlaywrightNativeResult } from './playwright-result'
 import { journeyOperation } from '@/lib/native-compiler/journey-steps'
 
 const exec = promisify(execFile)
@@ -76,11 +77,19 @@ describe('engine-native Playwright source qualification', () => {
       )
         throw Error('Fixture addresses absent.')
       badPort = incorrectAddress.port
+      const expectedCases = [{ caseId: 'case-42', stepIds: ['open-checkout', 'check-shipping'] }]
       for (const cwd of [managed, exported]) {
         await exec(process.execPath, [cli, 'test'], {
           cwd,
           env: { ...env, APPRAISE_BASE_URL: 'http://127.0.0.1:' + correctAddress.port },
         })
+        const passing = parsePlaywrightNativeResult({
+          reportText: await readFile(path.join(cwd, 'test-results/report.json'), 'utf8'),
+          exitCode: 0,
+          expectedCases,
+        })
+        expect(passing.cases[0].status).toBe('passed')
+        expect(passing.cases[0].steps.map(s => s.status)).toEqual(['passed', 'passed'])
         await expect(
           exec(process.execPath, [cli, 'test'], {
             cwd,
@@ -89,6 +98,10 @@ describe('engine-native Playwright source qualification', () => {
         ).rejects.toMatchObject({ code: 1 })
         const report = JSON.parse(await readFile(path.join(cwd, 'test-results/report.json'), 'utf8'))
         expect(report.stats.unexpected).toBe(1)
+        const failing = parsePlaywrightNativeResult({ reportText: JSON.stringify(report), exitCode: 1, expectedCases })
+        expect(failing.cases[0].status).toBe('failed')
+        expect(failing.cases[0].steps.map(s => s.status)).toEqual(['passed', 'failed'])
+        expect(failing.cases[0].steps[1].error).toContain('$10')
         for (const file of artifact.files) expect(await readFile(path.join(cwd, file.path), 'utf8')).toBe(file.source)
       }
     } finally {

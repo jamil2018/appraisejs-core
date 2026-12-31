@@ -120,7 +120,13 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
         stepId: step.stepId,
         action: { ...step.action },
       })
-      return `  await test.step(${stringify(step.stepId)}, async () => actions.${implementation.name}(page, baseURL, ${stringify(validated)}))`
+      return `  await test.step(${stringify(step.stepId)}, async () => {
+    try { await actions.${implementation.name}(page, baseURL, ${stringify(validated)}) }
+    catch (error) {
+      if (error?.constructor?.name === 'ExpectError' && typeof error.matcherResult?.pass === 'boolean') test.info().annotations.push({ type: 'appraise.assertionFailure', description: ${stringify(step.stepId)} })
+      throw error
+    }
+  })`
     })
     const requiresChanges = input.changesData || testCase.steps.some(step => mutating.has(step.operationId))
     specs.push({
@@ -128,7 +134,7 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
       source: `const { test } = require('@playwright/test')
 const actions = require('../actions.cjs')
 
-test(${stringify(testCase.caseId + ': ' + testCase.title)}, async ({ page }) => {
+test(${stringify(testCase.caseId + ': ' + testCase.title)}, { annotation: { type: 'appraise.caseId', description: ${stringify(testCase.caseId)} } }, async ({ page }) => {
 ${requiresChanges ? "  test.skip(process.env.APPRAISE_ALLOW_CHANGES !== 'true', 'This test may change the target; set APPRAISE_ALLOW_CHANGES=true.')\n" : ''}  const baseURL = actions.environmentURL()
 ${calls.join('\n')}
 })
