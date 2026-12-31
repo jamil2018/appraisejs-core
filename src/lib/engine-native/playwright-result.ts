@@ -123,6 +123,14 @@ export function parsePlaywrightNativeResult(input: {
           handledDialogs.every(id => dialogIntents.includes(id) && observed.some(s => s.title === id && !s.error)),
         'contradictory dialog receipt',
       )
+      const policyMarkers = dialogIDs(attempt.annotations, 'appraise.policyDenied')
+      requireEvidence(
+        JSON.stringify(dialogIDs(test.annotations, 'appraise.policyDenied')) === JSON.stringify(policyMarkers) &&
+          policyMarkers.length <= 1 &&
+          policyMarkers.every(marker => marker === 'managed-origin-method'),
+        'contradictory managed policy receipt',
+      )
+      const policyDenied = policyMarkers.length === 1
       const unhandledDialogs = dialogIntents.filter(id => !handledDialogs.includes(id))
       const stoppedAt = observed.findIndex(s => s.error || s.duration < 0)
       requireEvidence(stoppedAt < 0 || stoppedAt === observed.length - 1, 'steps recorded after an Action error')
@@ -136,6 +144,7 @@ export function parsePlaywrightNativeResult(input: {
             !attempt.errors.length &&
             !markers.length &&
             !unhandledDialogs.length &&
+            !policyDenied &&
             observed.length === expectedSteps.length &&
             stoppedAt === -1,
           'incomplete or contradictory passing case',
@@ -147,6 +156,7 @@ export function parsePlaywrightNativeResult(input: {
             !observed.length &&
             !markers.length &&
             !dialogIntents.length &&
+            !policyDenied &&
             !attempt.error &&
             !attempt.errors.length,
           'contradictory skipped case',
@@ -174,6 +184,7 @@ export function parsePlaywrightNativeResult(input: {
             observed[stoppedAt].title === markers[0] &&
             !!observed[stoppedAt].error &&
             !unhandledDialogs.length &&
+            !policyDenied &&
             attempt.errors.length === 1 &&
             !!attempt.error &&
             (observed[stoppedAt].error?.message ?? observed[stoppedAt].error?.value) ===
@@ -193,7 +204,7 @@ export function parsePlaywrightNativeResult(input: {
         const uncertainTail = ['timedOut', 'interrupted'].includes(attempt.status) && index === observed.length - 1
         const status: Status =
           action.error || action.duration < 0 || uncertainTail || unhandledDialogs.includes(stepId)
-            ? markers.includes(stepId)
+            ? markers.includes(stepId) && !policyDenied
               ? 'failed'
               : 'error'
             : 'passed'
@@ -202,7 +213,11 @@ export function parsePlaywrightNativeResult(input: {
           status,
           ...(durationMs === undefined ? {} : { durationMs }),
           ...(action.error
-            ? { error: boundedMessage(action.error) }
+            ? {
+                error: policyDenied
+                  ? 'Managed native browser request denied by origin or method policy.'
+                  : boundedMessage(action.error),
+              }
             : unhandledDialogs.includes(stepId)
               ? { error: 'No successful native dialog handling receipt.' }
               : {}),

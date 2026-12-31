@@ -66,6 +66,7 @@ describe('native Playwright artifact', () => {
     expect(artifact.files.map(f => f.path)).toEqual([
       'actions.cjs',
       'lifecycle.cjs',
+      'managed-policy.cjs',
       'package-lock.json',
       'package.json',
       'playwright-fixtures.cjs',

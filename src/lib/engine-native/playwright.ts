@@ -16,6 +16,7 @@ import {
   randomParityFunctions,
 } from './playwright-parity'
 import { playwrightFixtureSource, playwrightLifecycleSource } from './playwright-lifecycle'
+import { playwrightOriginPolicySource } from './playwright-origin-policy'
 import {
   expandedPlaywrightFunctions,
   validateNativeCatalogInputs,
@@ -247,7 +248,7 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
 const actions = require('../actions.cjs')
 
 test(${stringify(testCase.caseId + ': ' + testCase.title)}, { annotation: { type: 'appraise.caseId', description: ${stringify(testCase.caseId)} } }, async ({ page }) => {
-${requiresChanges ? "  test.skip(process.env.APPRAISE_ALLOW_CHANGES !== 'true', 'This test may change the target; set APPRAISE_ALLOW_CHANGES=true.')\n" : ''}  const baseURL = actions.environmentURL()
+${requiresChanges ? "  test.skip(process.env.APPRAISE_ALLOW_CHANGES !== 'true', 'This test may change the target; set APPRAISE_ALLOW_CHANGES=true.')\n" : ''}${testCase.steps.some(step => step.reviewedExtension) ? "  if (process.env.APPRAISE_NATIVE_POLICY === '1') throw Error('Managed origin policy does not admit reviewed extension browser code.')\n" : ''}  const baseURL = actions.environmentURL()
   let activePage = page
 ${
   usesState
@@ -305,12 +306,13 @@ module.exports = { environmentURL, ${includesState ? 'createActionState, finishA
   const files = [
     { path: 'actions.cjs', source: actionsSource },
     { path: 'lifecycle.cjs', source: playwrightLifecycleSource },
+    { path: 'managed-policy.cjs', source: playwrightOriginPolicySource },
     { path: 'playwright-fixtures.cjs', source: playwrightFixtureSource },
     {
       path: 'playwright.config.cjs',
       source: `const { defineConfig } = require('@playwright/test')
 module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, timeout: 60000,
-  use: { browserName: 'chromium', headless: true },
+  use: { browserName: 'chromium', headless: true, ...(process.env.APPRAISE_NATIVE_POLICY === '1' ? {serviceWorkers:'block'} : {}) },
   reporter: [['list'], ['json', { outputFile: 'test-results/report.json' }]] })
 `,
     },
