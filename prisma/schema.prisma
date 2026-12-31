@@ -110,6 +110,7 @@ model StepDefinitionSearchReceipt {
 }
 
 model StepDefinitionDraftArtifact {
+  automationFramework ProjectAutomationFramework?
   draftId              String              @id
   contractSource       String
   handlerSource        String

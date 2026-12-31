@@ -307,6 +307,12 @@ class ActionAgentReply {
   }
 
   private async work() {
+    const project = await this.database.targetProject.findUnique({
+      where: { id: this.run.request.projectId },
+      select: { automationFramework: true },
+    })
+    if (project?.automationFramework === 'SELENIUM')
+      return this.say('Selenium Action Chat is not yet supported. Write and try native Selenium Actions in Code mode.')
     await this.open()
     if (await this.tryAllowed()) return
     for (let request = 1; request <= MAX_REQUESTS; request++) {

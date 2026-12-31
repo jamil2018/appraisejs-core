@@ -16,17 +16,17 @@ const options: ts.CompilerOptions = {
 // Resolve only the installed platform declarations before introducing the draft.
 // The per-draft compiler below sees an in-memory workspace, never the project.
 // Reuse parsed declarations between checks. Never cache a draft or its generated contract.
-const libraries = new Map<boolean, Map<string, ts.SourceFile>>()
+const libraries = new Map<boolean | 'selenium', Map<string, ts.SourceFile>>()
 function fileKey(name: string) {
   const absolute = path.resolve(name)
   return ts.sys.useCaseSensitiveFileNames ? absolute : absolute.toLowerCase()
 }
-function declarations(browser: boolean) {
+function declarations(browser: boolean | 'selenium') {
   const existing = libraries.get(browser)
   if (existing) return existing
   const platform = ts.createProgram([ts.getDefaultLibFilePath(options)], {
     ...options,
-    types: browser ? ['node', '@playwright/test'] : ['node'],
+    types: browser === 'selenium' ? ['node', 'selenium-webdriver'] : browser ? ['node', '@playwright/test'] : ['node'],
   })
   const files = new Map<string, ts.SourceFile>()
   for (const file of platform.getSourceFiles()) {
@@ -36,7 +36,7 @@ function declarations(browser: boolean) {
   return files
 }
 
-export function checkHandlerTypes(source: string, contract: string, browser: boolean) {
+export function checkHandlerTypes(source: string, contract: string, browser: boolean | 'selenium') {
   const files = new Map(declarations(browser))
   const handler = ts.createSourceFile(path.resolve('handler.ts'), source, ts.ScriptTarget.ES2022)
   const generated = ts.createSourceFile(path.resolve('contract.ts'), contract, ts.ScriptTarget.ES2022)
