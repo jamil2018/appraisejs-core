@@ -3,6 +3,7 @@ import { z } from 'zod'
 import seleniumPackageLock from './selenium-lock.json'
 import { seleniumNativeReporter } from './selenium-result'
 import { seleniumLifecycleSource } from './selenium-lifecycle'
+import { extendedSeleniumOperations, extendedSeleniumActionSource } from './selenium-actions-extended'
 
 type Input = string | number | boolean | string[]
 type ActionReference = { id: string; version: string; definitionHash: string }
@@ -93,9 +94,10 @@ const operations = {
   ],
 } as const
 
-const byId = new Map<string, (typeof operations)[keyof typeof operations]>(
-  Object.values(operations).map(entry => [entry[0], entry]),
+const byId = new Map<string, readonly [string, z.ZodType, string, boolean]>(
+  [...Object.values(operations), ...extendedSeleniumOperations].map(entry => [entry[0], entry]),
 )
+export const seleniumSupportedOperationIds = [...byId.keys()].sort()
 const actions = `// Reviewed reusable Selenium WebDriver functions. No Cucumber or Playwright.
 const { By } = require('selenium-webdriver')
 const assert = require('node:assert/strict')
@@ -159,7 +161,7 @@ export function prepareSeleniumArtifact(value: { cases: Case[]; changesData?: bo
   const { cases, changesData = false } = plan.parse(value)
   if (new Set(cases.map(c => c.caseId)).size !== cases.length) throw new Error('Duplicate case ID')
   const files: File[] = [
-    { path: 'actions.cjs', source: actions },
+    { path: 'actions.cjs', source: actions + extendedSeleniumActionSource },
     { path: 'reporter.cjs', source: seleniumNativeReporter },
     { path: 'lifecycle.cjs', source: seleniumLifecycleSource },
     {
