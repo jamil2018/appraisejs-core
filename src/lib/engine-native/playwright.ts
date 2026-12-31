@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import playwrightPackageLock from './playwright-package-lock.json'
 import playwrightFakerPackageLock from './playwright-faker-package-lock.json'
+import { artifactStagingFunctions, artifactStagingSource } from './playwright-artifact-staging'
 import {
   diagnosticOperationIds,
   diagnosticSource,
@@ -64,6 +65,7 @@ const functions: Record<string, PlaywrightNativeFunction> = {
   ...statefulPlaywrightFunctions,
   ...simpleParityFunctions,
   ...statefulParityFunctions,
+  ...artifactStagingFunctions,
   [native.navigate]: { name: 'openEnvironment', body: 'await page.goto(baseURL)' },
   [native.reload]: { name: 'reloadPage', body: 'await page.reload()' },
   [native.title]: { name: 'checkTitle', body: 'await expect(page).toHaveTitle(input.expected)' },
@@ -106,7 +108,9 @@ const functions: Record<string, PlaywrightNativeFunction> = {
 }
 
 const isStateful = (id: string) =>
-  Object.hasOwn(statefulPlaywrightFunctions, id) || Object.hasOwn(statefulParityFunctions, id)
+  Object.hasOwn(statefulPlaywrightFunctions, id) ||
+  Object.hasOwn(statefulParityFunctions, id) ||
+  Object.hasOwn(artifactStagingFunctions, id)
 
 export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
   if (!input.cases.length || input.cases.length > 256) throw Error('Expected one to 256 cases.')
@@ -211,6 +215,9 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     const observesDiagnostics = testCase.steps.some(
       step => !step.reviewedExtension && diagnosticOperationIds.has(step.operationId),
     )
+    const usesArtifacts = testCase.steps.some(
+      step => !step.reviewedExtension && Object.hasOwn(artifactStagingFunctions, step.operationId),
+    )
     const usesState = testCase.steps.some(step => !step.reviewedExtension && isStateful(step.operationId))
     specs.push({
       path: `tests/case-${index + 1}.spec.cjs`,
@@ -223,7 +230,11 @@ ${requiresChanges ? "  test.skip(process.env.APPRAISE_ALLOW_CHANGES !== 'true', 
 ${
   usesState
     ? '  const state = actions.createActionState(test.info().annotations' +
-      (observesDiagnostics ? ', page' : '') +
+      (usesArtifacts
+        ? (observesDiagnostics ? ', page' : ', undefined') + ', (...segments) => test.info().outputPath(...segments)'
+        : observesDiagnostics
+          ? ', page'
+          : '') +
       ')\n  try {\n' +
       calls
         .map(call =>
@@ -246,6 +257,7 @@ ${
     .concat([...reviewedFunctions.values()].map(item => ({ ...item, reviewed: true, stateful: false })))
   const includesState = definitions.some(item => item.stateful)
   const includesDiagnostics = [...used].some(id => diagnosticOperationIds.has(id))
+  const includesArtifacts = [...used].some(id => Object.hasOwn(artifactStagingFunctions, id))
   const includesFaker = [...used].some(id => Object.hasOwn(randomParityFunctions, id))
   const actionsSource = `const { expect } = require('@playwright/test')
 
@@ -258,6 +270,7 @@ function environmentURL() {
 
 ${includesState ? playwrightStatefulSource : ''}
 ${includesDiagnostics ? diagnosticSource : ''}
+${includesArtifacts ? artifactStagingSource : ''}
 ${definitions.map(({ name, body, reviewed, stateful }) => `async function ${name}(page, baseURL, input${reviewed ? ', locatorBindings' : stateful ? ', state, stepId' : ''}) {\n  ${body}\n}`).join('\n\n')}
 
 module.exports = { environmentURL, ${includesState ? 'createActionState, finishActionState, ' : ''}${definitions.map(({ name }) => name).join(', ')} }
