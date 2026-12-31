@@ -14,48 +14,80 @@ const hash = (source: Buffer | string) => createHash('sha256').update(source).di
 const browserReady = !!process.env.CHROME_BIN && !!process.env.CHROMEDRIVER_PATH
 
 // Actual WebDriver execution, never a mock browser. Requires an explicitly installed matching driver/browser.
-it.skipIf(!browserReady)('runs the same native artifact on good and bad owned fixtures in two copied directories', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'appraise-selenium-native-'))
-  let shipping = 'Free'
-  const server = createServer((_, res) => res.writeHead(200, {'Content-Type':'text/html'})
-    .end('<!doctype html><h1 id="shipping">' + shipping + '</h1>'))
-  try {
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
-    const address = server.address()
-    if (!address || typeof address === 'string') throw new Error('No local address')
-    const artifact = prepareSeleniumArtifact({cases:[{
-      caseId: 'case-50', scenarioRevisionId: 'revision-50', title: 'Free shipping',
-      steps:[
-        {stepId:'open', operationId:'browser.navigation.navigate.to.environment.base.url',
-          version:'1',inputs:{},action},
-        {stepId:'check', operationId:'browser.text.assertion.assert.element.equals.text',
-          version:'1',locatorMode:'strict',inputs:{elementName:'#shipping',shouldEqual:true,elementText:'Free'},action},
-      ],
-    }]})
-    const env = {...process.env,APPRAISE_BASE_URL:'http://127.0.0.1:'+address.port}
-    for (const name of ['managed','exported']) {
-      const cwd = path.join(root,name)
-      for (const file of artifact.files) {
-        const destination = path.join(cwd,file.path)
-        await mkdir(path.dirname(destination),{recursive:true})
-        await writeFile(destination,file.source)
+it.skipIf(!browserReady)(
+  'runs the same native artifact on good and bad owned fixtures in two copied directories',
+  async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'appraise-selenium-native-'))
+    let shipping = 'Free'
+    const server = createServer((_, res) =>
+      res.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><h1 id="shipping">' + shipping + '</h1>'),
+    )
+    try {
+      await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+      const address = server.address()
+      if (!address || typeof address === 'string') throw new Error('No local address')
+      const artifact = prepareSeleniumArtifact({
+        cases: [
+          {
+            caseId: 'case-50',
+            scenarioRevisionId: 'revision-50',
+            title: 'Free shipping',
+            steps: [
+              {
+                stepId: 'open',
+                operationId: 'browser.navigation.navigate.to.environment.base.url',
+                version: '1',
+                inputs: {},
+                action,
+              },
+              {
+                stepId: 'check',
+                operationId: 'browser.text.assertion.assert.element.equals.text',
+                version: '1',
+                locatorMode: 'strict',
+                inputs: { elementName: '#shipping', shouldEqual: true, elementText: 'Free' },
+                action,
+              },
+            ],
+          },
+        ],
+      })
+      const env = { ...process.env, APPRAISE_BASE_URL: 'http://127.0.0.1:' + address.port }
+      for (const name of ['managed', 'exported']) {
+        const cwd = path.join(root, name)
+        for (const file of artifact.files) {
+          const destination = path.join(cwd, file.path)
+          await mkdir(path.dirname(destination), { recursive: true })
+          await writeFile(destination, file.source)
+        }
+        await exec(
+          process.platform === 'win32' ? 'npm.cmd' : 'npm',
+          ['ci', '--ignore-scripts', '--no-audit', '--no-fund'],
+          { cwd, timeout: 120000 },
+        )
+        const run = () =>
+          exec(process.execPath, artifact.entrypoint.slice(1), { cwd, env, timeout: 45000 }).then(
+            ({ stdout, stderr }) => ({ code: 0, stdout: String(stdout).slice(-12000), stderr: String(stderr).slice(-12000) }),
+            error => ({ code: error.code, stdout: String(error.stdout).slice(-12000), stderr: String(error.stderr).slice(-12000) }),
+          )
+        shipping = 'Free'
+        const good = await run()
+        expect(good.code, name + ' good fixture\n' + good.stdout + '\n' + good.stderr).toBe(0)
+        expect(good.stdout).toContain('Step check passed')
+        shipping = '$10'
+        const failure = await run()
+        expect(failure.code, name + ' bad fixture\n' + failure.stdout + '\n' + failure.stderr).toBe(1)
+        expect(failure.stdout).toContain('Step check failed')
+        expect(failure.stdout).toContain('Free')
+        expect(failure.stdout).toContain('$10')
+        for (const file of artifact.files)
+          expect(hash(await readFile(path.join(cwd, file.path)))).toBe(hash(file.source))
       }
-      await exec(process.platform === 'win32' ? 'npm.cmd' : 'npm',['ci','--ignore-scripts','--no-audit','--no-fund'],{cwd,timeout:120000})
-      const run = () => exec(process.execPath,artifact.entrypoint.slice(1),{cwd,env,timeout:45000})
-        .then(({stdout})=>({code:0,stdout}),error=>({code:error.code,stdout:String(error.stdout)}))
-      shipping = 'Free'
-      expect(await run()).toMatchObject({code:0})
-      shipping = '$10'
-      const failure = await run()
-      expect(failure.code).toBe(1)
-      expect(failure.stdout).toContain('Step check failed')
-      expect(failure.stdout).toContain('Free')
-      expect(failure.stdout).toContain('$10')
-      for (const file of artifact.files) expect(hash(await readFile(path.join(cwd,file.path)))).toBe(hash(file.source))
+    } finally {
+      server.closeAllConnections()
+      await new Promise<void>(resolve => server.close(() => resolve()))
+      await rm(root, { recursive: true, force: true })
     }
-  } finally {
-    server.closeAllConnections()
-    await new Promise<void>(resolve=>server.close(()=>resolve()))
-    await rm(root,{recursive:true,force:true})
-  }
-}, 360000)
+  },
+  360000,
+)
