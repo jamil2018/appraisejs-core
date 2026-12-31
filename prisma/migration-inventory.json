@@ -540,6 +540,10 @@
     {
       "name": "20270101043000_reviewed_extension_engine_binding",
       "checksum": "1bf93a52196c122c8db8a4f158f1fca1e62b1565b8dc6d641d3981c7ce484521"
+    },
+    {
+      "name": "20270101045000_native_qualification_test_run_binding",
+      "checksum": "c89a34db37efc848ef21efd9592c2894b7bf7e78b1f492ff6a63c78ae1761deb"
     }
   ]
 }

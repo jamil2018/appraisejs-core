@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
-import type { PrismaClient } from '@prisma/client'
+import type { PrismaClient, EngineNativeQualificationReceipt } from '@prisma/client'
 import { z } from 'zod'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
+import type { SealedNativeArtifact } from '@/lib/engine-native/artifact'
 import { verifyHistoricalNativeResult } from '@/lib/engine-native/result'
 
 const closureSchema = z
@@ -32,38 +33,7 @@ export async function readLatestNativeQualification(client: PrismaClient, projec
     const repository = new EngineNativeArtifactRepository(client)
     const engine = z.enum(['playwright', 'selenium']).parse(row.engine)
     const retained = await repository.readHistorical({ projectId, engine, artifactHash: row.artifactHash })
-    const closure = closureSchema.parse(JSON.parse(row.closureJson ?? 'null'))
-    if (!row.reportText || !row.reportHash || !row.resultJson || !row.receiptHash || !row.completedAt)
-      throw Error('Incomplete native qualification receipt.')
-    const hash =
-      'sha256:' +
-      createHash('sha256')
-        .update(
-          canonicalContractJson({
-            id: row.id,
-            artifactHash: row.artifactHash,
-            executableHash: retained.artifact.executableHash,
-            engine,
-            environmentId: row.environmentId,
-            fixtureOrigin: row.fixtureOrigin,
-            exitCode: row.exitCode,
-            reportHash: row.reportHash,
-            closure,
-          }),
-        )
-        .digest('hex')
-    if (hash !== row.receiptHash) throw Error('Native qualification receipt changed.')
-    const result = verifyHistoricalNativeResult(retained, {
-      artifactHash: row.artifactHash,
-      executableHash: retained.artifact.executableHash,
-      engine,
-      exitCode: row.exitCode,
-      reportText: row.reportText,
-      reportHash: row.reportHash,
-      closure,
-    })
-    if (canonicalContractJson(result) !== canonicalContractJson(JSON.parse(row.resultJson)))
-      throw Error('Native qualification result changed.')
+    const result = verifyNativeQualificationReceipt(row, retained)
     return { id: row.id, status: 'COMPLETED', result, message: null }
   } catch {
     return {
@@ -73,4 +43,54 @@ export async function readLatestNativeQualification(client: PrismaClient, projec
       message: 'Retained native qualification evidence could not be verified.',
     }
   }
+}
+
+/** Exact proof verification independent of source activation or current project engine. */
+export function verifyNativeQualificationReceipt(
+  row: EngineNativeQualificationReceipt,
+  retained: SealedNativeArtifact,
+) {
+  const engine = retained.artifact.engine
+  if (
+    row.engine !== engine ||
+    row.status !== 'COMPLETED' ||
+    row.targetProjectId !== retained.artifact.projectId ||
+    row.artifactHash !== retained.artifactHash
+  )
+    throw Error('Native qualification receipt is not bound to this artifact.')
+  const closure = closureSchema.parse(JSON.parse(row.closureJson ?? 'null'))
+  if (!row.reportText || !row.reportHash || !row.resultJson || !row.receiptHash || !row.completedAt)
+    throw Error('Incomplete native qualification receipt.')
+  const hash =
+    'sha256:' +
+    createHash('sha256')
+      .update(
+        canonicalContractJson({
+          id: row.id,
+          ...(row.testRunId ? { testRunId: row.testRunId, caseTitle: row.caseTitle } : {}),
+          artifactHash: row.artifactHash,
+          executableHash: retained.artifact.executableHash,
+          engine,
+          environmentId: row.environmentId,
+          fixtureOrigin: row.fixtureOrigin,
+          exitCode: row.exitCode,
+          reportHash: row.reportHash,
+          closure,
+        }),
+      )
+      .digest('hex')
+  if (hash !== row.receiptHash) throw Error('Native qualification receipt changed.')
+  const result = verifyHistoricalNativeResult(retained, {
+    artifactHash: row.artifactHash,
+    executableHash: retained.artifact.executableHash,
+    engine,
+    exitCode: row.exitCode,
+    reportText: row.reportText,
+    reportHash: row.reportHash,
+    closure,
+  })
+  if (canonicalContractJson(result) !== canonicalContractJson(JSON.parse(row.resultJson)))
+    throw Error('Native qualification result changed.')
+
+  return result
 }

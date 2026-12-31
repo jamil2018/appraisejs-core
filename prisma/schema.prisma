@@ -528,6 +528,7 @@ model TestRun {
   reports                         Report[]
   targetProjectId                 String
   targetProject                   TargetProject                           @relation(fields: [targetProjectId], references: [id], onDelete: Restrict)
+  engineNativeQualification       EngineNativeQualificationReceipt?
   runtimeCapsule                  RuntimeCapsule?
   runtimeCapsuleExecutionAttempt  RuntimeCapsuleExecutionAttempt?
   qualityJourneyExecutionBinding  QualityJourneyExecutionTestRun?
@@ -586,10 +587,13 @@ model EngineNativeArtifact {
   @@unique([targetProjectId, engine, planHash])
 }
 
-// Temporary native qualification history cannot be mistaken for TestRun/Journey evidence.
+// Native qualification evidence can be attached to a reserved independent fixture TestRun only.
 model EngineNativeQualificationReceipt {
   id                String @id @default(uuid())
   requestId         String
+  testRunId         String? @unique
+  caseTitle         String?
+  testRun           TestRun? @relation(fields: [testRunId], references: [id], onDelete: Cascade)
   targetProjectId   String
   artifactHash      String
   caseId            String

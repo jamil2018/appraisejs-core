@@ -158,7 +158,11 @@ it.runIf(process.env.APPRAISE_NATIVE_MANAGED_ENGINE === 'playwright')(
                 label: 'Check heading',
                 icon: 'VALIDATION',
                 invocationJson: JSON.stringify({
-                  step: { id: row.id, version: row.version, definitionHash: row.definitionHash },
+                  step: {
+                    id: row.id,
+                    version: row.version,
+                    definitionHash: computeStepReferenceHash(JSON.parse(row.definitionJson)),
+                  },
                   inputs: { expected: 'Checkout' },
                 }),
               },

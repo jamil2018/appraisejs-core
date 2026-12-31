@@ -8,6 +8,7 @@ import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import { materializeRetainedNativeArtifact } from '@/lib/engine-native/materialize'
 import { launchMaterializedNativeQualification } from '@/lib/engine-native/launch'
 import { readNativeQualificationResult } from '@/lib/engine-native/result'
+import { persistNativeTestRunReport } from './native-test-run-report'
 import { readSavedNativeScenarioPlan } from './saved-scenario-source'
 import { isIndependentNativePreview } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 
@@ -22,6 +23,8 @@ export async function runSavedNativeQualification(input: {
   artifactHash: string
   requestId: string
   managedRoot: string
+  /** Internal fixture TestRun binding, not admitted from the ordinary UI until lifecycle parity. */
+  qualificationTestRunId?: string
 }) {
   if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW !== '1') throw Error('Native source review is not enabled.')
   const configured = process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN
@@ -81,10 +84,45 @@ export async function runSavedNativeQualification(input: {
       where: { targetProjectId_requestId: { targetProjectId: input.projectId, requestId: input.requestId } },
     })
     if (prior) throw Error('This native qualification request was already submitted. It was not launched again.')
+    if (input.qualificationTestRunId) {
+      const run = await tx.testRun.findFirst({
+        where: {
+          id: input.qualificationTestRunId,
+          targetProjectId: input.projectId,
+          environmentId: env.id,
+          intent: 'INDEPENDENT',
+          status: 'QUEUED',
+          result: 'PENDING',
+          runtimeCapsule: null,
+          runtimeCapsuleExecutionAttempt: null,
+          engineNativeQualification: null,
+        },
+        include: { testCases: true, reports: { select: { id: true } } },
+      })
+      if (
+        !run ||
+        run.reports.length ||
+        run.browserEngine !== 'CHROMIUM' ||
+        run.testWorkersCount !== 1 ||
+        run.testCases.length !== 1 ||
+        run.testCases[0].testCaseId !== input.caseId ||
+        run.testCases[0].status !== 'PENDING' ||
+        run.testCases[0].result !== 'UNTESTED'
+      )
+        throw Error('Native fixture TestRun is not an exact unstarted independent selection.')
+      const updated = await tx.testRun.updateMany({
+        where: { id: run.id, status: 'QUEUED', result: 'PENDING' },
+        data: { status: 'RUNNING' },
+      })
+      if (updated.count !== 1) throw Error('Native fixture TestRun is already reserved.')
+      await tx.testRunTestCase.update({ where: { id: run.testCases[0].id }, data: { status: 'RUNNING' } })
+    }
     const receipt = await tx.engineNativeQualificationReceipt.create({
       data: {
         targetProjectId: input.projectId,
         requestId: input.requestId,
+        testRunId: input.qualificationTestRunId,
+        caseTitle: input.qualificationTestRunId ? plan.cases[0].title : undefined,
         artifactHash: input.artifactHash,
         caseId: input.caseId,
         environmentId: env.id,
@@ -118,6 +156,7 @@ export async function runSavedNativeQualification(input: {
         .update(
           canonicalContractJson({
             id: receipt.id,
+            ...(receipt.testRunId ? { testRunId: receipt.testRunId, caseTitle: receipt.caseTitle } : {}),
             artifactHash: launched.artifactHash,
             executableHash: launched.executableHash,
             engine,
@@ -129,29 +168,64 @@ export async function runSavedNativeQualification(input: {
           }),
         )
         .digest('hex')
-    const changed = await input.client.engineNativeQualificationReceipt.updateMany({
-      where: { id: receipt.id, status: 'RUNNING' },
-      data: {
-        status: 'COMPLETED',
-        completedAt: new Date(),
-        resultJson: JSON.stringify(result),
-        reportText: launched.reportText,
-        reportHash: launched.reportHash,
-        closureJson: JSON.stringify(launched.closure),
-        exitCode: launched.exitCode,
-        receiptHash,
-      },
+    const completedAt = new Date()
+    await input.client.$transaction(async tx => {
+      const changed = await tx.engineNativeQualificationReceipt.updateMany({
+        where: { id: receipt.id, status: 'RUNNING' },
+        data: {
+          status: 'COMPLETED',
+          completedAt,
+          resultJson: JSON.stringify(result),
+          reportText: launched.reportText,
+          reportHash: launched.reportHash,
+          closureJson: JSON.stringify(launched.closure),
+          exitCode: launched.exitCode,
+          receiptHash,
+        },
+      })
+      if (changed.count !== 1) throw Error('Native qualification receipt state changed.')
+      if (receipt.testRunId) {
+        const retained = await new EngineNativeArtifactRepository(tx).read({
+          projectId: input.projectId,
+          engine,
+          artifactHash: input.artifactHash,
+        })
+        await persistNativeTestRunReport(tx, {
+          testRunId: receipt.testRunId,
+          projectId: input.projectId,
+          artifact: retained,
+          result,
+          completedAt,
+        })
+      }
     })
-    if (changed.count !== 1) throw Error('Native qualification receipt state changed.')
     return { id: receipt.id, result, reportHash: launched.reportHash }
   } catch (error) {
     const message = (error instanceof Error ? error.message : 'Native qualification infrastructure failed.').slice(
       0,
       2000,
     )
-    await input.client.engineNativeQualificationReceipt.updateMany({
-      where: { id: receipt.id, status: 'RUNNING' },
-      data: { status: 'ERROR', completedAt: new Date(), errorMessage: message },
+    await input.client.$transaction(async tx => {
+      const failed = await tx.engineNativeQualificationReceipt.updateMany({
+        where: { id: receipt.id, status: 'RUNNING' },
+        data: { status: 'ERROR', completedAt: new Date(), errorMessage: message },
+      })
+      if (failed.count === 1 && receipt.testRunId) {
+        const terminal = await tx.testRun.updateMany({
+          where: { id: receipt.testRunId, status: 'RUNNING' },
+          data: {
+            status: 'COMPLETED',
+            result: 'BLOCKED',
+            evidenceHealth: 'infrastructure_failure',
+            completedAt: new Date(),
+          },
+        })
+        if (terminal.count === 1)
+          await tx.testRunTestCase.updateMany({
+            where: { testRunId: receipt.testRunId, status: 'RUNNING' },
+            data: { status: 'COMPLETED', result: 'UNTESTED' },
+          })
+      }
     })
     throw Error(message)
   }

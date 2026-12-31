@@ -19,6 +19,7 @@ import { exportRetainedNativeArtifact } from '@/lib/engine-native/export'
 import { createTestCaseFromInputInTransaction } from '@/services/test-case/test-case-service'
 import { runSavedNativeQualification } from './run-qualification'
 import { readLatestNativeQualification } from './qualification-history'
+import { summarizeRunEvidence } from '@/services/test-run/run-evidence-summary-service'
 
 const exec = promisify(execFile)
 const ioEngine = process.env.APPRAISE_NATIVE_MANAGED_ENGINE
@@ -52,7 +53,9 @@ it.runIf(process.platform !== 'win32' && (ioEngine === 'playwright' || ioEngine 
       })
       vi.stubEnv('APPRAISE_ENGINE_NATIVE_REVIEW', '1')
       vi.stubEnv('APPRAISE_NATIVE_FIXTURE_ORIGIN', baseUrl)
-      await client.environment.create({ data: { name: 'Fixture', baseUrl, targetProjectId: project.id } })
+      const environment = await client.environment.create({
+        data: { name: 'Fixture', baseUrl, targetProjectId: project.id },
+      })
       const invocation = (id: string, inputs: Record<string, string>) => {
         const d = builtInStepDefinitions.find(d => d.identity.id === id)!
         return {
@@ -113,8 +116,17 @@ it.runIf(process.platform !== 'win32' && (ioEngine === 'playwright' || ioEngine 
       }
       for (const correct of [true, false]) {
         title = correct ? 'Checkout' : 'Wrong title'
+        const testRun = await client.testRun.create({
+          data: {
+            name: correct ? 'Native correct checkout' : 'Native changed checkout',
+            targetProjectId: project.id,
+            environmentId: environment.id,
+            testCases: { create: { testCaseId: saved.id } },
+          },
+        })
         const selection = {
           client,
+          qualificationTestRunId: testRun.id,
           projectId: project.id,
           caseId: saved.id,
           expectedUpdatedAt: saved.updatedAt,
@@ -138,6 +150,35 @@ it.runIf(process.platform !== 'win32' && (ioEngine === 'playwright' || ioEngine 
         expect(result.cases[0].status).toBe(correct ? 'passed' : 'failed')
         expect(result.cases[0].steps.map(s => s.stepId)).toEqual(saved.steps.map(s => s.id))
         expect(result.cases[0].steps.map(s => s.status)).toEqual(['passed', correct ? 'passed' : 'failed'])
+        const run = await client.testRun.findUniqueOrThrow({
+          where: { id: testRun.id },
+          include: {
+            reports: {
+              include: { features: { include: { scenarios: { include: { steps: { orderBy: { order: 'asc' } } } } } } },
+            },
+            testCases: true,
+          },
+        })
+        expect(run).toMatchObject({
+          status: 'COMPLETED',
+          result: correct ? 'PASSED' : 'FAILED',
+          evidenceHealth: 'valid',
+        })
+        expect(run.reports).toHaveLength(1)
+        const steps = run.reports[0].features[0].scenarios[0].steps
+        expect(steps.map(s => s.matchLocation)).toEqual(saved.steps.map(s => 'native:' + s.id))
+        expect(steps.map(s => s.status)).toEqual(['PASSED', correct ? 'PASSED' : 'FAILED'])
+        expect(await summarizeRunEvidence(run.runId, client)).toMatchObject({
+          grade: 'valid',
+          counts: { expectedTestCases: 1, matchedScenarios: 1, steps: 2 },
+        })
+        await client.reportStep.update({ where: { id: steps[1].id }, data: { status: correct ? 'FAILED' : 'PASSED' } })
+        expect(await summarizeRunEvidence(run.runId, client)).toMatchObject({
+          grade: 'invalid',
+          evidenceHealth: 'invalid_stale_runtime',
+        })
+        await client.reportStep.update({ where: { id: steps[1].id }, data: { status: correct ? 'PASSED' : 'FAILED' } })
+        expect(await summarizeRunEvidence(run.runId, client)).toMatchObject({ grade: 'valid' })
       }
       expect((await exportRetainedNativeArtifact(scope)).equals(zip)).toBe(true)
       expect(await client.engineNativeQualificationReceipt.count()).toBe(2)
