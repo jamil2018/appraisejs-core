@@ -1,0 +1,7 @@
+{
+  "name": "appraise-native-engine-artifact-spike",
+  "version": "0.0.0",
+  "private": true,
+  "type": "commonjs",
+  "scripts": { "verify": "node verify.cjs" }
+}

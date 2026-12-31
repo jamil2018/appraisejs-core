@@ -1,0 +1,59 @@
+# ADR-0007: Execute and export one engine-native test artifact
+
+Date: 2027-01-01 (Asia/Dhaka).  
+Status: user-selected architectural direction; implementation proposal and bounded qualification spike, not a release cutover.
+
+## Decision
+
+Remove Cucumber as an executable runtime. A project chooses an automation engine when registered: Playwright or Selenium. A Playwright project runs Playwright Test and reusable Playwright functions; a Selenium project runs Selenium WebDriver functions with a native JavaScript test entry point (proposed: Node's built-in test runner). Never translate between engines on run or export. Selenium's runner choice is a proposal, not a claim that WebDriver includes a test runner.
+
+Retain one reviewed, versioned Action identity with its typed input/output contract as in ADR-0002. Each published implementation binds that identity and revision to one particular engine, action source, dependency closure and verification receipt. No human or AI surface offers an implementation for the wrong engine. If a shared semantic action has two implementations, they are distinct validated engine bindings, not interchangeable executable code. Plain-language descriptions and Given/When/Then wording can survive as optional presentation; Gherkin is not the executable format.
+
+Authoring/preparation produces ordinary engine-native source before approval/publication. Persist the actual executable source tree, exact dependency versions, entry point, configuration interface, action revision references, locator and data bindings, stable scenario/step IDs and a content digest. A runnable revision is immutable. Editing an action, scenario, locator or bound input creates a new reviewable revision; pin previously approved source and old dependencies for history. The source reviewed by the engineer is the source that runs.
+
+**Run and Export are consumers of the same artifact.** Managed runs materialize the retained source unchanged, bind frozen environment values through a documented configuration input, and invoke the native runner. Export copies the retained source and dependency/configuration files into a normal project or archive, plus optional CI workflow/README, without regenerating code, changing its language or resolving a different Action revision. Both record and verify the same executable tree digest. Environment values, CI metadata, process supervision and permission grants are execution context, not generated business test logic. Secret values never enter the export. An export uses explicitly supplied target configuration, with any consequential external execution gated by documented operator policy. The managed and external contexts are not presumed to enforce identical policies.
+
+## Existing system at the pinned base
+
+Reviewed `appraise-1.0` at `2bdc144c3356db724c30f6df57dd60041e3145df`.
+
+- `prisma/schema.prisma`, the December 10 migration, target-project service and project dialogs already establish a project framework field, but restrict it to Playwright; null represents historical configuration. Independent run service explicitly requires Playwright. Do not simply enable the Selenium option.
+- `src/lib/runtime-capsule/file-generator.ts`, `binding-generator.ts`, `command-argv.ts` and `materializer.ts` project reviewed invocations into Gherkin and Cucumber support files. The capsule currently assembles those files even for the native Journey pilot.
+- `src/lib/native-compiler/compiler.ts` already emits Playwright and Selenium sources. `journey-native-plan.ts` enrolls only certain reviewed, single-case, anonymous loopback Chromium Journeys using environment flags. This is useful starting evidence, not general engine support. It is restricted to qualified operations and POSIX managed execution. The old compiler's managed and portable emitters produce different source. Do not simply promote the pilot or skip its qualification requirements.
+- `authored-export-plan.ts`, `journey-export-plan.ts` and `src/services/coordinator/playwright-project-export.ts` compile during export, and exclude some custom Actions and unsupported operations. The exported Playwright project runs tests through Playwright Test, launching generated scripts as child processes; it also projects Cucumber-shaped report data. Replace this separate compile-on-export path.
+- `src/services/step-definition` already supports reviewed custom native Playwright handlers. Separate engine-neutral contracts from Playwright-specific page types, editor declarations, try runtime, and provider prompts before admitting Selenium bindings.
+- Current TestRun/report lifecycle, stable case/step IDs, immutable capsule receipts, explicit Journey approvals, result provenance, retry history, cancellation and evidence custody are valuable. `native-report.ts` currently projects native evidence to the old Cucumber report shape; the compatibility reader can remain without retaining Cucumber execution.
+
+## Proposed execution boundary
+
+```text
+project.engine -> engine-specific Action discovery/authoring
+                    -> reviewed, published native implementation
+scenario revision + exact Action references + frozen bindings
+                    -> prepare once -> immutable native artifact + digest
+                                                      |             |
+                                            managed Run        Export / Git CI
+                                          exact bytes + input   exact bytes + input
+                                                      |             |
+                                            native result adapters
+                                                      |
+                                  engine-neutral case/step evidence + retained history
+```
+
+A native Playwright spec should look like a normal `test(...)` containing `test.step(...)` and importing reusable `async` functions with `Page` and `expect`. Selenium uses WebDriver's API and explicit waits/assertions, with a normal `node:test` entry point. Do not make Playwright a hidden adapter for a Selenium project. Shared engine-neutral IDs and input data are metadata, not a lowest-common-denominator driver abstraction. Generated code must be readable/reviewable; do not serialize code into opaque test bodies interpreted by another compiler.
+
+The managed supervisor, launch preflight, environment credentials, consent boundaries, run/step event capture, report custody and cancellation remain Appraise-owned. The native runner integration must demonstrate equivalent product guarantees on supported engine/platform combinations before a rollout. Unsupported operations or authorization contexts stop early with a specific reason; do not silently use Cucumber or another engine.
+
+## Migration and acceptance gates
+
+1. **Inventory and parity.** Enumerate stock Action/operation definitions, typed inputs/outputs, custom handlers, fixtures, external/export support, credential modes, runtime events and report types. Map each to actual per-engine capability; reuse existing native compiler parity tests and verify exact current behavior. Never count a missing or skipped capability as parity.
+2. **Playwright vertical slice first.** Versioned native artifact storage at normal save/prepare, Action source reviewed and imported into a native spec; one provider-free saved scenario, one scripted Journey; run and export exact bytes, reopen report, inspect source and revision; prove fail/retry/cancel and grouped-suite behavior through ordinary app entry points. Keep preparation and run authority separate. A bounded direct-run spike tests only the byte-identity principle.
+3. **Complete native Playwright feature parity.** All supported stock Actions, custom Actions, locator/data features, browser selection, native runner events, diagnostics, historical report links, Git exchange and CI parity, with real packaged Starter/Blank qualification on supported platforms. Preserve immutable prior artifacts/evidence, and do not reinterpret an old approved Gherkin revision as approved native code.
+4. **Selenium vertical slice and parity.** Engine-specific Action contracts, typed or generated declarations and native trials, native browser/driver installation and explicit supported locator semantics. Register a fresh Selenium project only after ordinary authoring, preparation, execution/report and identical export/CI artifacts pass. No implicit fallback. Do not require another language/toolchain for the first Selenium implementation unless chosen separately.
+5. **Cutover.** Migrate legacy/null projects explicitly with reviewable native revisions; pin existing project framework (switching requires separate migration/re-review), preserve historical report readers and source, remove Cucumber runtime imports, hooks, CLI, dependency and generated feature/wrapper paths only after equivalence and actual fresh-install validation. Update product docs, authoring/search/tool descriptions, scaffolds, CI, reports, and runbooks with the same pin. Old reports may retain a Cucumber JSON reader; no old runtime is required to view them.
+
+Acceptance for every supported engine: identical native Action and test source digests before run, inside executed artifact and inside export; test files readable in standard engine toolchain with no Appraise compile step; pass on correct fixture and fail on changed target using same test source; correct stable case/step IDs and observed/expected result; manual and agent-authored flows; no mixed framework, hidden conversion, stale approval, silent unsupported fallback, or extra AI request required to export. Qualification is initially synthetic/owned fixtures with no paid provider accounts.
+
+## Release boundary
+
+This is a substantive replacement of execution and export, not a routine 1.0 fix. Keep it on `codex/engine-native-runtime-migration` from the pinned release tree; do not merge into `appraise-1.0`, publish, overwrite existing test artifacts or claim runtime parity from this ADR/spike. Integration timing and cutover require explicit release direction and verified gates.

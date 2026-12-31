@@ -1,0 +1,8 @@
+{
+  "name": "appraise-spike-selenium",
+  "version": "0.0.0",
+  "private": true,
+  "type": "commonjs",
+  "scripts": { "test": "node --test checkout.test.cjs" },
+  "devDependencies": { "selenium-webdriver": "4.55.0" }
+}
