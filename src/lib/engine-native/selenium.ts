@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import seleniumPackageLock from './selenium-lock.json'
 import { seleniumNativeReporter } from './selenium-result'
+import { seleniumLifecycleSource } from './selenium-lifecycle'
 
 type Input = string | number | boolean | string[]
 type ActionReference = { id: string; version: string; definitionHash: string }
@@ -160,6 +161,7 @@ export function prepareSeleniumArtifact(value: { cases: Case[]; changesData?: bo
   const files: File[] = [
     { path: 'actions.cjs', source: actions },
     { path: 'reporter.cjs', source: seleniumNativeReporter },
+    { path: 'lifecycle.cjs', source: seleniumLifecycleSource },
     {
       path: 'package.json',
       source: format({
@@ -213,9 +215,11 @@ export function prepareSeleniumArtifact(value: { cases: Case[]; changesData?: bo
 const { Builder } = require('selenium-webdriver')
 const chrome = require('selenium-webdriver/chrome')
 const actions = require('../actions.cjs')
+const {createBrowserLifecycle} = require('../lifecycle.cjs')
 
 test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPRAISE_ALLOW_CHANGES !== 'true'" : 'false'}}, async t => {
   const record = event => t.diagnostic('APPRAISE_SELENIUM_STEP ' + JSON.stringify(event))
+  const recordLifecycle = event => t.diagnostic('APPRAISE_SELENIUM_LIFECYCLE ' + JSON.stringify({caseId:${literal(c.caseId)},event}))
   const target = new URL(process.env.APPRAISE_BASE_URL)
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.hash)
     throw new Error('Invalid deployment target')
@@ -223,12 +227,18 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   if (process.env.CHROME_BIN) options.setChromeBinaryPath(process.env.CHROME_BIN)
   const builder = new Builder().forBrowser('chrome').setChromeOptions(options)
   if (process.env.CHROMEDRIVER_PATH) builder.setChromeService(new chrome.ServiceBuilder(process.env.CHROMEDRIVER_PATH))
+  const lifecycle = createBrowserLifecycle()
+  await lifecycle.launch()
+  recordLifecycle('launch-intent')
   const driver = await builder.build()
+  recordLifecycle('session-created')
   try {
     await driver.manage().setTimeouts({pageLoad: 15000, script: 15000, implicit: 0})
     const context = {driver, baseURL: target.href}
 ${calls}  } finally {
     await driver.quit()
+    recordLifecycle('driver-quit-completed')
+    await lifecycle.closed()
   }
 })
 `

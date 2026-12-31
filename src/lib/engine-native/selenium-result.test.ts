@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseSeleniumNativeResult, seleniumNativeReporter } from './selenium-result'
+import { parseSeleniumNativeResult, parseSeleniumBrowserLifecycle, seleniumNativeReporter } from './selenium-result'
 import { execFile } from 'node:child_process'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -179,5 +179,29 @@ describe('native Selenium report', () => {
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
+  })
+  it('retains ordered lifecycle acknowledgements without inventing a quit on failed launch', () => {
+    const input = {
+      reportText: JSON.stringify(
+        report(
+          [
+            {
+              caseId: 'a',
+              outcome: 'failed',
+              error: 'browser launch failed',
+              steps: [],
+              lifecycle: [{ caseId: 'a', event: 'launch-intent' }],
+            },
+          ],
+          'failed',
+        ),
+      ),
+      exitCode: 1,
+      expectedCases,
+    }
+    expect(parseSeleniumBrowserLifecycle(input)).toEqual([{ caseId: 'a', events: ['launch-intent'] }])
+    const bad = JSON.parse(input.reportText)
+    bad.cases[0].lifecycle.push({ caseId: 'a', event: 'driver-quit-completed' })
+    expect(() => parseSeleniumBrowserLifecycle({ ...input, reportText: JSON.stringify(bad) })).toThrow(/lifecycle/)
   })
 })

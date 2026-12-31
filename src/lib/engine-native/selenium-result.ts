@@ -19,6 +19,14 @@ module.exports = async function*(source) {
         row(data.file).steps.push(JSON.parse(data.message.slice('APPRAISE_SELENIUM_STEP '.length)))
       } catch { invalid.push('invalid step diagnostic') }
     }
+    if (type === 'test:diagnostic' && data.message.startsWith('APPRAISE_SELENIUM_LIFECYCLE ')) {
+      try {
+        if (!data.file || data.nesting !== 0) throw Error('no originating test file')
+        const entry = row(data.file)
+        entry.lifecycle ??= []
+        entry.lifecycle.push(JSON.parse(data.message.slice('APPRAISE_SELENIUM_LIFECYCLE '.length)))
+      } catch { invalid.push('invalid lifecycle diagnostic') }
+    }
     if (type === 'test:pass' || type === 'test:fail') {
       const match = /^([A-Za-z0-9._:-]+): /.exec(data.name)
       if (data.nesting !== 0 || !data.file || !match || data.todo) {
@@ -51,12 +59,15 @@ const stepSchema = z
     error: z.string().max(4000).optional(),
   })
   .strict()
+const lifecycleEvents = ['launch-intent', 'session-created', 'driver-quit-completed'] as const
+const lifecycleSchema = z.object({ caseId: identifier, event: z.enum(lifecycleEvents) }).strict()
 const reportCase = z
   .object({
     caseId: identifier,
     outcome: z.enum(['passed', 'failed', 'skipped']),
     error: z.string().max(4000).optional(),
     steps: z.array(stepSchema).max(128),
+    lifecycle: z.array(lifecycleSchema).max(3).optional(),
   })
   .strict()
 const counts = z
@@ -132,6 +143,8 @@ export function parseSeleniumNativeResult({
     cases: expected.map(({ caseId, stepIds }) => {
       const actual = byId.get(caseId)!
       const seen = actual.steps
+      if (actual.lifecycle?.some((event, index) => event.caseId !== caseId || event.event !== lifecycleEvents[index]))
+        throw new Error('Invalid native browser lifecycle order or identity')
       if (
         seen.length > stepIds.length ||
         seen.some(
@@ -149,7 +162,7 @@ export function parseSeleniumNativeResult({
         (seen.length !== stepIds.length || last?.status !== 'passed' || actual.error !== undefined)
       )
         throw new Error('Native pass lacks passing step evidence')
-      if (actual.outcome === 'skipped' && (seen.length !== 0 || actual.error !== undefined))
+      if (actual.outcome === 'skipped' && (seen.length !== 0 || actual.error !== undefined || actual.lifecycle?.length))
         throw new Error('Native skip contains contradictory execution evidence')
       if (actual.outcome === 'failed' && !actual.error) throw new Error('Native failure lacks terminal error')
       if (actual.outcome === 'failed' && last?.status === 'passed' && actual.error?.startsWith('Step '))
@@ -181,4 +194,12 @@ export function parseSeleniumNativeResult({
       }
     }),
   }
+}
+
+/** Observed lifecycle events only. Not live supervisor authority or proof of process drain. */
+export function parseSeleniumBrowserLifecycle(input: Parameters<typeof parseSeleniumNativeResult>[0]) {
+  parseSeleniumNativeResult(input)
+  return reportSchema
+    .parse(JSON.parse(input.reportText))
+    .cases.map(({ caseId, lifecycle }) => ({ caseId, events: (lifecycle ?? []).map(event => event.event) }))
 }
