@@ -113,7 +113,14 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
         /definition or source changed/,
       )
       expect(requests).toBe(beforeStaleTrial)
-      await expect(registry.issueHumanReviewReceipt(draft.id, revised.revision)).rejects.toThrow(/definition changed/)
+      const invalidatedArtifact = await database.stepDefinitionDraftArtifact.findUniqueOrThrow({
+        where: { draftId: draft.id },
+      })
+      expect(invalidatedArtifact.compiledSource).toBeNull()
+      expect(invalidatedArtifact.conformanceHash).toBeNull()
+      await expect(registry.issueHumanReviewReceipt(draft.id, revised.revision)).rejects.toThrow(
+        /must compile and pass conformance/,
+      )
       const restored = await registry.updateDraft(draft.id, revised.revision, currentDefinition)
       await extensions.saveDraftArtifact(draft.id, restored.revision, value)
       passed = await extensions.tryDraftArtifact(draft.id, restored.revision, target)

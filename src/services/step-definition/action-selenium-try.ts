@@ -87,7 +87,7 @@ function runRestrictedExample(
       process.execPath,
       [permissionFlag, '--allow-fs-read=' + runner, '--disallow-code-generation-from-strings', runner],
       {
-        env: {},
+        env: { NODE_ENV: 'production' },
         stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
         serialization: 'advanced',
         windowsHide: true,
