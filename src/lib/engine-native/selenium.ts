@@ -280,7 +280,7 @@ export function prepareSeleniumArtifact(value: {
     const calls = lines
       .map(
         (line, i) =>
-          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n        await cancellation.step(async () => {\n          await actions.flushDialog(context)\n${line}          await actions.flushDialog(context)\n        })\n        record({...identity, status:'passed', durationMs:performance.now()-started})\n      } catch (error) {\n        const message = String(error?.message ?? error).slice(0,4000)\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})\n      }\n    }\n`,
+          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n        await cancellation.step(async () => {\n          await actions.flushDialog(context)\n          const hadPendingDialog = context.pendingDialog !== null\n${line}          await actions.flushDialog(context,false,hadPendingDialog)\n        })\n        record({...identity, status:'passed', durationMs:performance.now()-started})\n      } catch (error) {\n        const message = String(error?.message ?? error).slice(0,4000)\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})\n      }\n    }\n`,
       )
       .join('')
     return { c, calls }

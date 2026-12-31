@@ -305,7 +305,7 @@ async function navigateStored(context,{variableName}) {
 async function bidiDomain(context,kind) {
   if(kind==='dialog') {
     const {BrowsingContext}=require('selenium-webdriver/bidi/generated/browsing_context')
-    return {domain:await BrowsingContext.create(context.driver),event:BrowsingContext.USER_PROMPT_OPENED}
+    return {domain:await BrowsingContext.create(context.driver),event:BrowsingContext.USER_PROMPT_OPENED,closeEvent:BrowsingContext.USER_PROMPT_CLOSED}
   }
   const {Network}=require('selenium-webdriver/bidi/generated/network')
   return {domain:await Network.create(context.driver),event:kind==='request'?Network.BEFORE_REQUEST_SENT:Network.RESPONSE_STARTED}
@@ -313,7 +313,7 @@ async function bidiDomain(context,kind) {
 async function waitEvent(context,kind,predicate,handle) {
   context.signal.throwIfAborted()
   const browsingContext=await context.driver.getWindowHandle()
-  const {domain,event}=await bidiDomain(context,kind)
+  const {domain,event,closeEvent}=await bidiDomain(context,kind)
   let resolve,reject,subscription,timer,settled=false
   const promise=new Promise((r,j)=>{resolve=r;reject=j})
   promise.catch(()=>undefined)
@@ -323,7 +323,7 @@ async function waitEvent(context,kind,predicate,handle) {
     subscription=await domain.addCallback(event,data=>{
       if(settled||data.context!==browsingContext||!predicate(data))return
       settled=true
-      Promise.resolve().then(()=>handle?handle(domain,data):data).then(resolve,reject)
+      Promise.resolve().then(()=>handle?handle(domain,data,closeEvent):data).then(resolve,reject)
     })
     if(context.signal.aborted)stop()
     timer=setTimeout(()=>{if(!settled){settled=true;reject(new Error('Native browser event timed out'))}},10000)
@@ -333,10 +333,27 @@ async function waitEvent(context,kind,predicate,handle) {
     if(subscription)await subscription.unsubscribe()
   }
 }
+// The BiDi command may return just before ChromeDriver observes the prompt
+// disappearing. Wait for the actual corresponding native close event as well.
+async function handlePrompt(domain,closeEvent,data,accept,userText) {
+  let resolve,reject,timer
+  const closed=new Promise((r,j)=>{resolve=r;reject=j})
+  closed.catch(()=>undefined)
+  const subscription=await domain.addCallback(closeEvent,event=>{
+    if(event.context!==data.context)return
+    if(data.type!=='alert'&&event.accepted!==accept)reject(new Error('Native dialog closed with unexpected acceptance'))
+    else resolve()
+  })
+  try{
+    timer=setTimeout(()=>reject(new Error('Native dialog close was not observed')),5000)
+    await domain.handleUserPrompt({context:data.context,accept,...(userText===undefined?{}:{userText})})
+    await closed
+  } finally {clearTimeout(timer);await subscription.unsubscribe()}
+}
 async function registerDialog(context,accept,userText) {
   if(context.pendingDialog)throw new Error('Previous next-dialog handler is still pending')
   const handle=await context.driver.getWindowHandle()
-  const {domain,event}=await bidiDomain(context,'dialog')
+  const {domain,event,closeEvent}=await bidiDomain(context,'dialog')
   let resolve,reject
   const promise=new Promise((r,j)=>{resolve=r;reject=j})
   promise.catch(()=>undefined)
@@ -346,14 +363,22 @@ async function registerDialog(context,accept,userText) {
     if(data.context!==handle||pending.started)return
     pending.started=true
     Promise.resolve().then(async()=>{
-      if(userText!==undefined&&data.type!=='prompt')throw new Error('Expected a native prompt dialog')
-      await domain.handleUserPrompt({context:data.context,accept,...(userText===undefined?{}:{userText})})
+      if(userText!==undefined&&data.type!=='prompt'){
+        await handlePrompt(domain,closeEvent,data,false)
+        throw new Error('Expected a native prompt dialog')
+      }
+      await handlePrompt(domain,closeEvent,data,accept,userText)
     }).then(resolve,error=>{pending.error=error;reject(error)})
   })
 }
-async function flushDialog(context,final=false) {
+async function flushDialog(context,final=false,afterAction=false) {
   const pending=context.pendingDialog
   if(!pending)return
+  if(!pending.started&&afterAction){
+    // Registration is nonblocking; following native actions can produce the
+    // prompt just before their HTTP acknowledgement. Do not replay the action.
+    await Promise.race([pending.promise,sleep(750,undefined,{signal:context.signal})])
+  }
   if(!pending.started) {if(final)throw new Error('Expected native next dialog was never observed');return}
   try {await pending.promise}
   finally {await pending.subscription.unsubscribe();context.pendingDialog=null}
@@ -363,8 +388,8 @@ async function dismissNextDialog(context){await registerDialog(context,false)}
 async function answerNextPrompt(context,{value}){await registerDialog(context,true,value)}
 async function waitForDialog(context,{variableName}) {
   if(context.pendingDialog)throw new Error('Cannot wait while a next-dialog handler is pending')
-  const message=await waitEvent(context,'dialog',()=>true,async(domain,data)=>{
-    await domain.handleUserPrompt({context:data.context,accept:false});return data.message
+  const message=await waitEvent(context,'dialog',()=>true,async(domain,data,closeEvent)=>{
+    await handlePrompt(domain,closeEvent,data,false);return data.message
   })
   store(context,variableName,message)
 }

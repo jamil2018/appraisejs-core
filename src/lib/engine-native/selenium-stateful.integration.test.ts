@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { createServer as createSocketServer } from 'node:net'
 import { execFile } from 'node:child_process'
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -191,6 +192,19 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
     let good = true
     let requests = 0,
       responses = 0
+    const socketPath = path.join(root, 'lifecycle.sock')
+    const lifecycleEvents: Array<{ type: string; id: string }> = []
+    const socketServer = createSocketServer(socket => {
+      socket.setEncoding('utf8')
+      let data = ''
+      socket.on('data', chunk => {
+        data += chunk
+        if (!data.includes('\n')) return
+        const event = JSON.parse(data.trim())
+        lifecycleEvents.push(event)
+        socket.end(JSON.stringify({ type: 'ack', id: event.id }) + '\n')
+      })
+    })
     const server = createServer((request, response) => {
       if (request.url === '/request') {
         requests++
@@ -207,6 +221,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
     })
     try {
       await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+      if (process.platform !== 'win32') await new Promise<void>(resolve => socketServer.listen(socketPath, resolve))
       const address = server.address()
       if (!address || typeof address === 'string') throw new Error('No local fixture')
       const artifact = prepareSeleniumArtifact({ cases, changesData: true })
@@ -219,6 +234,16 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
           await writeFile(target, file.source)
         }
         await exec('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd, timeout: 120000 })
+        const managed = name === 'managed' && process.platform !== 'win32'
+        const checkLifecycle = () => {
+          expect(lifecycleEvents.map(event => event.type)).toEqual(
+            managed ? cases.flatMap(() => ['launch', 'closed']) : [],
+          )
+          if (managed)
+            for (let n = 0; n < lifecycleEvents.length; n += 2)
+              expect(lifecycleEvents[n].id).toBe(lifecycleEvents[n + 1].id)
+          lifecycleEvents.length = 0
+        }
         const run = () =>
           exec(process.execPath, artifact.entrypoint.slice(1), {
             cwd,
@@ -226,6 +251,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
               ...process.env,
               APPRAISE_BASE_URL: 'http://127.0.0.1:' + address.port,
               APPRAISE_ALLOW_CHANGES: 'true',
+              APPRAISE_NATIVE_LIFECYCLE_SOCKET: managed ? socketPath : '',
             },
             timeout: 90000,
             maxBuffer: 8 * 1024 * 1024,
@@ -239,12 +265,14 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
         const passed = await run()
         expect(passed.code, passed.stdout + '\n' + passed.stderr).toBe(0)
         expect(parse(passed).cases.map(c => c.status)).toEqual(cases.map(() => 'passed'))
+        checkLifecycle()
         good = false
         const failed = await run()
         expect(failed.code, failed.stdout + '\n' + failed.stderr).toBe(1)
         expect(parse(failed).cases.map(c => ({ status: c.status, last: c.steps.at(-1)?.status }))).toEqual(
           cases.map(() => ({ status: 'failed', last: 'failed' })),
         )
+        checkLifecycle()
         for (const file of artifact.files) expect(await readFile(path.join(cwd, file.path), 'utf8')).toBe(file.source)
       }
       expect(requests).toBe(4)
@@ -252,6 +280,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
     } finally {
       server.closeAllConnections()
       await new Promise<void>(resolve => server.close(() => resolve()))
+      if (socketServer.listening) await new Promise<void>(resolve => socketServer.close(() => resolve()))
       await rm(root, { recursive: true, force: true })
     }
   },
