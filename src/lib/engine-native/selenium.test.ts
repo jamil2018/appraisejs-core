@@ -37,7 +37,7 @@ describe('engine-native Selenium artifact', () => {
         action,
       })),
     )
-    expect(built.entrypoint.slice(0, 2)).toEqual(['node', '--test'])
+    expect(built.entrypoint.slice(0, 3)).toEqual(['node', '--test', '--test-concurrency=1'])
     expect(built.files.map(f => f.path)).toContain('package-lock.json')
     const source = built.files.find(f => f.path.endsWith('.test.cjs'))!.source
     expect(source).toContain("require('selenium-webdriver')")

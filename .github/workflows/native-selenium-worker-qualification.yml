@@ -1,7 +1,7 @@
 name: Selenium worker native qualification
 on:
   push:
-    branches: [codex/engine-native-selenium-cancellation]
+    branches: [codex/engine-native-selenium-blocked-navigation]
 permissions:
   contents: read
 jobs:
