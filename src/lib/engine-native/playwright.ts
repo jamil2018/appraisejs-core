@@ -6,6 +6,11 @@ import {
   validateExpandedPlaywrightInputs,
   type PlaywrightNativeFunction,
 } from './playwright-coverage'
+import {
+  indexReviewedPlaywrightExtensions,
+  prepareReviewedPlaywrightInvocation,
+  type ReviewedPlaywrightExtension,
+} from './playwright-reviewed-extension'
 import { nativeOperation, nativeContracts } from '@/lib/native-compiler/capabilities'
 import { journeyOperation, journeyContract } from '@/lib/native-compiler/journey-steps'
 
@@ -17,6 +22,7 @@ export type PlaywrightArtifactStep = {
   inputs: Record<string, string | number | boolean | string[]>
   action: PlaywrightActionIdentity
   locatorMode?: 'strict' | 'journey'
+  reviewedExtension?: true
 }
 export type PlaywrightArtifactCase = {
   caseId: string
@@ -27,6 +33,7 @@ export type PlaywrightArtifactCase = {
 export type PlaywrightArtifactInput = {
   cases: PlaywrightArtifactCase[]
   changesData?: boolean
+  reviewedExtensions?: ReviewedPlaywrightExtension[]
 }
 
 const stringify = (value: unknown) => JSON.stringify(value)
@@ -84,6 +91,9 @@ const functions: Record<string, PlaywrightNativeFunction> = {
 
 export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
   if (!input.cases.length || input.cases.length > 256) throw Error('Expected one to 256 cases.')
+  const reviewedIndex = indexReviewedPlaywrightExtensions(input.reviewedExtensions)
+  const reviewedFunctions = new Map<string, { name: string; body: string; reviewed: true }>()
+  const reviewedFiles = new Map<string, { path: string; source: string }>()
   const caseIds = new Set<string>()
   const used = new Set<string>()
   const stepMappings: Array<{
@@ -107,23 +117,52 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
       throw Error('The first native step must open the environment.')
     const ids = new Set<string>()
     const calls = testCase.steps.map(step => {
-      const implementation = functions[step.operationId]
-      // The previous strict native projection has a different locator semantic.
-      // Do not silently replace it with a Journey operation.
-      const contract =
-        step.locatorMode === 'strict'
-          ? undefined
-          : (journeyContract(step.operationId) ?? nativeContracts.get(step.operationId))
-      const expanded = Object.hasOwn(expandedPlaywrightFunctions, step.operationId) && step.locatorMode !== 'strict'
-      if (!implementation || (!contract && !expanded) || step.version !== '1' || !step.stepId || ids.has(step.stepId))
+      if (step.version !== '1' || !step.stepId || ids.has(step.stepId))
         throw Error('Unsupported native Playwright step: ' + step.stepId + ' (' + step.operationId + ').')
       if (!step.action?.id || !step.action.version || !step.action.definitionHash)
         throw Error('Missing reviewed Action identity for ' + step.stepId)
-      const validated = expanded
-        ? validateExpandedPlaywrightInputs(step.operationId, step.inputs)
-        : contract!.inputs.parse(step.inputs)
+      let call: string
+      if (step.reviewedExtension) {
+        const reviewed = prepareReviewedPlaywrightInvocation(reviewedIndex, step)
+        const prior = reviewedFunctions.get(reviewed.name)
+        if (prior && prior.body !== reviewed.body) throw Error('Conflicting reviewed extension artifact identity.')
+        reviewedFunctions.set(reviewed.name, { name: reviewed.name, body: reviewed.body, reviewed: true })
+        for (const file of reviewed.files) {
+          const previous = reviewedFiles.get(file.path)
+          if (previous && previous.source !== file.source) throw Error('Conflicting reviewed extension bytes.')
+          reviewedFiles.set(file.path, file)
+        }
+        call =
+          'await actions.' +
+          reviewed.name +
+          '(activePage, baseURL, JSON.parse(' +
+          stringify(stringify(reviewed.inputs)) +
+          '), ' +
+          stringify(reviewed.locatorBindings) +
+          ')'
+      } else {
+        const implementation = functions[step.operationId]
+        // The previous strict native projection has a different locator semantic.
+        const contract =
+          step.locatorMode === 'strict'
+            ? undefined
+            : (journeyContract(step.operationId) ?? nativeContracts.get(step.operationId))
+        const expanded = Object.hasOwn(expandedPlaywrightFunctions, step.operationId) && step.locatorMode !== 'strict'
+        if (!implementation || (!contract && !expanded))
+          throw Error('Unsupported native Playwright step: ' + step.stepId + ' (' + step.operationId + ').')
+        const validated = expanded
+          ? validateExpandedPlaywrightInputs(step.operationId, step.inputs)
+          : contract!.inputs.parse(step.inputs)
+        used.add(step.operationId)
+        call =
+          (implementation.returnsPage ? 'activePage = ' : '') +
+          'await actions.' +
+          implementation.name +
+          '(activePage, baseURL, ' +
+          stringify(validated) +
+          ')'
+      }
       ids.add(step.stepId)
-      used.add(step.operationId)
       stepMappings.push({
         caseId: testCase.caseId,
         scenarioRevisionId: testCase.scenarioRevisionId,
@@ -131,7 +170,7 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
         action: { ...step.action },
       })
       return `  await test.step(${stringify(step.stepId)}, async () => {
-    try { ${implementation.returnsPage ? 'activePage = ' : ''}await actions.${implementation.name}(activePage, baseURL, ${stringify(validated)}) }
+    try { ${call} }
     catch (error) {
       if (error?.constructor?.name === 'ExpectError' && typeof error.matcherResult?.pass === 'boolean') test.info().annotations.push({ type: 'appraise.assertionFailure', description: ${stringify(step.stepId)} })
       throw error
@@ -140,7 +179,9 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     })
     const requiresChanges =
       input.changesData ||
-      testCase.steps.some(step => mutating.has(step.operationId) || functions[step.operationId]?.mutates)
+      testCase.steps.some(
+        step => step.reviewedExtension || mutating.has(step.operationId) || functions[step.operationId]?.mutates,
+      )
     specs.push({
       path: `tests/case-${index + 1}.spec.cjs`,
       source: `const { test } = require('../playwright-fixtures.cjs')
@@ -154,7 +195,10 @@ ${calls.join('\n')}
 `,
     })
   }
-  const definitions = [...used].sort().map(id => functions[id])
+  const definitions = [...used]
+    .sort()
+    .map(id => ({ ...functions[id], reviewed: false }))
+    .concat([...reviewedFunctions.values()].map(item => ({ ...item, reviewed: true })))
   const actionsSource = `const { expect } = require('@playwright/test')
 
 function environmentURL() {
@@ -164,7 +208,7 @@ function environmentURL() {
   return url.href
 }
 
-${definitions.map(({ name, body }) => `async function ${name}(page, baseURL, input) {\n  ${body}\n}`).join('\n\n')}
+${definitions.map(({ name, body, reviewed }) => `async function ${name}(page, baseURL, input${reviewed ? ', locatorBindings' : ''}) {\n  ${body}\n}`).join('\n\n')}
 
 module.exports = { environmentURL, ${definitions.map(({ name }) => name).join(', ')} }
 `
@@ -196,6 +240,7 @@ module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, time
         ) + '\n',
     },
     { path: 'package-lock.json', source: JSON.stringify(playwrightPackageLock, null, 2) + '\n' },
+    ...reviewedFiles.values(),
     ...specs,
   ].sort((a, b) => a.path.localeCompare(b.path))
   const sourceHash = 'sha256:' + createHash('sha256').update(JSON.stringify(files)).digest('hex')
