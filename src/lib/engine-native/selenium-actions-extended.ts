@@ -1,7 +1,8 @@
 import { z } from 'zod'
+import { seleniumStockSelector } from './selenium-selector'
 
 const text = z.string().max(2000)
-const selector = z.string().regex(/^(?:css=)?(?:[.#][A-Za-z_][A-Za-z0-9_-]*|[a-z][a-z0-9-]*)$/)
+const selector = seleniumStockSelector
 const index = z.number().int().min(0).max(10000)
 const inputText = text.refine(value => !/[\r\n\t\uE000-\uF8FF]/.test(value))
 const route = text.regex(/^\/(?![/\\])/)
@@ -198,7 +199,7 @@ async function visibility(driver, element) {
   },element)
 }
 async function optionalUnique(driver,selector) {
-  const elements = await driver.findElements(By.css(css(selector)))
+  const elements = await findNativeElements(driver,selector)
   if (elements.length > 1) throw new Error('Reviewed visibility/wait input matched multiple elements')
   return elements[0]
 }
@@ -214,7 +215,7 @@ async function assertVisibility(context,{elementName,isVisible}) {
   else await assertHidden(context,{target:elementName})
 }
 async function assertAttached({driver},{elementName,expected}) {
-  assert.equal((await driver.findElements(By.css(css(elementName)))).length > 0,expected)
+  assert.equal((await findNativeElements(driver,elementName)).length > 0,expected)
 }
 async function nativeControlState(driver,element) {
   return driver.executeScript(function(target) {
@@ -253,10 +254,10 @@ async function assertCss({driver},{elementName,property,expected}) {
   assert.equal(await driver.executeScript((target,name)=>getComputedStyle(target).getPropertyValue(name),await one(driver,elementName),property),expected)
 }
 async function assertCount({driver},{elementName,expected}) {
-  assert.equal((await driver.findElements(By.css(css(elementName)))).length,expected)
+  assert.equal((await findNativeElements(driver,elementName)).length,expected)
 }
 async function assertOrderedTexts({driver},{target,expectedTexts}) {
-  const elements = await driver.findElements(By.css(css(target)))
+  const elements = await findNativeElements(driver,target)
   const actual = await Promise.all(elements.map(element=>element.getProperty('textContent')))
   assert.deepEqual(actual,expectedTexts)
 }
