@@ -195,8 +195,13 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
     it('imports the exact reviewed JavaScript directly and detects actual changed target in both identical source copies', async () => {
       const artifact = preparePlaywrightArtifact(fixture().input)
       const root = await mkdtemp(path.join(tmpdir(), 'appraise-pw-reviewed-'))
-      const correct = createServer((_req, res) => res.end('<main id="shipping">Free</main>'))
-      const incorrect = createServer((_req, res) => res.end('<main id="shipping">$10</main>'))
+      const fixtureServer = (shipping: string) =>
+        createServer((_req, res) => {
+          res.setHeader('Content-Type', 'text/html; charset=utf-8')
+          res.end('<!doctype html><title>Checkout</title><main id="shipping">' + shipping + '</main>')
+        })
+      const correct = fixtureServer('Free')
+      const incorrect = fixtureServer('$10')
       try {
         await Promise.all(
           [correct, incorrect].map(

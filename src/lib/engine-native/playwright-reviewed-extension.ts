@@ -16,7 +16,7 @@ import type { PlaywrightActionIdentity, PlaywrightArtifactStep } from './playwri
  * Hash checks below preserve bytes/binding; they are not review authorization.
  */
 export type ReviewedPlaywrightExtension = {
-  engine: 'playwright'
+  engine: 'playwright' | 'selenium'
   action: PlaywrightActionIdentity
   definition: StepDefinition
   source: string
