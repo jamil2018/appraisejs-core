@@ -46,7 +46,7 @@ jobs:
           "$driver" --version
           echo "CHROME_BIN=$chrome" >> "$GITHUB_ENV"
           echo "CHROMEDRIVER_PATH=$driver" >> "$GITHUB_ENV"
-      - run: npx --no-install vitest run src/lib/engine-native/selenium.test.ts src/lib/engine-native/selenium-coverage.test.ts src/lib/engine-native/selenium-coverage.integration.test.ts src/lib/engine-native/selenium-browser.integration.test.ts src/lib/engine-native/selenium-result.test.ts src/services/engine-native/managed-native-qualification.integration.test.ts --reporter=default
+      - run: npx --no-install vitest run src/lib/engine-native/selenium.test.ts src/lib/engine-native/selenium-coverage.test.ts src/lib/engine-native/selenium-coverage.integration.test.ts src/lib/engine-native/selenium-custom.test.ts src/lib/engine-native/selenium-custom.integration.test.ts src/lib/engine-native/selenium-browser.integration.test.ts src/lib/engine-native/selenium-result.test.ts src/services/engine-native/managed-native-qualification.integration.test.ts --reporter=default
   artifact:
     env:
       APPRAISE_NATIVE_MANAGED_PROOF: '1'

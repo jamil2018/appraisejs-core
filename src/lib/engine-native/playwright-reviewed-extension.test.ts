@@ -195,8 +195,13 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
     it('imports the exact reviewed JavaScript directly and detects actual changed target in both identical source copies', async () => {
       const artifact = preparePlaywrightArtifact(fixture().input)
       const root = await mkdtemp(path.join(tmpdir(), 'appraise-pw-reviewed-'))
-      const correct = createServer((_req, res) => res.end('<main id="shipping">Free</main>'))
-      const incorrect = createServer((_req, res) => res.end('<main id="shipping">$10</main>'))
+      const fixtureServer = (shipping: string) =>
+        createServer((_req, res) => {
+          res.setHeader('Content-Type', 'text/html; charset=utf-8')
+          res.end('<!doctype html><title>Checkout</title><main id="shipping">' + shipping + '</main>')
+        })
+      const correct = fixtureServer('Free')
+      const incorrect = fixtureServer('$10')
       try {
         await Promise.all(
           [correct, incorrect].map(
@@ -232,7 +237,13 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
                 APPRAISE_BASE_URL: 'http://127.0.0.1:' + address.port,
               },
             })
-            if (exitCode === 0) await result
+            if (exitCode === 0)
+              await result.catch(async (error: { stdout?: string; stderr?: string; message?: string }) => {
+                const report = await readFile(path.join(cwd, 'test-results/report.json'), 'utf8').catch(
+                  () => '<report absent>',
+                )
+                throw Error([error.message, error.stdout, error.stderr, report.slice(0, 12000)].join('\n'))
+              })
             else await expect(result).rejects.toMatchObject({ code: 1 })
             const projected = parsePlaywrightNativeResult({
               reportText: await readFile(path.join(cwd, 'test-results/report.json'), 'utf8'),
