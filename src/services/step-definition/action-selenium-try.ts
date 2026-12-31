@@ -13,6 +13,13 @@ const permissionFlag = process.allowedNodeEnvironmentFlags.has('--permission')
   : '--experimental-permission'
 type BrowserExample = { name: string; inputs: Record<string, unknown> }
 type Runnable = { compiledSource: string; definition: StepDefinition; exportName: string }
+function boundedJson(value: unknown, limit: number) {
+  try {
+    return (JSON.stringify(value)?.length ?? 0) <= limit
+  } catch {
+    return false
+  }
+}
 const clean = (error: unknown) => String(error instanceof Error ? error.message : error).slice(0, 4000)
 
 /** Native WebDriver stays in the parent. Only explicit browser operations cross the isolation boundary. */
@@ -132,7 +139,7 @@ function runRestrictedExample(
         typeof msg.method === 'string' &&
         Array.isArray(msg.args)
       ) {
-        if (++calls > 1000 || JSON.stringify(msg.args).length > 10000)
+        if (++calls > 1000 || !boundedJson(msg.args, 10000))
           return finish(false, 'Selenium trial browser call limit exceeded.')
         activeCalls++
         void Promise.resolve()
@@ -140,7 +147,7 @@ function runRestrictedExample(
           .then(
             value => {
               activeCalls--
-              if (JSON.stringify(value)?.length > 262144) return finish(false, 'Browser reply exceeded its limit.')
+              if (!boundedJson(value, 262144)) return finish(false, 'Browser reply exceeded its limit.')
               send({ type: 'result', id: msg.id, ok: true, value })
             },
             error => {
@@ -191,7 +198,8 @@ export async function tryOnSeleniumPage(
       }
       if (Object.values(scopedPage.selectors).some(value => !simpleSelector.test(value)))
         throw new Error('Selenium trial requires simple reviewed CSS locators.')
-      const options = new chrome.Options().addArguments('--headless=new', ...args)
+      const options = new chrome.Options()
+      options.addArguments('--headless=new', ...args)
       if (process.env.CHROME_BIN) options.setChromeBinaryPath(process.env.CHROME_BIN)
       const builder = new Builder().forBrowser('chrome').setChromeOptions(options)
       if (process.env.CHROMEDRIVER_PATH)

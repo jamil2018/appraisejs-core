@@ -133,7 +133,14 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
         cases: plan.cases.map(c => ({
           ...c,
           steps: c.steps.map(step =>
-            'reviewedExtension' in step ? { ...step, action, inputs: { ...step.inputs, target: locator.id } } : step,
+            step.stepId === 'assert-shipping'
+              ? {
+                  ...step,
+                  reviewedExtension: true,
+                  action,
+                  inputs: { ...step.inputs, expected: 'Free', target: locator.id },
+                }
+              : step,
           ),
         })),
         reviewedExtensions: [
@@ -194,3 +201,32 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
   },
   360000,
 )
+
+it('compiles native Selenium authoring against isolated types without awarding untried review evidence', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'selenium-compile-'))
+  const dbPath = path.join(root, 'fixture.db')
+  await copyMigratedTestDatabase(dbPath)
+  const database = new PrismaClient({ datasources: { db: { url: 'file:' + dbPath } } })
+  const registry = new StepDefinitionRegistryService(database)
+  const extensions = new StepDefinitionExtensionService(database, path.join(root, 'staging'))
+  try {
+    const { extension } = customSeleniumFixture()
+    const draft = await registry.createDraft({
+      ...extension.definition,
+      identity: { ...extension.definition.identity, status: 'draft' },
+    })
+    await extensions.saveDraftArtifact(draft.id, draft.revision, {
+      automationFramework: 'SELENIUM',
+      handlerSource: extension.source,
+      examples: [{ name: 'shipping', inputs: { target: 'shipping', expected: 'Free' } }],
+    })
+    const compiled = await extensions.compileDraftArtifact(draft.id, draft.revision)
+    expect(compiled.diagnostics).toEqual([])
+    expect(compiled.compiledSource).toBe(extension.compiledSource)
+    expect(compiled.conformance.passed).toBe(false)
+    await expect(registry.issueHumanReviewReceipt(draft.id, compiled.revision)).rejects.toThrow()
+  } finally {
+    await database.$disconnect()
+    await rm(root, { recursive: true, force: true })
+  }
+}, 60000)
