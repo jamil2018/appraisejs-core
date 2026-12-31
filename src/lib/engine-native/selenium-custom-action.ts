@@ -39,7 +39,7 @@ export type SeleniumReviewedExtension = {
   artifactHash: string
   exportName: string
   locatorBindings: Record<string, string>
-  engine: 'selenium'
+  engine: 'playwright' | 'selenium'
 }
 const allowedTypes = new Set(['string', 'number', 'boolean', 'locator'])
 const forbiddenGlobals = new Set([

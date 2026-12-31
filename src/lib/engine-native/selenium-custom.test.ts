@@ -33,7 +33,7 @@ describe('reviewed native Selenium custom Action', () => {
     expect(() =>
       prepareSeleniumReviewedExtension({ ...extension, compiledSource: extension.compiledSource + ' ' }),
     ).toThrow(/hash/)
-    expect(() => prepareSeleniumReviewedExtension({ ...extension, engine: 'playwright' as 'selenium' })).toThrow()
+    expect(() => prepareSeleniumReviewedExtension({ ...extension, engine: 'playwright' })).toThrow()
     expect(() =>
       prepareSeleniumReviewedExtension({ ...extension, action: { ...extension.action, version: '2' } }),
     ).toThrow(/identity/)
