@@ -108,6 +108,22 @@ export function parsePlaywrightNativeResult(input: {
           markers.every(id => observed.some(s => s.title === id && s.error)),
         'contradictory assertion marker',
       )
+      // Dialog arming completes before a later Action raises the dialog.
+      // Registration alone is not a successful handling receipt.
+      const dialogIDs = (annotations: z.infer<typeof annotation>[], type: string) =>
+        annotations.filter(a => a.type === type).map(a => a.description)
+      const dialogIntents = dialogIDs(attempt.annotations, 'appraise.dialogIntent')
+      const handledDialogs = dialogIDs(attempt.annotations, 'appraise.dialogHandled')
+      requireEvidence(
+        JSON.stringify(dialogIDs(test.annotations, 'appraise.dialogIntent')) === JSON.stringify(dialogIntents) &&
+          JSON.stringify(dialogIDs(test.annotations, 'appraise.dialogHandled')) === JSON.stringify(handledDialogs) &&
+          new Set(dialogIntents).size === dialogIntents.length &&
+          new Set(handledDialogs).size === handledDialogs.length &&
+          dialogIntents.every(id => observed.some(s => s.title === id)) &&
+          handledDialogs.every(id => dialogIntents.includes(id) && observed.some(s => s.title === id && !s.error)),
+        'contradictory dialog receipt',
+      )
+      const unhandledDialogs = dialogIntents.filter(id => !handledDialogs.includes(id))
       const stoppedAt = observed.findIndex(s => s.error || s.duration < 0)
       requireEvidence(stoppedAt < 0 || stoppedAt === observed.length - 1, 'steps recorded after an Action error')
 
@@ -119,6 +135,7 @@ export function parsePlaywrightNativeResult(input: {
             !attempt.error &&
             !attempt.errors.length &&
             !markers.length &&
+            !unhandledDialogs.length &&
             observed.length === expectedSteps.length &&
             stoppedAt === -1,
           'incomplete or contradictory passing case',
@@ -126,7 +143,12 @@ export function parsePlaywrightNativeResult(input: {
         status = 'passed'
       } else if (attempt.status === 'skipped') {
         requireEvidence(
-          test.status === 'skipped' && !observed.length && !markers.length && !attempt.error && !attempt.errors.length,
+          test.status === 'skipped' &&
+            !observed.length &&
+            !markers.length &&
+            !dialogIntents.length &&
+            !attempt.error &&
+            !attempt.errors.length,
           'contradictory skipped case',
         )
         // Explicit mutation-policy skip is distinguishable from a runner that did not execute a case.
@@ -151,6 +173,7 @@ export function parsePlaywrightNativeResult(input: {
             stoppedAt >= 0 &&
             observed[stoppedAt].title === markers[0] &&
             !!observed[stoppedAt].error &&
+            !unhandledDialogs.length &&
             attempt.errors.length === 1 &&
             !!attempt.error &&
             (observed[stoppedAt].error?.message ?? observed[stoppedAt].error?.value) ===
@@ -169,7 +192,7 @@ export function parsePlaywrightNativeResult(input: {
         const durationMs = action.duration >= 0 ? action.duration : undefined
         const uncertainTail = ['timedOut', 'interrupted'].includes(attempt.status) && index === observed.length - 1
         const status: Status =
-          action.error || action.duration < 0 || uncertainTail
+          action.error || action.duration < 0 || uncertainTail || unhandledDialogs.includes(stepId)
             ? markers.includes(stepId)
               ? 'failed'
               : 'error'
@@ -178,7 +201,11 @@ export function parsePlaywrightNativeResult(input: {
           stepId,
           status,
           ...(durationMs === undefined ? {} : { durationMs }),
-          ...(action.error ? { error: boundedMessage(action.error) } : {}),
+          ...(action.error
+            ? { error: boundedMessage(action.error) }
+            : unhandledDialogs.includes(stepId)
+              ? { error: 'No successful native dialog handling receipt.' }
+              : {}),
         }
       })
       projected.set(caseId, { caseId, status, steps })
