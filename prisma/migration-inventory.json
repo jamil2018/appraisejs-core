@@ -552,6 +552,10 @@
     {
       "name": "20270101046000_native_qualification_cancellation",
       "checksum": "a40682c0442fd92ba702354a304e3de50a05c764749c583c81b51d5fa10c99e2"
+    },
+    {
+      "name": "20270101047000_native_journey_preparation_binding",
+      "checksum": "d183cb297007a02faa063efca4d2d67e49134e11ef1834779c24374e6c1a6e59"
     }
   ]
 }

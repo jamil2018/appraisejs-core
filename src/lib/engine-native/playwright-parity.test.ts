@@ -84,7 +84,7 @@ it('keeps Faker an exact optional dependency, refuses secret and unsupported art
   for (const [id, inputs] of [
     ['browser.random.data.generate.random.password.and.save.in.variable', { variableName: 'value' }],
     [randomIds[0], { variableName: 'secret' }],
-    ['browser.data.diagnostics.capture.page.screenshot', { variableName: 'screen' }],
+    ['browser.downloads.save.download.to.path', { downloadVariable: 'item', targetPath: '../outside.txt' }],
     ['browser.forms.upload.file', { elementName: '#field', filePath: '/tmp/secret.txt' }],
     [
       'browser.structured.operations.run.structured.page.operation',

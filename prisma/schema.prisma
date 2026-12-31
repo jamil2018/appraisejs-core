@@ -583,12 +583,31 @@ model EngineNativeArtifact {
   createdAt       DateTime @default(now())
   targetProject   TargetProject @relation(fields: [targetProjectId], references: [id], onDelete: Cascade)
   qualificationReceipts EngineNativeQualificationReceipt[]
+  journeyBindings EngineNativeJourneyBinding[]
 
   @@id([targetProjectId, artifactHash])
   @@unique([targetProjectId, engine, planHash])
 }
 
 // Native qualification evidence can be attached to a reserved independent fixture TestRun only.
+model EngineNativeJourneyBinding {
+  id String @id @default(uuid())
+  targetProjectId String
+  journeyId String
+  preparedCapsuleId String
+  preparedCapsuleHash String
+  engine String
+  environmentId String
+  environmentHash String
+  approvalHash String
+  artifactHash String
+  createdAt DateTime @default(now())
+  artifact EngineNativeArtifact @relation(fields:[targetProjectId,artifactHash],references:[targetProjectId,artifactHash],onDelete:Cascade)
+  preparedCapsule QualityJourneyPreparedRuntimeCapsule @relation(fields:[preparedCapsuleId],references:[id],onDelete:Cascade)
+  @@unique([targetProjectId,preparedCapsuleId,preparedCapsuleHash,environmentHash,engine])
+  @@index([targetProjectId,artifactHash])
+}
+
 model EngineNativeQualificationReceipt {
   id                String @id @default(uuid())
   requestId         String
@@ -1401,6 +1420,7 @@ model QualityJourneyPreparedRuntimeCapsule {
   createdAt         DateTime                                @default(now())
   journey           QualityJourney                          @relation(fields: [journeyId], references: [id], onDelete: Restrict)
   materialization   QualityJourneyAutomationMaterialization @relation(fields: [materializationId], references: [id], onDelete: Restrict)
+  engineNativeBindings EngineNativeJourneyBinding[]
 
   @@unique([journeyId, materializationId])
   @@index([targetProjectId, cycleId])

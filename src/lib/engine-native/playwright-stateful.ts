@@ -1,3 +1,4 @@
+import { artifactStagingFunctions } from './playwright-artifact-staging'
 import { statefulParityFunctions } from './playwright-parity'
 import { validateNativeCatalogInputs, type PlaywrightNativeFunction } from './playwright-coverage'
 
@@ -77,24 +78,40 @@ export const statefulPlaywrightFunctions: Record<string, PlaywrightNativeFunctio
 }
 
 export function validateStatefulPlaywrightInputs(operationId: string, input: unknown) {
-  if (!Object.hasOwn(statefulPlaywrightFunctions, operationId) && !Object.hasOwn(statefulParityFunctions, operationId))
+  if (
+    !Object.hasOwn(statefulPlaywrightFunctions, operationId) &&
+    !Object.hasOwn(statefulParityFunctions, operationId) &&
+    !Object.hasOwn(artifactStagingFunctions, operationId)
+  )
     throw Error('Unknown stateful action.')
   const validated = validateNativeCatalogInputs(operationId, input)
-  for (const key of ['variableName', 'attribute', 'key', 'elementName', 'fieldName']) {
+  for (const key of [
+    'variableName',
+    'filenameVariable',
+    'pathVariable',
+    'attribute',
+    'key',
+    'elementName',
+    'fieldName',
+  ]) {
     if (typeof validated[key] === 'string' && sensitive.test(validated[key]))
       throw Error('Sensitive source/variable identifiers are not supported by native variable storage.')
   }
-  if (typeof validated.variableName === 'string' && !variableName.test(validated.variableName))
-    throw Error('Invalid native variable name.')
+  for (const key of ['variableName', 'filenameVariable', 'pathVariable'])
+    if (typeof validated[key] === 'string' && !variableName.test(validated[key]))
+      throw Error('Invalid native variable name.')
+  if (typeof validated.filenameVariable === 'string' && validated.filenameVariable === validated.pathVariable)
+    throw Error('Download filename and path variables must differ.')
   return validated
 }
 
 // All state and pending receipts are created anew per test. Nothing is written
 // to disk or printed by the variable helpers. Runtime values cannot be used as
 // a file path, module specifier, executable code or cross-origin navigation.
-export const playwrightStatefulSource = `function createActionState(annotations,page) {
+export const playwrightStatefulSource = `function createActionState(annotations,page,outputPath) {
   const state = { variables: new Map(), dialogs: [], annotations }
   if (page) attachDiagnostics(state,page)
+  if (outputPath) initializeArtifactStaging(state,outputPath)
   return state
 }
 
@@ -119,7 +136,7 @@ function putVariable(state, name, value, type = 'string') {
 
 function readVariable(state, name, type) {
   const variable = state.variables.get(name)
-  if (!variable || typeof variable.value !== 'string' || (type && variable.type !== type))
+  if (!variable || typeof variable.value !== 'string' || (type ? variable.type !== type : !['string','url'].includes(variable.type)))
     throw Error('Required typed native variable is unavailable.')
   return variable.value
 }

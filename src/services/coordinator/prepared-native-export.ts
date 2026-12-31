@@ -105,6 +105,7 @@ export async function preparationCycleId(
 export async function readApprovedPreparedNativeSource(
   tx: Prisma.TransactionClient,
   input: Pick<z.infer<typeof preparedSourceRequest>, 'targetProjectId' | 'journeyId' | 'capsuleId' | 'capsuleHash'>,
+  options: { requireLegacyCompatibility?: boolean } = {},
 ) {
   const journey = await tx.qualityJourney.findFirst({
     where: { id: input.journeyId, targetProjectId: input.targetProjectId, OR: preparedExportJourneyStates },
@@ -154,8 +155,10 @@ export async function readApprovedPreparedNativeSource(
     m.portfolioRecordId !== journey.activeScenarioPortfolioRevisionId
   )
     throw conflict('The prepared identity does not match the active approved portfolio.')
-  const compatibility = assessJourneyExport(row.manifestJson)
-  if (!compatibility.eligible) throw conflict(compatibility.reason)
+  if (options.requireLegacyCompatibility !== false) {
+    const compatibility = assessJourneyExport(row.manifestJson)
+    if (!compatibility.eligible) throw conflict(compatibility.reason)
+  }
   const manifest = JSON.parse(row.manifestJson)
   if (hashCanonical(manifest) !== row.manifestHash) throw conflict('The prepared manifest has changed.')
   const mapped = reconstructMaterializationSource({
@@ -260,11 +263,26 @@ export async function readApprovedPreparedNativeSource(
   }
 }
 
+export async function readPreparedNativeEnvironment(
+  tx: Prisma.TransactionClient,
+  input: z.infer<typeof preparedSourceRequest>,
+) {
+  const env = await tx.environment.findFirst({
+    where: { ...activeEnvironment(input.targetProjectId), id: input.environmentId },
+    select: envSelect,
+  })
+  if (!env || !eligibleEnvironment(env.baseUrl) || environmentChoice(env).hash !== input.environmentHash)
+    throw conflict('The selected native environment has changed or is unavailable.')
+  return env
+}
+
 export async function exportPreparedNativeSource(value: unknown, client: PrismaClient = prisma) {
   const parsed = preparedSourceRequest.safeParse(value)
   if (!parsed.success)
     throw new ServiceError('Choose one reviewed check, environment and framework.', 'VALIDATION', 400)
   const input = parsed.data
+  if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1')
+    throw conflict('Prepare and download the retained selected-engine source instead of compiling an export.')
   return client.$transaction(async tx => (await compilePreparedExport(tx, input)).compiled)
 }
 
@@ -272,6 +290,8 @@ export async function compilePreparedExport(
   tx: Prisma.TransactionClient,
   input: z.infer<typeof preparedSourceRequest>,
 ) {
+  if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1')
+    throw conflict('The native review mode exports retained source only.')
   const env = await tx.environment.findFirst({
     where: { ...activeEnvironment(input.targetProjectId), id: input.environmentId },
     select: envSelect,

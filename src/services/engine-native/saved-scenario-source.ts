@@ -26,7 +26,7 @@ const sensitiveName =
 type NativeScalar = string | number | boolean | string[]
 /** Resolve the saved, engine-neutral Action input identities into native preparation inputs.
  * Never use the legacy portable compiler's limited operation list or reinterpret a locator. */
-function normalizeStockNativeAction(input: {
+export function normalizeStockNativeAction(input: {
   definition: StepDefinition
   invocation: StepInvocation
   engine: NativeEngine

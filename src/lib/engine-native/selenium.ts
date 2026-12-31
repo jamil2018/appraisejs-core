@@ -13,6 +13,7 @@ import {
 import { seleniumNativeReporter } from './selenium-result'
 import { seleniumLifecycleSource } from './selenium-lifecycle'
 import { extendedSeleniumOperations, extendedSeleniumActionSource } from './selenium-actions-extended'
+import { statefulSeleniumOperations, statefulSeleniumActionSource, seleniumBidiOperationIds } from './selenium-stateful'
 
 type Input = string | number | boolean | string[]
 type ActionReference = { id: string; version: string; definitionHash: string }
@@ -112,7 +113,10 @@ const operations = {
 } as const
 
 const byId = new Map<string, readonly [string, z.ZodType, string, boolean]>(
-  [...Object.values(operations), ...extendedSeleniumOperations].map(entry => [entry[0], entry]),
+  [...Object.values(operations), ...extendedSeleniumOperations, ...statefulSeleniumOperations].map(entry => [
+    entry[0],
+    entry,
+  ]),
 )
 export const seleniumSupportedOperationIds = [...byId.keys()].sort()
 export const isNativeSeleniumMutating = (id: string) => byId.get(id)?.[3] === true
@@ -197,7 +201,11 @@ export function prepareSeleniumArtifact(value: {
   const files: File[] = [
     {
       path: 'actions.cjs',
-      source: actions + extendedSeleniumActionSource + (extensions.length ? seleniumCustomActionRuntime : ''),
+      source:
+        actions +
+        extendedSeleniumActionSource +
+        statefulSeleniumActionSource +
+        (extensions.length ? seleniumCustomActionRuntime : ''),
     },
     { path: 'reporter.cjs', source: seleniumNativeReporter },
     { path: 'lifecycle.cjs', source: seleniumLifecycleSource },
@@ -272,7 +280,7 @@ export function prepareSeleniumArtifact(value: {
     const calls = lines
       .map(
         (line, i) =>
-          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n        await cancellation.step(async () => {\n${line}        })\n        record({...identity, status:'passed', durationMs:performance.now()-started})\n      } catch (error) {\n        const message = String(error?.message ?? error).slice(0,4000)\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})\n      }\n    }\n`,
+          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n        await cancellation.step(async () => {\n          await actions.flushDialog(context)\n          const hadPendingDialog = context.pendingDialog !== null\n${line}          await actions.flushDialog(context,false,hadPendingDialog)\n        })\n        record({...identity, status:'passed', durationMs:performance.now()-started})\n      } catch (error) {\n        const message = String(error?.message ?? error).slice(0,4000)\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})\n      }\n    }\n`,
       )
       .join('')
     return { c, calls }
@@ -294,6 +302,7 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.hash)
     throw new Error('Invalid deployment target')
   const options = new chrome.Options().addArguments('--headless=new')
+  ${c.steps.some(step => seleniumBidiOperationIds.has(step.operationId)) ? "options.enableBidi(); options.set('unhandledPromptBehavior','ignore')" : ''}
   if (process.env.CHROME_BIN) options.setChromeBinaryPath(process.env.CHROME_BIN)
   const builder = new Builder().forBrowser('chrome').setChromeOptions(options)
   if (process.env.CHROMEDRIVER_PATH) builder.setChromeService(new chrome.ServiceBuilder(process.env.CHROMEDRIVER_PATH))
@@ -325,8 +334,9 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
     recordLifecycle('session-created')
     cancellation.check()
     await cancellation.step(() => driver.manage().setTimeouts({pageLoad: 15000, script: 15000, implicit: 0}))
-    const context = {driver, baseURL: target.href, signal:cancellation.signal}
-${calls}  } finally {
+    const context = {driver, baseURL: target.href, signal:cancellation.signal, variables:new Map(),heldKeys:new Set(),pendingDialog:null}
+${calls}    await cancellation.step(() => actions.flushDialog(context,true))
+  } finally {
     try { await close(); cancellation.check() } finally { cancellation.stop() }
   }
 })

@@ -1,6 +1,7 @@
 import { execFile, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, rename, rm } from 'node:fs/promises'
+import { mkdtemp, rename, rm, readFile, mkdir } from 'node:fs/promises'
+import { promisify } from 'node:util'
 import { createServer } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
@@ -27,6 +28,7 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
   const workspace = await mkdtemp(path.join(os.tmpdir(), 'appraise-scoped-checkout-'))
   const confirmation = 'Order confirmed for one pen. Order number 1042'
   const mismatch = process.env.APPRAISE_E2E_ORDER_MISMATCH === '1'
+  const nativeReview = process.env.APPRAISE_E2E_NATIVE_SOURCE_REVIEW === '1'
   let displayed = confirmation
   let visits = 0
   // The designer prohibits interacting with checkout endpoints. This public demo
@@ -60,6 +62,7 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
       canonicalPath: workspace,
       displayName: 'Scoped checkout',
       fingerprint: hash(targetProjectId),
+      ...(nativeReview ? { automationFramework: 'PLAYWRIGHT' as const } : {}),
     })
     const environment = await prisma.environment.create({ data: { targetProjectId, baseUrl, name: 'Local checkout' } })
     await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
@@ -145,6 +148,58 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
     expect(steps[0].parameters).toEqual([{ name: 'url', type: 'string', value: baseUrl }])
     expect(steps[5].parameters).toContainEqual({ name: 'elementText', type: 'string', value: confirmation })
     expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(0)
+    if (nativeReview) {
+      const panel = await openSourceExport(page)
+      await expect(panel.getByText('Project engine: playwright')).toBeVisible()
+      await expect(panel.getByRole('link', { name: 'Download exact retained source' })).toHaveCount(0)
+      await panel.getByRole('button', { name: 'Prepare and review native source' }).click()
+      await expect(panel.getByRole('link', { name: 'Download exact retained source' })).toBeVisible()
+      await expect(panel.locator('pre')).toContainText('test(')
+      const download = page.waitForEvent('download')
+      await panel.getByRole('link', { name: 'Download exact retained source' }).click()
+      const archive = path.join(workspace, 'native-reviewed.zip')
+      await (await download).saveAs(archive)
+      const extracted = path.join(workspace, 'reviewed-native')
+      await mkdir(extracted)
+      const run = promisify(execFile)
+      await run('unzip', ['-q', archive, '-d', extracted])
+      const bound = await prisma.engineNativeJourneyBinding.findFirstOrThrow({
+        where: { journeyId, targetProjectId },
+        include: { artifact: true },
+      })
+      const stored = JSON.parse(bound.artifact.artifactJson)
+      for (const file of stored.files) expect(await readFile(path.join(extracted, file.path), 'utf8')).toBe(file.source)
+      expect(stored.engine).toBe('playwright')
+      expect(stored.stepMappings).toHaveLength(steps.length)
+      await run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: extracted, timeout: 120000 })
+      const cli = path.join(extracted, 'node_modules', '@playwright', 'test', 'cli.js')
+      const nativeRun = () =>
+        new Promise<number>((resolve, reject) =>
+          execFile(
+            process.execPath,
+            [cli, 'test'],
+            {
+              cwd: extracted,
+              timeout: 120000,
+              env: { ...process.env, APPRAISE_BASE_URL: baseUrl, APPRAISE_ALLOW_CHANGES: 'true' },
+            },
+            (error, stdout, stderr) => {
+              if (error && typeof error.code !== 'number') reject(error)
+              else if (error && error.code !== 1) reject(Error(stdout + '\n' + stderr))
+              else resolve(error?.code ?? 0)
+            },
+          ),
+        )
+      expect(await nativeRun()).toBe(0)
+      displayed = 'Changed checkout confirmation'
+      expect(await nativeRun()).toBe(1)
+      for (const file of stored.files) expect(await readFile(path.join(extracted, file.path), 'utf8')).toBe(file.source)
+      expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(0)
+      expect(await prisma.qualityJourneyExecutionCycle.count({ where })).toBe(0)
+      expect(await prisma.testRun.count({ where: { targetProjectId } })).toBe(0)
+      return
+    }
+
     const beforeRun = visits
     // Reopen the original saved chat and verify its reviewed scope survived preparation.
     await page.goto(chatUrl)

@@ -23,6 +23,13 @@ export async function GET(request: Request) {
           ? 'selenium'
           : null
     if (!engine) return new Response('Select a project engine.', { headers, status: 409 })
+    if (
+      await prisma.engineNativeJourneyBinding.findFirst({
+        where: { targetProjectId: projectId, artifactHash },
+        select: { id: true },
+      })
+    )
+      return new Response('Download Journey source from its current approved preparation.', { headers, status: 409 })
     const zip = await exportRetainedNativeArtifact({
       repository: new EngineNativeArtifactRepository(prisma),
       projectId,

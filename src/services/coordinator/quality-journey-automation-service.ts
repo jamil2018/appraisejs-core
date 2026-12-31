@@ -558,7 +558,10 @@ export async function ensureQualityJourneyAutomationForApprovedScenarios(
     where: { id: input.targetProjectId },
     select: { automationFramework: true },
   })
-  requireCompatibleProjectAutomation(input.targetProjectId, target?.automationFramework)
+  if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1') {
+    if (target?.automationFramework !== 'PLAYWRIGHT' && target?.automationFramework !== 'SELENIUM')
+      throw new ServiceError('Choose the project native automation engine.', 'CONFLICT', 409)
+  } else requireCompatibleProjectAutomation(input.targetProjectId, target?.automationFramework)
   const approved = await approvedInput(input.journeyId, input.targetProjectId, tx)
   const compiled = await scope(approved, tx)
   const initial = qualityJourneyWorkItemId(approved.journey.id, approved.journey.activeCycleId, 'AUTOMATOR')
@@ -2438,7 +2441,14 @@ async function acceptExternalAutomation(
 }
 
 function preparationView(row: Parameters<typeof hasVerifiedPreparedIntent>[0]) {
-  const record = omitFields(row, 'scenarioRevision', 'decision', 'portfolioRevision', 'artifact', 'targetBindingAssociations')
+  const record = omitFields(
+    row,
+    'scenarioRevision',
+    'decision',
+    'portfolioRevision',
+    'artifact',
+    'targetBindingAssociations',
+  )
   return { ...record, preparationVerified: hasVerifiedPreparedIntent(row) }
 }
 

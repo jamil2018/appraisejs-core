@@ -501,6 +501,10 @@ async function reserveExecution(
       source.browserEngine !== input.browserEngine)
   )
     throw conflict('The original run target changed. Review the current target in the Journey before rerunning.')
+  if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1')
+    throw conflict(
+      'Native Journey execution is not qualified for this review build. Review retained source; no legacy runner will be substituted.',
+    )
   requireCompatibleProjectAutomation(input.targetProjectId, target.automationFramework)
   const nativeFrameworkRequested =
     target.automationFramework === 'PLAYWRIGHT' && process.env.APPRAISE_NATIVE_JOURNEY_PROJECT === input.targetProjectId

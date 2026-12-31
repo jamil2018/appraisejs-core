@@ -371,6 +371,12 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
 
 /** Use an existing transaction when the approved read must agree with a later local operation. */
 export async function previewPlaywrightProjectInTransaction(projectId: string, tx: Prisma.TransactionClient) {
+  if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1')
+    throw new ServiceError(
+      'Prepare native source and export the retained selected-engine package. Legacy export-time compilation is disabled.',
+      'CONFLICT',
+      409,
+    )
   const { compiled, ...reviewed } = await reviewProject(tx, projectId)
   return { files: playwrightProjectFiles(projectId, compiled), ...reviewed }
 }
@@ -382,5 +388,11 @@ export async function previewPlaywrightProject(projectId: string, client: Prisma
 
 /** Exports the exact prepared files. No test execution or project/CI records are written. */
 export async function exportPlaywrightProject(projectId: string, client: PrismaClient = prisma) {
+  if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1')
+    throw new ServiceError(
+      'Prepare native source and export the retained selected-engine package. Legacy export-time compilation is disabled.',
+      'CONFLICT',
+      409,
+    )
   return (await previewPlaywrightProject(projectId, client)).files
 }

@@ -192,6 +192,10 @@ function executableHash(files: { path: string; hash: string; size: number }[]) {
   return digest(canonical(files.map(({ path, hash, size }) => ({ path, hash, size }))))
 }
 
+export function hashReviewedNativePlan(engine: NativeEngine, plan: EngineNativePlan) {
+  return digest(canonical({ engine, plan: engineNativePlanSchema.parse(plan) }))
+}
+
 export function sealNativeArtifact(input: {
   projectId: string
   engine: NativeEngine
@@ -260,7 +264,7 @@ export function sealNativeArtifact(input: {
     version: 1,
     projectId,
     engine,
-    planHash: digest(canonical({ engine, plan })),
+    planHash: hashReviewedNativePlan(engine, plan),
     executableHash: executableHash(files),
     cases: plan.cases.map(({ caseId, scenarioRevisionId, title }) => ({
       caseId,

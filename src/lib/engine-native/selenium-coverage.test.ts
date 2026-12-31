@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import stock from '../../../packages/cucumber-runtime/src/operations/definitions.json'
 import { prepareSeleniumArtifact, seleniumSupportedOperationIds } from './selenium'
 import { extendedSeleniumOperations } from './selenium-actions-extended'
+import { statefulSeleniumOperations } from './selenium-stateful'
 
 const action = { id: 'action', version: '1', definitionHash: 'sha256:' + '1'.repeat(64) }
 const open = {
@@ -13,14 +14,15 @@ const open = {
 }
 
 describe('Selenium stock operation inventory', () => {
-  it('maps 54 of 127 stock IDs, with every new operations and exact named stock parameters; no unknown ID', () => {
+  it('maps 91 of 127 stock IDs, with every new operations and exact named stock parameters; no unknown ID', () => {
     const catalog = new Map(stock.map(op => [op.id, op]))
     expect(stock).toHaveLength(127)
     expect(extendedSeleniumOperations).toHaveLength(39)
-    expect(seleniumSupportedOperationIds).toHaveLength(54)
-    expect(new Set(seleniumSupportedOperationIds).size).toBe(54)
-    expect(stock.filter(op => !seleniumSupportedOperationIds.includes(op.id))).toHaveLength(73)
-    for (const [id, schema] of extendedSeleniumOperations) {
+    expect(seleniumSupportedOperationIds).toHaveLength(91)
+    expect(new Set(seleniumSupportedOperationIds).size).toBe(91)
+    expect(stock.filter(op => !seleniumSupportedOperationIds.includes(op.id))).toHaveLength(36)
+    expect(statefulSeleniumOperations).toHaveLength(37)
+    for (const [id, schema] of [...extendedSeleniumOperations, ...statefulSeleniumOperations]) {
       expect(catalog.has(id), id).toBe(true)
       const op = catalog.get(id)!
       expect(Object.keys(schema.shape).sort(), id).toEqual(op.inputs.map(input => input.name).sort())

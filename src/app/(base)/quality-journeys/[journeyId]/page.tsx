@@ -1032,10 +1032,23 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
     { journeyId, projectId: project.id },
     detail.automation?.materializations.filter(item => capsuleIds.has(item.preparedCapsule?.id ?? '')) ?? [],
   )
+  const nativeReview = process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1'
+  const nativeEngine: 'playwright' | 'selenium' | undefined =
+    project.automationFramework === 'PLAYWRIGHT'
+      ? 'playwright'
+      : project.automationFramework === 'SELENIUM'
+        ? 'selenium'
+        : undefined
   const exportScope =
     allowsPreparedExport(detail.journey.journey) &&
-    prepared.some(item => item.sourceExport?.eligible && item.capsuleHash)
-      ? { journeyId, projectId: project.id, environments: await preparedExportEnvironments(project.id) }
+    prepared.some(item => (nativeReview || item.sourceExport?.eligible) && item.capsuleHash)
+      ? {
+          journeyId,
+          projectId: project.id,
+          environments: await preparedExportEnvironments(project.id),
+          nativeReview,
+          nativeEngine,
+        }
       : undefined
   const stageMessages = thread?.stageMessages ?? []
   const groupedMessageIds = new Set(stageMessages.map(message => message.id))

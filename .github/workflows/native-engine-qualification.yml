@@ -22,7 +22,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx --no-install prisma generate
       - run: npx --no-install playwright install --with-deps chromium
-      - run: npx --no-install vitest run src/lib/engine-native/playwright.test.ts src/lib/engine-native/playwright-coverage.test.ts src/lib/engine-native/playwright-stateful.test.ts src/lib/engine-native/playwright-parity.test.ts src/lib/engine-native/playwright-cancellation.test.ts src/lib/engine-native/playwright-reviewed-extension.test.ts src/services/engine-native/reviewed-native-extension.integration.test.ts src/lib/engine-native/playwright.integration.test.ts src/lib/engine-native/playwright-result.test.ts src/lib/engine-native/playwright-lifecycle.test.ts src/services/engine-native/managed-native-qualification.integration.test.ts --reporter=default
+      - run: npx --no-install vitest run src/lib/engine-native/playwright.test.ts src/lib/engine-native/playwright-coverage.test.ts src/lib/engine-native/playwright-stateful.test.ts src/lib/engine-native/playwright-parity.test.ts src/lib/engine-native/playwright-artifact-staging.test.ts src/lib/engine-native/playwright-structured.test.ts src/lib/engine-native/playwright-cancellation.test.ts src/lib/engine-native/playwright-reviewed-extension.test.ts src/services/engine-native/reviewed-native-extension.integration.test.ts src/lib/engine-native/playwright.integration.test.ts src/lib/engine-native/playwright-result.test.ts src/lib/engine-native/playwright-lifecycle.test.ts src/services/engine-native/managed-native-qualification.integration.test.ts --reporter=default
   selenium:
     name: Selenium native execution
     runs-on: ubuntu-latest
@@ -48,7 +48,7 @@ jobs:
           "$driver" --version
           echo "CHROME_BIN=$chrome" >> "$GITHUB_ENV"
           echo "CHROMEDRIVER_PATH=$driver" >> "$GITHUB_ENV"
-      - run: npx --no-install vitest run src/lib/engine-native/selenium.test.ts src/lib/engine-native/selenium-coverage.test.ts src/lib/engine-native/selenium-coverage.integration.test.ts src/lib/engine-native/selenium-custom.test.ts src/lib/engine-native/selenium-custom.integration.test.ts src/lib/engine-native/selenium-cancellation.integration.test.ts src/services/step-definition/action-selenium-authoring.integration.test.ts src/services/engine-native/reviewed-native-extension.integration.test.ts src/lib/engine-native/selenium-browser.integration.test.ts src/lib/engine-native/selenium-result.test.ts src/services/engine-native/managed-native-qualification.integration.test.ts --reporter=default
+      - run: npx --no-install vitest run src/lib/engine-native/selenium.test.ts src/lib/engine-native/selenium-coverage.test.ts src/lib/engine-native/selenium-coverage.integration.test.ts src/lib/engine-native/selenium-stateful.integration.test.ts src/lib/engine-native/selenium-custom.test.ts src/lib/engine-native/selenium-custom.integration.test.ts src/lib/engine-native/selenium-cancellation.integration.test.ts src/services/step-definition/action-selenium-authoring.integration.test.ts src/services/engine-native/reviewed-native-extension.integration.test.ts src/lib/engine-native/selenium-browser.integration.test.ts src/lib/engine-native/selenium-result.test.ts src/services/engine-native/managed-native-qualification.integration.test.ts --reporter=default
   artifact:
     env:
       APPRAISE_NATIVE_MANAGED_PROOF: '1'
@@ -64,4 +64,23 @@ jobs:
       - run: npx --no-install prisma generate
         env:
           DATABASE_URL: file:./native-qualification.db
-      - run: npx --no-install vitest run src/lib/engine-native/artifact.test.ts src/lib/engine-native/repository.sqlite.integration.test.ts src/services/engine-native/saved-scenario-source.sqlite.integration.test.ts src/lib/engine-native/browser-bridge.test.ts src/lib/engine-native/project-engine-migration.test.ts src/services/test-run/run-evidence-summary-service.test.ts --reporter=default
+      - run: npx --no-install vitest run src/lib/engine-native/artifact.test.ts src/lib/engine-native/repository.sqlite.integration.test.ts src/services/engine-native/saved-scenario-source.sqlite.integration.test.ts src/lib/engine-native/browser-bridge.test.ts src/lib/engine-native/project-engine-migration.test.ts src/services/test-run/run-evidence-summary-service.test.ts src/services/engine-native/journey-native-source.integration.test.ts --reporter=default
+  journey-source-ui:
+    name: Native approved Journey source review
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APPRAISE_ENGINE_NATIVE_REVIEW: '1'
+      APPRAISE_E2E_NATIVE_SOURCE_REVIEW: '1'
+      E2E_PORT: '3217'
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: npx --no-install playwright test --config=e2e/chat-journey.playwright.config.ts scoped-checkout.browser.ts --workers=1
