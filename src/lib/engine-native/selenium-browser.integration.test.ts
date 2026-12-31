@@ -20,7 +20,9 @@ it.skipIf(!browserReady)(
     const root = await mkdtemp(path.join(tmpdir(), 'appraise-selenium-native-'))
     let shipping = 'Free'
     const server = createServer((_, res) =>
-      res.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><h1 id="shipping">' + shipping + '</h1>'),
+      res
+        .writeHead(200, { 'Content-Type': 'text/html' })
+        .end('<!doctype html><h1 id="shipping">' + shipping + '</h1><input id="subtotal" value="50">'),
     )
     try {
       await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -48,6 +50,30 @@ it.skipIf(!browserReady)(
                 inputs: { elementName: '#shipping', shouldEqual: true, elementText: 'Free' },
                 action,
               },
+              {
+                stepId: 'contains',
+                operationId: 'browser.assertions.text-contains',
+                version: '1',
+                locatorMode: 'strict',
+                inputs: { elementName: '#shipping', shouldContain: true, elementText: 'Free' },
+                action,
+              },
+              {
+                stepId: 'text',
+                operationId: 'browser.assertions.text',
+                version: '1',
+                locatorMode: 'strict',
+                inputs: { target: '#shipping', text: 'Free' },
+                action,
+              },
+              {
+                stepId: 'value',
+                operationId: 'browser.assertions.value',
+                version: '1',
+                locatorMode: 'strict',
+                inputs: { target: '#subtotal', value: '50' },
+                action,
+              },
             ],
           },
         ],
@@ -67,19 +93,29 @@ it.skipIf(!browserReady)(
         )
         const run = () =>
           exec(process.execPath, artifact.entrypoint.slice(1), { cwd, env, timeout: 45000 }).then(
-            ({ stdout, stderr }) => ({ code: 0, stdout: String(stdout).slice(-12000), stderr: String(stderr).slice(-12000) }),
-            error => ({ code: error.code, stdout: String(error.stdout).slice(-12000), stderr: String(error.stderr).slice(-12000) }),
+            ({ stdout, stderr }) => ({
+              code: 0,
+              stdout: String(stdout).slice(-12000),
+              stderr: String(stderr).slice(-12000),
+            }),
+            error => ({
+              code: error.code,
+              stdout: String(error.stdout).slice(-12000),
+              stderr: String(error.stderr).slice(-12000),
+            }),
           )
         shipping = 'Free'
         const good = await run()
         expect(good.code, name + ' good fixture\n' + good.stdout + '\n' + good.stderr).toBe(0)
-        expect(good.stdout).toContain('Step check passed')
+        for (const step of ['open', 'check', 'contains', 'text', 'value'])
+          expect(good.stdout).toContain('Step ' + step + ' passed')
         shipping = '$10'
         const failure = await run()
         expect(failure.code, name + ' bad fixture\n' + failure.stdout + '\n' + failure.stderr).toBe(1)
         expect(failure.stdout).toContain('Step check failed')
         expect(failure.stdout).toContain('Free')
         expect(failure.stdout).toContain('$10')
+        expect(failure.stdout).not.toContain('Step contains passed')
         for (const file of artifact.files)
           expect(hash(await readFile(path.join(cwd, file.path)))).toBe(hash(file.source))
       }
