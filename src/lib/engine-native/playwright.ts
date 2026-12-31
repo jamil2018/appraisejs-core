@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto'
 import playwrightPackageLock from './playwright-package-lock.json'
 import { playwrightFixtureSource, playwrightLifecycleSource } from './playwright-lifecycle'
+import {
+  expandedPlaywrightFunctions,
+  validateExpandedPlaywrightInputs,
+  type PlaywrightNativeFunction,
+} from './playwright-coverage'
 import { nativeOperation, nativeContracts } from '@/lib/native-compiler/capabilities'
 import { journeyOperation, journeyContract } from '@/lib/native-compiler/journey-steps'
 
@@ -34,7 +39,8 @@ const mutating = new Set<string>([op.fill, op.clear, op.click, op.press])
  * The function table is deliberately restricted to the qualified, readable native
  * actions below. An unknown handler or incompatible input is a preparation error.
  */
-const functions: Record<string, { name: string; body: string }> = {
+const functions: Record<string, PlaywrightNativeFunction> = {
+  ...expandedPlaywrightFunctions,
   [native.navigate]: { name: 'openEnvironment', body: 'await page.goto(baseURL)' },
   [native.reload]: { name: 'reloadPage', body: 'await page.reload()' },
   [native.title]: { name: 'checkTitle', body: 'await expect(page).toHaveTitle(input.expected)' },
@@ -108,11 +114,14 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
         step.locatorMode === 'strict'
           ? undefined
           : (journeyContract(step.operationId) ?? nativeContracts.get(step.operationId))
-      if (!implementation || !contract || step.version !== '1' || !step.stepId || ids.has(step.stepId))
+      const expanded = Object.hasOwn(expandedPlaywrightFunctions, step.operationId) && step.locatorMode !== 'strict'
+      if (!implementation || (!contract && !expanded) || step.version !== '1' || !step.stepId || ids.has(step.stepId))
         throw Error('Unsupported native Playwright step: ' + step.stepId + ' (' + step.operationId + ').')
       if (!step.action?.id || !step.action.version || !step.action.definitionHash)
         throw Error('Missing reviewed Action identity for ' + step.stepId)
-      const validated = contract.inputs.parse(step.inputs)
+      const validated = expanded
+        ? validateExpandedPlaywrightInputs(step.operationId, step.inputs)
+        : contract!.inputs.parse(step.inputs)
       ids.add(step.stepId)
       used.add(step.operationId)
       stepMappings.push({
@@ -122,14 +131,16 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
         action: { ...step.action },
       })
       return `  await test.step(${stringify(step.stepId)}, async () => {
-    try { await actions.${implementation.name}(page, baseURL, ${stringify(validated)}) }
+    try { ${implementation.returnsPage ? 'activePage = ' : ''}await actions.${implementation.name}(activePage, baseURL, ${stringify(validated)}) }
     catch (error) {
       if (error?.constructor?.name === 'ExpectError' && typeof error.matcherResult?.pass === 'boolean') test.info().annotations.push({ type: 'appraise.assertionFailure', description: ${stringify(step.stepId)} })
       throw error
     }
   })`
     })
-    const requiresChanges = input.changesData || testCase.steps.some(step => mutating.has(step.operationId))
+    const requiresChanges =
+      input.changesData ||
+      testCase.steps.some(step => mutating.has(step.operationId) || functions[step.operationId]?.mutates)
     specs.push({
       path: `tests/case-${index + 1}.spec.cjs`,
       source: `const { test } = require('../playwright-fixtures.cjs')
@@ -137,6 +148,7 @@ const actions = require('../actions.cjs')
 
 test(${stringify(testCase.caseId + ': ' + testCase.title)}, { annotation: { type: 'appraise.caseId', description: ${stringify(testCase.caseId)} } }, async ({ page }) => {
 ${requiresChanges ? "  test.skip(process.env.APPRAISE_ALLOW_CHANGES !== 'true', 'This test may change the target; set APPRAISE_ALLOW_CHANGES=true.')\n" : ''}  const baseURL = actions.environmentURL()
+  let activePage = page
 ${calls.join('\n')}
 })
 `,
@@ -189,3 +201,5 @@ module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, time
   const sourceHash = 'sha256:' + createHash('sha256').update(JSON.stringify(files)).digest('hex')
   return { engine: 'playwright' as const, files, stepMappings, entrypoint: ['playwright', 'test'], sourceHash }
 }
+
+export const nativePlaywrightOperationIds = Object.freeze(Object.keys(functions).sort())
