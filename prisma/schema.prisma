@@ -566,6 +566,7 @@ model ScenarioHelperReviewDecision {
 
 enum ProjectAutomationFramework {
   PLAYWRIGHT
+  SELENIUM
 }
 
 // Engine-native executable source is immutable, independent of a TestRun.

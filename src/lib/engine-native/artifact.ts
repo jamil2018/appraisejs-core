@@ -150,7 +150,11 @@ function assertFileList(engine: NativeEngine, files: { path: string; source: str
   // Every additional token must name a retained source file, or the config switch.
   const sourcePaths = new Set(files.map(f => f.path))
   for (const arg of entrypoint.slice(2)) {
-    const file = arg.startsWith('--config=') ? arg.slice('--config='.length) : arg
+    const file = arg.startsWith('--config=')
+      ? arg.slice('--config='.length)
+      : arg === '--test-reporter=./reporter.cjs' && engine === 'selenium'
+        ? 'reporter.cjs'
+        : arg
     if (arg !== '--config' && !sourcePaths.has(file))
       throw new Error('Native entry point refers to an unknown executable file or option.')
   }

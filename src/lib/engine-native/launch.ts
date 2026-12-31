@@ -1,0 +1,148 @@
+import { createHash } from 'node:crypto'
+import { readFile, realpath, stat } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { spawnOwnedProcessGroup, stopOwnedProcessGroup } from '@/lib/process/owned-process-stop'
+import type { SpawnedProcess } from '@/lib/process/task-spawner'
+import type { EngineNativeArtifactRepository } from './repository'
+import type { NativeEngine } from './artifact'
+import type { materializeRetainedNativeArtifact } from './materialize'
+
+type Materialized = Awaited<ReturnType<typeof materializeRetainedNativeArtifact>>
+const digest = (bytes: Buffer) => 'sha256:' + createHash('sha256').update(bytes).digest('hex')
+const runtimeFields = [
+  'PATH',
+  'HOME',
+  'TMPDIR',
+  'TMP',
+  'TEMP',
+  'PLAYWRIGHT_BROWSERS_PATH',
+  'CHROME_BIN',
+  'CHROMEDRIVER_PATH',
+] as const
+
+async function awaitExit(spawned: SpawnedProcess, timeoutMs: number) {
+  if (!spawned.isRunning) return
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      cleanup()
+      reject(new Error('Native runner exceeded the allowed duration.'))
+    }, timeoutMs)
+    const finish = () => {
+      cleanup()
+      resolve()
+    }
+    const cleanup = () => {
+      clearTimeout(timer)
+      spawned.process.off('exit', finish)
+    }
+    spawned.process.once('exit', finish)
+    if (!spawned.isRunning) finish()
+  })
+}
+
+/**
+ * Native launch adapter for a reserved, provider-free loopback qualification.
+ * It consumes only already prepared, verified artifact files; no compiler or
+ * npm installation is invoked here. The caller owns the TestRun admission,
+ * dependency preparation, attempt receipt and later result persistence.
+ *
+ * Managed production/Journey launch is intentionally not admitted by this
+ * qualification adapter. Its exact owned fixture scope must be configured.
+ */
+export async function launchMaterializedNativeQualification(input: {
+  repository: EngineNativeArtifactRepository
+  projectId: string
+  engine: NativeEngine
+  artifactHash: string
+  materialized: Materialized
+  baseUrl: string
+  approvedFixtureOrigin: string
+  timeoutMs?: number
+}) {
+  if (process.platform === 'win32') throw Error('Native browser ownership still requires Windows qualification.')
+  const target = new URL(input.baseUrl)
+  if (
+    target.protocol !== 'http:' ||
+    !['127.0.0.1', '[::1]'].includes(target.hostname) ||
+    target.username ||
+    target.password ||
+    target.search ||
+    target.hash ||
+    target.origin !== input.approvedFixtureOrigin
+  )
+    throw Error('Native qualification runs only on their exact anonymous owned loopback fixture.')
+  const retained = await input.repository.read(input)
+  const { artifact } = retained
+  if (
+    input.materialized.artifactHash !== input.artifactHash ||
+    input.materialized.engine !== input.engine ||
+    input.materialized.executableHash !== artifact.executableHash
+  )
+    throw Error('Materialized native execution does not match its retained artifact.')
+  const root = await realpath(input.materialized.root)
+  for (const file of artifact.files) {
+    const resolved = await realpath(path.join(root, file.path))
+    if (
+      !resolved.startsWith(root + path.sep) ||
+      !(await stat(resolved)).isFile() ||
+      digest(await readFile(resolved)) !== file.hash
+    )
+      throw Error('Materialized native source changed before execution.')
+  }
+  if (!artifact.files.some(file => file.path === 'lifecycle.cjs'))
+    throw Error('Native artifact lacks the qualified browser lifecycle helper.')
+  // Engine dependency preparation is a separate setup step. The selected
+  // version must be installed from the artifact's own dependency lockfile.
+  const pkg = JSON.parse(artifact.files.find(f => f.path === 'package.json')!.source)
+  const wanted = input.engine === 'playwright' ? '@playwright/test' : 'selenium-webdriver'
+  const version = { ...pkg.dependencies, ...pkg.devDependencies }[wanted]
+  const runtime = createRequire(path.join(root, 'package.json'))
+  const packagePath = await realpath(runtime.resolve(wanted + '/package.json'))
+  if (
+    !packagePath.startsWith(path.join(root, 'node_modules') + path.sep) ||
+    JSON.parse(await readFile(packagePath, 'utf8')).version !== version
+  )
+    throw Error('Install the exact native engine dependency from this artifact lockfile before running.')
+  const cli = input.engine === 'playwright' ? path.join(path.dirname(packagePath), 'cli.js') : undefined
+  const argv = cli ? [cli, ...artifact.entrypoint.slice(1)] : artifact.entrypoint.slice(1)
+  const env: Record<string, string> = { APPRAISE_BASE_URL: target.href }
+  for (const key of runtimeFields) if (process.env[key]) env[key] = process.env[key]!
+  // This bounded fixture qualification does not auto-grant data-changing operations.
+  const bridge = path.resolve('scripts/engine-native-browser-bridge.mjs')
+  const supervisorPath = path.resolve('scripts/owned-process-supervisor.mjs')
+  const spawned = await spawnOwnedProcessGroup(process.execPath, [bridge, process.execPath, ...argv], {
+    supervisorPath,
+    cwd: root,
+    env,
+    streamLogs: false,
+    captureOutput: true,
+    requireRuntimeBrowserClose: true,
+  })
+  try {
+    await awaitExit(spawned, input.timeoutMs ?? 120000)
+  } catch (error) {
+    await stopOwnedProcessGroup(spawned)
+    throw error
+  }
+  const closure = await stopOwnedProcessGroup(spawned)
+  if (closure.runtimeBrowserCleanup !== 'CLOSE_ACKNOWLEDGED')
+    throw Error('The native runner did not prove an actual browser closed.')
+  for (const file of artifact.files)
+    if (digest(await readFile(path.join(root, file.path))) !== file.hash)
+      throw Error('Retained native test source changed while the runner was executing.')
+  const reportText =
+    input.engine === 'playwright'
+      ? await readFile(path.join(root, 'test-results/report.json'), 'utf8')
+      : spawned.output.stdout.join('')
+  if (Buffer.byteLength(reportText) > 20 * 1024 * 1024) throw Error('Native report exceeded the bounded evidence size.')
+  return {
+    artifactHash: retained.artifactHash,
+    executableHash: artifact.executableHash,
+    engine: artifact.engine,
+    exitCode: spawned.exitCode,
+    reportText,
+    closure,
+    reportHash: digest(Buffer.from(reportText)),
+  }
+}

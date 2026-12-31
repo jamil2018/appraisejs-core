@@ -51,6 +51,7 @@ it('retains independently prepared engine artifacts in SQLite, serves identical 
         canonicalIdentity: 'fixture:native-artifact',
         displayName: 'Fixture',
         fingerprint: 'sha256:' + 'c'.repeat(64),
+        automationFramework: 'PLAYWRIGHT',
       },
     })
     const other = await client.targetProject.create({
@@ -59,18 +60,24 @@ it('retains independently prepared engine artifacts in SQLite, serves identical 
         canonicalIdentity: 'fixture:other-artifact',
         displayName: 'Other Fixture',
         fingerprint: 'sha256:' + 'd'.repeat(64),
+        automationFramework: 'SELENIUM',
       },
     })
     const repository = new EngineNativeArtifactRepository(client)
     for (const engine of ['playwright', 'selenium'] as NativeEngine[]) {
-      const prepared = await prepareReviewedEngineSource({ repository, projectId: project.id, engine, plan })
-      const selection = { projectId: project.id, engine, artifactHash: prepared.artifactHash }
+      const ownedProject = engine === 'playwright' ? project.id : other.id
+      const foreignProject = engine === 'playwright' ? other.id : project.id
+      const prepared = await prepareReviewedEngineSource({ repository, projectId: ownedProject, engine, plan })
+      const selection = { projectId: ownedProject, engine, artifactHash: prepared.artifactHash }
       expect(await repository.files(selection)).toEqual(await repository.files(selection))
       expect(await repository.read(selection)).toEqual(prepared)
-      expect(await prepareReviewedEngineSource({ repository, projectId: project.id, engine, plan })).toEqual(prepared)
-      await expect(repository.read({ ...selection, projectId: other.id })).rejects.toThrow(/project/)
+      expect(await prepareReviewedEngineSource({ repository, projectId: ownedProject, engine, plan })).toEqual(prepared)
+      await expect(repository.read({ ...selection, projectId: foreignProject })).rejects.toThrow(/project/)
     }
-    expect(await client.engineNativeArtifact.count({ where: { targetProjectId: project.id } })).toBe(2)
+    expect(await client.engineNativeArtifact.count()).toBe(2)
+    await expect(
+      prepareReviewedEngineSource({ repository, projectId: project.id, engine: 'selenium', plan }),
+    ).rejects.toThrow(/selected project engine/)
     const generated = preparePlaywrightArtifact(plan)
     generated.files[0].source += '\n// different emitter bytes'
     await expect(repository.prepare({ projectId: project.id, engine: 'playwright', plan, generated })).rejects.toThrow(
@@ -78,7 +85,7 @@ it('retains independently prepared engine artifacts in SQLite, serves identical 
     )
     const revised = { cases: plan.cases.map(c => ({ ...c, scenarioRevisionId: 'rev-2' })) }
     await prepareReviewedEngineSource({ repository, projectId: project.id, engine: 'playwright', plan: revised })
-    expect(await client.engineNativeArtifact.count({ where: { targetProjectId: project.id } })).toBe(3)
+    expect(await client.engineNativeArtifact.count()).toBe(3)
   } finally {
     await client.$disconnect()
     await rm(dir, { recursive: true, force: true })

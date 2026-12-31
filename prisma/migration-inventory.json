@@ -528,6 +528,10 @@
     {
       "name": "20270101040000_engine_native_artifact",
       "checksum": "90488b0e9dca0ae71f4cc71cee41b349a2f3089f46aca3940446257c2f004c23"
+    },
+    {
+      "name": "20270101041000_native_project_engine_choice",
+      "checksum": "8ba1efbf028f7dbef99f08687e8389849aec4dade2ac9c93c1d1c86d55fcfdf9"
     }
   ]
 }

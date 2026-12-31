@@ -44,6 +44,10 @@ describe('engine-native Selenium artifact', () => {
     expect(source).toContain("require('node:test')")
     expect(source).toContain('actions.assertTextEquality(context,')
     expect(source).toContain('Step check-shipping failed')
+    const helpers = built.files.find(f => f.path === 'actions.cjs')!.source
+    expect(helpers).toContain(".getProperty('textContent')")
+    expect(helpers).toContain(".getProperty('value')")
+    expect(helpers).not.toContain('.getDomProperty(')
     expect(built.files.map(f => f.source).join('\n')).not.toMatch(/require\(['"](?:playwright|@cucumber)/)
     const manifest = JSON.parse(built.files.find(f => f.path === 'package.json')!.source)
     expect(manifest.devDependencies).toEqual({ 'selenium-webdriver': '4.55.0' })

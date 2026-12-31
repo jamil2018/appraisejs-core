@@ -1,0 +1,82 @@
+/**
+ * The same source is retained by the managed run and exported project.
+ * Only managed runs provide the optional private POSIX lifecycle socket.
+ */
+export const playwrightLifecycleSource = `const { randomUUID } = require('node:crypto')
+const net = require('node:net')
+
+function message(socketPath, type, id) {
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection({ path: socketPath })
+    const deadline = setTimeout(() => finish(new Error('Native lifecycle acknowledgement timed out.')), 5000)
+    let settled = false
+    let response = ''
+    function finish(error) {
+      if (settled) return
+      settled = true
+      clearTimeout(deadline)
+      socket.destroy()
+      if (error) reject(error)
+      else resolve()
+    }
+    socket.setEncoding('utf8')
+    socket.on('connect', () => socket.write(JSON.stringify({ type, id }) + '\\n'))
+    socket.on('data', chunk => {
+      response += chunk
+      if (response.length > 1024) finish(new Error('Native lifecycle acknowledgement exceeds size limit.'))
+    })
+    socket.on('error', error => finish(error))
+    socket.on('end', () => {
+      try {
+        if (!response.endsWith('\\n') || response.indexOf('\\n') !== response.length - 1)
+          throw Error('Native lifecycle acknowledgement is not exactly one line.')
+        const ack = JSON.parse(response)
+        if (!ack || Object.keys(ack).length !== 2 || ack.type !== 'ack' || ack.id !== id)
+          throw Error('Native lifecycle acknowledgement does not match this browser.')
+        finish()
+      } catch (error) { finish(error) }
+    })
+    socket.on('close', () => finish(new Error('Native lifecycle socket closed without acknowledgement.')))
+  })
+}
+
+async function withOwnedBrowser(launch, use) {
+  const socketPath = process.env.APPRAISE_NATIVE_LIFECYCLE_SOCKET
+  const id = randomUUID()
+  if (socketPath) {
+    if (process.platform === 'win32') throw Error('Managed native Playwright lifecycle requires a POSIX socket.')
+    await message(socketPath, 'launch', id)
+  }
+  // A launch rejection never earns a closure acknowledgement.
+  const browser = await launch()
+  try {
+    await use(browser)
+  } finally {
+    // Already disconnected is not positive close evidence (e.g. browser crash).
+    const wasConnected = browser.isConnected()
+    await browser.close({ reason: 'Test ended.' })
+    if (socketPath) {
+      if (!wasConnected || browser.isConnected())
+        throw Error('Cannot acknowledge a browser without observed closure.')
+      await message(socketPath, 'closed', id)
+    }
+  }
+}
+
+module.exports = { withOwnedBrowser }
+`
+
+export const playwrightFixtureSource = `const { test: base } = require('@playwright/test')
+const { withOwnedBrowser } = require('./lifecycle.cjs')
+
+// The native context/page fixtures remain Playwright-owned. Override only the
+// worker-scoped browser fixture so the exact launcher and close are observed.
+const test = base.extend({
+  browser: [async ({ playwright, browserName, connectOptions }, use) => {
+    if (browserName !== 'chromium' || connectOptions)
+      throw Error('This artifact requires a locally launched Chromium browser.')
+    await withOwnedBrowser(() => playwright.chromium.launch(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : {}), use)
+  }, { scope: 'worker', timeout: 60000 }],
+})
+module.exports = { test }
+`

@@ -33,7 +33,7 @@ export type ProjectNavigationProps = {
     displayName: string
     canonicalPath: string
     description?: string | null
-    automationFramework?: 'PLAYWRIGHT' | null
+    automationFramework?: 'PLAYWRIGHT' | 'SELENIUM' | null
   }>
   cookieProjectId?: string
 }

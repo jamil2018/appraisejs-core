@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import seleniumPackageLock from './selenium-lock.json'
+import { seleniumNativeReporter } from './selenium-result'
+import { seleniumLifecycleSource } from './selenium-lifecycle'
 
 type Input = string | number | boolean | string[]
 type ActionReference = { id: string; version: string; definitionHash: string }
@@ -109,7 +111,7 @@ async function one(driver, selector) {
 async function navigate({driver, baseURL}) { await driver.get(baseURL) }
 async function goToPath({driver, baseURL}, {url}) {
   const target = new URL(url, baseURL)
-  assert.equal(target.origin, new URL(baseURL).origin, 'Path must remain on the selected deployment')
+  if (target.origin !== new URL(baseURL).origin) throw new Error('Path must remain on the selected deployment')
   await driver.get(target.href)
 }
 async function reload({driver}) { await driver.navigate().refresh() }
@@ -120,20 +122,20 @@ async function assertUrlContains({driver}, {expected}) {
   assert.ok(observed.includes(expected), 'URL did not include expected value')
 }
 async function assertTextContains({driver}, {target, text}) {
-  const observed = await (await one(driver, target)).getDomProperty('textContent')
+  const observed = await (await one(driver, target)).getProperty('textContent')
   assert.ok(observed.includes(text), 'Expected ' + JSON.stringify(text) + '; observed ' + JSON.stringify(observed))
 }
 async function assertTextContainment({driver}, {elementName, shouldContain, elementText}) {
-  const content = await (await one(driver, elementName)).getDomProperty('textContent')
+  const content = await (await one(driver, elementName)).getProperty('textContent')
   assert.equal(content.includes(elementText), shouldContain, 'Expected text ' + (shouldContain ? 'containing ' : 'excluding ') + JSON.stringify(elementText) + '; observed ' + JSON.stringify(content))
 }
 async function assertTextEquality({driver}, {elementName, shouldEqual, elementText}) {
-  const content = await (await one(driver, elementName)).getDomProperty('textContent')
+  const content = await (await one(driver, elementName)).getProperty('textContent')
   if (shouldEqual) assert.equal(content, elementText)
   else assert.notEqual(content, elementText)
 }
 async function assertValue({driver}, {target, value}) {
-  assert.equal(await (await one(driver, target)).getDomProperty('value'), value)
+  assert.equal(await (await one(driver, target)).getProperty('value'), value)
 }
 async function waitMilliseconds({driver}, {timeout}) { await driver.sleep(timeout) }
 async function waitSeconds({driver}, {duration}) { await driver.sleep(duration * 1000) }
@@ -158,6 +160,8 @@ export function prepareSeleniumArtifact(value: { cases: Case[]; changesData?: bo
   if (new Set(cases.map(c => c.caseId)).size !== cases.length) throw new Error('Duplicate case ID')
   const files: File[] = [
     { path: 'actions.cjs', source: actions },
+    { path: 'reporter.cjs', source: seleniumNativeReporter },
+    { path: 'lifecycle.cjs', source: seleniumLifecycleSource },
     {
       path: 'package.json',
       source: format({
@@ -166,7 +170,7 @@ export function prepareSeleniumArtifact(value: { cases: Case[]; changesData?: bo
         private: true,
         type: 'commonjs',
         engines: { node: '>=22' },
-        scripts: { test: 'node --test tests/*.test.cjs' },
+        scripts: { test: 'node --test --test-reporter=./reporter.cjs tests/*.test.cjs' },
         devDependencies: { 'selenium-webdriver': '4.55.0' },
       }),
     },
@@ -199,7 +203,7 @@ export function prepareSeleniumArtifact(value: { cases: Case[]; changesData?: bo
     const calls = lines
       .map(
         (line, i) =>
-          `    try {\n${line}      t.diagnostic(${literal('Step ' + c.steps[i].stepId + ' passed')})\n    } catch (error) {\n      throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + error.message, {cause:error})\n    }\n`,
+          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n${line}        record({...identity, status:'passed', durationMs:performance.now()-started})\n      } catch (error) {\n        const message = String(error?.message ?? error).slice(0,4000)\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})\n      }\n    }\n`,
       )
       .join('')
     return { c, calls }
@@ -211,8 +215,11 @@ export function prepareSeleniumArtifact(value: { cases: Case[]; changesData?: bo
 const { Builder } = require('selenium-webdriver')
 const chrome = require('selenium-webdriver/chrome')
 const actions = require('../actions.cjs')
+const {createBrowserLifecycle} = require('../lifecycle.cjs')
 
 test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPRAISE_ALLOW_CHANGES !== 'true'" : 'false'}}, async t => {
+  const record = event => t.diagnostic('APPRAISE_SELENIUM_STEP ' + JSON.stringify(event))
+  const recordLifecycle = event => t.diagnostic('APPRAISE_SELENIUM_LIFECYCLE ' + JSON.stringify({caseId:${literal(c.caseId)},event}))
   const target = new URL(process.env.APPRAISE_BASE_URL)
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.hash)
     throw new Error('Invalid deployment target')
@@ -220,12 +227,18 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   if (process.env.CHROME_BIN) options.setChromeBinaryPath(process.env.CHROME_BIN)
   const builder = new Builder().forBrowser('chrome').setChromeOptions(options)
   if (process.env.CHROMEDRIVER_PATH) builder.setChromeService(new chrome.ServiceBuilder(process.env.CHROMEDRIVER_PATH))
+  const lifecycle = createBrowserLifecycle()
+  await lifecycle.launch()
+  recordLifecycle('launch-intent')
   const driver = await builder.build()
+  recordLifecycle('session-created')
   try {
     await driver.manage().setTimeouts({pageLoad: 15000, script: 15000, implicit: 0})
     const context = {driver, baseURL: target.href}
 ${calls}  } finally {
     await driver.quit()
+    recordLifecycle('driver-quit-completed')
+    await lifecycle.closed()
   }
 })
 `
@@ -236,7 +249,12 @@ ${calls}  } finally {
     engine: 'selenium' as const,
     files,
     stepMappings,
-    entrypoint: ['node', '--test', ...files.filter(f => f.path.startsWith('tests/')).map(f => f.path)],
+    entrypoint: [
+      'node',
+      '--test',
+      '--test-reporter=./reporter.cjs',
+      ...files.filter(f => f.path.startsWith('tests/')).map(f => f.path),
+    ],
     sourceHash: sha(format(files.map(f => [f.path, sha(f.source)]))),
   }
 }

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import playwrightPackageLock from './playwright-package-lock.json'
+import { playwrightFixtureSource, playwrightLifecycleSource } from './playwright-lifecycle'
 import { nativeOperation, nativeContracts } from '@/lib/native-compiler/capabilities'
 import { journeyOperation, journeyContract } from '@/lib/native-compiler/journey-steps'
 
@@ -120,15 +121,21 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
         stepId: step.stepId,
         action: { ...step.action },
       })
-      return `  await test.step(${stringify(step.stepId)}, async () => actions.${implementation.name}(page, baseURL, ${stringify(validated)}))`
+      return `  await test.step(${stringify(step.stepId)}, async () => {
+    try { await actions.${implementation.name}(page, baseURL, ${stringify(validated)}) }
+    catch (error) {
+      if (error?.constructor?.name === 'ExpectError' && typeof error.matcherResult?.pass === 'boolean') test.info().annotations.push({ type: 'appraise.assertionFailure', description: ${stringify(step.stepId)} })
+      throw error
+    }
+  })`
     })
     const requiresChanges = input.changesData || testCase.steps.some(step => mutating.has(step.operationId))
     specs.push({
       path: `tests/case-${index + 1}.spec.cjs`,
-      source: `const { test } = require('@playwright/test')
+      source: `const { test } = require('../playwright-fixtures.cjs')
 const actions = require('../actions.cjs')
 
-test(${stringify(testCase.caseId + ': ' + testCase.title)}, async ({ page }) => {
+test(${stringify(testCase.caseId + ': ' + testCase.title)}, { annotation: { type: 'appraise.caseId', description: ${stringify(testCase.caseId)} } }, async ({ page }) => {
 ${requiresChanges ? "  test.skip(process.env.APPRAISE_ALLOW_CHANGES !== 'true', 'This test may change the target; set APPRAISE_ALLOW_CHANGES=true.')\n" : ''}  const baseURL = actions.environmentURL()
 ${calls.join('\n')}
 })
@@ -151,6 +158,8 @@ module.exports = { environmentURL, ${definitions.map(({ name }) => name).join(',
 `
   const files = [
     { path: 'actions.cjs', source: actionsSource },
+    { path: 'lifecycle.cjs', source: playwrightLifecycleSource },
+    { path: 'playwright-fixtures.cjs', source: playwrightFixtureSource },
     {
       path: 'playwright.config.cjs',
       source: `const { defineConfig } = require('@playwright/test')

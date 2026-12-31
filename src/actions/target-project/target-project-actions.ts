@@ -27,7 +27,7 @@ const registrationSchema = z.union([
       managedWorkspaceId: z.guid(),
       displayName: z.string().trim().min(1),
       description: z.string().trim().max(1000).optional(),
-      automationFramework: z.literal('PLAYWRIGHT').optional(),
+      automationFramework: z.enum(['PLAYWRIGHT', 'SELENIUM']).optional(),
       environment: localEnvironmentSchema,
     })
     .strict(),
@@ -36,7 +36,7 @@ const registrationSchema = z.union([
       url: z.string().trim().url(),
       displayName: z.string().trim().min(1).optional(),
       description: z.string().trim().max(1000).optional(),
-      automationFramework: z.literal('PLAYWRIGHT').optional(),
+      automationFramework: z.enum(['PLAYWRIGHT', 'SELENIUM']).optional(),
     })
     .strict(),
 ])
@@ -62,6 +62,8 @@ export async function registerTargetProjectAction(
 ): Promise<ActionResponse & { data?: { targetProjectId: string } & Record<string, unknown> }> {
   try {
     const value = registrationSchema.parse(input)
+    if (value.automationFramework === 'SELENIUM' && process.env.APPRAISE_ENGINE_NATIVE_REVIEW !== '1')
+      return { status: 400, success: false, message: 'Playwright is the supported project automation framework.' }
     const targetProject = await registerTargetProject(value)
     const marker =
       targetProject.kind === 'LOCAL_WORKSPACE'

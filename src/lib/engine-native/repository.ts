@@ -10,7 +10,9 @@ import {
   type SealedNativeArtifact,
 } from './artifact'
 
-type Client = Pick<PrismaClient, 'engineNativeArtifact'> | Pick<Prisma.TransactionClient, 'engineNativeArtifact'>
+type Client =
+  | Pick<PrismaClient, 'engineNativeArtifact' | 'targetProject'>
+  | Pick<Prisma.TransactionClient, 'engineNativeArtifact' | 'targetProject'>
 
 /**
  * Storage boundary only: call prepare inside the owning, approved scenario
@@ -20,12 +22,22 @@ type Client = Pick<PrismaClient, 'engineNativeArtifact'> | Pick<Prisma.Transacti
 export class EngineNativeArtifactRepository {
   constructor(private readonly client: Client) {}
 
+  private async requireEngine(projectId: string, engine: NativeEngine) {
+    const project = await this.client.targetProject.findUnique({
+      where: { id: projectId },
+      select: { automationFramework: true },
+    })
+    if (project?.automationFramework !== engine.toUpperCase())
+      throw new Error('Retained native artifact requires the selected project engine.')
+  }
+
   async prepare(input: {
     projectId: string
     engine: NativeEngine
     plan: EngineNativePlan
     generated: GeneratedNativeArtifact
   }): Promise<SealedNativeArtifact> {
+    await this.requireEngine(input.projectId, input.engine)
     const sealed = sealNativeArtifact(input)
     const { artifactHash, artifact } = sealed
     const identity = {
@@ -71,6 +83,7 @@ export class EngineNativeArtifactRepository {
   }
 
   async read(input: { projectId: string; engine: NativeEngine; artifactHash: string }) {
+    await this.requireEngine(input.projectId, input.engine)
     const row = await this.client.engineNativeArtifact.findUnique({
       where: { targetProjectId_artifactHash: { targetProjectId: input.projectId, artifactHash: input.artifactHash } },
     })

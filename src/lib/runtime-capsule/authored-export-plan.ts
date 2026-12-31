@@ -97,7 +97,7 @@ function planStep(test: AuthoredTest, invocation: StepInvocation, index: number)
 }
 
 /** Compile a saved test that no Journey approved, with the same steps and checks that AppraiseJS runs. */
-export function compileAuthoredPortablePlaywright(test: AuthoredTest) {
+export function readPortableAuthoredSteps(test: AuthoredTest) {
   if (!test.invocations.length) throw new AuthoredExportError('It has no steps.')
   if (test.invocations.length > 128) throw new AuthoredExportError('It has more than 128 steps.')
   const steps = test.invocations.map((invocation, index) => planStep(test, invocation, index))
@@ -111,6 +111,12 @@ export function compileAuthoredPortablePlaywright(test: AuthoredTest) {
   const changesData = steps.some(
     ({ operationId: id }) => id === journeyOperation.click || id === journeyOperation.press,
   )
+  return { steps, changesData }
+}
+
+/** Legacy Cucumber-backed export. Native preparation calls only the normalized input reader above. */
+export function compileAuthoredPortablePlaywright(test: AuthoredTest) {
+  const { steps, changesData } = readPortableAuthoredSteps(test)
   return {
     ...compilePortablePlaywrightPlan(steps, changesData, true),
     approvedStepIds: steps.map(step => step.stepId),

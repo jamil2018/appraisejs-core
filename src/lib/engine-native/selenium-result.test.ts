@@ -1,0 +1,207 @@
+import { describe, expect, it } from 'vitest'
+import { parseSeleniumNativeResult, parseSeleniumBrowserLifecycle, seleniumNativeReporter } from './selenium-result'
+import { execFile } from 'node:child_process'
+import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { promisify } from 'node:util'
+
+const expectedCases = [{ caseId: 'a', stepIds: ['one', 'two'] }]
+const passed = { caseId: 'a', stepId: 'one', status: 'passed', durationMs: 1 }
+const report = (cases: unknown[], outcome: 'passed' | 'failed' | 'skipped') => ({
+  version: 1,
+  engine: 'selenium',
+  cases,
+  invalid: [],
+  summary: {
+    success: outcome !== 'failed',
+    counts: {
+      tests: 1,
+      passed: outcome === 'passed' ? 1 : 0,
+      failed: outcome === 'failed' ? 1 : 0,
+      skipped: outcome === 'skipped' ? 1 : 0,
+      cancelled: 0,
+      todo: 0,
+    },
+  },
+})
+const parse = (value: unknown, exitCode: number | null = 0) =>
+  parseSeleniumNativeResult({ reportText: JSON.stringify(value), exitCode, expectedCases })
+
+describe('native Selenium report', () => {
+  it('preserves exact pass and assertion failure with skipped successors', () => {
+    expect(
+      parse(report([{ caseId: 'a', outcome: 'passed', steps: [passed, { ...passed, stepId: 'two' }] }], 'passed'))
+        .cases[0],
+    ).toMatchObject({
+      status: 'passed',
+      steps: [
+        { stepId: 'one', status: 'passed', durationMs: 1 },
+        { stepId: 'two', status: 'passed' },
+      ],
+    })
+    expect(
+      parse(
+        report(
+          [
+            {
+              caseId: 'a',
+              outcome: 'failed',
+              error: 'Step one failed: mismatch',
+              steps: [{ ...passed, status: 'failed', error: 'mismatch' }],
+            },
+          ],
+          'failed',
+        ),
+        1,
+      ).cases[0],
+    ).toMatchObject({
+      status: 'failed',
+      steps: [
+        { stepId: 'one', status: 'failed', error: 'mismatch' },
+        { stepId: 'two', status: 'skipped' },
+      ],
+    })
+  })
+  it('distinguishes infrastructure setup/step failure and native test skip', () => {
+    expect(
+      parse(report([{ caseId: 'a', outcome: 'failed', error: 'browser launch failed', steps: [] }], 'failed'), 1)
+        .cases[0],
+    ).toMatchObject({ status: 'error', steps: [{ status: 'skipped' }, { status: 'skipped' }] })
+    expect(
+      parse(
+        report(
+          [
+            {
+              caseId: 'a',
+              outcome: 'failed',
+              error: 'Step one failed: unavailable',
+              steps: [{ ...passed, status: 'error', error: 'unavailable' }],
+            },
+          ],
+          'failed',
+        ),
+        1,
+      ).cases[0],
+    ).toMatchObject({ status: 'error', steps: [{ status: 'error' }, { status: 'skipped' }] })
+    expect(parse(report([{ caseId: 'a', outcome: 'skipped', steps: [] }], 'skipped')).cases[0]).toMatchObject({
+      status: 'skipped',
+      steps: [{ status: 'skipped' }, { status: 'skipped' }],
+    })
+  })
+  it('fails closed for missing, foreign, duplicate, reordered, impossible terminal or summary evidence', () => {
+    const validCase = { caseId: 'a', outcome: 'passed', steps: [passed, { ...passed, stepId: 'two' }] }
+    const invalid = [
+      report([], 'passed'),
+      report([{ ...validCase, caseId: 'b' }], 'passed'),
+      report([{ ...validCase, steps: [passed] }], 'passed'),
+      report([{ ...validCase, steps: [passed, passed] }], 'passed'),
+      report([{ ...validCase, steps: [{ ...passed, stepId: 'two' }, passed] }], 'passed'),
+      report(
+        [
+          {
+            ...validCase,
+            steps: [
+              { ...passed, caseId: 'b' },
+              { ...passed, stepId: 'two' },
+            ],
+          },
+        ],
+        'passed',
+      ),
+      report([{ caseId: 'a', outcome: 'failed', error: 'Step one failed: lost evidence', steps: [] }], 'failed'),
+      { ...report([validCase], 'passed'), invalid: ['foreign test'] },
+      report([validCase, validCase], 'passed'),
+    ]
+    for (const r of invalid) expect(() => parse(r)).toThrow()
+    expect(() => parse(report([validCase], 'passed'), 1)).toThrow(/summary\/exit/)
+    expect(() => parse(report([validCase], 'passed'), null)).toThrow(/summary\/exit/)
+  })
+  it('consumes an actual node:test runner reporter stream without a browser', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'appraise-selenium-reporter-'))
+    try {
+      await writeFile(path.join(dir, 'reporter.cjs'), seleniumNativeReporter)
+      await writeFile(
+        path.join(dir, 'native.test.cjs'),
+        `const {test}=require('node:test')\ntest('a: real native runner',t=>{t.diagnostic('APPRAISE_SELENIUM_STEP '+JSON.stringify(${JSON.stringify(passed)}));t.diagnostic('APPRAISE_SELENIUM_STEP '+JSON.stringify(${JSON.stringify({ ...passed, stepId: 'two' })}));})\n`,
+      )
+      const { stdout } = await promisify(execFile)(
+        process.execPath,
+        ['--test', '--test-reporter=./reporter.cjs', 'native.test.cjs'],
+        { cwd: dir },
+      )
+      expect(parseSeleniumNativeResult({ reportText: stdout, exitCode: 0, expectedCases }).cases[0]?.status).toBe(
+        'passed',
+      )
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+  it('collects a real multi-file native failure and native skip without fabricating successor steps', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'appraise-selenium-reporter-'))
+    const fail = { ...passed, status: 'failed', error: 'mismatch' }
+    try {
+      await writeFile(path.join(dir, 'reporter.cjs'), seleniumNativeReporter)
+      await writeFile(
+        path.join(dir, 'first.test.cjs'),
+        `const {test}=require('node:test')\ntest('a: failure',t=>{t.diagnostic('APPRAISE_SELENIUM_STEP '+JSON.stringify(${JSON.stringify(fail)}));throw new Error('Step one failed: mismatch')})`,
+      )
+      await writeFile(
+        path.join(dir, 'second.test.cjs'),
+        `const {test}=require('node:test')\ntest('b: skipped',{skip:true},()=>{})`,
+      )
+      const result = await promisify(execFile)(
+        process.execPath,
+        ['--test', '--test-reporter=./reporter.cjs', 'first.test.cjs', 'second.test.cjs'],
+        { cwd: dir },
+      ).then(
+        ({ stdout }) => ({ code: 0, stdout }),
+        error => ({ code: error.code, stdout: String(error.stdout) }),
+      )
+      expect(result.code).toBe(1)
+      expect(
+        parseSeleniumNativeResult({
+          reportText: result.stdout,
+          exitCode: result.code,
+          expectedCases: [...expectedCases, { caseId: 'b', stepIds: ['three'] }],
+        }).cases,
+      ).toMatchObject([
+        {
+          caseId: 'a',
+          status: 'failed',
+          steps: [
+            { stepId: 'one', status: 'failed' },
+            { stepId: 'two', status: 'skipped' },
+          ],
+        },
+        { caseId: 'b', status: 'skipped', steps: [{ stepId: 'three', status: 'skipped' }] },
+      ])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+  it('retains ordered lifecycle acknowledgements without inventing a quit on failed launch', () => {
+    const input = {
+      reportText: JSON.stringify(
+        report(
+          [
+            {
+              caseId: 'a',
+              outcome: 'failed',
+              error: 'browser launch failed',
+              steps: [],
+              lifecycle: [{ caseId: 'a', event: 'launch-intent' }],
+            },
+          ],
+          'failed',
+        ),
+      ),
+      exitCode: 1,
+      expectedCases,
+    }
+    expect(parseSeleniumBrowserLifecycle(input)).toEqual([{ caseId: 'a', events: ['launch-intent'] }])
+    const bad = JSON.parse(input.reportText)
+    bad.cases[0].lifecycle.push({ caseId: 'a', event: 'driver-quit-completed' })
+    expect(() => parseSeleniumBrowserLifecycle({ ...input, reportText: JSON.stringify(bad) })).toThrow(/lifecycle/)
+  })
+})

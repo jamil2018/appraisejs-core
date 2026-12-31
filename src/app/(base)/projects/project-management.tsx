@@ -34,7 +34,7 @@ type Project = {
   kind: 'LOCAL_WORKSPACE' | 'REMOTE_BLACK_BOX'
   displayName: string
   description: string | null
-  automationFramework?: 'PLAYWRIGHT' | null
+  automationFramework?: 'PLAYWRIGHT' | 'SELENIUM' | null
   canonicalIdentity: string
   canonicalPath: string | null
   normalizedRemoteOrigin: string | null
@@ -57,12 +57,14 @@ export default function ProjectManagement({
   returnTo,
   registrationReturnTo,
   activeProjectId,
+  nativeReview,
   providers = { connected: [], checking: false },
 }: {
   /** Used only while there are no projects. */
   providers?: FirstJourneyProviders
   registrationReturnTo?: string
   activeProjectId?: string
+  nativeReview?: boolean
   settingsProjectId?: string
   projects: Project[]
   highlightedPreflightId?: string
@@ -82,6 +84,7 @@ export default function ProjectManagement({
 
   const registration = (
     <RegisterProjectDialog
+      nativeReview={nativeReview}
       triggerVariant={projects.length || providers.connected.length ? 'default' : 'outline'}
       onRegistered={
         registrationReturnTo === undefined

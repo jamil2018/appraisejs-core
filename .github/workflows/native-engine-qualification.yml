@@ -11,24 +11,31 @@ jobs:
     timeout-minutes: 20
     env:
       APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF: '1'
+      APPRAISE_NATIVE_MANAGED_ENGINE: playwright
+      DATABASE_URL: file:./native-qualification.db
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
       - run: npx --no-install playwright install --with-deps chromium
-      - run: npx --no-install vitest run src/lib/engine-native/playwright.test.ts src/lib/engine-native/playwright.integration.test.ts --reporter=default
+      - run: npx --no-install vitest run src/lib/engine-native/playwright.test.ts src/lib/engine-native/playwright.integration.test.ts src/lib/engine-native/playwright-result.test.ts src/lib/engine-native/playwright-lifecycle.test.ts src/services/engine-native/managed-native-qualification.integration.test.ts --reporter=default
   selenium:
     name: Selenium native execution
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      APPRAISE_NATIVE_MANAGED_ENGINE: selenium
+      DATABASE_URL: file:./native-qualification.db
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
       - name: Require native Chrome and ChromeDriver
         shell: bash
         run: |
@@ -39,8 +46,10 @@ jobs:
           "$driver" --version
           echo "CHROME_BIN=$chrome" >> "$GITHUB_ENV"
           echo "CHROMEDRIVER_PATH=$driver" >> "$GITHUB_ENV"
-      - run: npx --no-install vitest run src/lib/engine-native/selenium.test.ts src/lib/engine-native/selenium-browser.integration.test.ts --reporter=default
+      - run: npx --no-install vitest run src/lib/engine-native/selenium.test.ts src/lib/engine-native/selenium-browser.integration.test.ts src/lib/engine-native/selenium-result.test.ts src/services/engine-native/managed-native-qualification.integration.test.ts --reporter=default
   artifact:
+    env:
+      APPRAISE_NATIVE_MANAGED_PROOF: '1'
     name: Retained artifact source identity
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -53,4 +62,4 @@ jobs:
       - run: npx --no-install prisma generate
         env:
           DATABASE_URL: file:./native-qualification.db
-      - run: npx --no-install vitest run src/lib/engine-native/artifact.test.ts src/lib/engine-native/repository.sqlite.integration.test.ts --reporter=default
+      - run: npx --no-install vitest run src/lib/engine-native/artifact.test.ts src/lib/engine-native/repository.sqlite.integration.test.ts src/services/engine-native/saved-scenario-source.sqlite.integration.test.ts src/lib/engine-native/browser-bridge.test.ts --reporter=default

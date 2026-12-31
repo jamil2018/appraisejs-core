@@ -552,7 +552,7 @@ async function reserveExecution(
             environmentId: input.environmentId,
             environmentSnapshotHash: environmentSnapshot.hash,
             browserEngine: input.browserEngine,
-            automationFramework: target.automationFramework ?? undefined,
+            automationFramework: target.automationFramework === 'PLAYWRIGHT' ? 'PLAYWRIGHT' : undefined,
             frozen,
             proposalId: extra.proposalId,
             predecessorExecutionCycleId: extra.predecessorExecutionCycleId,

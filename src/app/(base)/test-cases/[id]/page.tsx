@@ -18,6 +18,7 @@ import {
   isOutsideJourneys,
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { ServiceError } from '@/services/shared/errors'
+import { NativeSourceReview } from './native-source-review'
 
 export const metadata = { title: 'Test Scenario' }
 
@@ -54,6 +55,7 @@ function TestCaseDetails({
   embedded,
   canEdit,
   outsideJourneys,
+  nativeReview,
   back,
 }: {
   testCase: TestCase
@@ -62,6 +64,7 @@ function TestCaseDetails({
   embedded: boolean
   canEdit: boolean
   outsideJourneys: boolean
+  nativeReview: boolean
   back?: string
 }) {
   const id = testCase.id
@@ -135,6 +138,13 @@ function TestCaseDetails({
           <TestCaseSteps steps={testCase.steps} locatorNames={locatorNames} />
         </CardContent>
       </Card>
+      {nativeReview && !embedded && outsideJourneys && (
+        <NativeSourceReview
+          projectId={projectId}
+          caseId={testCase.id}
+          expectedUpdatedAt={testCase.updatedAt.toISOString()}
+        />
+      )}
     </div>
   )
 }
@@ -164,6 +174,7 @@ export default async function TestCaseDetailPage({
       embedded={embedded}
       canEdit={canEdit}
       outsideJourneys={outsideJourneys}
+      nativeReview={process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1' && !!project.automationFramework}
       back={authoringReturnTo(query.back, project.id)}
     />
   )

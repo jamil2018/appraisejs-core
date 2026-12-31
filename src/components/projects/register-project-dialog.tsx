@@ -36,6 +36,7 @@ export default function RegisterProjectDialog(
     onOpenChange?: (open: boolean) => void
     hideTrigger?: boolean
     onRegistered?: (targetProjectId: string) => void
+    nativeReview?: boolean
   } = {},
 ) {
   const router = useRouter()
@@ -43,6 +44,7 @@ export default function RegisterProjectDialog(
   const open = props.open ?? internalOpen
   const setOpen = props.onOpenChange ?? setInternalOpen
   const [targetKind, setTargetKind] = useState<TargetKind>('LOCAL_APP')
+  const [automationFramework, setAutomationFramework] = useState<'PLAYWRIGHT' | 'SELENIUM'>('PLAYWRIGHT')
   const [targetLocation, setTargetLocation] = useState('')
   const [environmentUrl, setEnvironmentUrl] = useState('')
   const [environmentName, setEnvironmentName] = useState('Local')
@@ -72,7 +74,7 @@ export default function RegisterProjectDialog(
       const project = {
         displayName: displayName.trim() || undefined,
         description,
-        automationFramework: 'PLAYWRIGHT' as const,
+        automationFramework: props.nativeReview ? automationFramework : ('PLAYWRIGHT' as const),
       }
       const environment = environmentUrl.trim() ? { name: environmentName, baseUrl: environmentUrl } : undefined
       const response = await registerTargetProjectAction({
@@ -95,6 +97,7 @@ export default function RegisterProjectDialog(
       setDescription('')
       setEnvironmentUrl('')
       setEnvironmentName('Local')
+      setAutomationFramework('PLAYWRIGHT')
       managedWorkspaceId.current = null
       setOpen(false)
       toast({ title: 'Project registered' })
@@ -132,6 +135,25 @@ export default function RegisterProjectDialog(
         </DialogHeader>
         <form onSubmit={register} onChange={() => setRegistrationError('')}>
           <fieldset disabled={isPending} className="flex min-w-0 flex-col gap-4">
+            {props.nativeReview && (
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="project-native-framework">Automation framework</Label>
+                <select
+                  id="project-native-framework"
+                  className="rounded-md border bg-background p-2 text-sm"
+                  value={automationFramework}
+                  onChange={event =>
+                    setAutomationFramework(event.target.value === 'SELENIUM' ? 'SELENIUM' : 'PLAYWRIGHT')
+                  }
+                >
+                  <option value="PLAYWRIGHT">Playwright</option>
+                  <option value="SELENIUM">Selenium</option>
+                </select>
+                <p className="text-xs text-muted-foreground">
+                  Native source review is a development preview. Native managed runs are not yet available.
+                </p>
+              </div>
+            )}
             <div role="group" className="flex flex-wrap gap-2" aria-label="Target kind">
               {targetKinds.map(({ value, label }) => (
                 <Button
