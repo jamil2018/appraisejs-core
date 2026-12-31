@@ -67,25 +67,28 @@ export const playwrightOriginPolicySource = `// appraise-native-policy: http-loo
 ${proxySource}
 
 async function guardContext(context,policy,use,testInfo) {
-  const before=policy.denials()
+  // Browser-process background traffic is still blocked by the proxy, but is
+  // not falsely attributed to the reviewed case. Individual BrowserContext
+  // request events also include redirected requests that route() may miss.
+  let contextDenied=false
+  const deny=()=>{contextDenied=true}
+  function allowedRequest(request) {
+    try { return policy.permits(request.url(),request.method(),!!request.postDataBuffer()?.length) }
+    catch { return false }
+  }
+  context.on('request', request=>{if(!allowedRequest(request))deny()})
   await context.route('**/*',async route=>{
-    try {
-      const request=route.request()
-      if(!policy.permits(request.url(),request.method(),!!request.postDataBuffer()?.length)){
-        policy.recordDenial()
-        await route.abort('blockedbyclient')
-        return
-      }
-      // Every HTTP hop, including redirects bypassing the route, still goes
-      // through the independently enforced Chromium forward proxy.
-      await route.continue()
-    } catch {
-      policy.recordDenial()
+    if(!allowedRequest(route.request())){
+      deny()
       await route.abort('blockedbyclient').catch(()=>{})
+      return
     }
+    // Every HTTP hop, including redirects bypassing the route, still goes
+    // through the independently enforced Chromium forward proxy.
+    await route.continue().catch(()=>{})
   })
   await context.routeWebSocket('**/*',async socket=>{
-    policy.recordDenial()
+    deny()
     await socket.close({code:1008,reason:'Managed native browser policy'})
   })
   try { await use(context) }
@@ -93,7 +96,7 @@ async function guardContext(context,policy,use,testInfo) {
     // Shut down the case context before examining its denial receipt so page
     // timers cannot start another unobserved request after a passing verdict.
     await context.close()
-    if(policy.denials()>before){
+    if(contextDenied){
       testInfo.annotations.push({type:'appraise.policyDenied',description:'managed-origin-method'})
       throw Error('Managed native browser request denied by origin or method policy.')
     }

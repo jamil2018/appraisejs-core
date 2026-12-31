@@ -50,10 +50,14 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
       const root = await mkdtemp(path.join(tmpdir(), 'appraise-pw-policy-'))
       let outsideHits = 0
       let outsideUpgrades = 0
+      let outsideConnections = 0
       const received: Array<{ method: string; url: string }> = []
       const outside = createServer((_req, res) => {
         outsideHits++
         res.end('outside fixture')
+      })
+      outside.on('connection', () => {
+        outsideConnections++
       })
       outside.on('upgrade', (_req, socket) => {
         outsideUpgrades++
@@ -69,6 +73,10 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
         const origin = 'http://127.0.0.1:' + second.port
         if (req.url === '/external-redirect') {
           res.writeHead(302, { location: origin + '/redirected' }).end()
+          return
+        }
+        if (req.url === '/https-redirect') {
+          res.writeHead(302, { location: 'https://127.0.0.1:' + second.port + '/outside-tls' }).end()
           return
         }
         if (req.url === '/same-redirect') {
@@ -127,6 +135,7 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
         const deniedCases = [
           scenario('mutation', '/write-swallowed'),
           scenario('redirect', '/external-redirect'),
+          scenario('https-redirect', '/https-redirect'),
           scenario('resource', '/external-resource'),
           scenario('socket', '/external-socket'),
           scenario('options', '/options'),
@@ -185,11 +194,19 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
         ).toEqual(['GET', 'GET', 'HEAD', 'HEAD'])
         expect(received.some(r => r.url === '/sw.js')).toBe(false)
         const denied = await run('denied', deniedCases, false, 1)
-        expect(denied.projected.cases.map(c => c.status)).toEqual(['error', 'error', 'error', 'error', 'error'])
+        expect(denied.projected.cases.map(c => c.status)).toEqual([
+          'error',
+          'error',
+          'error',
+          'error',
+          'error',
+          'error',
+        ])
         expect(denied.reportText).toContain('appraise.policyDenied')
         expect(received.filter(r => r.url === '/write')).toHaveLength(0)
         expect(outsideHits).toBe(0)
         expect(outsideUpgrades).toBe(0)
+        expect(outsideConnections).toBe(0)
         const approved = await run('approved', approvedCases, true, 0)
         expect(approved.projected.cases[0].status).toBe('passed')
         expect(
