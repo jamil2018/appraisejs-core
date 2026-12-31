@@ -14,6 +14,11 @@ import { seleniumNativeReporter } from './selenium-result'
 import { seleniumLifecycleSource } from './selenium-lifecycle'
 import { extendedSeleniumOperations, extendedSeleniumActionSource } from './selenium-actions-extended'
 import { statefulSeleniumOperations, statefulSeleniumActionSource, seleniumBidiOperationIds } from './selenium-stateful'
+import {
+  diagnosticSeleniumOperations,
+  diagnosticSeleniumActionSource,
+  seleniumDiagnosticBidiIds,
+} from './selenium-diagnostics'
 
 type Input = string | number | boolean | string[]
 type ActionReference = { id: string; version: string; definitionHash: string }
@@ -113,10 +118,12 @@ const operations = {
 } as const
 
 const byId = new Map<string, readonly [string, z.ZodType, string, boolean]>(
-  [...Object.values(operations), ...extendedSeleniumOperations, ...statefulSeleniumOperations].map(entry => [
-    entry[0],
-    entry,
-  ]),
+  [
+    ...Object.values(operations),
+    ...extendedSeleniumOperations,
+    ...statefulSeleniumOperations,
+    ...diagnosticSeleniumOperations,
+  ].map(entry => [entry[0], entry]),
 )
 export const seleniumSupportedOperationIds = [...byId.keys()].sort()
 export const isNativeSeleniumMutating = (id: string) => byId.get(id)?.[3] === true
@@ -205,6 +212,7 @@ export function prepareSeleniumArtifact(value: {
         actions +
         extendedSeleniumActionSource +
         statefulSeleniumActionSource +
+        diagnosticSeleniumActionSource +
         (extensions.length ? seleniumCustomActionRuntime : ''),
     },
     { path: 'reporter.cjs', source: seleniumNativeReporter },
@@ -302,7 +310,8 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.hash)
     throw new Error('Invalid deployment target')
   const options = new chrome.Options().addArguments('--headless=new')
-  ${c.steps.some(step => seleniumBidiOperationIds.has(step.operationId)) ? "options.enableBidi(); options.set('unhandledPromptBehavior','ignore')" : ''}
+  ${c.steps.some(step => seleniumBidiOperationIds.has(step.operationId) || seleniumDiagnosticBidiIds.has(step.operationId)) ? 'options.enableBidi()' : ''}
+  ${c.steps.some(s => ['browser.tabs.frames.dialogs.accept.next.dialog', 'browser.tabs.frames.dialogs.dismiss.next.dialog', 'browser.tabs.frames.dialogs.answer.next.prompt.dialog', 'browser.synchronization.wait.for.dialog'].includes(s.operationId)) ? "options.set('unhandledPromptBehavior','ignore')" : ''}
   if (process.env.CHROME_BIN) options.setChromeBinaryPath(process.env.CHROME_BIN)
   const builder = new Builder().forBrowser('chrome').setChromeOptions(options)
   if (process.env.CHROMEDRIVER_PATH) builder.setChromeService(new chrome.ServiceBuilder(process.env.CHROMEDRIVER_PATH))
@@ -335,6 +344,7 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
     cancellation.check()
     await cancellation.step(() => driver.manage().setTimeouts({pageLoad: 15000, script: 15000, implicit: 0}))
     const context = {driver, baseURL: target.href, signal:cancellation.signal, variables:new Map(),heldKeys:new Set(),pendingDialog:null}
+    await cancellation.step(()=>actions.startBrowserDiagnostics(context,${literal({ console: c.steps.some(s => s.operationId === 'browser.assertions.no-console-errors'), network: c.steps.some(s => s.operationId === 'browser.assertions.no-failed-network-requests') })}))
 ${calls}    await cancellation.step(() => actions.flushDialog(context,true))
   } finally {
     try { await close(); cancellation.check() } finally { cancellation.stop() }

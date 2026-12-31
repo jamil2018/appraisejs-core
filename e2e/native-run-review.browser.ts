@@ -1,0 +1,133 @@
+import { randomUUID } from 'node:crypto'
+import { createServer } from 'node:http'
+import { expect, test } from '@playwright/test'
+import prisma from '../src/config/db-config'
+import { createTargetProjectFixture } from '../src/test/migrated-test-database'
+import { ensureBuiltInStepDefinitionReadiness } from '../src/services/step-definition/built-in-readiness-service'
+import { createTestCaseFromInputInTransaction } from '../src/services/test-case/test-case-service'
+import { builtInStepDefinitions, computeStepReferenceHash } from '../packages/cucumber-runtime/src/step-definitions'
+
+for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
+  test(
+    'review and run retained native ' + engine + ' source from ordinary Create Run UI',
+    async ({ page, context, baseURL }) => {
+      test.setTimeout(240000)
+      if (
+        !process.env.APPRAISE_E2E_CHAT_JOURNEY_DB ||
+        process.env.DATABASE_URL !== 'file:' + process.env.APPRAISE_E2E_CHAT_JOURNEY_DB
+      )
+        throw Error('Require disposable test database.')
+      const targetProjectId = randomUUID()
+      const site = createServer((_, response) =>
+        response
+          .writeHead(200, { 'Content-Type': 'text/html' })
+          .end('<!doctype html><title>Native checkout</title><h1>Native checkout</h1>'),
+      )
+      try {
+        await new Promise<void>(resolve => site.listen(43217, '127.0.0.1', resolve))
+        await ensureBuiltInStepDefinitionReadiness(prisma)
+        await createTargetProjectFixture(prisma, {
+          id: targetProjectId,
+          kind: 'REMOTE_BLACK_BOX',
+          canonicalIdentity: 'native-run-ui:' + targetProjectId,
+          fingerprint: 'native:' + targetProjectId,
+          displayName: 'Native ' + engine + ' UI fixture',
+          automationFramework: engine,
+        })
+        await prisma.environment.create({
+          data: { targetProjectId, name: 'Owned checkout', baseUrl: 'http://127.0.0.1:43217' },
+        })
+        const module = await prisma.module.create({ data: { targetProjectId, name: 'Checkout' } })
+        const suite = await prisma.testSuite.create({
+          data: { targetProjectId, moduleId: module.id, name: 'Native checkout suite' },
+        })
+        const invocation = (id: string, inputs: Record<string, string>) => {
+          const definition = builtInStepDefinitions.find(d => d.identity.id === id)!
+          return {
+            step: { id, version: definition.identity.version, definitionHash: computeStepReferenceHash(definition) },
+            inputs,
+          }
+        }
+        const authored = await prisma.$transaction(tx =>
+          createTestCaseFromInputInTransaction(
+            tx,
+            {
+              title: 'Checkout native title',
+              description: 'Owned anonymous fixture',
+              testSuiteIds: [],
+              steps: [
+                {
+                  order: 1,
+                  label: 'Open checkout',
+                  gherkinStep: 'Given checkout is open',
+                  icon: 'NAVIGATION',
+                  parameters: [],
+                  invocation: invocation('browser.navigation.goto', { url: '/' }),
+                },
+                {
+                  order: 2,
+                  label: 'Check title',
+                  gherkinStep: 'Then checkout title is Native checkout',
+                  icon: 'VALIDATION',
+                  parameters: [],
+                  invocation: invocation('browser.browser.assertion.assert.page.title', {
+                    expected: 'Native checkout',
+                  }),
+                },
+              ],
+            },
+            targetProjectId,
+            'person',
+          ),
+        )
+        await prisma.testSuite.update({
+          where: { id: suite.id },
+          data: { testCases: { connect: { id: authored.id } } },
+        })
+        await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
+        await page.goto('/test-runs/create?project=' + targetProjectId)
+        await page.getByLabel('Name', { exact: true }).fill('Native reviewed run')
+        await page.getByRole('radio', { name: 'By Test Suites' }).click()
+        await page.getByRole('button', { name: 'Select test suite(s)' }).click()
+        const dialog = page.getByRole('dialog', { name: 'Select Test Suites' })
+        const box = dialog.getByRole('checkbox', { name: 'Select suite Native checkout suite', exact: true })
+        await expect(() => box.check({ timeout: 2000 })).toPass({ timeout: 15000 })
+        await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+        await page.getByLabel('Environment', { exact: true }).click()
+        await page.getByRole('option', { name: 'Owned checkout', exact: true }).click()
+        await page.getByRole('button', { name: 'Review native source', exact: true }).click()
+        await expect(page.getByRole('button', { name: 'Start reviewed native run', exact: true })).toBeVisible({
+          timeout: 60000,
+        })
+        await expect(page.getByText(new RegExp(engine.toLowerCase() + ' · 1 scenarios'))).toBeVisible()
+        await expect(page.getByText('Download exact source', { exact: true })).toBeVisible()
+        expect(await prisma.testRun.count({ where: { targetProjectId } })).toBe(0)
+        const retained = await prisma.engineNativeArtifact.findFirstOrThrow({ where: { targetProjectId } })
+        expect(retained.engine).toBe(engine.toLowerCase())
+        await page.getByRole('button', { name: 'Start reviewed native run', exact: true }).click()
+        await expect(page).toHaveURL(/\/test-runs\/(?!create)[^/]+/)
+        await expect
+          .poll(async () => (await prisma.testRun.findFirst({ where: { targetProjectId } }))?.result, {
+            timeout: 180000,
+          })
+          .toBe('PASSED')
+        const run = await prisma.testRun.findFirstOrThrow({
+          where: { targetProjectId },
+          include: { reports: true, engineNativeQualification: true },
+        })
+        expect(run.reports).toHaveLength(1)
+        expect(run.engineNativeQualification?.artifactHash).toBe(retained.artifactHash)
+        expect(await prisma.engineNativeArtifact.count({ where: { targetProjectId } })).toBe(1)
+        expect(await prisma.runtimeCapsule.count({ where: { testRunId: run.id } })).toBe(0)
+        await page.reload()
+        await expect(page.getByText('Native reviewed run', { exact: true })).toBeVisible()
+        await expect(page.getByText(new RegExp('Native ' + engine.toLowerCase() + ' ·'))).toBeVisible()
+        await page.goto('/reports/' + run.reports[0].id + '?project=' + targetProjectId)
+        await expect(page.getByText('Checkout native title', { exact: true })).toBeVisible()
+      } finally {
+        site.closeAllConnections()
+        if (site.listening) await new Promise<void>(resolve => site.close(() => resolve()))
+      }
+    },
+  )
+}
