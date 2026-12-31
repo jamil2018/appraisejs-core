@@ -1,9 +1,17 @@
 import { createHash } from 'node:crypto'
 import playwrightPackageLock from './playwright-package-lock.json'
+import playwrightFakerPackageLock from './playwright-faker-package-lock.json'
+import {
+  diagnosticOperationIds,
+  diagnosticSource,
+  simpleParityFunctions,
+  statefulParityFunctions,
+  randomParityFunctions,
+} from './playwright-parity'
 import { playwrightFixtureSource, playwrightLifecycleSource } from './playwright-lifecycle'
 import {
   expandedPlaywrightFunctions,
-  validateExpandedPlaywrightInputs,
+  validateNativeCatalogInputs,
   type PlaywrightNativeFunction,
 } from './playwright-coverage'
 import {
@@ -54,6 +62,8 @@ const mutating = new Set<string>([op.fill, op.clear, op.click, op.press])
 const functions: Record<string, PlaywrightNativeFunction> = {
   ...expandedPlaywrightFunctions,
   ...statefulPlaywrightFunctions,
+  ...simpleParityFunctions,
+  ...statefulParityFunctions,
   [native.navigate]: { name: 'openEnvironment', body: 'await page.goto(baseURL)' },
   [native.reload]: { name: 'reloadPage', body: 'await page.reload()' },
   [native.title]: { name: 'checkTitle', body: 'await expect(page).toHaveTitle(input.expected)' },
@@ -94,6 +104,9 @@ const functions: Record<string, PlaywrightNativeFunction> = {
     body: 'await expect.poll(() => page.locator(input.target).allTextContents()).toEqual(input.expectedTexts)',
   },
 }
+
+const isStateful = (id: string) =>
+  Object.hasOwn(statefulPlaywrightFunctions, id) || Object.hasOwn(statefulParityFunctions, id)
 
 export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
   if (!input.cases.length || input.cases.length > 256) throw Error('Expected one to 256 cases.')
@@ -153,14 +166,17 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
           step.locatorMode === 'strict'
             ? undefined
             : (journeyContract(step.operationId) ?? nativeContracts.get(step.operationId))
-        const expanded = Object.hasOwn(expandedPlaywrightFunctions, step.operationId) && step.locatorMode !== 'strict'
-        const stateful = Object.hasOwn(statefulPlaywrightFunctions, step.operationId) && step.locatorMode !== 'strict'
+        const expanded =
+          (Object.hasOwn(expandedPlaywrightFunctions, step.operationId) ||
+            Object.hasOwn(simpleParityFunctions, step.operationId)) &&
+          step.locatorMode !== 'strict'
+        const stateful = isStateful(step.operationId) && step.locatorMode !== 'strict'
         if (!implementation || (!contract && !expanded && !stateful))
           throw Error('Unsupported native Playwright step: ' + step.stepId + ' (' + step.operationId + ').')
         const validated = stateful
           ? validateStatefulPlaywrightInputs(step.operationId, step.inputs)
           : expanded
-            ? validateExpandedPlaywrightInputs(step.operationId, step.inputs)
+            ? validateNativeCatalogInputs(step.operationId, step.inputs)
             : contract!.inputs.parse(step.inputs)
         used.add(step.operationId)
         call =
@@ -192,9 +208,10 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
       testCase.steps.some(
         step => step.reviewedExtension || mutating.has(step.operationId) || functions[step.operationId]?.mutates,
       )
-    const usesState = testCase.steps.some(
-      step => !step.reviewedExtension && Object.hasOwn(statefulPlaywrightFunctions, step.operationId),
+    const observesDiagnostics = testCase.steps.some(
+      step => !step.reviewedExtension && diagnosticOperationIds.has(step.operationId),
     )
+    const usesState = testCase.steps.some(step => !step.reviewedExtension && isStateful(step.operationId))
     specs.push({
       path: `tests/case-${index + 1}.spec.cjs`,
       source: `const { test } = require('../playwright-fixtures.cjs')
@@ -205,7 +222,9 @@ ${requiresChanges ? "  test.skip(process.env.APPRAISE_ALLOW_CHANGES !== 'true', 
   let activePage = page
 ${
   usesState
-    ? '  const state = actions.createActionState(test.info().annotations)\n  try {\n' +
+    ? '  const state = actions.createActionState(test.info().annotations' +
+      (observesDiagnostics ? ', page' : '') +
+      ')\n  try {\n' +
       calls
         .map(call =>
           call
@@ -223,9 +242,11 @@ ${
   }
   const definitions = [...used]
     .sort()
-    .map(id => ({ ...functions[id], reviewed: false, stateful: Object.hasOwn(statefulPlaywrightFunctions, id) }))
+    .map(id => ({ ...functions[id], reviewed: false, stateful: isStateful(id) }))
     .concat([...reviewedFunctions.values()].map(item => ({ ...item, reviewed: true, stateful: false })))
   const includesState = definitions.some(item => item.stateful)
+  const includesDiagnostics = [...used].some(id => diagnosticOperationIds.has(id))
+  const includesFaker = [...used].some(id => Object.hasOwn(randomParityFunctions, id))
   const actionsSource = `const { expect } = require('@playwright/test')
 
 function environmentURL() {
@@ -236,6 +257,7 @@ function environmentURL() {
 }
 
 ${includesState ? playwrightStatefulSource : ''}
+${includesDiagnostics ? diagnosticSource : ''}
 ${definitions.map(({ name, body, reviewed, stateful }) => `async function ${name}(page, baseURL, input${reviewed ? ', locatorBindings' : stateful ? ', state, stepId' : ''}) {\n  ${body}\n}`).join('\n\n')}
 
 module.exports = { environmentURL, ${includesState ? 'createActionState, finishActionState, ' : ''}${definitions.map(({ name }) => name).join(', ')} }
@@ -261,13 +283,16 @@ module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, time
             private: true,
             type: 'commonjs',
             scripts: { test: 'playwright test' },
-            dependencies: { '@playwright/test': '1.61.1' },
+            dependencies: { '@playwright/test': '1.61.1', ...(includesFaker ? { '@faker-js/faker': '10.5.0' } : {}) },
           },
           null,
           2,
         ) + '\n',
     },
-    { path: 'package-lock.json', source: JSON.stringify(playwrightPackageLock, null, 2) + '\n' },
+    {
+      path: 'package-lock.json',
+      source: JSON.stringify(includesFaker ? playwrightFakerPackageLock : playwrightPackageLock, null, 2) + '\n',
+    },
     ...reviewedFiles.values(),
     ...specs,
   ].sort((a, b) => a.path.localeCompare(b.path))

@@ -94,13 +94,13 @@ describe('native stateful preparation and receipt consistency', () => {
     expect(spec).toContain('await actions.finishActionState(state)')
     expect(spec).toContain('APPRAISE_ALLOW_CHANGES')
     expect(code).not.toMatch(/cucumber|CustomWorld|console\.log|node:fs/)
-    expect(nativePlaywrightOperationIds).toHaveLength(98)
+    expect(nativePlaywrightOperationIds).toHaveLength(110)
     for (const action of [
       ['browser.store.store.text.input.text', { elementName: '#password', variableName: 'saved' }],
       ['browser.data.diagnostics.log.stored.variable', { variableName: 'saved' }],
       ['browser.forms.upload.stored.file', { elementName: '#file', variableName: 'saved' }],
       ['browser.browser.state.set.storage.from.variable', { key: 'token', variableName: 'saved' }],
-      ['browser.synchronization.wait.for.popup', { variableName: 'saved' }],
+      ['browser.random.data.generate.random.password.and.save.in.variable', { variableName: 'saved' }],
     ] as Action[])
       expect(() => preparePlaywrightArtifact({ cases: [scenario('bad', [open, action])] })).toThrow()
   })
