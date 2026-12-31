@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { seleniumManagedPolicySource } from './selenium-managed-policy'
 import { seleniumStockSelector, seleniumSelectorSource, parseSeleniumNativeLocator } from './selenium-selector'
 import seleniumPackageLock from './selenium-lock.json'
 import seleniumCustomPackageLock from './selenium-custom-lock.json'
@@ -218,6 +219,7 @@ export function prepareSeleniumArtifact(value: {
     },
     { path: 'reporter.cjs', source: seleniumNativeReporter },
     { path: 'lifecycle.cjs', source: seleniumLifecycleSource },
+    { path: 'managed-policy.cjs', source: seleniumManagedPolicySource },
     {
       path: 'package.json',
       source: format({
@@ -300,7 +302,7 @@ export function prepareSeleniumArtifact(value: {
     const calls = lines
       .map(
         (line, i) =>
-          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n        await cancellation.step(async () => {\n          await actions.flushDialog(context)\n          const hadPendingDialog = context.pendingDialog !== null\n${line}          await actions.flushDialog(context,false,hadPendingDialog)\n        })\n        record({...identity, status:'passed', durationMs:performance.now()-started})\n      } catch (error) {\n        const message = String(error?.message ?? error).slice(0,4000)\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})\n      }\n    }\n`,
+          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n        await cancellation.step(async () => {\n          await policy.check()\n          await actions.flushDialog(context)\n          const hadPendingDialog = context.pendingDialog !== null\n          try {\n${line}          } catch(error) { await policy.check(); throw error }\n          await actions.flushDialog(context,false,hadPendingDialog)\n          await policy.check()\n        })\n        record({...identity, status:'passed', durationMs:performance.now()-started})\n      } catch (error) {\n        const message = String(error?.message ?? error).slice(0,4000)\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})\n      }\n    }\n`,
       )
       .join('')
     return { c, calls }
@@ -314,6 +316,7 @@ const { Builder } = require('selenium-webdriver')
 const chrome = require('selenium-webdriver/chrome')
 const actions = require('../actions.cjs')
 const {createBrowserLifecycle,createCancellation,stopOwnedChromeLoading} = require('../lifecycle.cjs')
+const {createManagedPolicy} = require('../managed-policy.cjs')
 
 test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPRAISE_ALLOW_CHANGES !== 'true'" : 'false'}}, async t => {
   const record = event => t.diagnostic('APPRAISE_SELENIUM_STEP ' + JSON.stringify(event))
@@ -325,10 +328,9 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   ${c.steps.some(step => seleniumBidiOperationIds.has(step.operationId) || seleniumDiagnosticBidiIds.has(step.operationId)) ? 'options.enableBidi()' : ''}
   ${c.steps.some(s => ['browser.tabs.frames.dialogs.accept.next.dialog', 'browser.tabs.frames.dialogs.dismiss.next.dialog', 'browser.tabs.frames.dialogs.answer.next.prompt.dialog', 'browser.synchronization.wait.for.dialog'].includes(s.operationId)) ? "options.set('unhandledPromptBehavior','ignore')" : ''}
   if (process.env.CHROME_BIN) options.setChromeBinaryPath(process.env.CHROME_BIN)
-  const builder = new Builder().forBrowser('chrome').setChromeOptions(options)
-  if (process.env.CHROMEDRIVER_PATH) builder.setChromeService(new chrome.ServiceBuilder(process.env.CHROMEDRIVER_PATH))
   const lifecycle = createBrowserLifecycle()
   const cancellation = createCancellation()
+  let policy
   let driver
   let closePromise
   const close = () => {
@@ -347,6 +349,10 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   }
   try {
     cancellation.check()
+    policy = await createManagedPolicy(target,options,{reviewedCustom:${c.steps.some(s => s.reviewedExtension === true)}})
+    const builder = new Builder().forBrowser('chrome').setChromeOptions(options)
+    if (process.env.CHROMEDRIVER_PATH) builder.setChromeService(new chrome.ServiceBuilder(process.env.CHROMEDRIVER_PATH))
+    cancellation.check()
     await lifecycle.launch()
     recordLifecycle('launch-intent')
     // The launch intent is acknowledged before starting a session. If stop races
@@ -355,11 +361,13 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
     recordLifecycle('session-created')
     cancellation.check()
     await cancellation.step(() => driver.manage().setTimeouts({pageLoad: 15000, script: 15000, implicit: 0}))
+    await cancellation.step(() => policy.attach(driver))
     const context = {driver, baseURL: target.href, signal:cancellation.signal, variables:new Map(),heldKeys:new Set(),pendingDialog:null}
     await cancellation.step(()=>actions.startBrowserDiagnostics(context,${literal({ console: c.steps.some(s => s.operationId === 'browser.assertions.no-console-errors'), network: c.steps.some(s => s.operationId === 'browser.assertions.no-failed-network-requests') })}))
 ${calls}    await cancellation.step(() => actions.flushDialog(context,true))
+    await cancellation.step(() => policy.finish())
   } finally {
-    try { await close(); cancellation.check() } finally { cancellation.stop() }
+    try { await close(); cancellation.check(); if(policy)await policy.check() } finally { try { if(policy)await policy.close() } finally { cancellation.stop() } }
   }
 })
 `

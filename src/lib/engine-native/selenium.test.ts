@@ -39,6 +39,9 @@ describe('engine-native Selenium artifact', () => {
     )
     expect(built.entrypoint.slice(0, 3)).toEqual(['node', '--test', '--test-concurrency=1'])
     expect(built.files.map(f => f.path)).toContain('package-lock.json')
+    expect(built.files.find(f => f.path === 'managed-policy.cjs')?.source).toContain(
+      'APPRAISE_NATIVE_SELENIUM_POLICY_V1',
+    )
     const source = built.files.find(f => f.path.endsWith('.test.cjs'))!.source
     expect(source).toContain("require('selenium-webdriver')")
     expect(source).toContain("require('node:test')")

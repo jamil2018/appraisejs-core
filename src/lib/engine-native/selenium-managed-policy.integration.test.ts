@@ -1,0 +1,241 @@
+import { createServer } from 'node:http'
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { createHash } from 'node:crypto'
+import { promisify } from 'node:util'
+import { expect, it } from 'vitest'
+import { prepareSeleniumArtifact } from './selenium'
+import { seleniumManagedPolicySource } from './selenium-managed-policy'
+import { parseSeleniumNativeResult } from './selenium-result'
+const exec = promisify(execFile)
+const action = { id: 'action', version: '1', definitionHash: 'sha256:' + '1'.repeat(64) }
+const step = (stepId: string, operationId: string, inputs: Record<string, string | number | boolean> = {}) => ({
+  stepId,
+  operationId,
+  inputs,
+  version: '1' as const,
+  action,
+})
+const go = (route: string) => step('open', 'browser.navigation.goto', { url: route })
+const wait = (timeout: number) => step('wait', 'browser.waits.timeout', { timeout })
+const cases = [
+  {
+    caseId: 'read',
+    steps: [
+      go('/read-page'),
+      step('ready', 'browser.synchronization.wait.for.element.text', {
+        elementName: '#result',
+        expectedText: 'Both read',
+      }),
+    ],
+  },
+  { caseId: 'redirect', steps: [go('/redirect')] },
+  { caseId: 'subresource', steps: [go('/subresource'), wait(400)] },
+  {
+    caseId: 'post',
+    steps: [
+      go('/post-page'),
+      step('click', 'browser.mouse.click', { target: '#send' }),
+      wait(500),
+      step('result', 'browser.assertions.text', { target: '#result', text: 'Mutation succeeded' }),
+    ],
+  },
+  {
+    caseId: 'socket',
+    steps: [
+      go('/socket-page'),
+      wait(800),
+      step('result', 'browser.assertions.text', { target: '#result', text: 'Socket opened' }),
+    ],
+  },
+  {
+    caseId: 'worker',
+    steps: [
+      go('/worker-page'),
+      wait(2500),
+      step('result', 'browser.assertions.text', { target: '#result', text: 'Mutation succeeded' }),
+    ],
+  },
+].map(c => ({ ...c, scenarioRevisionId: 'rev-' + c.caseId, title: c.caseId }))
+it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
+  'fences native managed HTTP reads before dispatch, blocks external redirects/subresources, POST, WebSocket and service worker fetches on actual owned servers',
+  async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'selenium-managed-policy-'))
+    let externalHits = 0,
+      mutationHits = 0,
+      upgradeHits = 0,
+      getHits = 0,
+      headHits = 0,
+      workerReadyHits = 0
+    const external = createServer((_, response) => {
+      externalHits++
+      response.end('External fixture must not be reached')
+    })
+    external.on('upgrade', (_request, socket) => {
+      externalHits++
+      socket.destroy()
+    })
+    await new Promise<void>(resolve => external.listen(0, '127.0.0.1', resolve))
+    const externalAddress = external.address()
+    if (!externalAddress || typeof externalAddress === 'string') throw new Error('No external owned fixture')
+    const outside = 'http://127.0.0.1:' + externalAddress.port
+    let baseUrl = ''
+    const server = createServer((request, response) => {
+      const url = request.url
+      if (url === '/read') {
+        getHits++
+        response.end('read')
+        return
+      }
+      if (url === '/head') {
+        headHits++
+        response.end()
+        return
+      }
+      if (url === '/mutation' || url === '/worker-mutation') {
+        mutationHits++
+        response.end('unsafe mutation')
+        return
+      }
+      if (url === '/worker-ready') {
+        workerReadyHits++
+        response.end('worker ready')
+        return
+      }
+      if (url === '/redirect') {
+        response.writeHead(302, { Location: outside + '/redirected' }).end()
+        return
+      }
+      if (url === '/fence-sw.js') {
+        response.setHeader('Content-Type', 'application/javascript')
+        response.end(
+          'self.addEventListener("install",()=>self.skipWaiting());self.addEventListener("activate",event=>event.waitUntil(self.clients.claim()));self.addEventListener("message",event=>event.waitUntil(fetch("/worker-ready").then(()=>Promise.allSettled([fetch(' +
+            JSON.stringify(outside + '/worker-external') +
+            ',{mode:"no-cors"}),fetch("/worker-mutation",{method:"POST"})]))))',
+        )
+        return
+      }
+      let content = ''
+      if (url === '/read-page')
+        content =
+          '<script>Promise.all([fetch("/read"),fetch("/head",{method:"HEAD"})]).then(()=>document.getElementById("result").textContent="Both read")</script>'
+      if (url === '/subresource') content = '<img src="' + outside + '/image">'
+      if (url === '/post-page')
+        content =
+          "<button id=\"send\" onclick=\"fetch('/mutation',{method:'POST'}).then(()=>result.textContent='Mutation succeeded').catch(()=>{})\">Send</button>"
+      if (url === '/socket-page')
+        content =
+          '<script>try{const socket=new WebSocket(' +
+          JSON.stringify(baseUrl.replace('http:', 'ws:') + '/socket') +
+          ');socket.onopen=()=>result.textContent="Socket opened"}catch{}</script>'
+      if (url === '/worker-page')
+        content =
+          '<script>navigator.serviceWorker.register("/fence-sw.js").then(()=>navigator.serviceWorker.ready).then(reg=>reg.active.postMessage("go")).catch(()=>{})</script>'
+      response.setHeader('Content-Type', 'text/html')
+      response.end(
+        '<!doctype html><title>Managed native policy fixture</title><div id="result">Initial</div>' + content,
+      )
+    })
+    server.on('upgrade', (_request, socket) => {
+      upgradeHits++
+      socket.destroy()
+    })
+    try {
+      await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+      const address = server.address()
+      if (!address || typeof address === 'string') throw new Error('No selected owned fixture')
+      baseUrl = 'http://127.0.0.1:' + address.port
+      const artifact = prepareSeleniumArtifact({ changesData: true, cases })
+      expect(artifact.files.find(f => f.path === 'managed-policy.cjs')?.source).toBe(seleniumManagedPolicySource)
+      const expectedCases = cases.map(c => ({ caseId: c.caseId, stepIds: c.steps.map(s => s.stepId) }))
+      const fileFor = (id: string) => 'tests/' + createHash('sha256').update(id).digest('hex') + '.test.cjs'
+      for (const name of ['managed', 'exported']) {
+        const cwd = path.join(root, name)
+        for (const file of artifact.files) {
+          const target = path.join(cwd, file.path)
+          await mkdir(path.dirname(target), { recursive: true })
+          await writeFile(target, file.source)
+        }
+        await exec('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd, timeout: 120000 })
+        const run = (args: string[], env: Record<string, string>) =>
+          exec(process.execPath, args, {
+            cwd,
+            env: {
+              ...process.env,
+              APPRAISE_BASE_URL: baseUrl,
+              APPRAISE_ALLOW_CHANGES: 'true',
+              APPRAISE_NATIVE_POLICY: '',
+              APPRAISE_NATIVE_ALLOW_MUTATIONS: '',
+              ...env,
+            },
+            timeout: 120000,
+            maxBuffer: 8 * 1024 * 1024,
+          }).then(
+            ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
+            error => ({ code: error.code, stdout: String(error.stdout), stderr: String(error.stderr) }),
+          )
+        const readOnlyArgs = artifact.entrypoint
+          .slice(1)
+          .filter(token => !token.startsWith('tests/') || token === fileFor('read'))
+        if (name === 'managed') {
+          const result = await run(artifact.entrypoint.slice(1), { APPRAISE_NATIVE_POLICY: '1' })
+          expect(result.code, result.stdout + '\n' + result.stderr).toBe(1)
+          const parsed = parseSeleniumNativeResult({ reportText: result.stdout, exitCode: result.code, expectedCases })
+          expect(parsed.cases[0]).toMatchObject({ caseId: 'read', status: 'passed' })
+          for (const c of parsed.cases.slice(1)) {
+            expect(c.status, c.caseId + ' ' + JSON.stringify(c)).toBe('error')
+            expect(
+              c.steps.some(s => s.error?.includes('Managed native policy denied')),
+              c.caseId + ' ' + JSON.stringify(c),
+            ).toBe(true)
+          }
+          expect(externalHits).toBe(0)
+          expect(mutationHits).toBe(0)
+          expect(upgradeHits).toBe(0)
+          expect(getHits).toBe(1)
+          expect(headHits).toBe(1)
+          expect(workerReadyHits).toBeGreaterThanOrEqual(1)
+          const invalid = await run(readOnlyArgs, {
+            APPRAISE_NATIVE_POLICY: '1',
+            APPRAISE_BASE_URL: baseUrl.replace('http:', 'https:'),
+          })
+          expect(invalid.code, invalid.stdout + invalid.stderr).toBe(1)
+          expect(invalid.stdout).toContain('qualified only for an explicitly selected HTTP IPv4 loopback origin')
+          const deniedMutationFlag = await run(readOnlyArgs, {
+            APPRAISE_NATIVE_POLICY: '1',
+            APPRAISE_NATIVE_ALLOW_MUTATIONS: 'true',
+          })
+          expect(deniedMutationFlag.code, deniedMutationFlag.stdout + deniedMutationFlag.stderr).toBe(1)
+          expect(deniedMutationFlag.stdout).toContain('mutation permissions are not yet qualified')
+        } else {
+          const positive = await run(readOnlyArgs, {})
+          expect(positive.code, positive.stdout + positive.stderr).toBe(0)
+          expect(
+            parseSeleniumNativeResult({
+              reportText: positive.stdout,
+              exitCode: positive.code,
+              expectedCases: [expectedCases[0]],
+            }).cases[0]?.status,
+          ).toBe('passed')
+          expect(externalHits).toBe(0)
+          expect(mutationHits).toBe(0)
+          expect(upgradeHits).toBe(0)
+          expect(getHits).toBe(2)
+          expect(headHits).toBe(2)
+        }
+        for (const file of artifact.files) expect(await readFile(path.join(cwd, file.path), 'utf8')).toBe(file.source)
+      }
+    } finally {
+      server.closeAllConnections()
+      external.closeAllConnections()
+      await Promise.all([
+        new Promise<void>(resolve => server.close(() => resolve())),
+        new Promise<void>(resolve => external.close(() => resolve())),
+      ])
+      await rm(root, { recursive: true, force: true })
+    }
+  },
+  360000,
+)
