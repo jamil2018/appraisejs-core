@@ -1,0 +1,27 @@
+name: Selenium worker native qualification
+on:
+  push:
+    branches: [codex/engine-native-selenium-authoring]
+permissions:
+  contents: read
+jobs:
+  selenium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Require native Chrome and ChromeDriver
+        shell: bash
+        run: |
+          set -euo pipefail
+          chrome="$(command -v google-chrome)"
+          driver="$(command -v chromedriver)"
+          "$chrome" --version
+          "$driver" --version
+          echo "CHROME_BIN=$chrome" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$driver" >> "$GITHUB_ENV"
+      - run: npx --no-install vitest run src/lib/engine-native/selenium.test.ts src/lib/engine-native/selenium-result.test.ts src/lib/engine-native/selenium-browser.integration.test.ts src/lib/engine-native/selenium-coverage.test.ts src/lib/engine-native/selenium-coverage.integration.test.ts src/lib/engine-native/selenium-custom.test.ts src/lib/engine-native/selenium-custom.integration.test.ts --reporter=default

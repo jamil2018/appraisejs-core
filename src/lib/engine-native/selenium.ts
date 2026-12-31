@@ -1,6 +1,15 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import seleniumPackageLock from './selenium-lock.json'
+import seleniumCustomPackageLock from './selenium-custom-lock.json'
+import {
+  prepareSeleniumReviewedExtension,
+  reviewedExtensionSchema,
+  seleniumCustomActionRuntime,
+  seleniumExtensionKey,
+  seleniumReviewedInputs,
+  type SeleniumReviewedExtension,
+} from './selenium-custom-action'
 import { seleniumNativeReporter } from './selenium-result'
 import { seleniumLifecycleSource } from './selenium-lifecycle'
 import { extendedSeleniumOperations, extendedSeleniumActionSource } from './selenium-actions-extended'
@@ -11,6 +20,7 @@ type Step = {
   stepId: string
   operationId: string
   version: '1'
+  reviewedExtension?: boolean
   locatorMode?: 'strict' | 'journey'
   inputs: Record<string, Input>
   action: ActionReference
@@ -26,6 +36,7 @@ const step = z
     stepId: id,
     operationId: id,
     version: z.literal('1'),
+    reviewedExtension: z.boolean().optional(),
     locatorMode: z.enum(['strict', 'journey']).optional(),
     inputs: z.record(z.string(), input),
     action: reference,
@@ -39,7 +50,13 @@ const testCase = z
     steps: z.array(step).min(1).max(128),
   })
   .strict()
-const plan = z.object({ cases: z.array(testCase).min(1).max(256), changesData: z.boolean().optional() }).strict()
+const plan = z
+  .object({
+    cases: z.array(testCase).min(1).max(256),
+    changesData: z.boolean().optional(),
+    reviewedExtensions: z.array(reviewedExtensionSchema).max(256).optional(),
+  })
+  .strict()
 
 const text = z.string().max(2000)
 // The first slice deliberately excludes Playwright's custom selector syntax. Native engine selection
@@ -158,11 +175,29 @@ const literal = (value: unknown) => JSON.stringify(value)
 const sha = (value: string) => 'sha256:' + createHash('sha256').update(value).digest('hex')
 
 /** Build native test files once for the reviewed scenario. Consumers copy and hash these exact bytes. */
-export function prepareSeleniumArtifact(value: { cases: Case[]; changesData?: boolean }) {
-  const { cases, changesData = false } = plan.parse(value)
+export function prepareSeleniumArtifact(value: {
+  cases: Case[]
+  changesData?: boolean
+  reviewedExtensions?: SeleniumReviewedExtension[]
+}) {
+  const { cases, changesData = false, reviewedExtensions = [] } = plan.parse(value)
+  const extensions = reviewedExtensions.map(prepareSeleniumReviewedExtension)
+  const byAction = new Map(extensions.map(ext => [seleniumExtensionKey(ext.extension.action), ext]))
+  if (byAction.size !== extensions.length) throw new Error('Duplicate reviewed Selenium Action')
+  const usedExtensions = new Set<string>()
+  const extensionFiles = new Map<string, string>()
+  for (const ext of extensions)
+    for (const file of ext.files) {
+      if (extensionFiles.has(file.path) && extensionFiles.get(file.path) !== file.source)
+        throw new Error('Reviewed Selenium Action artifact collision')
+      extensionFiles.set(file.path, file.source)
+    }
   if (new Set(cases.map(c => c.caseId)).size !== cases.length) throw new Error('Duplicate case ID')
   const files: File[] = [
-    { path: 'actions.cjs', source: actions + extendedSeleniumActionSource },
+    {
+      path: 'actions.cjs',
+      source: actions + extendedSeleniumActionSource + (extensions.length ? seleniumCustomActionRuntime : ''),
+    },
     { path: 'reporter.cjs', source: seleniumNativeReporter },
     { path: 'lifecycle.cjs', source: seleniumLifecycleSource },
     {
@@ -174,10 +209,14 @@ export function prepareSeleniumArtifact(value: { cases: Case[]; changesData?: bo
         type: 'commonjs',
         engines: { node: '>=22' },
         scripts: { test: 'node --test --test-reporter=./reporter.cjs tests/*.test.cjs' },
-        devDependencies: { 'selenium-webdriver': '4.55.0' },
+        devDependencies: {
+          'selenium-webdriver': '4.55.0',
+          ...(extensions.length && { '@types/selenium-webdriver': '4.35.7' }),
+        },
       }),
     },
-    { path: 'package-lock.json', source: format(seleniumPackageLock) },
+    { path: 'package-lock.json', source: format(extensions.length ? seleniumCustomPackageLock : seleniumPackageLock) },
+    ...Array.from(extensionFiles, ([path, source]) => ({ path, source })),
   ]
   let mutates = false
   const stepMappings: Array<{ caseId: string; scenarioRevisionId: string; stepId: string; action: ActionReference }> =
@@ -185,6 +224,32 @@ export function prepareSeleniumArtifact(value: { cases: Case[]; changesData?: bo
   const specs = cases.map(c => {
     if (new Set(c.steps.map(s => s.stepId)).size !== c.steps.length) throw new Error('Duplicate step ID')
     const lines = c.steps.map((s, index) => {
+      if (s.reviewedExtension) {
+        if (index === 0) throw new Error('First operation must open deployment')
+        if (s.locatorMode === 'journey' || s.operationId !== s.action.id)
+          throw new Error('Unsupported or mismatched reviewed Selenium Action step')
+        const key = seleniumExtensionKey(s.action)
+        const reviewed = byAction.get(key)
+        if (!reviewed) throw new Error('Exact reviewed Selenium Action binding required')
+        const inputs = seleniumReviewedInputs(reviewed.extension, s.inputs)
+        const bindings = Object.fromEntries(
+          reviewed.extension.definition.inputs
+            .filter(input => input.type === 'locator' && Object.hasOwn(inputs, input.name))
+            .map(input => {
+              const ref = String(inputs[input.name])
+              return [ref, reviewed.extension.locatorBindings[ref]]
+            }),
+        )
+        mutates = true
+        usedExtensions.add(key)
+        stepMappings.push({
+          caseId: c.caseId,
+          scenarioRevisionId: c.scenarioRevisionId,
+          stepId: s.stepId,
+          action: s.action,
+        })
+        return `    // Reviewed Action ${literal(s.action)} artifact ${literal(reviewed.extension.artifactHash)}\n    {const extension=await import(${literal('../' + reviewed.handlerPath)}); await actions.runReviewedAction(extension[${literal(reviewed.extension.exportName)}], JSON.parse(${literal(literal(inputs))}), context, JSON.parse(${literal(literal(bindings))}), controller.signal)}\n`
+      }
       const entry = byId.get(s.operationId)
       if (!entry) throw new Error('Unsupported Selenium operation: ' + s.operationId)
       if (index === 0 && entry[2] !== 'navigate' && entry[2] !== 'goToPath')
@@ -211,6 +276,7 @@ export function prepareSeleniumArtifact(value: { cases: Case[]; changesData?: bo
       .join('')
     return { c, calls }
   })
+  if (usedExtensions.size !== extensions.length) throw new Error('Unused reviewed Selenium Action supplied')
   if (mutates && !changesData)
     throw new Error('Selenium plan contains a modifying operation; explicit changesData classification required')
   for (const { c, calls } of specs) {
@@ -235,10 +301,12 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   recordLifecycle('launch-intent')
   const driver = await builder.build()
   recordLifecycle('session-created')
+  const controller = new AbortController()
   try {
     await driver.manage().setTimeouts({pageLoad: 15000, script: 15000, implicit: 0})
     const context = {driver, baseURL: target.href}
 ${calls}  } finally {
+    controller.abort()
     await driver.quit()
     recordLifecycle('driver-quit-completed')
     await lifecycle.closed()
