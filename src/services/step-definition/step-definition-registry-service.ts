@@ -418,6 +418,7 @@ async function publishReviewedExtension(
       version: definition.execution.extensionVersion,
       exportName: definition.execution.exportName,
       runtime: definition.execution.runtime,
+      automationFramework: definition.execution.runtime === 'browser' ? 'PLAYWRIGHT' : null,
       capabilitiesJson: canonicalStepDefinitionJson(definition.intent.capabilities),
       contractSource: artifact.contractSource,
       source: artifact.handlerSource,

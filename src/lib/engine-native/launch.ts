@@ -59,6 +59,8 @@ export async function launchMaterializedNativeQualification(input: {
   baseUrl: string
   approvedFixtureOrigin: string
   timeoutMs?: number
+  /** Explicitly allowed only on the approved owned synthetic fixture. */
+  allowFixtureChanges?: boolean
 }) {
   if (process.platform === 'win32') throw Error('Native browser ownership still requires Windows qualification.')
   const target = new URL(input.baseUrl)
@@ -107,6 +109,7 @@ export async function launchMaterializedNativeQualification(input: {
   const cli = input.engine === 'playwright' ? path.join(path.dirname(packagePath), 'cli.js') : undefined
   const argv = cli ? [cli, ...artifact.entrypoint.slice(1)] : artifact.entrypoint.slice(1)
   const env: Record<string, string> = { APPRAISE_BASE_URL: target.href }
+  if (input.allowFixtureChanges === true) env.APPRAISE_ALLOW_CHANGES = 'true'
   for (const key of runtimeFields) if (process.env[key]) env[key] = process.env[key]!
   // This bounded fixture qualification does not auto-grant data-changing operations.
   const bridge = path.resolve('scripts/engine-native-browser-bridge.mjs')

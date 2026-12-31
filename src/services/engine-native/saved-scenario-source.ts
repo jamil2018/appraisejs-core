@@ -3,8 +3,13 @@ import type { Prisma } from '@prisma/client'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
 import { stepInvocationSchema } from '../../../packages/cucumber-runtime/src/step-definitions/invocation-contracts'
 import { resolveAuthoredDefinitions } from '@/lib/runtime-capsule/step-definition-closure'
-import { readPortableAuthoredSteps } from '@/lib/runtime-capsule/authored-export-plan'
+import { readPortableAuthoredStep } from '@/lib/runtime-capsule/authored-export-plan'
+import { isPortable } from '@/lib/runtime-capsule/journey-export-plan'
+import { readReviewedPlaywrightExtension } from './reviewed-native-extension'
+import type { ReviewedNativeExtension } from '@/lib/engine-native/artifact'
 import { prepareReviewedEngineSource } from '@/lib/engine-native/prepare'
+import { isNativePlaywrightMutating } from '@/lib/engine-native/playwright'
+import { isNativeSeleniumMutating } from '@/lib/engine-native/selenium'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import { engineNativePlanSchema, type NativeEngine } from '@/lib/engine-native/artifact'
 import { ServiceError } from '@/services/shared/errors'
@@ -61,22 +66,55 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
       select: { baseUrl: true },
     }),
   ])
-  const normalized = readPortableAuthoredSteps({
+  const authored = {
     invocations,
     definitions: sealedDefinitions,
     locators,
     baseUrls: environments.map(row => row.baseUrl),
+  }
+  const reviewedExtensions: ReviewedNativeExtension[] = []
+  for (const sealed of sealedDefinitions) {
+    if (sealed.definition.execution.kind !== 'reviewed-extension') continue
+    if (engine !== 'playwright')
+      throw new ServiceError(
+        'This Action is a reviewed Playwright extension. No Selenium implementation is published.',
+        'CONFLICT',
+        409,
+      )
+    const matching = invocations.filter(inv => canonicalContractJson(inv.step) === canonicalContractJson(sealed.step))
+    if (matching.length)
+      reviewedExtensions.push(await readReviewedPlaywrightExtension(tx, { sealed, invocations: matching, locators }))
+  }
+  const steps = invocations.map((invocation, index) => {
+    const custom = reviewedExtensions.find(
+      e => canonicalContractJson(e.action) === canonicalContractJson(invocation.step),
+    )
+    if (custom)
+      return {
+        stepId: testCase.steps[index]!.id,
+        operationId: invocation.step.id,
+        version: '1' as const,
+        inputs: invocation.inputs,
+        reviewedExtension: true as const,
+        action: invocation.step,
+      }
+    const normalized = readPortableAuthoredStep(authored, invocation, index)
+    if (!isPortable(normalized))
+      throw new ServiceError('This Action checks a fixed site address and is not portable.', 'CONFLICT', 409)
+    return {
+      stepId: testCase.steps[index]!.id,
+      operationId: normalized.operationId,
+      version: normalized.version,
+      inputs: normalized.inputs,
+      action: invocation.step,
+    }
   })
-  const steps = normalized.steps.map((step, index) => ({
-    stepId: testCase.steps[index]!.id,
-    operationId: step.operationId,
-    version: step.version,
-    inputs: step.inputs,
-    // Ordinary saved tests do not pretend to carry verified Journey interaction evidence.
-    action: invocations[index]!.step,
-  }))
-  const changesData =
-    normalized.changesData || steps.some(s => ['browser.forms.fill', 'browser.input.clear'].includes(s.operationId))
+  if (
+    !['browser.navigation.goto', 'browser.navigation.navigate.to.environment.base.url'].includes(steps[0]!.operationId)
+  )
+    throw new ServiceError('Native preparation requires a first Action opening the selected site.', 'VALIDATION', 400)
+  const isMutating = engine === 'playwright' ? isNativePlaywrightMutating : isNativeSeleniumMutating
+  const changesData = reviewedExtensions.length > 0 || steps.some(s => isMutating(s.operationId))
   const revisionDigest = createHash('sha256')
     .update(
       canonicalContractJson({
@@ -85,6 +123,13 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
         steps,
         changesData,
         engine,
+        extensions: reviewedExtensions.map(e => ({
+          action: e.action,
+          sourceHash: e.sourceHash,
+          compiledHash: e.compiledHash,
+          artifactHash: e.artifactHash,
+          locatorBindings: e.locatorBindings,
+        })),
       }),
     )
     .digest('hex')
@@ -92,6 +137,7 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
   const plan = engineNativePlanSchema.parse({
     cases: [{ caseId: testCase.id, scenarioRevisionId, title: testCase.title, steps }],
     changesData,
+    ...(reviewedExtensions.length ? { reviewedExtensions } : {}),
   })
   return { engine, plan }
 }

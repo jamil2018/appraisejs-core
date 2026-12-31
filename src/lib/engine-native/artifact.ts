@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { stepDefinitionSchema } from '../../../packages/cucumber-runtime/src/step-definitions/contracts'
 
 export type NativeEngine = 'playwright' | 'selenium'
 const engineSchema = z.enum(['playwright', 'selenium'])
@@ -22,6 +23,7 @@ const stepSchema = z
     operationId: opaque,
     version: z.literal('1'),
     locatorMode: z.enum(['strict', 'journey']).optional(),
+    reviewedExtension: z.literal(true).optional(),
     inputs: z.record(z.string(), valueSchema),
     action: actionSchema,
   })
@@ -34,13 +36,29 @@ const caseSchema = z
     steps: z.array(stepSchema).min(1).max(128),
   })
   .strict()
+const reviewedExtensionSchema = z
+  .object({
+    engine: engineSchema,
+    action: actionSchema,
+    definition: stepDefinitionSchema,
+    source: z.string().max(2 * 1024 * 1024),
+    compiledSource: z.string().max(2 * 1024 * 1024),
+    sourceHash: hash,
+    compiledHash: hash,
+    artifactHash: hash,
+    exportName: opaque,
+    locatorBindings: z.record(z.string(), z.string().max(2000)),
+  })
+  .strict()
 export const engineNativePlanSchema = z
   .object({
     cases: z.array(caseSchema).min(1).max(50),
     changesData: z.boolean().optional(),
+    reviewedExtensions: z.array(reviewedExtensionSchema).max(128).optional(),
   })
   .strict()
 export type EngineNativePlan = z.infer<typeof engineNativePlanSchema>
+export type ReviewedNativeExtension = z.infer<typeof reviewedExtensionSchema>
 
 const portablePath = z
   .string()
@@ -94,6 +112,12 @@ const artifactSchema = z
       .max(50),
     stepMappings: z.array(stepMappingSchema).min(1).max(6400),
     entrypoint: z.array(z.string().max(240)).min(2).max(32),
+    extensions: z
+      .array(
+        z.object({ id: opaque, version: opaque, artifactHash: hash, sourceHash: hash, compiledHash: hash }).strict(),
+      )
+      .max(128)
+      .optional(),
     files: z
       .array(fileSchema.extend({ hash, size: z.number().int().nonnegative() }))
       .min(1)
@@ -188,6 +212,41 @@ export function sealNativeArtifact(input: {
   )
   if (canonical(mapping) !== canonical(generated.stepMappings))
     throw new Error('Generated source mappings differ from the reviewed Action identities or order.')
+  const custom = plan.reviewedExtensions ?? []
+  if (custom.some(e => e.engine !== engine))
+    throw new Error('Reviewed native extension engine differs from the project engine.')
+  const customSteps = plan.cases.flatMap(c => c.steps.filter(s => s.reviewedExtension))
+  const lookup = new Map(custom.map(e => [canonical(e.action), e]))
+  if (
+    lookup.size !== custom.length ||
+    customSteps.some(s => !lookup.has(canonical(s.action))) ||
+    custom.some(e => !customSteps.some(s => canonical(s.action) === canonical(e.action)))
+  )
+    throw new Error('Native extension references do not match the reviewed step plan.')
+  const extensions = custom.map(e => {
+    const binding = e.definition.execution
+    if (
+      binding.kind !== 'reviewed-extension' ||
+      binding.sourceHash !== e.sourceHash ||
+      binding.compiledHash !== e.compiledHash ||
+      binding.exportName !== e.exportName
+    )
+      throw new Error('Native extension does not match its reviewed definition.')
+    if (
+      !generated.files.some(f => f.path.startsWith('extensions/') && f.path.endsWith('.ts') && f.source === e.source) ||
+      !generated.files.some(
+        f => f.path.startsWith('extensions/') && f.path.endsWith('.mjs') && f.source === e.compiledSource,
+      )
+    )
+      throw new Error('Native extension source or compiled bytes differ from the reviewed Action.')
+    return {
+      id: binding.extensionId,
+      version: binding.extensionVersion,
+      artifactHash: e.artifactHash,
+      sourceHash: e.sourceHash,
+      compiledHash: e.compiledHash,
+    }
+  })
   assertFileList(engine, generated.files, generated.entrypoint)
   const files = [...generated.files]
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
@@ -201,6 +260,7 @@ export function sealNativeArtifact(input: {
     cases: plan.cases.map(({ caseId, scenarioRevisionId }) => ({ caseId, scenarioRevisionId })),
     stepMappings: mapping,
     entrypoint: generated.entrypoint,
+    ...(extensions.length ? { extensions } : {}),
     files,
   })
   return { artifact, artifactHash: digest(canonical(artifact)) }

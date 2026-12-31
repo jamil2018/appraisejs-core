@@ -1,4 +1,13 @@
-import { DatabaseSync } from 'node:sqlite'
+import { createRequire } from 'node:module'
+// The project pins Node 20 types; its migration rehearsal uses Node 22's built-in SQLite.
+type Statement = { run: (...args: Array<string | null>) => unknown; all: () => unknown[]; get: () => unknown }
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as {
+  DatabaseSync: new (path: string) => {
+    exec: (sql: string) => void
+    prepare: (sql: string) => Statement
+    close: () => void
+  }
+}
 import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { expect, it } from 'vitest'

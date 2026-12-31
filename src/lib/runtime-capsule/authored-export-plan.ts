@@ -84,7 +84,7 @@ function emittedStep(
   return strict.success ? { inputs: strict.data as PlanStep['inputs'], locatorMode: 'strict' } : undefined
 }
 
-function planStep(test: AuthoredTest, invocation: StepInvocation, index: number): PlanStep {
+export function readPortableAuthoredStep(test: AuthoredTest, invocation: StepInvocation, index: number): PlanStep {
   const id = operationId({ invocation, definitions: test.definitions })
   const at = `Step ${index + 1}`
   if ((!journeyContract(id) && !nativeContracts.has(id)) || invocation.store)
@@ -100,7 +100,7 @@ function planStep(test: AuthoredTest, invocation: StepInvocation, index: number)
 export function readPortableAuthoredSteps(test: AuthoredTest) {
   if (!test.invocations.length) throw new AuthoredExportError('It has no steps.')
   if (test.invocations.length > 128) throw new AuthoredExportError('It has more than 128 steps.')
-  const steps = test.invocations.map((invocation, index) => planStep(test, invocation, index))
+  const steps = test.invocations.map((invocation, index) => readPortableAuthoredStep(test, invocation, index))
   if (steps[0].operationId !== nativeOperation.navigate && steps[0].operationId !== journeyOperation.goto)
     throw new AuthoredExportError('Its first step doesn’t open a page.')
   const fixed = steps.findIndex(step => !isPortable(step))

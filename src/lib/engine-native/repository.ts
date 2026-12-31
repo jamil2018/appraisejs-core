@@ -11,8 +11,8 @@ import {
 } from './artifact'
 
 type Client =
-  | Pick<PrismaClient, 'engineNativeArtifact' | 'targetProject'>
-  | Pick<Prisma.TransactionClient, 'engineNativeArtifact' | 'targetProject'>
+  | Pick<PrismaClient, 'engineNativeArtifact' | 'targetProject' | 'stepReviewedExtension'>
+  | Pick<Prisma.TransactionClient, 'engineNativeArtifact' | 'targetProject' | 'stepReviewedExtension'>
 
 /**
  * Storage boundary only: call prepare inside the owning, approved scenario
@@ -31,6 +31,23 @@ export class EngineNativeArtifactRepository {
       throw new Error('Retained native artifact requires the selected project engine.')
   }
 
+  private async requireActiveExtensions(artifact: SealedNativeArtifact['artifact']) {
+    for (const extension of artifact.extensions ?? []) {
+      const row = await this.client.stepReviewedExtension.findUnique({
+        where: { id_version: { id: extension.id, version: extension.version } },
+      })
+      if (
+        !row ||
+        row.revokedAt ||
+        row.automationFramework !== artifact.engine.toUpperCase() ||
+        row.artifactHash !== extension.artifactHash ||
+        row.sourceHash !== extension.sourceHash ||
+        row.compiledHash !== extension.compiledHash
+      )
+        throw new Error('The retained native Action implementation is no longer active and exact.')
+    }
+  }
+
   async prepare(input: {
     projectId: string
     engine: NativeEngine
@@ -40,6 +57,7 @@ export class EngineNativeArtifactRepository {
     await this.requireEngine(input.projectId, input.engine)
     const sealed = sealNativeArtifact(input)
     const { artifactHash, artifact } = sealed
+    await this.requireActiveExtensions(artifact)
     const identity = {
       targetProjectId: artifact.projectId,
       engine: artifact.engine,
@@ -84,6 +102,13 @@ export class EngineNativeArtifactRepository {
 
   async read(input: { projectId: string; engine: NativeEngine; artifactHash: string }) {
     await this.requireEngine(input.projectId, input.engine)
+    const retained = await this.readHistorical(input)
+    await this.requireActiveExtensions(retained.artifact)
+    return retained
+  }
+
+  /** Historical evidence only; never use this reader to authorize a run or export. */
+  async readHistorical(input: { projectId: string; engine: NativeEngine; artifactHash: string }) {
     const row = await this.client.engineNativeArtifact.findUnique({
       where: { targetProjectId_artifactHash: { targetProjectId: input.projectId, artifactHash: input.artifactHash } },
     })

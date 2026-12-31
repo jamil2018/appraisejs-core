@@ -132,6 +132,7 @@ model StepReviewedExtension {
   version          String
   exportName       String
   runtime          String
+  automationFramework ProjectAutomationFramework?
   capabilitiesJson String
   contractSource   String
   source           String

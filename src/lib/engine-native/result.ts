@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { parsePlaywrightNativeResult } from './playwright-result'
 import { parseSeleniumNativeResult } from './selenium-result'
+import type { SealedNativeArtifact } from './artifact'
 import type { EngineNativeArtifactRepository } from './repository'
 import type { launchMaterializedNativeQualification } from './launch'
 
@@ -17,7 +18,17 @@ export async function readNativeQualificationResult(input: {
     engine: result.engine,
     artifactHash: result.artifactHash,
   })
+  return verifyHistoricalNativeResult(retained, result)
+}
+
+/** Evidence-only verification. Retired source may describe a prior execution but cannot be launched. */
+export function verifyHistoricalNativeResult(
+  retained: SealedNativeArtifact,
+  result: Awaited<ReturnType<typeof launchMaterializedNativeQualification>>,
+) {
   if (
+    retained.artifactHash !== result.artifactHash ||
+    retained.artifact.engine !== result.engine ||
     retained.artifact.executableHash !== result.executableHash ||
     'sha256:' + createHash('sha256').update(result.reportText).digest('hex') !== result.reportHash ||
     result.closure.runtimeBrowserCleanup !== 'CLOSE_ACKNOWLEDGED'
