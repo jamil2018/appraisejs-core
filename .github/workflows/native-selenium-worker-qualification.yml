@@ -24,4 +24,4 @@ jobs:
           "$driver" --version
           echo "CHROME_BIN=$chrome" >> "$GITHUB_ENV"
           echo "CHROMEDRIVER_PATH=$driver" >> "$GITHUB_ENV"
-      - run: npx --no-install vitest run src/lib/engine-native/selenium.test.ts src/lib/engine-native/selenium-browser.integration.test.ts --reporter=default
+      - run: npx --no-install vitest run src/lib/engine-native/selenium.test.ts src/lib/engine-native/selenium-result.test.ts src/lib/engine-native/selenium-browser.integration.test.ts --reporter=default

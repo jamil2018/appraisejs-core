@@ -7,6 +7,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
 import { prepareSeleniumArtifact } from './selenium'
+import { parseSeleniumNativeResult } from './selenium-result'
 
 const exec = promisify(execFile)
 const action = { id: 'a', version: '1', definitionHash: 'sha256:' + '1'.repeat(64) }
@@ -91,31 +92,58 @@ it.skipIf(!browserReady)(
           ['ci', '--ignore-scripts', '--no-audit', '--no-fund'],
           { cwd, timeout: 120000 },
         )
-        const run = () =>
-          exec(process.execPath, artifact.entrypoint.slice(1), { cwd, env, timeout: 45000 }).then(
+        const run = (overrides: Record<string, string> = {}) =>
+          exec(process.execPath, artifact.entrypoint.slice(1), {
+            cwd,
+            env: { ...env, ...overrides },
+            timeout: 45000,
+            maxBuffer: 8 * 1024 * 1024,
+          }).then(
             ({ stdout, stderr }) => ({
               code: 0,
-              stdout: String(stdout).slice(-12000),
+              stdout: String(stdout),
               stderr: String(stderr).slice(-12000),
             }),
             error => ({
               code: error.code,
-              stdout: String(error.stdout).slice(-12000),
+              stdout: String(error.stdout),
               stderr: String(error.stderr).slice(-12000),
             }),
           )
         shipping = 'Free'
         const good = await run()
         expect(good.code, name + ' good fixture\n' + good.stdout + '\n' + good.stderr).toBe(0)
-        for (const step of ['open', 'check', 'contains', 'text', 'value'])
-          expect(good.stdout).toContain('Step ' + step + ' passed')
+        const expectedCases = [{ caseId: 'case-50', stepIds: ['open', 'check', 'contains', 'text', 'value'] }]
+        const parsed = (runResult: { stdout: string; code: number }) =>
+          parseSeleniumNativeResult({ reportText: runResult.stdout, exitCode: runResult.code, expectedCases }).cases[0]
+        expect(parsed(good)).toMatchObject({
+          caseId: 'case-50',
+          status: 'passed',
+          steps: expectedCases[0].stepIds.map(stepId => ({ stepId, status: 'passed' })),
+        })
         shipping = '$10'
         const failure = await run()
         expect(failure.code, name + ' bad fixture\n' + failure.stdout + '\n' + failure.stderr).toBe(1)
         expect(failure.stdout).toContain('Step check failed')
         expect(failure.stdout).toContain('Free')
         expect(failure.stdout).toContain('$10')
-        expect(failure.stdout).not.toContain('Step contains passed')
+        expect(parsed(failure)).toMatchObject({
+          caseId: 'case-50',
+          status: 'failed',
+          steps: [
+            { stepId: 'open', status: 'passed' },
+            { stepId: 'check', status: 'failed' },
+            { stepId: 'contains', status: 'skipped' },
+            { stepId: 'text', status: 'skipped' },
+            { stepId: 'value', status: 'skipped' },
+          ],
+        })
+        const unavailable = await run({ CHROME_BIN: path.join(cwd, 'no-such-browser') })
+        expect(unavailable.code, unavailable.stdout).toBe(1)
+        expect(parsed(unavailable)).toMatchObject({
+          status: 'error',
+          steps: expectedCases[0].stepIds.map(stepId => ({ stepId, status: 'skipped' })),
+        })
         for (const file of artifact.files)
           expect(hash(await readFile(path.join(cwd, file.path)))).toBe(hash(file.source))
       }
