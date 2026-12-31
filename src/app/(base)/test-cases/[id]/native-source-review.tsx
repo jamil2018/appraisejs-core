@@ -1,25 +1,37 @@
 'use client'
-import { useState, useTransition } from 'react'
-import { prepareNativeSourceAction } from '@/actions/engine-native/native-source-actions'
+import { useRef, useState, useTransition } from 'react'
+import {
+  prepareNativeSourceAction,
+  runNativeSourceQualificationAction,
+} from '@/actions/engine-native/native-source-actions'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
+type NativeRun = Extract<Awaited<ReturnType<typeof runNativeSourceQualificationAction>>, { ok: true }>
 type Prepared = Extract<Awaited<ReturnType<typeof prepareNativeSourceAction>>, { ok: true }>
 export function NativeSourceReview({
   projectId,
   caseId,
   expectedUpdatedAt,
+  runEnabled,
+  previousRun,
 }: {
   projectId: string
   caseId: string
   expectedUpdatedAt: string
+  runEnabled: boolean
+  previousRun?: { id: string; status: string; result: NativeRun['result'] | null; message: string | null } | null
 }) {
+  const [run, setRun] = useState<NativeRun | null>(null)
+  const [running, startRun] = useTransition()
+  const submitting = useRef(false)
   const [prepared, setPrepared] = useState<Prepared | null>(null)
   const [file, setFile] = useState('')
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
   function prepare() {
     setError('')
+    setRun(null)
     setPrepared(null)
     startTransition(async () => {
       const result = await prepareNativeSourceAction({ projectId, caseId, expectedUpdatedAt })
@@ -31,6 +43,29 @@ export function NativeSourceReview({
       setFile(result.files.find(f => f.path.startsWith('tests/'))?.path ?? result.files[0]?.path ?? '')
     })
   }
+  function qualify() {
+    if (!prepared || submitting.current) return
+    submitting.current = true
+    const requestId = crypto.randomUUID()
+    setError('')
+    setRun(null)
+    startRun(async () => {
+      const result = await runNativeSourceQualificationAction({
+        projectId,
+        caseId,
+        expectedUpdatedAt,
+        artifactHash: prepared.artifactHash,
+        requestId,
+      }).finally(() => {
+        submitting.current = false
+      })
+      if (!result.ok) {
+        setError(result.message)
+        return
+      }
+      setRun(result)
+    })
+  }
   return (
     <Card>
       <CardHeader className="p-4 pb-2">
@@ -38,16 +73,27 @@ export function NativeSourceReview({
       </CardHeader>
       <CardContent className="space-y-3 p-4 pt-0">
         <p className="text-xs text-muted-foreground">
-          Prepare and inspect the selected engine&apos;s executable source. Download copies this exact retained revision.
-          Managed native runs are still under qualification.
+          Prepare and inspect the selected engine&apos;s executable source. Download copies this exact retained
+          revision. The native Run preview admits only an explicitly configured owned fixture; it is not a normal
+          TestRun or Journey verdict.
         </p>
-        <Button type="button" variant="outline" size="sm" onClick={prepare} disabled={pending}>
+        <Button type="button" variant="outline" size="sm" onClick={prepare} disabled={pending || running}>
           {pending ? 'Preparing…' : 'Prepare native source'}
         </Button>
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
+        )}
+        {!run && previousRun && (
+          <div className="rounded border p-3 text-sm" role="status">
+            <p className="font-medium">
+              Last native qualification ·{' '}
+              {previousRun.result?.cases.map(c => c.status).join(', ') ?? previousRun.status.toLowerCase()}
+            </p>
+            {previousRun.message && <p className="text-xs text-muted-foreground">{previousRun.message}</p>}
+            <p className="text-xs text-muted-foreground">Receipt {previousRun.id}</p>
+          </div>
         )}
         {prepared && (
           <div className="space-y-2">
@@ -86,6 +132,30 @@ export function NativeSourceReview({
             >
               Download exact source
             </Button>
+            {runEnabled && (
+              <Button type="button" variant="outline" size="sm" onClick={qualify} disabled={running || pending}>
+                {running ? 'Running native qualification…' : 'Run native on configured fixture'}
+              </Button>
+            )}
+            {run && (
+              <div className="space-y-1 rounded-lg border p-3 text-sm" role="status">
+                <p className="font-medium">Native qualification result</p>
+                {run.result.cases.map(c => (
+                  <div key={c.caseId}>
+                    <p>{c.status}</p>
+                    <ul>
+                      {c.steps.map(s => (
+                        <li key={s.stepId}>
+                          {s.status} · {s.stepId}
+                          {s.error ? ' · ' + s.error : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+                <p className="text-xs text-muted-foreground">Receipt {run.id}</p>
+              </div>
+            )}
           </div>
         )}
       </CardContent>

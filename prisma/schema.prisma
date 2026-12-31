@@ -579,9 +579,36 @@ model EngineNativeArtifact {
   artifactJson    String
   createdAt       DateTime @default(now())
   targetProject   TargetProject @relation(fields: [targetProjectId], references: [id], onDelete: Cascade)
+  qualificationReceipts EngineNativeQualificationReceipt[]
 
   @@id([targetProjectId, artifactHash])
   @@unique([targetProjectId, engine, planHash])
+}
+
+// Temporary native qualification history cannot be mistaken for TestRun/Journey evidence.
+model EngineNativeQualificationReceipt {
+  id                String @id @default(uuid())
+  requestId         String
+  targetProjectId   String
+  artifactHash      String
+  caseId            String
+  environmentId     String
+  fixtureOrigin     String
+  engine            String
+  status            String
+  startedAt         DateTime @default(now())
+  completedAt       DateTime?
+  resultJson        String?
+  reportText        String?
+  reportHash        String?
+  closureJson       String?
+  receiptHash       String?
+  exitCode          Int?
+  errorMessage      String?
+  artifact          EngineNativeArtifact @relation(fields: [targetProjectId, artifactHash], references: [targetProjectId, artifactHash], onDelete: Cascade)
+
+  @@index([targetProjectId, caseId, startedAt])
+  @@unique([targetProjectId, requestId])
 }
 
 model TargetProject {

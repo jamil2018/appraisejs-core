@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { PrismaClient } from '@prisma/client'
-import { expect, it } from 'vitest'
-import { copyMigratedTestDatabase } from '@/test/migrated-test-database'
+import { expect, it, vi } from 'vitest'
+import { randomUUID } from 'node:crypto'
+import { copyMigratedTestDatabase, createTargetProjectFixture } from '@/test/migrated-test-database'
 import { ensureBuiltInStepDefinitionReadiness } from '@/services/step-definition/built-in-readiness-service'
 import {
   builtInStepDefinitions,
@@ -15,9 +16,9 @@ import {
 import { prepareSavedNativeScenarioInTransaction } from './saved-scenario-source'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import { exportRetainedNativeArtifact } from '@/lib/engine-native/export'
-import { materializeRetainedNativeArtifact } from '@/lib/engine-native/materialize'
-import { launchMaterializedNativeQualification } from '@/lib/engine-native/launch'
-import { readNativeQualificationResult } from '@/lib/engine-native/result'
+import { createTestCaseFromInputInTransaction } from '@/services/test-case/test-case-service'
+import { runSavedNativeQualification } from './run-qualification'
+import { readLatestNativeQualification } from './qualification-history'
 
 const exec = promisify(execFile)
 const ioEngine = process.env.APPRAISE_NATIVE_MANAGED_ENGINE
@@ -41,47 +42,56 @@ it.runIf(process.platform !== 'win32' && (ioEngine === 'playwright' || ioEngine 
       if (!address || typeof address === 'string') throw Error('No fixture address.')
       const baseUrl = 'http://127.0.0.1:' + address.port
       await ensureBuiltInStepDefinitionReadiness(client)
-      const project = await client.targetProject.create({
-        data: {
-          kind: 'REMOTE_BLACK_BOX',
-          canonicalIdentity: 'managed-native:' + engine,
-          fingerprint: 'sha256:managed-native:' + engine,
-          displayName: engine,
-          automationFramework: engine === 'playwright' ? 'PLAYWRIGHT' : 'SELENIUM',
-        },
+      const project = await createTargetProjectFixture(client, {
+        id: randomUUID(),
+        kind: 'REMOTE_BLACK_BOX',
+        canonicalIdentity: 'managed-native:' + engine,
+        fingerprint: 'sha256:managed-native:' + engine,
+        displayName: engine,
+        automationFramework: engine === 'playwright' ? 'PLAYWRIGHT' : 'SELENIUM',
       })
+      vi.stubEnv('APPRAISE_ENGINE_NATIVE_REVIEW', '1')
+      vi.stubEnv('APPRAISE_NATIVE_FIXTURE_ORIGIN', baseUrl)
       await client.environment.create({ data: { name: 'Fixture', baseUrl, targetProjectId: project.id } })
       const invocation = (id: string, inputs: Record<string, string>) => {
         const d = builtInStepDefinitions.find(d => d.identity.id === id)!
-        return JSON.stringify({
+        return {
           step: { id, version: d.identity.version, definitionHash: computeStepReferenceHash(d) },
           inputs,
-        })
+        }
       }
-      const saved = await client.testCase.create({
-        data: {
-          title: 'Checkout title',
-          description: 'Synthetic fixture',
-          targetProjectId: project.id,
-          steps: {
-            create: [
+      const made = await client.$transaction(tx =>
+        createTestCaseFromInputInTransaction(
+          tx,
+          {
+            title: 'Checkout title',
+            description: 'Synthetic fixture',
+            testSuiteIds: [],
+            steps: [
               {
                 order: 1,
                 label: 'Open checkout',
                 gherkinStep: 'Given checkout is open',
                 icon: 'NAVIGATION',
-                invocationJson: invocation('browser.navigation.goto', { url: '/checkout' }),
+                parameters: [],
+                invocation: invocation('browser.navigation.goto', { url: '/checkout' }),
               },
               {
                 order: 2,
                 label: 'Check title',
                 gherkinStep: 'Then title is Checkout',
                 icon: 'VALIDATION',
-                invocationJson: invocation('browser.browser.assertion.assert.page.title', { expected: 'Checkout' }),
+                parameters: [],
+                invocation: invocation('browser.browser.assertion.assert.page.title', { expected: 'Checkout' }),
               },
             ],
           },
-        },
+          project.id,
+          'person',
+        ),
+      )
+      const saved = await client.testCase.findUniqueOrThrow({
+        where: { id: made.id },
         include: { steps: { orderBy: { order: 'asc' } } },
       })
       const prepared = await client.$transaction(tx =>
@@ -102,22 +112,27 @@ it.runIf(process.platform !== 'win32' && (ioEngine === 'playwright' || ioEngine 
         expect(extracted.stdout).toEqual(file.bytes)
       }
       for (const correct of [true, false]) {
-        const materialized = await materializeRetainedNativeArtifact({ ...scope, managedRoot: path.join(root, 'runs') })
-        await exec('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], {
-          cwd: materialized.root,
-          timeout: 120000,
-        })
         title = correct ? 'Checkout' : 'Wrong title'
-        const launched = await launchMaterializedNativeQualification({
-          ...scope,
-          materialized,
-          baseUrl,
-          approvedFixtureOrigin: baseUrl,
+        const selection = {
+          client,
+          projectId: project.id,
+          caseId: saved.id,
+          expectedUpdatedAt: saved.updatedAt,
+          artifactHash: prepared.artifactHash,
+          requestId: randomUUID(),
+          managedRoot: path.join(root, 'runs'),
+        }
+        const launched = await runSavedNativeQualification(selection)
+        const result = launched.result
+        const receipt = await client.engineNativeQualificationReceipt.findUniqueOrThrow({ where: { id: launched.id } })
+        expect(receipt.status).toBe('COMPLETED')
+        expect(receipt.exitCode).toBe(correct ? 0 : 1)
+        expect(JSON.parse(receipt.closureJson!).runtimeBrowserCleanup).toBe('CLOSE_ACKNOWLEDGED')
+        expect(await readLatestNativeQualification(client, project.id, saved.id)).toMatchObject({
+          id: launched.id,
+          result,
         })
-        expect(launched.executableHash).toBe(prepared.artifact.executableHash)
-        expect(launched.closure.runtimeBrowserCleanup).toBe('CLOSE_ACKNOWLEDGED')
-        expect(launched.exitCode).toBe(correct ? 0 : 1)
-        const result = await readNativeQualificationResult({ repository, projectId: project.id, result: launched })
+        await expect(runSavedNativeQualification(selection)).rejects.toThrow(/already submitted/)
         expect(result.cases).toHaveLength(1)
         expect(result.cases[0].caseId).toBe(saved.id)
         expect(result.cases[0].status).toBe(correct ? 'passed' : 'failed')
@@ -125,7 +140,9 @@ it.runIf(process.platform !== 'win32' && (ioEngine === 'playwright' || ioEngine 
         expect(result.cases[0].steps.map(s => s.status)).toEqual(['passed', correct ? 'passed' : 'failed'])
       }
       expect((await exportRetainedNativeArtifact(scope)).equals(zip)).toBe(true)
+      expect(await client.engineNativeQualificationReceipt.count()).toBe(2)
     } finally {
+      vi.unstubAllEnvs()
       server.closeAllConnections()
       if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()))
       await client.$disconnect()

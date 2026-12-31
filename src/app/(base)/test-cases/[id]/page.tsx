@@ -16,9 +16,11 @@ import prisma from '@/config/db-config'
 import {
   hasTestCaseEditCoverage,
   isOutsideJourneys,
+  isIndependentNativePreview,
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { ServiceError } from '@/services/shared/errors'
 import { NativeSourceReview } from './native-source-review'
+import { readLatestNativeQualification } from '@/services/engine-native/qualification-history'
 
 export const metadata = { title: 'Test Scenario' }
 
@@ -56,6 +58,8 @@ function TestCaseDetails({
   canEdit,
   outsideJourneys,
   nativeReview,
+  nativeRunEnabled,
+  previousNativeRun,
   back,
 }: {
   testCase: TestCase
@@ -65,6 +69,8 @@ function TestCaseDetails({
   canEdit: boolean
   outsideJourneys: boolean
   nativeReview: boolean
+  nativeRunEnabled: boolean
+  previousNativeRun?: Awaited<ReturnType<typeof readLatestNativeQualification>>
   back?: string
 }) {
   const id = testCase.id
@@ -138,11 +144,13 @@ function TestCaseDetails({
           <TestCaseSteps steps={testCase.steps} locatorNames={locatorNames} />
         </CardContent>
       </Card>
-      {nativeReview && !embedded && outsideJourneys && (
+      {nativeReview && !embedded && (
         <NativeSourceReview
           projectId={projectId}
           caseId={testCase.id}
           expectedUpdatedAt={testCase.updatedAt.toISOString()}
+          runEnabled={nativeRunEnabled}
+          previousRun={previousNativeRun}
         />
       )}
     </div>
@@ -166,6 +174,11 @@ export default async function TestCaseDetailPage({
   const canEdit = !embedded && (await hasTestCaseEditCoverage(prisma, project.id, testCase.id))
   const outsideJourneys = await isOutsideJourneys(prisma, project.id, { kind: 'TEST_CASE', resourceId: testCase.id })
   const locatorNames = await readLocatorNames(testCase.steps, project.id)
+  const nativeReview =
+    process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1' &&
+    !!project.automationFramework &&
+    !embedded &&
+    (await isIndependentNativePreview(prisma, project.id, testCase.id))
   return (
     <TestCaseDetails
       testCase={testCase}
@@ -174,7 +187,9 @@ export default async function TestCaseDetailPage({
       embedded={embedded}
       canEdit={canEdit}
       outsideJourneys={outsideJourneys}
-      nativeReview={process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1' && !!project.automationFramework}
+      nativeReview={nativeReview}
+      nativeRunEnabled={!!process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN}
+      previousNativeRun={nativeReview ? await readLatestNativeQualification(prisma, project.id, testCase.id) : null}
       back={authoringReturnTo(query.back, project.id)}
     />
   )

@@ -532,6 +532,10 @@
     {
       "name": "20270101041000_native_project_engine_choice",
       "checksum": "8ba1efbf028f7dbef99f08687e8389849aec4dade2ac9c93c1d1c86d55fcfdf9"
+    },
+    {
+      "name": "20270101042000_engine_native_qualification_receipts",
+      "checksum": "1dcf301da4057962e3f061e5981483f2af7856831b9a19c6c65d721ba27a2fe1"
     }
   ]
 }
