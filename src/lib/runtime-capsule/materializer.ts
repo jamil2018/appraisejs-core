@@ -1,3 +1,4 @@
+import { hasNativeScenarioBindings } from '@/lib/engine-native/native-scenario-bindings'
 import { readPreparedSavedLocators, type FrozenSavedLocator } from '@/lib/quality-journey/saved-locator-snapshot'
 import { compileFrozenJourney, isNativePilotEnvironment } from './journey-native-plan'
 import { sealNativeExecution } from './native-execution-receipt'
@@ -140,6 +141,8 @@ function authoredSelection(testRun: AuthoredPersistedTestRun): AuthoredSelection
       link.testCase.archivedAt
     )
       throw new Error('Authored runtime selection must contain target-owned explicit suite/case links.')
+    if (hasNativeScenarioBindings(link.testCase))
+      throw new ServiceError('Review the native source to run a scenario with flow or resources.', 'CONFLICT', 409)
     if (link.testCase.steps.length === 0)
       throw new Error(`Authored test scenario ${link.testCaseId} has no executable Step Invocations.`)
     const steps = link.testCase.steps.map(step => ({
@@ -424,6 +427,11 @@ function runtimeExtensionArtifact(value: unknown, allowVerifiedCompact = false):
   if (!artifact)
     throw new Error('Runtime capsules require the exact reviewed extension artifact schema and compiled hashes.')
   return artifact
+}
+
+function requireCapsuleActions(sealedDefinitions: SealedRuntimeStepDefinition[]) {
+  if (sealedDefinitions.some(row => row.definition.execution.kind === 'native-operation'))
+    throw new ServiceError('Review the native source to run this Action.', 'CONFLICT', 409)
 }
 
 function reviewedExtensionBindings(sealedDefinitions: SealedRuntimeStepDefinition[]) {
@@ -718,6 +726,7 @@ export class RuntimeCapsuleMaterializer {
           invocations: allInvocations,
           prisma: this.prisma,
         })
+    requireCapsuleActions(sealedDefinitions)
     const locators =
       captured?.locators ??
       (await this.prisma.locator.findMany({

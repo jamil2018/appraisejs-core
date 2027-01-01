@@ -1,3 +1,4 @@
+import { hasNativeScenarioBindings, nativeScenarioBindingSelect } from '@/lib/engine-native/native-scenario-bindings'
 import { planDecisionCleanup } from '@/services/reconciliation/decision-retention'
 import prisma from '@/config/db-config'
 import { scenarioDraftContentSchema } from '@/lib/authoring-scenario-draft'
@@ -839,12 +840,12 @@ export async function updateTestCaseFromInput(
   const input = snapshot(value, targetProjectId)
   if (!isSharedResourceId(id)) missing()
   return prisma.$transaction(async tx => {
-    const current = await tx.testCase.findFirst({ where: { id }, select: { ...caseSelect, nativeFlowJson: true } })
+    const current = await tx.testCase.findFirst({ where: { id }, select: { ...caseSelect, ...nativeScenarioBindingSelect } })
     if (!current || current.id !== id || current.targetProjectId !== targetProjectId || current.archivedAt !== null)
       missing()
-    if (current.nativeFlowJson)
+    if (hasNativeScenarioBindings(current))
       throw new ServiceError(
-        'Remove the executable native flow before changing its pinned Action templates. Historical reviewed source is preserved.',
+        'Restore linear execution and remove named sessions or API clients before editing the saved steps. Historical reviewed source is preserved.',
         'CONFLICT',
         409,
       )

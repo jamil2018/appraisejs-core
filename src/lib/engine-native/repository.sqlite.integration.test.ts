@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -8,7 +8,7 @@ import { expect, it } from 'vitest'
 import { EngineNativeArtifactRepository } from './repository'
 import { prepareReviewedEngineSource } from './prepare'
 import { preparePlaywrightArtifact } from './playwright'
-import type { EngineNativePlan, NativeEngine } from './artifact'
+import { ENGINE_NATIVE_COMPILER_REVISION, type EngineNativePlan, type NativeEngine } from './artifact'
 
 const exec = promisify(execFile)
 const action = { id: 'open', version: '1', definitionHash: 'sha256:' + 'a'.repeat(64) }
@@ -37,6 +37,7 @@ it('retains independently prepared engine artifacts in SQLite, serves identical 
   const url = 'file:' + path.join(dir, 'native.db')
   const client = new PrismaClient({ datasources: { db: { url } } })
   try {
+    await writeFile(path.join(dir, 'native.db'), '', { flag: 'wx' })
     await exec(
       process.execPath,
       [path.resolve('node_modules/prisma/build/index.js'), 'db', 'push', '--skip-generate'],
@@ -78,14 +79,37 @@ it('retains independently prepared engine artifacts in SQLite, serves identical 
     await expect(
       prepareReviewedEngineSource({ repository, projectId: project.id, engine: 'selenium', plan }),
     ).rejects.toThrow(/selected project engine/)
-    const generated = preparePlaywrightArtifact(plan)
-    generated.files[0].source += '\n// different emitter bytes'
+    const original = preparePlaywrightArtifact(plan)
+    const generated = {
+      ...original,
+      files: original.files.map((file, index) =>
+        index === 0 ? { ...file, source: file.source + '\n// different emitter bytes' } : file,
+      ),
+    }
     await expect(repository.prepare({ projectId: project.id, engine: 'playwright', plan, generated })).rejects.toThrow(
       /different retained source/,
     )
     const revised = { cases: plan.cases.map(c => ({ ...c, scenarioRevisionId: 'rev-2' })) }
     await prepareReviewedEngineSource({ repository, projectId: project.id, engine: 'playwright', plan: revised })
     expect(await client.engineNativeArtifact.count()).toBe(3)
+    const oldSource = await repository.prepare({
+      projectId: project.id,
+      engine: 'playwright',
+      plan: { ...plan, compilerRevision: 'native-v20-advanced-native-actions' },
+      generated,
+    })
+    const successor = await prepareReviewedEngineSource({
+      repository,
+      projectId: project.id,
+      engine: 'playwright',
+      plan: { ...plan, compilerRevision: ENGINE_NATIVE_COMPILER_REVISION },
+    })
+    expect(successor.artifactHash).not.toBe(oldSource.artifactHash)
+    expect(await repository.readHistorical({
+      projectId: project.id,
+      engine: 'playwright',
+      artifactHash: oldSource.artifactHash,
+    })).toEqual(oldSource)
   } finally {
     await client.$disconnect()
     await rm(dir, { recursive: true, force: true })

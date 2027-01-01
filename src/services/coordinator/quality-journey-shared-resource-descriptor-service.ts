@@ -1,3 +1,4 @@
+import { nativeScenarioBindingSelect } from '@/lib/engine-native/native-scenario-bindings'
 import type { Prisma } from '@prisma/client'
 
 import {
@@ -224,13 +225,15 @@ export async function resolveSharedResourceDescriptors(
   async function loadCase(caseId: string): Promise<void> {
     if (records.has(keyOf('TEST_CASE', caseId))) return
     const row = await tx.testCase.findUnique({ where: { id: caseId },
-      select: { id: true, targetProjectId: true, title: true, description: true, archivedAt: true, nativeFlowJson: true } })
+      select: { id: true, targetProjectId: true, title: true, description: true, archivedAt: true, ...nativeScenarioBindingSelect } })
     assertScope(row, caseId)
     if (!row) return refuse('CASE_MISSING')
     chargeRows(1)
     const base = { id: id(row.id), targetProjectId: id(row.targetProjectId), title: text(row.title),
       description: text(row.description), archivedAt: optionalDate(row.archivedAt),
-      ...(row.nativeFlowJson ? { nativeFlowJson: text(row.nativeFlowJson) } : {}) }
+      ...(row.nativeFlowJson ? { nativeFlowJson: text(row.nativeFlowJson) } : {}),
+      ...(row.nativeSessionResourceJson ? { nativeSessionResourceJson: text(row.nativeSessionResourceJson) } : {}),
+      ...(row.nativeApiClientResourceJson ? { nativeApiClientResourceJson: text(row.nativeApiClientResourceJson) } : {}) }
     const steps = await tx.testCaseStep.findMany({ where: { testCaseId: caseId },
       select: { id: true, testCaseId: true, order: true, flowNodeId: true, gherkinStep: true, icon: true,
         label: true, invocationJson: true }, orderBy: [{ order: 'asc' }, { id: 'asc' }], take: remainingTake() })

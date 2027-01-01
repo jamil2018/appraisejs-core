@@ -1,3 +1,4 @@
+import { hasNativeScenarioBindings } from '@/lib/engine-native/native-scenario-bindings'
 import {
   readSessionManifest,
   sessionIdentityApproval,
@@ -1210,6 +1211,8 @@ export async function createIndependentAuthoredCapsuleTestRun(input: Independent
         'VALIDATION',
         400,
       )
+    if (hasNativeScenarioBindings(testCase))
+      throw new ServiceError('Review the native source to run a scenario with flow or resources.', 'CONFLICT', 409)
     if (testCase.steps.length === 0)
       throw new ServiceError(
         `Authored test scenario ${testCase.id} has no executable Step Invocations.`,
@@ -1237,10 +1240,12 @@ export async function createIndependentAuthoredCapsuleTestRun(input: Independent
     },
   })
   const hashByReference = new Map(
-    definitions.map(row => [
-      `${row.id}@${row.version}`,
-      computeStepReferenceHash(stepDefinitionSchema.parse(JSON.parse(row.definitionJson))),
-    ]),
+    definitions.map(row => {
+      const definition = stepDefinitionSchema.parse(JSON.parse(row.definitionJson))
+      if (definition.execution.kind === 'native-operation')
+        throw new ServiceError('Review the native source to run this Action.', 'CONFLICT', 409)
+      return [`${row.id}@${row.version}`, computeStepReferenceHash(definition)] as const
+    }),
   )
   for (const { step, title, stepNumber } of invocations) {
     if (hashByReference.get(`${step.id}@${step.version}`) !== step.definitionHash)

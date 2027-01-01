@@ -200,6 +200,25 @@ describe('native scenario flow preparation and retained identity', () => {
       }
     }
   })
+  it('enforces JSON array indices and four-digit UTC dates in both emitted helpers', async () => {
+    const plan = { cases: [spec], changesData: true }
+    for (const native of [preparePlaywrightArtifact(plan), prepareSeleniumArtifact(plan)]) {
+      const source = native.files.find(f => f.path.startsWith('tests/'))!.source
+      const helpers = source.split('\n').filter(line => /^\s*const flow(Input|String|Pointer|DateText)=/.test(line))
+      expect(helpers).toHaveLength(4)
+      const assertions = `
+        const assert = require('node:assert/strict')
+        assert.equal(flowPointer('["ok"]','/0','string'), 'ok')
+        assert.equal(flowPointer('{"length":2}','/length','number'), 2)
+        assert.throws(() => flowPointer('["ok"]','/length','number'), /path unavailable/)
+        assert.equal(flowDateText(253402300799999), '9999-12-31')
+        assert.equal(flowDateText(-62167219200000), '0000-01-01')
+        assert.throws(() => flowDateText(253402300800000), /four-digit/)
+        assert.throws(() => flowDateText(-62167219200001), /four-digit/)
+      `
+      await exec(process.execPath, ['-e', helpers.join('\n') + assertions])
+    }
+  })
   it('rejects nonexistent template, unbounded repeat, unknown/stale data, dangerous or sensitive typed inputs', () => {
     const clone = () => structuredClone(spec)
     const unknown = clone()
@@ -299,6 +318,79 @@ describe('native scenario flow preparation and retained identity', () => {
       expect(grouped.files.find(f => f.path.startsWith('tests/'))!.source).toContain('Visual group "Observed checkout"')
       expect(bare.files.find(f => f.path.startsWith('tests/'))!.source).not.toContain('Visual group')
     }
+  })
+  it('retains the parent when the first nested condition fails and rejects decisions after a failed Action', () => {
+    const nested: NativeScenarioFlow = {
+      version: 1,
+      setup: [n('start', 'open')],
+      body: [
+        {
+          kind: 'if',
+          id: 'parent',
+          condition: { kind: 'literal', value: true },
+          then: [
+            {
+              kind: 'if',
+              id: 'child',
+              condition: {
+                kind: 'equal',
+                left: { kind: 'divide', left: { kind: 'literal', value: 1 }, right: { kind: 'literal', value: 0 } },
+                right: { kind: 'literal', value: 1 },
+              },
+              then: [n('innerA', 'a')],
+              else: [n('innerB', 'b')],
+            },
+          ],
+          else: [n('outerB', 'b')],
+        },
+      ],
+      teardown: [n('cleanup', 'clean')],
+    }
+    const evidence = prepareNativeFlow({
+      ...spec,
+      steps: steps.filter(s => ['open', 'a', 'b', 'clean'].includes(s.stepId)),
+      flow: nested,
+    }).evidence!
+    const expectedStepIds = evidence.steps.map(s => s.stepId)
+    const [open, a, b, outer, cleanup] = expectedStepIds
+    const [parent, child] = evidence.branches
+    expect(parent.at).toBe(child.at)
+    const decisions = [
+      { id: parent.id, arm: 'then' },
+      { id: child.id, arm: 'error' },
+    ]
+    const payload = {
+      flow: evidence,
+      expectedStepIds,
+      outcome: 'failed' as const,
+      decisions,
+      observed: [
+        { stepId: open, failed: false },
+        { stepId: cleanup, failed: false },
+      ],
+      skips: [
+        { stepId: a, reason: 'blocked' },
+        { stepId: b, reason: 'blocked' },
+        { stepId: outer, reason: 'branch' },
+      ],
+    }
+    expect(verifyNativeFlowEvidence(payload)).toMatchObject({ complete: true, hasBlocked: true, cleanupFailed: false })
+    expect(() => verifyNativeFlowEvidence({ ...payload, decisions: decisions.toReversed() })).toThrow(/unordered/)
+    expect(() =>
+      verifyNativeFlowEvidence({ ...payload, skips: payload.skips.map(s => ({ ...s, reason: 'blocked' })) }),
+    ).toThrow(/fabricated/)
+    const failedOpen = {
+      ...payload,
+      observed: [{ stepId: open, failed: true }, payload.observed[1]],
+      skips: payload.skips.map(s => ({ ...s, reason: 'blocked' })),
+    }
+    expect(verifyNativeFlowEvidence({ ...failedOpen, decisions: [] })).toMatchObject({
+      complete: true,
+      hasBlocked: true,
+    })
+    expect(() => verifyNativeFlowEvidence({ ...failedOpen, decisions: [{ id: parent.id, arm: 'error' }] })).toThrow(
+      /blocked branch/,
+    )
   })
   it('rejects fabricated branch receipts, inactive execution, missing and blocked passing occurrences', () => {
     const steps = prepared.evidence!.steps

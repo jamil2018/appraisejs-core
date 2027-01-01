@@ -1,3 +1,4 @@
+import { hasNativeScenarioBindings } from '@/lib/engine-native/native-scenario-bindings'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
@@ -102,7 +103,7 @@ function TestCaseDetails({
               }
         }
       >
-        {!embedded && canEdit && !testCase.nativeFlowJson && (
+        {!embedded && canEdit && !hasNativeScenarioBindings(testCase) && (
           <div className="flex flex-wrap gap-2">
             <Button
               nativeButton={false}
@@ -118,7 +119,13 @@ function TestCaseDetails({
           </div>
         )}
       </EntityHeader>
-      {!embedded && outsideJourneys && (
+      {!embedded && canEdit && hasNativeScenarioBindings(testCase) && (
+        <p className="text-sm text-muted-foreground">
+          To edit or duplicate the saved steps, restore linear execution first if a flow is active, then remove any
+          named sessions or API clients. Existing run reports and reviewed source are preserved.
+        </p>
+      )}
+      {!embedded && outsideJourneys && !hasNativeScenarioBindings(testCase) && (
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <Badge variant="outline">Not reviewed</Badge>
           <p>Journeys don’t use this test, so you can change it.</p>

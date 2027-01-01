@@ -3,7 +3,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import { previewPlaywrightProject } from '@/services/coordinator/playwright-project-export'
 import { copyMigratedTestDatabase, createTargetProjectFixture } from '@/test/migrated-test-database'
 import { ensureBuiltInStepDefinitionReadiness } from '@/services/step-definition/built-in-readiness-service'
 import {
@@ -123,6 +124,17 @@ it('preserves saved visual grouping, exact executable source, versioned flow aut
           artifactHash: grouped.artifactHash,
         }),
       ).toEqual(grouped)
+      if (engine === 'PLAYWRIGHT') {
+        vi.stubEnv('APPRAISE_ENGINE_NATIVE_REVIEW', '0')
+        try {
+          await expect(previewPlaywrightProject(projectId, client)).rejects.toMatchObject({
+            code: 'CONFLICT',
+            details: { issues: [expect.objectContaining({ reason: expect.stringContaining('reviewed native source') })] },
+          })
+        } finally {
+          vi.unstubAllEnvs()
+        }
+      }
       const cleared = await client.$transaction(tx =>
         saveIndependentNativeFlow(tx, { ...flowSelection, flowText: null }),
       )
