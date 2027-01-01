@@ -388,6 +388,14 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
       const edited = await edit(page, targetProjectId, engine)
       const { start, prepared } = await review(page, engine, edited)
       expect(visits).toEqual([])
+      const processStreams: string[] = []
+      page.on('request', request => {
+        if (
+          request.resourceType() === 'eventsource' &&
+          /\/api\/test-runs\/[^/]+\/logs$/.test(new URL(request.url()).pathname)
+        )
+          processStreams.push(request.url())
+      })
       await start.click()
       await expect(page).toHaveURL(/\/test-runs\/(?!create)[^/?]+/)
       await expect
@@ -426,6 +434,10 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
         allowDataChanges: true,
       })
       expect(run.reports).toHaveLength(1)
+      await page.goto('/test-runs/' + run.id + '?project=' + targetProjectId + '#test-run-logs')
+      const logs = page.locator('#test-run-logs')
+      await expect(logs).toContainText('Native runner completed')
+      await expect(logs).toContainText(prepared.artifactHash)
       const reportId = run.reports[0].id
       const records = await prisma.reportStep.findMany({
         where: { reportScenario: { reportFeature: { reportId } } },
@@ -442,6 +454,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
       await expect(evidence).toBeVisible()
       await replayReviewedFlow(page, run.id, prepared, statuses, address.port)
       await checkReportIntegrity(page, report, run.id, records[1].id)
+      expect(processStreams).toEqual([])
       expect(visits).toEqual([...expected, ...expected])
       expect(await prisma.engineNativeArtifact.findMany({ where })).toEqual([prepared])
       expect(await prisma.testRun.count({ where })).toBe(1)

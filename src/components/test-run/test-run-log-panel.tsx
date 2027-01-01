@@ -1,19 +1,15 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import type { TestRunStatus } from '@prisma/client'
 
 import { LogViewer } from './log-viewer'
+import { isTerminalRunStatus } from './log-viewer-status'
+import type { TestRunDetailsData } from './test-run-details-helpers'
+import { useLiveTestRun } from './test-run-live-provider'
 
-export function TestRunLogPanel({
-  runId,
-  projectId,
-  status,
-}: {
-  runId: string
-  projectId: string
-  status: TestRunStatus
-}) {
+export function TestRunLogPanel({ testRun }: { testRun: TestRunDetailsData }) {
+  const { runId, targetProjectId, status, runSummary } = useLiveTestRun(testRun)
+  const native = runSummary?.nativeSource
   const [open, setOpen] = useState(status === 'RUNNING' || status === 'CANCELLING')
 
   useEffect(() => {
@@ -35,7 +31,17 @@ export function TestRunLogPanel({
       <summary className="app-focus cursor-pointer rounded-xl px-4 py-3 text-sm font-medium">Technical logs</summary>
       {open && (
         <div className="border-t border-border p-3">
-          <LogViewer testRunId={runId} targetProjectId={projectId} status={status} />
+          {native && !isTerminalRunStatus(status) ? (
+            <div className="space-y-1 text-sm">
+              <p>
+                Native {native.engine} · {runSummary?.attempt?.state ?? status}
+              </p>
+              <p className="break-all font-mono text-xs">{native.artifactHash}</p>
+              <p>Saved logs will appear here when the run ends.</p>
+            </div>
+          ) : (
+            <LogViewer testRunId={runId} targetProjectId={targetProjectId} status={status} />
+          )}
         </div>
       )}
     </details>

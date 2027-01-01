@@ -198,7 +198,7 @@ export default async function TestRunDetailPage({ params, searchParams }: TestRu
           )
         )}
 
-        <TestRunLogPanel runId={testRun.runId} projectId={testRun.targetProjectId} status={testRun.status} />
+        <TestRunLogPanel testRun={testRun} />
       </div>
     </TestRunLiveProvider>
   )

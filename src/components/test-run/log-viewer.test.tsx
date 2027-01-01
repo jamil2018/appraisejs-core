@@ -5,6 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TestRunStatus } from '@prisma/client'
 
 import { LogViewer } from './log-viewer'
+import { TestRunLogPanel } from './test-run-log-panel'
+import type { TestRunDetailsData } from './test-run-details-helpers'
+
+vi.mock('@/actions/test-run/test-run-status-actions', () => ({ getTestRunStatusAction: vi.fn() }))
 
 const { getTestRunLogsAction } = vi.hoisted(() => ({
   getTestRunLogsAction: vi.fn(),
@@ -76,6 +80,30 @@ function captureEventSources() {
 describe('LogViewer', () => {
   beforeEach(() => {
     getTestRunLogsAction.mockReset()
+  })
+
+  it('shows native receipt status until scoped saved logs are ready without opening a process stream', async () => {
+    const sources = captureEventSources()
+    const run = {
+      runId: 'native-run',
+      targetProjectId: 'scope',
+      status: TestRunStatus.RUNNING,
+      runSummary: { nativeSource: { engine: 'selenium', artifactHash: 'sha256:reviewed' } },
+    } as TestRunDetailsData
+    const view = render(<TestRunLogPanel testRun={run} />)
+    expect(screen.getByText('Native selenium · RUNNING')).toBeVisible()
+    expect(screen.getByText('sha256:reviewed')).toBeVisible()
+    view.rerender(<TestRunLogPanel testRun={{ ...run, status: TestRunStatus.CANCELLING }} />)
+    expect(screen.getByText('Native selenium · CANCELLING')).toBeVisible()
+    expect(getTestRunLogsAction).not.toHaveBeenCalled()
+    getTestRunLogsAction.mockResolvedValue({
+      status: 200,
+      data: [{ type: 'status', message: 'Native cancellation verified', timestamp: new Date() }],
+    })
+    view.rerender(<TestRunLogPanel testRun={{ ...run, status: TestRunStatus.CANCELLED }} />)
+    expect(await screen.findByText('Native cancellation verified')).toBeVisible()
+    expect(getTestRunLogsAction).toHaveBeenCalledWith('native-run', 'scope')
+    expect(sources).toHaveLength(0)
   })
 
   it('switches to saved logs if the run finishes before the stream opens', async () => {
