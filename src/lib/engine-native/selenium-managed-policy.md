@@ -6,10 +6,12 @@ The same bytes are exported. Ordinary execution/export without the explicit
 `APPRAISE_NATIVE_POLICY=1` supervisor flag does not create a network proxy or
 enable this policy.
 
-## Qualified scope
+## Qualified HTTP scope
+
+The distinct, explicitly owned [HTTPS synthetic fixture relay](./selenium-owned-https.md) does not change these HTTP guarantees or broaden ordinary HTTPS managed authorization.
 
 - Explicit selected `APPRAISE_BASE_URL` with HTTP, numeric IPv4 loopback
-  `127.0.0.1` and a port. HTTPS, other origins as target, unrestricted reviewed
+  `127.0.0.1` and a port. HTTPS without separately configured owned relay material, other origins as target, unrestricted reviewed
   custom driver handlers and `APPRAISE_NATIVE_ALLOW_MUTATIONS=true` all fail
   before browser creation. `APPRAISE_ALLOW_CHANGES` is only artifact-level opt-in,
   not network mutation permission.
@@ -44,7 +46,7 @@ response body remains held open.
 
 This is a bounded HTTP-loopback read policy, **not** a general authorization
 system or a claim that arbitrary real-site Journeys are safe. GET can have
-application-level side effects. HTTPS, authorized dynamic mutations, reviewed
+application-level side effects. General HTTPS, broader dynamic mutations, reviewed
 custom code under the policy, arbitrary local file/artifact access, external
 site qualification, non-HTTP browser channels beyond the tested blocked
 requests and full Journey-specific action/route approval remain separate gates.

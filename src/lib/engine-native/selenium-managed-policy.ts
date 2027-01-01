@@ -1,7 +1,8 @@
-/** Optional managed-only native HTTP policy. Exact source is retained in exported
+/** Optional managed-only native HTTP or explicitly owned HTTPS qualification policy. Exact source is retained in exported
  * artifacts, but no policy is installed without the explicit supervisor flag. */
 export const seleniumManagedPolicySource = `// APPRAISE_NATIVE_SELENIUM_POLICY_V1
 const http=require('node:http')
+const {ownedHttpsConfiguration,createOwnedHttpsRelay}=require('./owned-https.cjs')
 const net=require('node:net')
 const fs=require('node:fs')
 const path=require('node:path')
@@ -20,7 +21,7 @@ const requestPath=url=>{
   return url.pathname+url.search
 }
 const sameOrigin=(origin,raw)=>{
-  try{const url=new URL(raw);return url.protocol==='http:'&&url.origin===origin&&!url.username&&!url.password&&!url.hash}catch{return false}
+  try{const url=new URL(raw);return ['http:','https:'].includes(url.protocol)&&url.origin===origin&&!url.username&&!url.password&&!url.hash}catch{return false}
 }
 function permissionConfiguration(mode,configuration){
   const permissionMode=process.env.APPRAISE_NATIVE_PERMISSION_MODE
@@ -73,7 +74,7 @@ function filteredHeaders(headers){
 function allowedRequest(origin,method,raw){
   try{
     const url=new URL(raw)
-    return safeMethods.has(method)&&url.protocol==='http:'&&url.origin===origin&&!url.username&&!url.password&&!url.hash
+    return safeMethods.has(method)&&['http:','https:'].includes(url.protocol)&&url.origin===origin&&!url.username&&!url.password&&!url.hash
   }catch{return false}
 }
 function explain(origin,method,raw){
@@ -93,10 +94,16 @@ async function createManagedPolicy(target,options,configuration={}){
     throw Error('Invalid protected native credential policy')
   if(!configuration.credentialProtected&&process.env.APPRAISE_NATIVE_CREDENTIAL_MODE)
     throw Error('Credential runtime requires a protected artifact')
+  const httpsRuntime=process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY
+  if(!mode&&httpsRuntime)throw Error('Owned HTTPS relay requires managed policy')
   if(!mode)return {attach:async()=>{},navigate:(driver,url)=>driver.get(url),currentUrl:driver=>driver.getCurrentUrl(),beginStep:async()=>{},endStep:async()=>{},check:async()=>{},finish:async()=>{},close:async()=>{}}
   if(mode!=='1')throw new Error('Invalid managed native policy selection')
-  if(target.protocol!=='http:'||target.hostname!=='127.0.0.1'||!target.port||target.username||target.password||target.hash)
-    throw new Error('Managed Selenium policy is qualified only for an explicitly selected HTTP IPv4 loopback origin')
+  if(!['http:','https:'].includes(target.protocol)||target.hostname!=='127.0.0.1'||!target.port||target.username||target.password||target.hash)
+    throw new Error('Managed Selenium policy requires an explicitly selected IPv4 loopback origin')
+  const ownedHttps=target.protocol==='https:'
+  if((ownedHttps&&configuration.credentialProtected)||(!ownedHttps&&httpsRuntime))
+    throw Error('Owned HTTPS relay credential or HTTP combination is not qualified')
+  const tlsConfiguration=ownedHttps?ownedHttpsConfiguration(target):null
   if(process.env.APPRAISE_NATIVE_ALLOW_MUTATIONS==='true')
     throw new Error('Managed Selenium mutation permissions are not yet qualified')
   if(configuration.reviewedCustom)
@@ -144,10 +151,11 @@ async function createManagedPolicy(target,options,configuration={}){
   const deniedSockets=new Set()
   let armed=false,nativeAllowed=0,proxiedAllowed=0,unscopedDenied=0,domain,browsingContext,subscription,intercept
   const violate=reason=>{if(armed&&violations.length<100)violations.push(reason)}
-  // Defense in depth: all owned browser HTTP connections, including a service
-  // worker or a channel without a browsing context, must pass this loopback
-  // forwarder. No TLS interception, CONNECT, upgrade or raw user paths.
-  const proxy=http.createServer(async(request,response)=>{
+  // Every owned HTTP connection, or decrypted request in the explicitly owned
+  // HTTPS relay, independently checks the actual wire method/body and grant.
+  // No blind upstream HTTPS tunnel, external CONNECT, upgrade or user paths.
+  let relay
+  const handle=async(request,response,encrypted)=>{
     // Browser disconnects are ordinary transport events, not unhandled
     // worker exceptions. In particular the raw sockets handed to CONNECT /
     // upgrade no longer have the HTTP parser's error handler.
@@ -157,19 +165,27 @@ async function createManagedPolicy(target,options,configuration={}){
       response.writeHead(403,{'Content-Type':'text/plain','Connection':'close'}).end('Managed native policy denied this request')
       request.resume()
     }
+    if(ownedHttps!==encrypted){if(String(request.url??'').includes('127.0.0.1'))violate('Owned HTTPS relay denied a plaintext request');else unscopedDenied++;return refuse()}
     let url,wireGrant,body=Buffer.alloc(0)
-    try{url=new URL(request.url)}catch{return refuse()}
+    try{
+      if(encrypted){
+        if(request.headers.host!==target.host||typeof request.url!=='string'||!request.url.startsWith('/')||request.url.startsWith('//'))throw Error()
+        url=new URL(request.url,origin)
+        if(url.origin!==origin||url.hash||url.username||url.password)throw Error()
+      }else url=new URL(request.url)
+    }catch{if(encrypted)violate('Owned HTTPS relay denied invalid request target');return refuse()}
+    const raw=encrypted?url.href:request.url
     if(credentialShield&&!(credentialAuthPath&&request.method==='POST'&&exactCredentialAuthUrl(url))){
       if(url.hostname==='127.0.0.1')violate(shieldError)
       else unscopedDenied++
       return refuse()
     }
-    const read=!credentialShield&&allowedRequest(origin,request.method,request.url)&&Number(request.headers['content-length']??0)===0&&!request.headers['transfer-encoding']
+    const read=!credentialShield&&allowedRequest(origin,request.method,raw)&&Number(request.headers['content-length']??0)===0&&!request.headers['transfer-encoding']
     if(read){
       if(Object.keys(request.headers).some(reserved)){denyPermission('Managed native policy denied a reserved permission header');return refuse()}
       if(armed)proxiedAllowed++
     }else{
-      if(permission&&sameOrigin(origin,request.url)&&request.method==='POST'&&(wireGrant=grantedWire(request,url))){
+      if(permission&&sameOrigin(origin,raw)&&request.method==='POST'&&(wireGrant=grantedWire(request,url))){
         try{
           body=await boundedBody(request)
           if(wireGrant.step.invalid||wireGrant.step!==currentStep||signal?.aborted||Date.now()>wireGrant.expires||
@@ -189,7 +205,7 @@ async function createManagedPolicy(target,options,configuration={}){
       }else{
         let loopback=false
         try{loopback=url.hostname==='127.0.0.1'}catch{}
-        if(loopback){if(permission)denyPermission('Managed native policy denied a request without an exact one-use permission grant');else violate(explain(origin,request.method,request.url))}
+        if(loopback){if(permission)denyPermission('Managed native policy denied a request without an exact one-use permission grant');else violate(explain(origin,request.method,raw))}
         else unscopedDenied++
         return refuse()
       }
@@ -198,21 +214,28 @@ async function createManagedPolicy(target,options,configuration={}){
       {host:target.host,'content-type':'application/json','content-length':String(body.length),accept:'application/json',origin}:
       {...filteredHeaders(request.headers),host:target.host}
     let upstream
-    try{upstream=http.request({hostname:'127.0.0.1',port:Number(target.port),method:request.method,path:url.pathname+url.search,headers,agent:false},remote=>{
+    const dispatch=encrypted?relay.request:http.request
+    try{upstream=dispatch({hostname:'127.0.0.1',port:Number(target.port),method:request.method,path:url.pathname+url.search,headers,agent:false},remote=>{
+      if(encrypted&&remote.statusCode>=300&&remote.statusCode<400){
+        violate('Owned HTTPS relay refused an upstream redirect')
+        remote.resume();response.writeHead(403,{'Content-Type':'text/plain','Connection':'close'}).end('Owned HTTPS redirect denied')
+        return
+      }
       response.writeHead(remote.statusCode,remote.statusMessage,filteredHeaders(remote.headers))
       remote.on('error',()=>response.destroy());remote.on('aborted',()=>response.destroy())
       remote.pipe(response)
-    })}catch{if(wireGrant)denyPermission('Managed native approved wire dispatch failed');if(!response.headersSent)response.writeHead(502);response.end();return}
+    })}catch{if(encrypted&&!signal?.aborted)violate('Owned HTTPS relay upstream dispatch failed');if(wireGrant)denyPermission('Managed native approved wire dispatch failed');if(!response.headersSent)response.writeHead(502);response.end();return}
     upstreams.add(upstream)
     upstream.once('close',()=>upstreams.delete(upstream))
-    upstream.on('error',()=>{if(!response.headersSent)response.writeHead(502);response.end()})
+    upstream.on('error',()=>{if(encrypted&&!signal?.aborted)violate('Owned HTTPS relay upstream TLS or transport failed');if(!response.headersSent)response.writeHead(502);response.end()})
     request.on('aborted',()=>upstream.destroy())
     request.on('error',()=>upstream.destroy())
     response.on('error',()=>upstream.destroy())
     response.on('close',()=>{if(!response.writableFinished)upstream.destroy()})
     upstream.setTimeout(20000,()=>upstream.destroy())
     upstream.end(body)
-  })
+  }
+  const proxy=http.createServer((request,response)=>handle(request,response,false))
   const denySocket=(request,socket)=>{
     deniedSockets.add(socket)
     socket.once('close',()=>deniedSockets.delete(socket))
@@ -228,9 +251,10 @@ async function createManagedPolicy(target,options,configuration={}){
     socket.end('HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n')
   }
   proxy.on('connection',socket=>socket.on('error',()=>socket.destroy()))
-  proxy.on('connect',denySocket);proxy.on('upgrade',denySocket)
+  if(ownedHttps)relay=await createOwnedHttpsRelay(target,tlsConfiguration,(request,response)=>handle(request,response,true),denySocket,violate)
+  proxy.on('connect',(request,socket,head)=>ownedHttps?relay.connect(request,socket,head):denySocket(request,socket));proxy.on('upgrade',denySocket)
   proxy.on('clientError',(_error,socket)=>socket.destroy())
-  await new Promise((resolve,reject)=>{proxy.once('error',reject);proxy.listen(0,'127.0.0.1',resolve)})
+  try{await new Promise((resolve,reject)=>{proxy.once('error',reject);proxy.listen(0,'127.0.0.1',resolve)})}catch(error){if(relay)await relay.close();throw error}
   const port=proxy.address().port
   options.enableBidi()
   options.addArguments('--proxy-server=http://127.0.0.1:'+port,'--proxy-bypass-list=<-loopback>',
@@ -481,7 +505,7 @@ async function createManagedPolicy(target,options,configuration={}){
       if(credentialMode&&(!credentialShield||!credentialWasLoaded||credentialFillCount<1))throw Error('Native credential DOM fill evidence unavailable')
       if(credentialAuthPath&&(!exactCredentialFields()||permissionRequests!==1||permissionApprovals!==1||permissionConsumes!==1||permissionViolations!==0))
         throw Error('Native credential auth submission evidence incomplete')
-      return {scope:credentialAuthPath?'http-loopback-credential-auth-v1':credentialMode?'http-loopback-credential-dom-v1':permission?'http-loopback-per-request-v1':'http-loopback-get-head-v1',continuedReadRequests:nativeAllowed,proxiedReadAttempts:proxiedAllowed,unscopedWireDenials:unscopedDenied,...(permission?{permissionMode:'per-request-v1',permissionRequests,permissionApprovals,permissionConsumes,permissionViolations,permissionRequestIds,permissionConsumedIds}:{}),...(credentialMode?{credentialMode,credentialFillCount,...(credentialRequestId?{credentialRequestId}:{})}:{})}
+      return {scope:ownedHttps?(permission?'https-loopback-per-request-v1':'https-loopback-get-head-v1'):credentialAuthPath?'http-loopback-credential-auth-v1':credentialMode?'http-loopback-credential-dom-v1':permission?'http-loopback-per-request-v1':'http-loopback-get-head-v1',continuedReadRequests:nativeAllowed,proxiedReadAttempts:proxiedAllowed,unscopedWireDenials:unscopedDenied,...(permission?{permissionMode:'per-request-v1',permissionRequests,permissionApprovals,permissionConsumes,permissionViolations,permissionRequestIds,permissionConsumedIds}:{}),...(credentialMode?{credentialMode,credentialFillCount,...(credentialRequestId?{credentialRequestId}:{})}:{})}
     },
     async close(){
       // The native driver is already being quit or failed to start. Destroy only
@@ -490,6 +514,7 @@ async function createManagedPolicy(target,options,configuration={}){
       credentialAuthHashes.clear()
       for(const request of upstreams)request.destroy()
       for(const socket of deniedSockets)socket.destroy()
+      if(relay)await relay.close()
       proxy.closeAllConnections()
       await new Promise(resolve=>proxy.close(()=>resolve()))
     },

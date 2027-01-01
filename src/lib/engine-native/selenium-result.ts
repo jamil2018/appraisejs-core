@@ -86,7 +86,7 @@ const policyBase = z.object({
 })
 const permissionId = z.string().uuid()
 const policyReceipt = z.union([
-  policyBase.extend({ scope: z.literal('http-loopback-get-head-v1') }).strict(),
+  policyBase.extend({ scope: z.enum(['http-loopback-get-head-v1', 'https-loopback-get-head-v1']) }).strict(),
   policyBase
     .extend({
       scope: z.literal('http-loopback-credential-dom-v1'),
@@ -123,7 +123,7 @@ const policyReceipt = z.union([
     ),
   policyBase
     .extend({
-      scope: z.literal('http-loopback-per-request-v1'),
+      scope: z.enum(['http-loopback-per-request-v1', 'https-loopback-per-request-v1']),
       permissionMode: z.literal('per-request-v1'),
       permissionRequests: z.number().int().nonnegative(),
       permissionApprovals: z.number().int().nonnegative(),
