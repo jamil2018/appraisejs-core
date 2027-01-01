@@ -24,9 +24,13 @@ const mocks = vi.hoisted(() => ({
   changes: vi.fn(),
 }))
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: mocks.replace }) }))
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams('project=project-a'),
+  useRouter: () => ({ push: vi.fn(), replace: mocks.replace }),
+}))
 vi.mock('@/hooks/use-toast', () => ({ toast: mocks.toast }))
 vi.mock('@/actions/step-definition/step-definition-actions', () => ({
+  searchReadyStepDefinitionContractsAction: async () => ({ success: true, data: { matches: [] } }),
   createStepDefinitionDraftAction: mocks.create,
   reviseStepDefinitionDraftAction: mocks.revise,
   tryStepDefinitionDraftAction: mocks.try,
@@ -74,7 +78,9 @@ beforeEach(() => {
     stored = { revision: stored.revision + 1, definition }
     return ok({ id: 'draft-1', revision: stored.revision })
   })
-  mocks.saveArtifact.mockImplementation(async ({ artifact }) => ok({ handlerSource: artifact.handlerSource }))
+  mocks.saveArtifact.mockImplementation(async ({ artifact }) =>
+    ok({ handlerSource: artifact.handlerSource, revision: ++stored.revision }),
+  )
   mocks.try.mockImplementation(async () => {
     const execution = {
       ...stored.definition.execution,
@@ -102,13 +108,20 @@ afterEach(() => vi.unstubAllGlobals())
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const code = () => screen.getByLabelText('Action code')
-const writeCode = (value: string) => fireEvent.change(code(), { target: { value } })
+const writeCode = (value: string) => {
+  if (button('Implementation').getAttribute('aria-expanded') === 'false') fireEvent.click(button('Implementation'))
+  fireEvent.change(code(), { target: { value } })
+}
 
-/** Names the action, gives it a sentence and writes its code. */
-async function write(user: ReturnType<typeof userEvent.setup>, sentence = 'I greet {person}') {
-  fireEvent.change(screen.getByLabelText('Action name'), { target: { value: 'Greet' } })
-  await user.click(screen.getByRole('tab', { name: 'Sentence and inputs' }))
-  fireEvent.change(screen.getByLabelText('How it reads in a test'), { target: { value: sentence } })
+async function choose(user: ReturnType<typeof userEvent.setup>, label: string, option: string) {
+  await user.click(screen.getByRole('combobox', { name: label }))
+  await user.click(await screen.findByRole('option', { name: option }))
+}
+
+async function write(user: ReturnType<typeof userEvent.setup>, parameter = 'person') {
+  fireEvent.change(screen.getByLabelText('Function name'), { target: { value: 'Greet' } })
+  await user.click(button('Add parameter'))
+  fireEvent.change(screen.getByLabelText('Parameter 1 name'), { target: { value: parameter } })
   writeCode('written code')
 }
 
@@ -119,26 +132,154 @@ async function writeAndPass(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('StepDefinitionDraftEditor', () => {
-  it('saves a draft once it has a name and a sentence, without storing starter code nobody wrote', async () => {
+  it('saves a draft with typed parameters, without storing starter code nobody wrote', async () => {
     const user = userEvent.setup()
     const onCreated = vi.fn()
     render(<StepDefinitionDraftEditor environments={environments} onCreated={onCreated} />)
     expect(button('Save draft')).toBeDisabled()
-    fireEvent.change(screen.getByLabelText('Action name'), { target: { value: 'Greet a person' } })
-    await user.click(button('Add the sentence tests will use'))
-    fireEvent.change(screen.getByLabelText('How it reads in a test'), { target: { value: 'I greet {person}' } })
+    fireEvent.change(screen.getByLabelText('Function name'), { target: { value: 'greetPerson' } })
+    await user.click(button('Add parameter'))
+    fireEvent.change(screen.getByLabelText('Parameter 1 name'), { target: { value: 'person' } })
+    await choose(user, 'Return type', 'string')
+    expect(screen.getByText(/Native scenarios currently support only void/)).toBeVisible()
+    expect(screen.getByText('greetPerson(input: { person: string }): { result: string }')).toBeVisible()
     await user.click(button('Save draft'))
 
     expect(await screen.findByText('Draft, saved')).toBeInTheDocument()
     expect(mocks.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        identity: expect.objectContaining({ id: 'custom.greet-a-person', version: '1' }),
-        human: expect.objectContaining({ signature: 'I greet {person}' }),
+        identity: expect.objectContaining({ id: 'custom.greetperson', version: '1' }),
+        human: expect.objectContaining({
+          signature: 'greetPerson v1 {person}',
+          parameterBindings: [{ placeholder: 'person', input: 'person' }],
+        }),
+        outputs: [expect.objectContaining({ name: 'result', type: 'string' })],
       }),
     )
     expect(onCreated).toHaveBeenCalledWith('draft-1')
     expect(mocks.saveArtifact).not.toHaveBeenCalled()
     expect(button('Try it')).toBeDisabled()
+  })
+
+  it('previews types, behavior and optional parameters before the function has a name', async () => {
+    const user = userEvent.setup()
+    render(<StepDefinitionDraftEditor />)
+    await choose(user, 'Behavior', 'Assertion')
+    expect(screen.getByRole('combobox', { name: 'Behavior' })).toHaveTextContent('Assertion')
+    await user.click(button('Add parameter'))
+    fireEvent.change(screen.getByLabelText('Parameter 1 name'), { target: { value: 'product' } })
+    await user.click(screen.getByRole('checkbox', { name: 'Required' }))
+    await choose(user, 'Return type', 'number')
+    expect(screen.getByText('functionName(input: { product?: string }): { result: number }')).toBeVisible()
+    expect(button('Save draft')).toBeDisabled()
+  })
+
+  it('only offers typed results outside Selenium browser automation', async () => {
+    const user = userEvent.setup()
+    render(<StepDefinitionDraftEditor automationFramework="SELENIUM" />)
+    expect(screen.getByRole('combobox', { name: 'Return type' })).toBeDisabled()
+    await user.click(screen.getByText('Advanced settings'))
+    await choose(user, 'Runs in', 'Node.js')
+    await choose(user, 'Return type', 'number')
+    await choose(user, 'Runs in', 'Browser automation')
+    expect(screen.getByText(/Selenium browser actions require a void return/)).toBeVisible()
+    expect(button('Save draft')).toBeDisabled()
+  })
+
+  it('builds a unit test from the signature and keeps expectations private and paired with the input row', async () => {
+    const user = userEvent.setup()
+    render(<StepDefinitionDraftEditor />)
+    await write(user)
+    await choose(user, 'Return type', 'number')
+    await choose(user, 'Runs in', 'Node.js')
+    expect(screen.queryByLabelText('Page to open first')).not.toBeInTheDocument()
+    expect(button('Try it')).toBeDisabled()
+    const first = within(screen.getByRole('group', { name: 'Test case 1' }))
+    fireEvent.change(first.getByRole('textbox', { name: 'person' }), { target: { value: 'Ada' } })
+    fireEvent.change(first.getByRole('spinbutton', { name: 'Expected result' }), { target: { value: '0' } })
+    await user.click(button('Add test case'))
+    expect(button('Try it')).toBeDisabled()
+    const second = within(screen.getByRole('group', { name: 'Test case 2' }))
+    fireEvent.change(second.getByRole('textbox', { name: 'person' }), { target: { value: 'Grace' } })
+    fireEvent.change(second.getByRole('spinbutton', { name: 'Expected result' }), { target: { value: '5' } })
+    await user.click(button('Try it'))
+    expect(await screen.findByText('Tried and passed')).toBeVisible()
+    expect(stored.definition.agent.examples[0]).not.toHaveProperty('expected')
+    expect(mocks.saveArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        artifact: {
+          handlerSource: 'written code',
+          examples: [
+            { name: 'Test case 1', inputs: { person: 'Ada' }, expected: { result: 0 } },
+            { name: 'Test case 2', inputs: { person: 'Grace' }, expected: { result: 5 } },
+          ],
+        },
+      }),
+    )
+    expect(button('Review and publish')).toBeEnabled()
+    fireEvent.change(first.getByRole('spinbutton', { name: 'Expected result' }), { target: { value: '4' } })
+    expect(button('Review and publish')).toBeDisabled()
+    await user.click(button('Remove test case 1'))
+    expect(screen.getByRole('spinbutton', { name: 'Expected result' })).toHaveValue(5)
+    await choose(user, 'Return type', 'boolean')
+    expect(button('Try it')).toBeDisabled()
+    await choose(user, 'Expected result', 'No')
+    expect(button('Try it')).toBeEnabled()
+  })
+
+  it('builds an expected result for a function without inputs and rejects invalid JSON', async () => {
+    const user = userEvent.setup()
+    render(<StepDefinitionDraftEditor />)
+    fireEvent.change(screen.getByLabelText('Function name'), { target: { value: 'settings' } })
+    writeCode('written code')
+    await choose(user, 'Return type', 'json')
+    await choose(user, 'Runs in', 'Node.js')
+    const box = screen.getByRole('textbox', { name: 'Expected result' })
+    expect(button('Try it')).toBeDisabled()
+    fireEvent.change(box, { target: { value: '{' } })
+    expect(button('Try it')).toBeDisabled()
+    fireEvent.change(box, { target: { value: 'null' } })
+    expect(button('Try it')).toBeEnabled()
+    fireEvent.change(screen.getByLabelText('Return field'), { target: { value: 'config' } })
+    expect(screen.getByRole('textbox', { name: 'Expected config' })).toHaveValue('null')
+    await user.click(button('Try it'))
+    expect(await screen.findByText('Tried and passed')).toBeVisible()
+  })
+
+  it('explains AI availability and preserves a manual definition in review mode', async () => {
+    const user = userEvent.setup()
+    render(<StepDefinitionDraftEditor reviewMode />)
+    await user.type(screen.getByLabelText('Function name'), 'getTotal')
+    expect(screen.queryByRole('button', { name: 'AI assistant' })).toBeNull()
+    expect(screen.getByText(/AI providers are disabled/)).toBeVisible()
+    expect(screen.queryByLabelText('Action code')).toBeNull()
+    writeCode('const original = true')
+    await user.click(button('Implementation'))
+    expect(code()).not.toBeVisible()
+    await user.click(button('Implementation'))
+    expect(code()).toHaveValue('const original = true')
+    expect(screen.getByLabelText('Function name')).toHaveValue('getTotal')
+    expect(screen.queryByText(/sentence/i)).not.toBeInTheDocument()
+    expect(mocks.create).not.toHaveBeenCalled()
+  })
+
+  it('keeps example values through renames, duplicate errors and removals', async () => {
+    const user = userEvent.setup()
+    render(<StepDefinitionDraftEditor />)
+    await write(user)
+    fireEvent.change(screen.getByLabelText('person'), { target: { value: 'Ada' } })
+    await user.click(button('Add parameter'))
+    const second = screen.getByLabelText('Parameter 2 name')
+    fireEvent.change(second, { target: { value: 'person' } })
+    expect(button('Save draft')).toBeDisabled()
+    fireEvent.change(second, { target: { value: 'count' } })
+    await choose(user, 'Type of count', 'number')
+    expect(screen.getByLabelText('count')).toHaveValue(1)
+    fireEvent.change(screen.getByLabelText('Parameter 1 name'), { target: { value: 'friend' } })
+    expect(screen.getByLabelText('friend')).toHaveValue('Ada')
+    await user.click(button('Remove parameter count'))
+    expect(screen.getByText('Greet(input: { friend: string }): void')).toBeVisible()
+    expect(button('Save draft')).toBeEnabled()
   })
 
   it('opens a Chat proposal for editing and saves nothing until the person does', async () => {
@@ -151,17 +292,17 @@ describe('StepDefinitionDraftEditor', () => {
       signature: 'I check the receipt label',
     }
     render(<StepDefinitionDraftEditor proposal={{ scope, prefill }} />)
-    const name = screen.getByLabelText('Action name')
+    const name = screen.getByLabelText('Function name')
     expect(name).toHaveFocus()
-    expect(name).toHaveValue('Check receipt label')
-    expect(screen.getByLabelText('What it does')).toHaveValue('Read the receipt label.')
-    expect(screen.getByLabelText('How it reads in a test')).toHaveValue('I check the receipt label')
+    expect(name).toHaveValue('checkReceiptLabel')
+    expect(screen.getByLabelText('Description')).toHaveValue('Read the receipt label.')
+    expect(screen.getByText('checkReceiptLabel(): void')).toBeVisible()
     expect(mocks.create).not.toHaveBeenCalled()
 
-    fireEvent.change(name, { target: { value: 'Read the label' } })
+    fireEvent.change(name, { target: { value: 'readLabel' } })
     await user.click(button('Save draft'))
     expect(mocks.create).toHaveBeenCalledWith(
-      expect.objectContaining({ intent: expect.objectContaining({ title: 'Read the label' }) }),
+      expect.objectContaining({ intent: expect.objectContaining({ title: 'readLabel' }) }),
       scope,
     )
   })
@@ -183,6 +324,7 @@ describe('StepDefinitionDraftEditor', () => {
     expect(mocks.saveArtifact).toHaveBeenCalledWith({
       draftId: 'draft-1',
       expectedRevision: 1,
+      editorSave: true,
       artifact: {
         handlerSource: 'written code',
         examples: [
@@ -193,7 +335,7 @@ describe('StepDefinitionDraftEditor', () => {
     })
     expect(mocks.try).toHaveBeenCalledWith({
       draftId: 'draft-1',
-      expectedRevision: 1,
+      expectedRevision: 2,
       target: { environmentId: 'environment-1', path: '/people' },
     })
 
@@ -203,8 +345,8 @@ describe('StepDefinitionDraftEditor', () => {
     await user.click(screen.getByRole('checkbox', { name: 'I’ve read the code' }))
     await user.click(publish)
     expect(await screen.findByText('Action published')).toBeInTheDocument()
-    expect(mocks.review).toHaveBeenCalledWith({ draftId: 'draft-1', expectedRevision: 2 })
-    expect(mocks.publish).toHaveBeenCalledWith({ draftId: 'draft-1', expectedRevision: 2 })
+    expect(mocks.review).toHaveBeenCalledWith({ draftId: 'draft-1', expectedRevision: 3 })
+    expect(mocks.publish).toHaveBeenCalledWith({ draftId: 'draft-1', expectedRevision: 3 })
   })
 
   it('asks for a new try after the code or an example changes', async () => {
@@ -243,9 +385,8 @@ describe('StepDefinitionDraftEditor', () => {
   it('keeps half-typed JSON in the example and waits for it to be valid', async () => {
     const user = userEvent.setup()
     render(<StepDefinitionDraftEditor environments={environments} />)
-    await write(user, 'I send {payload}')
-    await user.click(screen.getByRole('combobox', { name: 'Type of payload' }))
-    await user.click(await screen.findByRole('option', { name: 'JSON data' }))
+    await write(user, 'payload')
+    await choose(user, 'Type of payload', 'json')
     const example = screen.getByLabelText('payload')
     fireEvent.change(example, { target: { value: '{"name":' } })
     expect(example).toHaveValue('{"name":')
@@ -283,7 +424,6 @@ describe('StepDefinitionDraftEditor', () => {
       render(<StepDefinitionDraftEditor environments={environments} editors={[vscode]} />)
       await writeAndPass(user)
       const saves = mocks.saveArtifact.mock.calls.length
-      await user.click(screen.getByRole('tab', { name: 'Code' }))
       await user.click(button('Open in VS Code'))
 
       expect(await screen.findByText('Open in VS Code.')).toBeInTheDocument()
@@ -301,7 +441,6 @@ describe('StepDefinitionDraftEditor', () => {
       const user = userEvent.setup()
       render(<StepDefinitionDraftEditor environments={environments} editors={[vscode]} />)
       await writeAndPass(user)
-      await user.click(screen.getByRole('tab', { name: 'Code' }))
       await user.click(button('Open in VS Code'))
       await screen.findByText('Open in VS Code.')
 
@@ -310,7 +449,7 @@ describe('StepDefinitionDraftEditor', () => {
       await waitFor(() => expect(code()).toHaveValue('edited elsewhere'))
       expect(mocks.saveArtifact).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          expectedRevision: 2,
+          expectedRevision: 3,
           artifact: expect.objectContaining({ handlerSource: 'edited elsewhere' }),
         }),
       )
@@ -321,7 +460,6 @@ describe('StepDefinitionDraftEditor', () => {
       const user = userEvent.setup()
       render(<StepDefinitionDraftEditor environments={environments} editors={[vscode]} />)
       await writeAndPass(user)
-      await user.click(screen.getByRole('tab', { name: 'Code' }))
       await user.click(button('Open in VS Code'))
       await screen.findByText('Open in VS Code.')
       await waitFor(() => expect(mocks.changes).toHaveBeenCalled())

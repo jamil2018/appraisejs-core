@@ -425,7 +425,7 @@ const TestRunForm = ({
                           variant="ghost"
                           size="sm"
                           nativeButton={false}
-                          render={<Link href={withProjectScope('/settings/environments', projectId)} />}
+                          render={<Link href={withProjectScope('/environments', projectId)} />}
                         >
                           Manage environments
                         </Button>

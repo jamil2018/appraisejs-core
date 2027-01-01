@@ -464,7 +464,7 @@ describe('StepDefinitionRegistryService', () => {
       registry.publishDraft({ draftId: second.id, expectedRevision: second.revision, conformanceRunId: 'run-2' }),
     ).rejects.toMatchObject({
       code: 'validation_failed',
-      message: expect.stringContaining('Choose a different Gherkin sentence'),
+      message: expect.stringContaining('Choose a different name or create a new version'),
     })
 
     await expect(prisma.stepDefinition.count()).resolves.toBe(1)

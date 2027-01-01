@@ -63,7 +63,9 @@ export function ExecutionSettings({
       <div className="grid gap-4 border-t border-border px-4 py-4 sm:grid-cols-2">
         <ExecutionSource definition={definition} patchDefinition={patchDefinition} />
         <ExecutionFields definition={definition} setDefinition={setDefinition} />
-        <RuntimePicker definition={definition} patchDefinition={patchDefinition} runtime={runtime} />
+        {!(definition.execution.kind === 'reviewed-extension' && definition.outputs.length > 0) && (
+          <RuntimePicker definition={definition} patchDefinition={patchDefinition} />
+        )}
       </div>
     </details>
   )
@@ -415,15 +417,14 @@ function executionRuntime(definition: DraftDefinition): Runtime {
     : 'node'
 }
 
-function RuntimePicker({
+export function RuntimePicker({
   definition,
   patchDefinition,
-  runtime,
 }: {
   definition: DraftDefinition
   patchDefinition: PatchDefinition
-  runtime: Runtime
 }) {
+  const runtime = executionRuntime(definition)
   const setRuntime = (value: string) => {
     if (definition.execution.kind === 'reviewed-extension' || definition.execution.kind === 'operation')
       patchDefinition({ execution: { ...definition.execution, runtime: value as Runtime } })
@@ -443,7 +444,7 @@ function RuntimePicker({
         </SelectContent>
       </Select>
       <p className="text-xs leading-5 text-muted-foreground">
-        Keep Browser automation for anything that uses the page. The other choices get no page.
+        Use Node.js for a function that only needs its inputs. Browser automation opens a page first.
       </p>
     </Field>
   )

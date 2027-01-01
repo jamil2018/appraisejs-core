@@ -55,7 +55,7 @@ describe('NavCommand', () => {
     expect(await screen.findByRole('dialog', { name: 'Command Palette' })).toBeVisible()
     expect(screen.getAllByRole('heading', { name: 'Command Palette' })).toHaveLength(1)
     expect(screen.queryByRole('button', { name: 'Open Command Palette' })).not.toBeInTheDocument()
-    await user.click(await screen.findByText('Settings'))
+    await user.click(await screen.findByText('Personal defaults'))
 
     expect(push).toHaveBeenCalledWith('/settings')
   })

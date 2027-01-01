@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Plus } from 'lucide-react'
-import { requireActiveProjectForMutation } from '@/lib/active-project'
+import { requireActiveProject } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
 
 import {
@@ -20,40 +20,67 @@ export const metadata: Metadata = {
   description: 'Browse the things AppraiseJS can do in your app and make your own.',
 }
 
+type CatalogQuery = { step?: string; version?: string; reference?: string; project?: string }
+function selection(params: CatalogQuery = {}, definitions: StepDefinitionOption[]) {
+  const reviewing = params.step !== undefined || params.version !== undefined || params.reference !== undefined
+  const selected = reviewing
+    ? definitions.find(
+        ({ reference }) =>
+          reference.id === params.step &&
+          reference.version === params.version &&
+          reference.definitionHash === params.reference,
+      )
+    : undefined
+  return { reviewing, selected }
+}
+
 export default async function StepDefinitionsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ step?: string; version?: string; reference?: string }>
+  searchParams?: Promise<CatalogQuery>
 } = {}) {
   const params = await searchParams
-  const reviewing = params?.step !== undefined || params?.version !== undefined || params?.reference !== undefined
-  const project = reviewing ? await requireActiveProjectForMutation() : undefined
+  const project = await requireActiveProject(params?.project)
+  const catalog = await loadCatalog()
+  if ('error' in catalog)
+    return (
+      <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm">
+        Unable to load actions: {catalog.error}
+      </div>
+    )
+  const { definitions, drafts } = catalog
+  return <ActionsCatalog definitions={definitions} drafts={drafts} params={params} projectId={project.id} />
+}
+
+async function loadCatalog() {
   const [response, draftResponse] = await Promise.all([
     listReadyStepDefinitionOptionsAction(),
     listStepDefinitionDraftsAction(),
   ])
 
   if (response.status !== 200 || draftResponse.status !== 200) {
-    return (
-      <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm">
-        Unable to load actions: {response.error ?? draftResponse.error ?? 'Try again in a moment.'}
-      </div>
-    )
+    return { error: response.error ?? draftResponse.error ?? 'Try again in a moment.' }
   }
 
   const definitions = (response.data ?? []) as StepDefinitionOption[]
   const drafts = (draftResponse.data ?? []) as StepDefinitionDraftSummary[]
 
+  return { definitions, drafts }
+}
+function ActionsCatalog({
+  definitions,
+  drafts,
+  params,
+  projectId,
+}: {
+  definitions: StepDefinitionOption[]
+  drafts: StepDefinitionDraftSummary[]
+  params?: CatalogQuery
+  projectId: string
+}) {
   const empty = definitions.length === 0 && drafts.length === 0
-  const selected = reviewing
-    ? definitions.find(
-        row =>
-          row.reference.id === params?.step &&
-          row.reference.version === params.version &&
-          row.reference.definitionHash === params.reference,
-      )
-    : undefined
-  const createHref = project ? withProjectScope('/actions/create', project.id) : '/actions/create'
+  const { reviewing, selected } = selection(params, definitions)
+  const createHref = withProjectScope('/actions/create', projectId)
 
   return (
     <div className="space-y-4">
@@ -63,10 +90,7 @@ export default async function StepDefinitionsPage({
             <Plus aria-hidden="true" /> Create action
           </Button>
         </CollectionHeader>
-        <HeaderSubtitle>
-          Actions are the things AppraiseJS can do in your app, like clicking, typing or checking a price. Use the
-          built-in ones or make your own.
-        </HeaderSubtitle>
+        <HeaderSubtitle>Browse reusable test functions or create your own.</HeaderSubtitle>
       </div>
       {reviewing && !selected && <p role="alert">That version is no longer available. Choose a current one.</p>}
       {empty ? (
@@ -77,7 +101,7 @@ export default async function StepDefinitionsPage({
           definitions={definitions}
           drafts={drafts}
           selected={selected}
-          projectId={project?.id}
+          projectId={projectId}
         />
       )}
     </div>

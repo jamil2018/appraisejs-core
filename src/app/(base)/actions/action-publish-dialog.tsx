@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { ActionSentence } from './action-sentence'
+import { draftSignature } from './action-function-display'
 import type { ActionDraft } from './use-action-draft'
 
 const changesThePage =
@@ -30,11 +30,7 @@ function ReviewForm({ draft, onClose }: { draft: ActionDraft; onClose: () => voi
             : 'Once it’s published, your tests can use it. A published version never changes.'}
         </DialogDescription>
       </DialogHeader>
-      <ActionSentence
-        signature={definition.human.signature}
-        inputNames={definition.inputs.map(input => input.name)}
-        keyword={definition.human.keywordCompatibility[0]}
-      />
+      <code className="block text-sm [overflow-wrap:anywhere]">{draftSignature(definition)}</code>
       {ownCode && changesThePage.test(source) && (
         <p className="text-sm">The code clicks or types on the page, so it can change things in your app.</p>
       )}

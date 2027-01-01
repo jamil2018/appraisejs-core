@@ -1,16 +1,15 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
-import { ArrowLeft, Code, MessageSquare, Save } from 'lucide-react'
+import { useId, useRef, useState, type ReactNode } from 'react'
+import { ArrowLeft, ChevronDown, CodeXml, Pencil, Save, SquareFunction } from 'lucide-react'
 import Link from 'next/link'
 
 import { UnsavedChangesGuard } from '@/components/form/unsaved-changes-guard'
 import PageHeader from '@/components/typography/page-header'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { StatusBadge } from '@/components/ui/status-badge'
+import { withProjectScope } from '@/lib/project-scope'
 import { toast } from '@/hooks/use-toast'
-import { cn } from '@/lib/utils'
 import type { ActionChatEntry } from '@/lib/step-definition/action-chat'
 import type { ActionEditor } from '@/types/action-editor'
 import { ActionChatPanel } from './action-chat-panel'
@@ -18,8 +17,9 @@ import { ActionCodePanel, OpenInEditorButtons } from './action-code-panel'
 import { ActionDetailsPanel } from './action-details-panel'
 import { ActionPublishDialog } from './action-publish-dialog'
 import { PublishedStepSuccess } from './action-published'
-import { ActionSentence } from './action-sentence'
-import { ActionTryPanel, type ActionTryEnvironment } from './action-try-panel'
+import { draftSignature, exampleUsage, functionSignature } from './action-function-display'
+import { ActionSnippet } from './action-snippet'
+import { ActionTryPanel } from './action-try-panel'
 import { useActionChat, type ActionAgentSetup, type ActionChat } from './use-action-chat'
 import { useActionDraft, type ActionDraft, type ActionDraftOptions } from './use-action-draft'
 
@@ -30,65 +30,24 @@ function savedLabel({ dirty, isNew, savedDraft }: ActionDraft) {
   return isNew ? 'New' : 'Not saved'
 }
 
-type Mode = 'chat' | 'code'
-const modes = [
-  { label: 'Chat', value: 'chat', Icon: MessageSquare },
-  { label: 'Code', value: 'code', Icon: Code },
-] as const
-
-function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => void }) {
+function Header({ draft, projectId, onReview }: { draft: ActionDraft; projectId?: string; onReview: () => void }) {
   return (
-    <div
-      role="group"
-      aria-label="How to make it"
-      className="mx-auto grid shrink-0 grid-cols-2 rounded-full border border-border bg-muted/60 p-1"
-    >
-      {modes.map(({ Icon, label, value }) => (
-        <button
-          key={value}
-          type="button"
-          aria-pressed={mode === value}
-          className="app-focus flex min-h-8 items-center justify-center gap-2 rounded-full px-4 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-sm [&[aria-pressed=true]_svg]:text-primary"
-          onClick={() => onChange(value)}
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center gap-2">
+        <Button
+          size="sm"
+          variant="ghost"
+          nativeButton={false}
+          render={<Link href={projectId ? withProjectScope('/actions', projectId) : '/actions'} />}
         >
-          <Icon aria-hidden="true" className="size-4" />
-          {label}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-function NameField({ draft, focusName }: { draft: ActionDraft; focusName: boolean }) {
-  return (
-    <>
-      <Input
-        aria-label="Action name"
-        autoFocus={focusName}
-        className="min-w-0 max-w-xs font-semibold"
-        disabled={Boolean(draft.work)}
-        maxLength={200}
-        placeholder="Name this action"
-        value={draft.definition.intent.title}
-        onChange={event => {
-          const title = event.target.value
-          draft.change(current => ({ ...current, intent: { ...current.intent, title } }))
-        }}
-      />
-      <span className="shrink-0 rounded-md bg-secondary px-2 py-1 text-xs text-muted-foreground">
-        {savedLabel(draft)}
-      </span>
-    </>
-  )
-}
-
-function HeaderButtons({ canSave, draft, onReview }: { canSave: boolean; draft: ActionDraft; onReview: () => void }) {
-  return (
-    <>
-      <span role="status" className="mr-1 text-sm text-muted-foreground">
-        {draft.status}
-      </span>
-      {canSave && (
+          <ArrowLeft aria-hidden="true" /> Actions
+        </Button>
+        <span className="rounded-md bg-secondary px-2 py-1 text-xs text-muted-foreground">{savedLabel(draft)}</span>
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <span role="status" className="mr-1 text-xs text-muted-foreground max-sm:basis-full">
+          {draft.status}
+        </span>
         <Button
           type="button"
           variant="secondary"
@@ -97,119 +56,162 @@ function HeaderButtons({ canSave, draft, onReview }: { canSave: boolean; draft: 
         >
           <Save aria-hidden="true" /> Save draft
         </Button>
-      )}
-      <Button type="button" disabled={!draft.canPublish} onClick={onReview}>
-        Review and publish
-      </Button>
-    </>
-  )
-}
-
-function Header({
-  draft,
-  focusName,
-  mode,
-  onMode,
-  onReview,
-}: {
-  draft: ActionDraft
-  focusName: boolean
-  mode: Mode
-  /** Missing when there is no chat to switch to. */
-  onMode?: (mode: Mode) => void
-  onReview: () => void
-}) {
-  // An empty chat has nothing to name, save or publish yet.
-  const started = mode === 'code' || !draft.isNew
-  return (
-    <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-3">
-      <div className="flex min-w-0 flex-1 basis-72 items-center gap-2">
-        <Button size="sm" variant="ghost" nativeButton={false} render={<Link href="/actions" />}>
-          <ArrowLeft aria-hidden="true" /> Actions
+        <Button type="button" disabled={!draft.canPublish} onClick={onReview}>
+          Review and publish
         </Button>
-        {started && <NameField draft={draft} focusName={focusName} />}
-      </div>
-      {onMode && <ModeSwitch mode={mode} onChange={onMode} />}
-      <div
-        className={cn(
-          'flex min-h-9 flex-1 flex-wrap items-center justify-end gap-2',
-          // The same width as the left side keeps the switch in the middle. The code's buttons need more room.
-          mode === 'chat' ? 'basis-72' : 'basis-auto',
-        )}
-      >
-        {started && <HeaderButtons draft={draft} canSave={mode === 'code' || draft.dirty} onReview={onReview} />}
       </div>
     </header>
   )
 }
 
-/** The code, the sentence and "Try it". */
-function CodeMode({
-  draft,
-  editors,
-  environments,
-  firstTab,
-  onFix,
-}: {
-  draft: ActionDraft
-  editors: ActionEditor[]
-  environments: ActionTryEnvironment[]
-  firstTab: 'code' | 'details'
-  onFix?: () => void
-}) {
-  const [tab, setTab] = useState<string>(firstTab)
-  const { definition } = draft
+function FunctionPreview({ draft }: { draft: ActionDraft }) {
+  const { definition, problem } = draft
+  const preview = {
+    title: definition.intent.title.trim() || 'functionName',
+    reference: definition.identity,
+    inputs: definition.inputs,
+    outputs: definition.outputs,
+  }
   return (
-    <>
-      {definition.human.signature.trim() ? (
-        <ActionSentence
-          className="text-base leading-8"
-          signature={definition.human.signature}
-          inputNames={definition.inputs.map(input => input.name)}
-          keyword={definition.human.keywordCompatibility[0]}
-        />
-      ) : (
-        <Button type="button" size="sm" variant="outline" onClick={() => setTab('details')}>
-          Add the sentence tests will use
+    <section aria-label="Function preview" className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card">
+      <div className="flex items-center gap-2.5 px-4 pt-4">
+        <span className="grid size-9 place-items-center rounded-xl bg-violet-400/10 text-violet-300 ring-1 ring-inset ring-violet-400/20 [.light_&]:text-violet-700">
+          <SquareFunction aria-hidden="true" className="size-5" />
+        </span>
+        <h2 className="font-semibold tracking-tight">Function preview</h2>
+      </div>
+      <div className="space-y-2 p-4">
+        <h3 className="text-xs font-medium text-muted-foreground">Signature</h3>
+        <code className="block whitespace-pre-wrap text-[13px] leading-5 text-selection [overflow-wrap:anywhere]">
+          {problem ? 'Check the definition' : functionSignature(preview)}
+        </code>
+      </div>
+      <div className="space-y-2 border-t border-border bg-background/60 p-4">
+        <h3 className="text-xs font-medium text-muted-foreground">Example</h3>
+        <pre className="whitespace-pre-wrap text-[13px] leading-5 [overflow-wrap:anywhere]">
+          {problem ? 'Finish the definition to see an example.' : <ActionSnippet code={exampleUsage(preview, true)} />}
+        </pre>
+      </div>
+    </section>
+  )
+}
+
+function ActionReview({ draft }: { draft: ActionDraft }) {
+  const [editing, setEditing] = useState(false)
+  const { definition } = draft
+  const { intent } = definition
+  return (
+    <section aria-label="Action review" className="min-w-0 rounded-2xl border border-border bg-card">
+      <div className="flex flex-wrap items-center gap-3 p-4 sm:p-5">
+        <span className="grid size-10 place-items-center rounded-xl bg-info/10 text-info ring-1 ring-inset ring-info/20">
+          <SquareFunction aria-hidden="true" className="size-5" />
+        </span>
+        <h2 className="min-w-0 flex-1 basis-40 break-words text-lg font-semibold tracking-tight">
+          {intent.title || 'Untitled action'}
+        </h2>
+        <Button type="button" size="sm" variant="outline" onClick={() => setEditing(!editing)} aria-expanded={editing}>
+          {editing ? (
+            'Done editing'
+          ) : (
+            <>
+              <Pencil aria-hidden="true" /> Edit definition
+            </>
+          )}
         </Button>
-      )}
-      <Tabs value={tab} onValueChange={setTab}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <TabsList aria-label="Parts of the action">
-            <TabsTrigger value="code">Code</TabsTrigger>
-            <TabsTrigger value="details">Sentence and inputs</TabsTrigger>
-          </TabsList>
-          {tab === 'code' && (
-            <div className="flex flex-wrap gap-2">
-              <OpenInEditorButtons draft={draft} editors={editors} />
-            </div>
+      </div>
+      {editing ? (
+        <ActionDetailsPanel draft={draft} focusName={false} />
+      ) : (
+        <div className="min-w-0 space-y-4 px-4 pb-4 sm:px-5 sm:pb-5">
+          {intent.description && (
+            <p className="whitespace-pre-wrap text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]">
+              {intent.description}
+            </p>
+          )}
+          <pre className="whitespace-pre-wrap rounded-xl border border-border bg-background/70 p-3 text-[13px] leading-6 [overflow-wrap:anywhere]">
+            <ActionSnippet code={draftSignature(definition)} />
+          </pre>
+          <ReviewStatus draft={draft} />
+          {draft.problem && (
+            <p role="alert" className="text-sm text-danger">
+              {draft.problem}
+            </p>
           )}
         </div>
-        <TabsContent value="code" keepMounted>
-          <ActionCodePanel draft={draft} />
-        </TabsContent>
-        <TabsContent value="details">
-          <ActionDetailsPanel draft={draft} />
-        </TabsContent>
-      </Tabs>
-      <ActionTryPanel draft={draft} environments={environments} onFix={onFix} />
-    </>
+      )}
+    </section>
+  )
+}
+
+function Implementation({ draft, editors }: { draft: ActionDraft; editors: ActionEditor[] }) {
+  const id = useId()
+  const [open, setOpen] = useState(Boolean(draft.editor))
+  // Mount Monaco on first use and keep its undo history when the section closes.
+  const [loaded, setLoaded] = useState(open)
+  const issue = draft.checks.diagnostics[0]
+  const summary = draft.editor
+    ? 'Open in ' + draft.editor.name
+    : draft.ownCode
+      ? 'View or edit TypeScript'
+      : 'Reuses an existing action'
+  return (
+    <section className="min-w-0 rounded-2xl border border-border bg-card">
+      <h2>
+        <button
+          type="button"
+          className="app-focus group flex w-full flex-wrap items-center gap-x-2.5 gap-y-1 rounded-2xl p-4 text-left hover:bg-accent/40"
+          aria-expanded={open}
+          aria-controls={id}
+          aria-label="Implementation"
+          onClick={() => {
+            setLoaded(true)
+            setOpen(!open)
+          }}
+        >
+          <span className="grid size-9 place-items-center rounded-xl bg-info/10 text-info ring-1 ring-inset ring-info/20">
+            <CodeXml aria-hidden="true" className="size-5" />
+          </span>
+          <span className="font-semibold">Implementation</span>
+          <span className="ml-auto text-xs text-muted-foreground max-sm:hidden">{summary}</span>
+          <ChevronDown
+            aria-hidden="true"
+            className="size-4 text-muted-foreground transition-transform group-aria-expanded:rotate-180 max-sm:ml-auto"
+          />
+        </button>
+      </h2>
+      {!open && issue && (
+        <p role="alert" className="break-words px-4 pb-4 text-sm text-danger">
+          {issue}
+        </p>
+      )}
+      <div id={id} hidden={!open} className="space-y-3 border-t border-border p-4">
+        {loaded && (
+          <>
+            {draft.ownCode && editors.length > 0 && (
+              <div className="flex flex-wrap gap-2 empty:hidden">
+                <OpenInEditorButtons draft={draft} editors={editors} />
+              </div>
+            )}
+            <ActionCodePanel draft={draft} />
+          </>
+        )}
+      </div>
+    </section>
   )
 }
 
 type EditorProps = ActionDraftOptions & {
   /** The code editors found on this computer. */
   editors?: ActionEditor[]
-  /** The page's own heading. In Chat only screen readers get it. */
   heading?: { title: string; children: ReactNode }
 }
 
-function CodeOnlyEditor({ editors = [], heading, ...options }: EditorProps) {
+function UnassistedEditor({ editors = [], heading, ...options }: EditorProps) {
   const draft = useActionDraft(options)
   return <Editor draft={draft} editors={editors} heading={heading} options={options} />
 }
 
-function ChatEditor({
+function AssistedEditor({
   agent,
   editors = [],
   heading,
@@ -219,16 +221,6 @@ function ChatEditor({
   const draft = useActionDraft(options)
   const chat = useActionChat(draft, agent, initialChat)
   return <Editor chat={{ agent, chat }} draft={draft} editors={editors} heading={heading} options={options} />
-}
-
-/** Fills the window, like the other chats. */
-const chatPage =
-  '-mx-4 -mb-6 flex h-[calc(100dvh-4rem)] min-w-0 flex-col sm:-mx-6 lg:-my-5 lg:h-dvh [&>header]:px-4 [&>header]:pt-3 sm:[&>header]:px-6'
-
-/** New actions start in Chat. Work that wasn't made in this chat opens as code, the way it was left. */
-function firstMode({ initialDraft, proposal }: ActionDraftOptions, chat?: ActionChat): Mode {
-  if (!chat) return 'code'
-  return chat.entries.length > 0 || !(initialDraft || proposal) ? 'chat' : 'code'
 }
 
 function useReview(draft: ActionDraft) {
@@ -253,61 +245,150 @@ function Editor(props: OpenEditorProps) {
   return published ? <PublishedStepSuccess published={published} /> : <OpenEditor {...props} />
 }
 
+function editorMode(
+  draft: ActionDraft,
+  talk: OpenEditorProps['chat'],
+  options: ActionDraftOptions,
+  startedBlank: boolean,
+) {
+  const help = draft.ownCode && draft.playwright ? talk : undefined
+  const generated = Boolean(help?.chat.hasResult)
+  const welcome = !options.initialDraft && !options.proposal && !startedBlank && !generated
+  return { help, generated, welcome }
+}
 function OpenEditor({ chat: talk, draft, editors, heading, options }: OpenEditorProps) {
-  const fromChat = Boolean(options.proposal)
-  const [mode, setMode] = useState(() => firstMode(options, talk?.chat))
   const { close, review, reviewing } = useReview(draft)
   const { environments = [] } = options
-
-  const chatting = mode === 'chat'
+  const assistant = useRef<HTMLDivElement>(null)
+  const [startedBlank, setStartedBlank] = useState(false)
+  const { help, generated, welcome } = editorMode(draft, talk, options, startedBlank)
+  if (help && welcome) {
+    return (
+      <ActionChatPanel {...help} draft={draft} environments={environments} onStartBlank={() => setStartedBlank(true)} />
+    )
+  }
+  const askForFix =
+    help &&
+    (() => {
+      assistant.current?.scrollIntoView?.({ block: 'nearest' })
+      if (help.agent.setupNeeded) help.chat.setPrompt(current => current || 'Fix the failing try')
+      else void help.chat.send('Fix the failing try')
+    })
   return (
-    <div className={chatting ? chatPage : 'space-y-4'}>
+    <div className="min-w-0 space-y-4 [container-type:inline-size]">
       <UnsavedChangesGuard unsaved={draft.dirty} subject="action" />
-      {heading && <PageHeading heading={heading} hidden={chatting} />}
-      <Header
-        draft={draft}
-        focusName={fromChat && !draft.savedDraft}
-        mode={mode}
-        onMode={talk && setMode}
-        onReview={() => void review()}
-      />
-      {talk && chatting ? (
-        <ActionChatPanel {...talk} draft={draft} environments={environments} onCode={() => setMode('code')} />
-      ) : (
-        <CodeMode
-          draft={draft}
-          editors={editors}
-          environments={environments}
-          firstTab={fromChat ? 'details' : 'code'}
-          onFix={
-            talk &&
-            (() => {
-              setMode('chat')
-              void talk.chat.send('Fix the failing try')
-            })
-          }
-        />
-      )}
+      <EditorTitle generated={generated} heading={heading} />
+      <Header draft={draft} projectId={options.projectId} onReview={() => void review()} />
+      <div className="grid min-w-0 items-start gap-4 [@container(min-width:53rem)]:grid-cols-[minmax(0,1fr)_minmax(21rem,35%)]">
+        <div className="grid min-w-0 gap-4">
+          {generated ? (
+            <ActionReview key={draft.adoptedRevision} draft={draft} />
+          ) : (
+            <section aria-label="Function definition" className="min-w-0 rounded-2xl border border-border bg-card">
+              <ActionDetailsPanel draft={draft} focusName={Boolean(options.proposal && !draft.savedDraft)} />
+            </section>
+          )}
+          <Implementation draft={draft} editors={editors} />
+          <ActionTryPanel review={generated} draft={draft} environments={environments} onFix={askForFix} />
+        </div>
+        <div className="contents min-w-0 gap-4 [@container(min-width:53rem)]:sticky [@container(min-width:53rem)]:top-4 [@container(min-width:53rem)]:grid">
+          {help ? (
+            <div ref={assistant} id="action-chat" className={generated ? 'min-w-0' : 'row-start-1 min-w-0'}>
+              <ActionChatPanel {...help} draft={draft} environments={environments} />
+            </div>
+          ) : (
+            <ManualHelp draft={draft} options={options} />
+          )}
+          {!generated && <FunctionPreview draft={draft} />}
+        </div>
+      </div>
       <ActionPublishDialog draft={draft} open={reviewing} onClose={close} />
     </div>
   )
 }
 
-function PageHeading({ heading, hidden }: { heading: NonNullable<EditorProps['heading']>; hidden: boolean }) {
-  if (hidden) return <h1 className="sr-only">{heading.title}</h1>
-  return (
-    <div>
-      <PageHeader>{heading.title}</PageHeader>
-      {heading.children}
-    </div>
-  )
-}
-
-/** Makes an action, by telling the agent about it in Chat or by writing its code. */
 export function StepDefinitionDraftEditor({
   agent,
   initialChat,
   ...props
 }: EditorProps & { agent?: ActionAgentSetup; initialChat?: ActionChatEntry[] }) {
-  return agent ? <ChatEditor {...props} agent={agent} initialChat={initialChat} /> : <CodeOnlyEditor {...props} />
+  return agent ? <AssistedEditor {...props} agent={agent} initialChat={initialChat} /> : <UnassistedEditor {...props} />
+}
+
+function ReviewStatus({ draft }: { draft: ActionDraft }) {
+  const {
+    checks,
+    definition: { execution },
+  } = draft
+  const passed = checks.tries.filter(item => item.passed).length
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        {execution.kind === 'reviewed-extension' && (
+          <StatusBadge
+            label={
+              execution.runtime === 'node'
+                ? 'Node.js'
+                : execution.runtime === 'browser'
+                  ? 'Playwright'
+                  : execution.runtime
+            }
+          />
+        )}
+        {checks.tries.length > 0 ? (
+          <StatusBadge
+            tone={checks.passed ? 'success' : 'danger'}
+            label={passed + ' of ' + checks.tries.length + ' passed'}
+          />
+        ) : checks.passed ? (
+          <StatusBadge tone="success" label="Last run passed" />
+        ) : (
+          <StatusBadge
+            tone={checks.diagnostics.length ? 'danger' : 'neutral'}
+            label={checks.diagnostics.length ? 'Check implementation' : 'Needs a test run'}
+          />
+        )}
+        <a
+          href="#action-chat"
+          className="app-focus ml-auto text-sm font-medium text-selection hover:underline [@container(min-width:53rem)]:hidden"
+        >
+          Ask for changes
+        </a>
+      </div>
+    </>
+  )
+}
+
+function EditorTitle({ generated, heading }: { generated: boolean; heading: OpenEditorProps['heading'] }) {
+  return (
+    <>
+      {generated ? (
+        <PageHeader>Review action</PageHeader>
+      ) : (
+        heading && (
+          <div>
+            <PageHeader>{heading.title}</PageHeader>
+            {heading.children}
+          </div>
+        )
+      )}
+    </>
+  )
+}
+
+function ManualHelp({ draft, options }: { draft: ActionDraft; options: ActionDraftOptions }) {
+  return (
+    <>
+      {draft.ownCode && (
+        <p className="text-xs leading-5 text-muted-foreground">
+          {!draft.playwright
+            ? 'AI assistance is available for Playwright projects. Open Implementation to write Selenium code.'
+            : options.reviewMode
+              ? 'AI providers are disabled in this review build. Open Implementation to write code.'
+              : 'Open a Playwright project to use AI assistance.'}
+        </p>
+      )}
+    </>
+  )
 }

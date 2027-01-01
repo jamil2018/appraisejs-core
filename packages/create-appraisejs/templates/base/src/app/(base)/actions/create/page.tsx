@@ -53,12 +53,10 @@ const CreateStepDefinition = async ({
         title: 'Create action',
         children: (
           <>
-            <HeaderSubtitle>
-              Write the code, try it on a real page, then publish it so your tests can use it.
-            </HeaderSubtitle>
+            <HeaderSubtitle>Build a reusable function and try it before publishing.</HeaderSubtitle>
             {proposal && (
               <p className="mt-4 rounded-lg border p-3 text-sm text-muted-foreground">
-                Chat proposal from {projectName}. Review or edit the suggested text. Actions are shared across projects.
+                Chat proposal from {projectName}. Review the suggested function. Actions are shared across projects.
               </p>
             )}
           </>

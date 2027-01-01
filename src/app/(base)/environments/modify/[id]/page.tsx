@@ -33,7 +33,7 @@ const ModifyEnvironment = async ({
       <AuthoringLoadError
         subject="Environment"
         title="Couldn’t load environment"
-        listHref={withProjectScope('/settings/environments', project.id)}
+        listHref={withProjectScope('/environments', project.id)}
         listLabel="Back to environments"
         message={optionalField(environmentToBeEditedError, 'Environment data is unavailable.')}
       />
@@ -46,7 +46,7 @@ const ModifyEnvironment = async ({
         title="Modify Environment"
         context={project.displayName}
         description="Update the environment configuration."
-        back={{ href: withProjectScope('/settings/environments', project.id), label: 'Back to environments' }}
+        back={{ href: withProjectScope('/environments', project.id), label: 'Back to environments' }}
       />
       <EnvironmentForm
         projectId={project.id}

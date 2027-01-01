@@ -13,6 +13,7 @@ import { workspaceHistoryLabel } from '@/lib/conversation/workspace-history'
 import { useSidebarPreferences } from './sidebar-preferences'
 import { SidebarArchive, RecentItemLink, recentWorkspaceItems, type RecentWorkspaceItem } from './app-sidebar'
 import ActionsNavigation from './actions-navigation'
+import SettingsNavigation from './settings-navigation'
 import WorkspaceNavigation from './workspace-navigation'
 import NavCommand from './nav-command'
 import { aiProvidersNavigationItem, integrationNavigationItems } from './nav-command-helpers'
@@ -206,13 +207,7 @@ export default function MobileNavigation({
               )}
             </>
           )}
-          {area === 'settings' && (
-            <>
-              <Link className={mobileLinkClass} href={projectScopedHref('/help', projectId)} onClick={close}>
-                Help
-              </Link>
-            </>
-          )}
+          {area === 'settings' && <SettingsNavigation pathname={pathname} projectId={projectId} onNavigate={close} />}
         </nav>
       </DialogContent>
     </Dialog>

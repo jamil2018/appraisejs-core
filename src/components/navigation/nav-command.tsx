@@ -75,7 +75,11 @@ export default function NavCommand({
   const handleNavigate = (href: string) => {
     const destination = new URL(href, 'http://appraise.local')
     const target =
-      projectId && isProjectScopedPath(destination.pathname) && !destination.searchParams.has('project')
+      projectId &&
+      (isProjectScopedPath(destination.pathname) ||
+        destination.pathname === '/settings' ||
+        destination.pathname.startsWith('/settings/')) &&
+      !destination.searchParams.has('project')
         ? withProjectScope(destination.pathname + destination.search, projectId) + destination.hash
         : href
     leavePage(() => push(target))

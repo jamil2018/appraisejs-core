@@ -170,3 +170,23 @@ it('distinguishes threads with the same title by their saved providers', () => {
     expect(logo.style.maskImage).toContain('/' + icon + '.svg')
   }
 })
+
+it('opens settings sections directly and keeps environments out of preferences', () => {
+  route.pathname = '/settings/project'
+  render(<AppSidebar projects={projects} />)
+  const links = within(screen.getByRole('navigation', { name: 'Section navigation' }))
+  expect(links.getAllByRole('link').map(link => link.textContent)).toEqual([
+    'Personal defaults',
+    'Appearance',
+    'Project defaults',
+    'Workspace links',
+    'Help',
+  ])
+  expect(links.getByRole('link', { name: 'Project defaults' })).toHaveAttribute(
+    'href',
+    '/settings/project?project=project-1',
+  )
+  expect(links.getAllByRole('link', { current: 'page' })).toEqual([
+    links.getByRole('link', { name: 'Project defaults' }),
+  ])
+})

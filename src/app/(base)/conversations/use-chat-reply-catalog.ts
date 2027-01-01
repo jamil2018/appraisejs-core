@@ -31,18 +31,20 @@ function rememberModels(previous: Observations, catalog: ChatReplyCatalog) {
 }
 
 /** The providers and models to choose from. They are read while the picker is open. */
-export function useChatReplyCatalog(projectId: string) {
+export function useChatReplyCatalog(projectId: string, refreshOnFocus = false) {
   const [catalog, setCatalog] = useState<ChatReplyCatalog>()
   const [observations, setObservations] = useState<Observations>({})
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   useEffect(() => {
-    if (!open) return
+    if (!open && !refreshOnFocus) return
     let cancelled = false
     let timer: number | undefined
+    let generation = 0
     async function refreshModels() {
+      const request = ++generation
       const next = await readChatReplyCatalog(projectId).catch(() => undefined)
-      if (cancelled) return
+      if (cancelled || request !== generation) return
       if (next) {
         setObservations(current => rememberModels(current, next))
         setCatalog(next)
@@ -50,12 +52,18 @@ export function useChatReplyCatalog(projectId: string) {
       setLoading(Boolean(next?.refreshing))
       if (next?.refreshing) timer = window.setTimeout(refreshModels, 1000)
     }
-    void refreshModels()
+    const check = () => {
+      window.clearTimeout(timer)
+      void refreshModels()
+    }
+    check()
+    if (refreshOnFocus) window.addEventListener('focus', check)
     return () => {
+      window.removeEventListener('focus', check)
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [projectId, open])
+  }, [projectId, open, refreshOnFocus])
   return {
     catalog,
     observations,

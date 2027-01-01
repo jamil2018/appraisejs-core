@@ -330,7 +330,7 @@ test('project chat opens scoped entity collections, disambiguates locators and h
   await page.getByRole('textbox', { name: 'Base URL', exact: true }).fill('http://127.0.0.1:34486/checkout')
   const save = page.getByRole('button', { name: 'Save', exact: true })
   await save.click()
-  await expect(page).toHaveURL(`/settings/environments?project=${projectId}`)
+  await expect(page).toHaveURL(`/environments?project=${projectId}`)
   const created = await prisma.environment.findFirstOrThrow({ where })
   const editor = href(`/environments/modify/${created.id}`)
   await page.goto(savedChat)
@@ -346,7 +346,7 @@ test('project chat opens scoped entity collections, disambiguates locators and h
   await page.getByRole('textbox', { name: 'Expected page title (Optional)' }).fill(expectedTitle)
   expect((await prisma.environment.findUniqueOrThrow({ where: { id: created.id } })).expectedPageTitle).toBeNull()
   await save.click()
-  await expect(page).toHaveURL(`/settings/environments?project=${projectId}`)
+  await expect(page).toHaveURL(`/environments?project=${projectId}`)
   expect(await prisma.environment.findUniqueOrThrow({ where: { id: created.id } })).toMatchObject({
     targetProjectId: projectId,
     expectedPageTitle: expectedTitle,
@@ -443,7 +443,7 @@ test('direct Chat environment writes and the native editor use the same scoped r
   const expectedPageTitle = 'Receipt saved'
   await page.getByRole('textbox', { name: 'Expected page title (Optional)' }).fill(expectedPageTitle)
   await save.click()
-  await expect(page).toHaveURL(`/settings/environments?project=${targetProjectId}`)
+  await expect(page).toHaveURL(`/environments?project=${targetProjectId}`)
   const edited = await prisma.environment.findUniqueOrThrow({ where: { id: record.id } })
   expect(edited.expectedPageTitle).toBe(expectedPageTitle)
 

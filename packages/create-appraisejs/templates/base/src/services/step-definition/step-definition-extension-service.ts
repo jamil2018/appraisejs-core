@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import ts from 'typescript'
 import { z } from 'zod'
 
@@ -9,6 +10,7 @@ import {
   canonicalStepDefinitionJson,
   stepDefinitionContentHash,
   stepDefinitionSchema,
+  stepValueSchema,
   type StepDefinition,
 } from '../../../packages/cucumber-runtime/src/step-definitions/index.ts'
 import {
@@ -30,6 +32,12 @@ import {
   type ActionTryResult,
 } from './action-try'
 import { checkHandlerTypes } from './step-handler-compiler'
+import {
+  generateSeleniumActionContract,
+  seleniumDraftDefinitionHash,
+  validateSeleniumActionModule,
+} from '@/lib/engine-native/selenium-custom-action'
+import { tryOnSeleniumPage } from './action-selenium-try'
 
 const MAX_SOURCE_BYTES = 65_536
 const EXAMPLE_TIMEOUT_MS = 1_000
@@ -53,11 +61,20 @@ const forbiddenGlobals = new Set([
 ])
 
 const stepDefinitionArtifactInputSchema = z.object({
+  automationFramework: z.enum(['PLAYWRIGHT', 'SELENIUM']).optional(),
   handlerSource: z
     .string()
     .min(1)
     .refine(value => Buffer.byteLength(value) <= MAX_SOURCE_BYTES, 'Source is too large.'),
-  examples: z.array(z.object({ name: z.string().min(1).max(200), inputs: z.record(z.string(), z.unknown()) })).max(20),
+  examples: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(200),
+        inputs: z.record(z.string(), z.unknown()),
+        expected: z.record(z.string().regex(/^[a-z][a-zA-Z0-9-]*$/), stepValueSchema).optional(),
+      }),
+    )
+    .max(20),
 })
 
 const runtimeCapabilityImports: Record<string, readonly string[]> = {
@@ -150,7 +167,12 @@ function isUntouchedHandlerScaffold(source: string, definition: StepDefinition) 
   return normalize(source) === normalize(generateStepDefinitionHandlerBoilerplate(definition))
 }
 
-function artifactManifest(definition: StepDefinition, sourceHash: string, contractHash: string) {
+function artifactManifest(
+  definition: StepDefinition,
+  sourceHash: string,
+  contractHash: string,
+  engine?: 'SELENIUM' | 'PLAYWRIGHT' | null,
+) {
   if (definition.execution.kind !== 'reviewed-extension')
     throw new ServiceError('A reviewed-extension binding is required.', 'VALIDATION')
   return {
@@ -158,6 +180,9 @@ function artifactManifest(definition: StepDefinition, sourceHash: string, contra
     extension: { id: definition.execution.extensionId, version: definition.execution.extensionVersion },
     exportName: definition.execution.exportName,
     runtime: definition.execution.runtime,
+    ...(engine === 'SELENIUM'
+      ? { automationFramework: engine, definitionContractHash: seleniumDraftDefinitionHash(definition) }
+      : {}),
     capabilities: [...definition.intent.capabilities].sort(),
     sourceHash,
     contractHash,
@@ -182,18 +207,41 @@ async function stageArtifact(root: string, draftId: string, files: Record<string
 }
 
 function matchesOutputType(value: unknown, type: StepDefinition['outputs'][number]['type']) {
-  if (type === 'json') return true
+  if (type === 'json') return value !== undefined
   if (type === 'number') return typeof value === 'number'
   if (type === 'boolean') return typeof value === 'boolean'
   return typeof value === 'string'
 }
 
 type CompileResult = ReturnType<typeof compileSource>
-type DraftExample = { name: string; inputs: Record<string, unknown> }
+type DraftExample = z.infer<typeof stepDefinitionArtifactInputSchema>['examples'][number]
 type ExampleResult = { name: string; passed: boolean; error?: string }
 /** Where to try an action that uses the page: an environment of the project and a page on it. */
 export type ActionTryTarget = { projectId: string; environmentId: string; path: string }
-type ActionTryReport = Omit<ActionTryResult, 'ok'> & { passed: boolean }
+type ActionTryReport = Omit<ActionTryResult, 'ok'> & {
+  passed: boolean
+  comparisons?: ReturnType<typeof compareOutputs>
+}
+
+function displayValue(value: unknown) {
+  return value === undefined ? 'Missing' : JSON.stringify(value)
+}
+
+function compareOutputs(definition: StepDefinition, output: unknown, expected: Record<string, unknown>) {
+  return definition.outputs.map(({ name, type }) => {
+    const actual =
+      output && typeof output === 'object' && Object.hasOwn(output, name)
+        ? (output as Record<string, unknown>)[name]
+        : undefined
+    const wanted = Object.hasOwn(expected, name) ? expected[name] : undefined
+    return {
+      name,
+      expected: displayValue(wanted),
+      actual: displayValue(actual),
+      passed: wanted !== undefined && matchesOutputType(actual, type) && isDeepStrictEqual(actual, wanted),
+    }
+  })
+}
 
 function conformanceEvidence(
   result: CompileResult,
@@ -229,6 +277,49 @@ function compileHandler(source: string, definition: StepDefinition, runtime: Par
   }
 }
 
+function compileSeleniumHandler(source: string, definition: StepDefinition, exportName: string): CompileResult {
+  try {
+    validateSeleniumActionModule(source, exportName, 'ts')
+    const contract = generateSeleniumActionContract(definition)
+    const result = ts.transpileModule(source, {
+      fileName: 'handler.ts',
+      reportDiagnostics: true,
+      compilerOptions: {
+        target: ts.ScriptTarget.ES2022,
+        module: ts.ModuleKind.ES2022,
+        moduleResolution: ts.ModuleResolutionKind.Bundler,
+        isolatedModules: true,
+      },
+    })
+    const diagnostics = (result.diagnostics ?? [])
+      .filter(d => d.category === ts.DiagnosticCategory.Error)
+      .map(d => ts.flattenDiagnosticMessageText(d.messageText, '\n'))
+    validateSeleniumActionModule(result.outputText, exportName, 'js')
+    const compiled = ts.createSourceFile(
+      'handler.mjs',
+      result.outputText,
+      ts.ScriptTarget.ES2022,
+      false,
+      ts.ScriptKind.JS,
+    )
+    if (
+      compiled.statements.some(
+        node =>
+          ts.isImportDeclaration(node) &&
+          ts.isStringLiteral(node.moduleSpecifier) &&
+          node.moduleSpecifier.text !== 'node:assert/strict',
+      )
+    )
+      diagnostics.push(
+        'The isolated Selenium trial allows only node:assert/strict at runtime. Use the injected driver and resolveLocator.',
+      )
+    diagnostics.push(...checkHandlerTypes(source, contract, 'selenium'))
+    return { compiledSource: diagnostics.length ? null : result.outputText, diagnostics }
+  } catch (error) {
+    return { compiledSource: null, diagnostics: [error instanceof Error ? error.message : String(error)] }
+  }
+}
+
 async function executeExamples(
   compiledSource: string | null,
   handlerSource: string,
@@ -251,14 +342,35 @@ async function executeExamples(
           return { ...result, name, durationMs: Date.now() - started }
         }),
       )
-  return results.map(({ ok, ...result }) => {
-    const output = result.output as Record<string, unknown> | null
-    const matches = definition.outputs.every(item => matchesOutputType(output?.[item.name], item.type))
-    const passed = ok && (definition.outputs.length === 0 || matches)
+  return results.map(({ ok, ...result }, index) => {
+    const expected = examples[index]?.expected
+    if (ok && expected) {
+      const comparisons = compareOutputs(definition, result.output, expected)
+      const passed = comparisons.length === Object.keys(expected).length && comparisons.every(item => item.passed)
+      return {
+        ...result,
+        passed,
+        comparisons,
+        ...(passed ? {} : { error: 'The return value did not match the expected result.' }),
+      }
+    }
+    const passed = ok && matchesContract(definition, result.output)
     return { ...result, passed, ...(ok && !passed ? { error: 'Output does not match the contract.' } : {}) }
   })
 }
 
+type ArtifactVersion = { sourceHash: string; examplesJson: string }
+function assertCurrentArtifact(previous: ArtifactVersion | null, expectedArtifact?: ArtifactVersion | null) {
+  if (
+    expectedArtifact !== undefined &&
+    (previous?.sourceHash !== expectedArtifact?.sourceHash || previous?.examplesJson !== expectedArtifact?.examplesJson)
+  )
+    throw new ServiceError('Action code or tests changed elsewhere. Reopen the draft before saving.', 'CONFLICT')
+}
+function matchesContract(definition: StepDefinition, value: unknown) {
+  const output = value as Record<string, unknown> | null
+  return definition.outputs.every(item => matchesOutputType(output?.[item.name], item.type))
+}
 export class StepDefinitionExtensionService {
   constructor(
     private readonly database: PrismaClient,
@@ -273,50 +385,92 @@ export class StepDefinitionExtensionService {
    * Stores the code and examples, and clears every earlier check. While the draft is open in VS Code or Cursor, the
    * file on disk is the latest code, so it is saved instead of the code passed in. Use the code in the result.
    */
-  async saveDraftArtifact(draftId: string, expectedRevision: number, value: unknown) {
+  async saveDraftArtifact(
+    draftId: string,
+    expectedRevision: number,
+    value: unknown,
+    options: { expectedArtifact?: ArtifactVersion | null; editorSave?: boolean } = {},
+  ) {
+    const { expectedArtifact, editorSave } = options
+    const draft = await this.database.stepDefinitionDraft.findUnique({
+      where: { id: draftId },
+      include: { artifact: true },
+    })
     const linkedSource = await this.linkedSource(draftId)
     const input = stepDefinitionArtifactInputSchema.parse(
       linkedSource === null ? value : { ...(value as object), handlerSource: linkedSource },
     )
-    const draft = await this.database.stepDefinitionDraft.findUnique({ where: { id: draftId } })
     if (!draft) throw new ServiceError(`Action draft ${draftId} was not found.`, 'NOT_FOUND')
     if (draft.revision !== expectedRevision)
       throw new ServiceError(`Action draft ${draftId} revision is stale.`, 'CONFLICT')
     const definition = stepDefinitionSchema.parse(JSON.parse(draft.draftJson))
-    const contractSource = generateStepDefinitionContract(definition)
+    const previous = draft.artifact
+    assertCurrentArtifact(previous, expectedArtifact)
+    const browser = definition.execution.kind === 'reviewed-extension' && definition.execution.runtime === 'browser'
+    const engine = browser ? (input.automationFramework ?? previous?.automationFramework ?? 'PLAYWRIGHT') : null
+    if (previous?.automationFramework && previous.automationFramework !== engine)
+      throw new ServiceError(
+        'An Action draft cannot silently change its reviewed engine. Create a new draft instead.',
+        'CONFLICT',
+      )
+    if (!browser && input.automationFramework)
+      throw new ServiceError('Only browser Actions have a browser engine.', 'VALIDATION')
+    const contractSource =
+      engine === 'SELENIUM' ? generateSeleniumActionContract(definition) : generateStepDefinitionContract(definition)
     const sourceHash = stepDefinitionContentHash(input.handlerSource)
-    const manifest = artifactManifest(definition, sourceHash, stepDefinitionContentHash(contractSource))
-    await stageArtifact(this.stagingRoot, draftId, {
-      'definition.json': canonicalStepDefinitionJson(definition),
-      'contract.ts': contractSource,
-      // Writing it back could undo a save made in the other editor a moment ago.
-      ...(linkedSource === null ? { 'handler.ts': input.handlerSource } : {}),
-      'examples.json': canonicalStepDefinitionJson(input.examples),
-      'manifest.json': canonicalStepDefinitionJson(manifest),
-    })
-    return this.database.stepDefinitionDraftArtifact.upsert({
-      where: { draftId },
-      create: {
-        draftId,
-        contractSource,
-        handlerSource: input.handlerSource,
-        examplesJson: canonicalStepDefinitionJson(input.examples),
-        manifestJson: canonicalStepDefinitionJson(manifest),
-        sourceHash,
-      },
-      update: {
-        contractSource,
-        handlerSource: input.handlerSource,
-        examplesJson: canonicalStepDefinitionJson(input.examples),
-        manifestJson: canonicalStepDefinitionJson(manifest),
-        sourceHash,
-        compiledSource: null,
-        compiledHash: null,
-        diagnosticsJson: null,
-        conformanceJson: null,
-        conformanceHash: null,
-        reviewedArtifactHash: null,
-      },
+    const manifest = artifactManifest(definition, sourceHash, stepDefinitionContentHash(contractSource), engine)
+    // Claim this exact revision and artifact before touching either the database or the editor files.
+    return this.database.$transaction(async tx => {
+      const claim = await tx.stepDefinitionDraft.updateMany({
+        where: {
+          id: draftId,
+          revision: expectedRevision,
+          artifact: {
+            is: previous
+              ? { sourceHash: previous.sourceHash, examplesJson: previous.examplesJson, updatedAt: previous.updatedAt }
+              : null,
+          },
+        },
+        // A later editor save must present the revision returned by this save, even for code-only edits.
+        data: { updatedAt: new Date(), ...(editorSave && { revision: { increment: 1 } }) },
+      })
+      if (!claim.count)
+        throw new ServiceError('Action code or tests changed elsewhere. Reopen the draft before saving.', 'CONFLICT')
+      const saved = await tx.stepDefinitionDraftArtifact.upsert({
+        where: { draftId },
+        create: {
+          draftId,
+          automationFramework: engine,
+          contractSource,
+          handlerSource: input.handlerSource,
+          examplesJson: canonicalStepDefinitionJson(input.examples),
+          manifestJson: canonicalStepDefinitionJson(manifest),
+          sourceHash,
+        },
+        update: {
+          automationFramework: engine,
+          contractSource,
+          handlerSource: input.handlerSource,
+          examplesJson: canonicalStepDefinitionJson(input.examples),
+          manifestJson: canonicalStepDefinitionJson(manifest),
+          sourceHash,
+          compiledSource: null,
+          compiledHash: null,
+          diagnosticsJson: null,
+          conformanceJson: null,
+          conformanceHash: null,
+          reviewedArtifactHash: null,
+        },
+      })
+      await stageArtifact(this.stagingRoot, draftId, {
+        'definition.json': canonicalStepDefinitionJson(definition),
+        'contract.ts': contractSource,
+        // Writing it back could undo a save made in the other editor a moment ago.
+        ...(linkedSource === null ? { 'handler.ts': input.handlerSource } : {}),
+        'examples.json': canonicalStepDefinitionJson(input.examples),
+        'manifest.json': canonicalStepDefinitionJson(manifest),
+      })
+      return editorSave ? { ...saved, revision: expectedRevision + 1 } : saved
     })
   }
 
@@ -449,29 +603,99 @@ export class StepDefinitionExtensionService {
     options?: ActionTryOptions,
   ) {
     const { artifact, definition, execution } = await this.savedDraftArtifact(draftId, expectedRevision)
+    const selenium = artifact.automationFramework === 'SELENIUM'
+    if (selenium) {
+      try {
+        const manifest = JSON.parse(artifact.manifestJson)
+        if (
+          manifest.definitionContractHash !== seleniumDraftDefinitionHash(definition) ||
+          manifest.automationFramework !== 'SELENIUM' ||
+          artifact.contractSource !== generateSeleniumActionContract(definition) ||
+          stepDefinitionContentHash(artifact.handlerSource) !== artifact.sourceHash ||
+          artifact.manifestJson !==
+            canonicalStepDefinitionJson(
+              artifactManifest(
+                definition,
+                artifact.sourceHash,
+                stepDefinitionContentHash(artifact.contractSource),
+                'SELENIUM',
+              ),
+            )
+        )
+          throw new Error('Selenium Action contract changed')
+      } catch {
+        throw new ServiceError(
+          'The Selenium Action definition or source changed. Save the draft and try it again.',
+          'CONFLICT',
+        )
+      }
+    }
     const page = execution.runtime === 'browser' ? await this.chosenPage(target) : null
-    const result = compileHandler(artifact.handlerSource, definition, execution.runtime)
+    if (page && target && target !== 'missing') {
+      const project = await this.database.targetProject.findUniqueOrThrow({
+        where: { id: target.projectId },
+        select: { automationFramework: true },
+      })
+      if (selenium ? project.automationFramework !== 'SELENIUM' : project.automationFramework === 'SELENIUM')
+        throw new ServiceError('The selected project engine does not match this Action draft.', 'CONFLICT')
+    }
+    if (selenium && options?.holdChanges)
+      throw new ServiceError(
+        'Automatic Selenium trials with held writes are not supported. Use the manual trial with an approved test environment.',
+        'VALIDATION',
+      )
+    const result = selenium
+      ? compileSeleniumHandler(artifact.handlerSource, definition, execution.exportName)
+      : compileHandler(artifact.handlerSource, definition, execution.runtime)
     const compiledHash = result.compiledSource ? stepDefinitionContentHash(result.compiledSource) : null
     const examples = JSON.parse(artifact.examplesJson) as DraftExample[]
-    const tries = await executeExamples(
-      result.compiledSource,
-      artifact.handlerSource,
-      definition,
-      examples,
-      page,
-      signal,
-      options,
-    )
+    const nativeTries =
+      selenium && page && result.compiledSource
+        ? await tryOnSeleniumPage(
+            page,
+            { compiledSource: result.compiledSource, definition, exportName: execution.exportName },
+            examples,
+            signal,
+          )
+        : []
+    const tries: ActionTryReport[] = selenium
+      ? nativeTries.map(({ ok, ...item }) => ({ ...item, passed: ok }))
+      : await executeExamples(
+          result.compiledSource,
+          artifact.handlerSource,
+          definition,
+          examples,
+          page,
+          signal,
+          options,
+        )
     // A try the person stopped says nothing about the code.
     if (page && signal?.aborted) throw new ServiceError('Trying the action was stopped.', 'CONFLICT')
     const exampleResults = tries.map(({ name, passed, error }) => ({ name, passed, ...(error ? { error } : {}) }))
-    const conformance = conformanceEvidence(result, examples, exampleResults, page)
+    const baseConformance = conformanceEvidence(result, examples, exampleResults, page)
+    const conformance = selenium
+      ? {
+          ...baseConformance,
+          automationFramework: 'SELENIUM',
+          trial: 'native-webdriver-isolated-v1',
+          definitionContractHash: seleniumDraftDefinitionHash(definition),
+          sourceHash: artifact.sourceHash,
+          compiledHash,
+        }
+      : baseConformance
     const conformanceHash = stepDefinitionContentHash(conformance)
     const { sourceHash, examplesJson } = artifact
     const revision = await this.database.$transaction(async transaction => {
       // A try can take a while. If the code, the examples or the draft changed meanwhile, its result is about old code.
       const current = await transaction.stepDefinitionDraftArtifact.updateMany({
-        where: { draftId, sourceHash, examplesJson, draft: { revision: expectedRevision } },
+        where: {
+          draftId,
+          sourceHash,
+          examplesJson,
+          automationFramework: artifact.automationFramework,
+          manifestJson: artifact.manifestJson,
+          draft: { revision: expectedRevision },
+        },
         data: {
           compiledSource: result.compiledSource,
           compiledHash,

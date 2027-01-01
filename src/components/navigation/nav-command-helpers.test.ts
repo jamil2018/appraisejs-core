@@ -21,7 +21,7 @@ describe('getSidebarNavigationSections', () => {
     const library = sections.find(section => section.label === 'Library')
     const items = getNavigationCommandGroups().flatMap(group => group.items)
 
-    expect(library?.items.map(item => item.label)).toEqual(['Project knowledge', 'Locators', 'Modules'])
+    expect(library?.items.map(item => item.label)).toEqual(['Project knowledge', 'Environments', 'Locators', 'Modules'])
     expect(items.find(item => item.href === '/help')?.keywords).toEqual(expect.arrayContaining(['setup', 'glossary']))
     expect(sections.find(section => section.label === 'System')?.items.map(item => item.href)).not.toContain(
       '/collaboration/ai-providers',
@@ -37,7 +37,7 @@ describe('getSidebarNavigationSections', () => {
       expect.arrayContaining(['/tags', '/locator-groups', '/actions', '/template-test-cases']),
     )
     expect(getNavigationCommandGroups('tag').flatMap(group => group.items)[0]?.href).toBe('/tags')
-    expect(items.map(item => item.href)).not.toContain('/environments')
+    expect(items.filter(item => item.href === '/environments')).toHaveLength(1)
     expect(searchCommandItems.some(item => /template/i.test(item.label))).toBe(false)
   })
 })

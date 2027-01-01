@@ -97,7 +97,7 @@ test.describe('Configuration CRUD @crud', () => {
     await page.reload()
     await expectRowHidden(page, editedTagName, 'Search tags')
 
-    await page.goto('/settings/environments')
+    await page.goto('/environments')
     await page.getByRole('searchbox', { name: 'Search environments' }).fill(editedEnvironmentName)
     await page
       .getByRole('article')

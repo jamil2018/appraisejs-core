@@ -59,7 +59,7 @@ async function renderProviders(searchParams: Record<string, string> = {}) {
 }
 
 it('keeps provider management in Integrations without requiring a selected project', async () => {
-  const settings = render(await SettingsPage({}))
+  const settings = render(await SettingsPage({ searchParams: Promise.resolve({}) }))
   expect(screen.queryByRole('heading', { name: 'AI providers' })).toBeNull()
   settings.unmount()
   await renderProviders({})

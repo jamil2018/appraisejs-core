@@ -48,7 +48,7 @@ import type { JourneyNavigationItem } from '@/services/coordinator/quality-journ
 import ActionsNavigation from './actions-navigation'
 import WorkspaceNavigation from './workspace-navigation'
 import NavCommand from './nav-command'
-import NavigationSections from './navigation-sections'
+import SettingsNavigation from './settings-navigation'
 import ProjectSelector from './project-selector'
 import {
   archiveKey,
@@ -114,9 +114,8 @@ const navLinkClass =
   'app-nav-item app-focus flex min-h-8 min-w-0 items-center gap-2 rounded-xl px-2 py-1 text-left text-sm leading-5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground'
 
 function sectionItemIsCurrent(pathname: string, href: string) {
-  if (pathname.startsWith('/environments/')) return href === '/settings/environments'
   const section = pathname === '/collaboration/github' ? '/collaboration/repository' : pathname
-  return href === '/settings' ? pathname === href : isNavigationItemActive(section, href)
+  return isNavigationItemActive(section, href)
 }
 
 function SidebarNavItem({
@@ -435,7 +434,6 @@ function SectionLinks({
   pathname: string
   projectId?: string
 }) {
-  const [, , , system] = sections
   const renderItem = (item: NavigationCommandItem) => (
     <SidebarNavItem key={item.href} item={item} pathname={pathname} projectId={projectId} />
   )
@@ -465,12 +463,7 @@ function SectionLinks({
       />
     )
   }
-  return (
-    <NavigationSections
-      sections={[{ label: 'Preferences', items: system.items.filter(item => item.href !== '/projects') }]}
-      renderItem={renderItem}
-    />
-  )
+  return <SettingsNavigation pathname={pathname} projectId={projectId} />
 }
 
 function SidebarSection({

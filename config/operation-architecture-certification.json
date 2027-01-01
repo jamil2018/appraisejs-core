@@ -30,7 +30,7 @@
       },
       {
         "suite": "src/services/step-definition/step-definition-registry-service.integration.test.ts",
-        "sourceHash": "sha256:4197b552222931b96de8945b21d3d933825b0ddfd7507552df7a1f792746300b"
+        "sourceHash": "sha256:ea4da6a4edc4b2b2cfd5171722771162944b8f0fe78b03e5d88aeb1542ee5523"
       },
       {
         "suite": "src/services/coordinator/coordinator-step-definition-service.test.ts",
@@ -65,5 +65,5 @@
       "^packages\\/create-appraisejs\\/templates\\/base\\/scripts\\/certify-operation-architecture\\.ts$"
     ]
   },
-  "receiptHash": "sha256:c358cbff8ef085505a8185a8c9c05a2cb87bec35a3fa933a280cecc00c2e66be"
+  "receiptHash": "sha256:1490befdf4ce129fd00d1dee8b5ce57172f2f942d0b36792603bf54a4e39c452"
 }

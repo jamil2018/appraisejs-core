@@ -8,6 +8,6 @@ export function currentNavigationArea(pathname: string): NavigationArea {
   if (journeyStudioEnabled && segment === 'studio') return 'studio'
   if (segment === 'actions') return 'actions'
   if (segment === 'collaboration') return 'integrations'
-  if (segment === 'settings' || segment === 'help' || segment === 'environments') return 'settings'
+  if (segment === 'settings' || segment === 'help') return 'settings'
   return 'workspace'
 }

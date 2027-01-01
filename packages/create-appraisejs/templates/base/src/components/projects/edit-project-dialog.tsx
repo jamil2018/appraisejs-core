@@ -30,7 +30,12 @@ export default function EditProjectDialog({
   trigger,
   popover = false,
 }: {
-  project: { id: string; displayName: string; description?: string | null; automationFramework?: 'PLAYWRIGHT' | null }
+  project: {
+    id: string
+    displayName: string
+    description?: string | null
+    automationFramework?: 'PLAYWRIGHT' | 'SELENIUM' | null
+  }
   initiallyOpen?: boolean
   title?: string
   trigger?: ReactElement
@@ -98,9 +103,15 @@ export default function EditProjectDialog({
       {(initiallyOpen || popover) && (
         <dl className="space-y-1 text-sm">
           <dt className="font-medium">Automation framework</dt>
-          <dd>{project.automationFramework === 'PLAYWRIGHT' ? 'Playwright' : 'Legacy project configuration'}</dd>
-          <dd className="text-xs text-muted-foreground">
+          <dd>
             {project.automationFramework === 'PLAYWRIGHT'
+              ? 'Playwright'
+              : project.automationFramework === 'SELENIUM'
+                ? 'Selenium'
+                : 'Legacy project configuration'}
+          </dd>
+          <dd className="text-xs text-muted-foreground">
+            {project.automationFramework
               ? 'The framework is fixed for this project.'
               : 'This project predates framework selection. Its existing runs and tests keep their recorded setup.'}
           </dd>
@@ -109,7 +120,7 @@ export default function EditProjectDialog({
       {(initiallyOpen || popover) && (
         <Link
           className="app-focus inline-flex w-fit items-center gap-2 rounded-md px-1 py-1 text-sm text-info underline"
-          href={withProjectScope('/settings/environments', project.id)}
+          href={withProjectScope('/environments', project.id)}
         >
           <Server className="size-4" aria-hidden="true" /> Environments
         </Link>

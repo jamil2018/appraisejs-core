@@ -201,6 +201,7 @@ export async function saveStepDefinitionDraftArtifactAction(input: {
   draftId: string
   expectedRevision: number
   artifact: unknown
+  editorSave?: boolean
 }): Promise<ActionResponse> {
   return respond(async () => {
     const draftId = draftIdSchema.parse(input.draftId)
@@ -209,10 +210,15 @@ export async function saveStepDefinitionDraftArtifactAction(input: {
     const browser = definition.execution.kind === 'reviewed-extension' && definition.execution.runtime === 'browser'
     const project = browser ? await requireActiveProjectForMutation().catch(() => null) : null
     const engine = project?.automationFramework
-    return extensions.saveDraftArtifact(draftId, revisionSchema.parse(input.expectedRevision), {
-      ...(input.artifact as object),
-      ...(engine ? { automationFramework: engine } : {}),
-    })
+    return extensions.saveDraftArtifact(
+      draftId,
+      revisionSchema.parse(input.expectedRevision),
+      {
+        ...(input.artifact as object),
+        ...(engine ? { automationFramework: engine } : {}),
+      },
+      { editorSave: input.editorSave === true },
+    )
   })
 }
 

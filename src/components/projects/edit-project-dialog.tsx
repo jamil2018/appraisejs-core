@@ -120,7 +120,7 @@ export default function EditProjectDialog({
       {(initiallyOpen || popover) && (
         <Link
           className="app-focus inline-flex w-fit items-center gap-2 rounded-md px-1 py-1 text-sm text-info underline"
-          href={withProjectScope('/settings/environments', project.id)}
+          href={withProjectScope('/environments', project.id)}
         >
           <Server className="size-4" aria-hidden="true" /> Environments
         </Link>

@@ -1,3 +1,4 @@
+import { withFunctionSignature } from '@/lib/step-definition/action-draft-definition'
 import { nativeAdvancedActionIds, trustedNativeActionConformance } from '@/lib/engine-native/native-action-catalog'
 import { generateSeleniumActionContract, seleniumDraftDefinitionHash } from '@/lib/engine-native/selenium-custom-action'
 import { randomUUID } from 'node:crypto'
@@ -754,12 +755,21 @@ export class StepDefinitionRegistryService {
     })
   }
 
-  async updateDraft(draftId: string, expectedRevision: number, definition: unknown) {
+  async updateDraft(
+    draftId: string,
+    expectedRevision: number,
+    definition: unknown,
+    expectedArtifact?: { sourceHash: string; examplesJson: string } | null,
+  ) {
     const parsed = stepDefinitionDraftAuthoringSchema.parse(definition)
 
     const draftHash = stepDefinitionContentHash(parsed)
     const updated = await this.database.stepDefinitionDraft.updateMany({
-      where: { id: draftId, revision: expectedRevision },
+      where: {
+        id: draftId,
+        revision: expectedRevision,
+        ...(expectedArtifact !== undefined && { artifact: { is: expectedArtifact } }),
+      },
       data: {
         proposedStepId: parsed.identity.id,
         proposedVersion: parsed.identity.version,
@@ -897,7 +907,7 @@ export class StepDefinitionRegistryService {
         if (Array.isArray(target) && target.length === 1 && target[0] === 'signature') {
           throw new StepDefinitionRegistryError(
             'validation_failed',
-            'A published version already uses this sentence. Choose a different Gherkin sentence, then validate and review the draft again.',
+            'This function signature is already published. Choose a different name or create a new version.',
           )
         }
       }
@@ -1100,17 +1110,19 @@ export class StepDefinitionRegistryService {
         'immutable_definition',
         `Source-owned action ${input.stepId}@${input.version} must be versioned by source registration.`,
       )
-    return this.createDraft({
-      ...definition,
-      identity: { id: definition.identity.id, version: input.newVersion, status: 'draft' },
-      provenance: {
-        creationMethod: 'human-form',
-        createdBy: input.createdBy,
-        createdAt: new Date().toISOString(),
-        sourceReference: `${input.stepId}@${input.version}`,
-      },
-      lifecycle: { ...definition.lifecycle, supersedes: { id: input.stepId, version: input.version } },
-    })
+    return this.createDraft(
+      withFunctionSignature({
+        ...definition,
+        identity: { id: definition.identity.id, version: input.newVersion, status: 'draft' },
+        provenance: {
+          creationMethod: 'human-form',
+          createdBy: input.createdBy,
+          createdAt: new Date().toISOString(),
+          sourceReference: `${input.stepId}@${input.version}`,
+        },
+        lifecycle: { ...definition.lifecycle, supersedes: { id: input.stepId, version: input.version } },
+      }),
+    )
   }
 
   async list(input: { status?: 'ready' | 'deprecated'; limit?: number; cursor?: string } = {}) {

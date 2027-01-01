@@ -1,28 +1,43 @@
+import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 
 import {
   applyManagedStepMetadata,
-  reconcileNamedInputs,
-  sentenceProblem,
+  withFunctionSignature,
   type DraftDefinition,
 } from '@/lib/step-definition/action-draft-definition'
-import { stepDefinitionSchema } from '../../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
+import {
+  stepDefinitionSchema,
+  stepValueSchema,
+} from '../../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
 
 type DraftInput = DraftDefinition['inputs'][number]
 type ExampleValue = DraftDefinition['agent']['examples'][number]['inputs'][string]
 
 const inputTypes = ['string', 'number', 'boolean', 'json', 'locator'] as const
+const outputTypes = ['string', 'number', 'boolean', 'json'] as const
 
+const values = z.array(z.object({ name: z.string(), value: z.string().max(16_384) })).max(30)
 const proposalSchema = z.object({
+  runtime: z.enum(['node', 'browser']),
   title: z.string().trim().min(1).max(200),
   description: z.string().trim().max(2_000),
-  sentence: z.string().trim().min(1).max(2_000),
   kind: z.enum(['does', 'checks']),
   inputs: z.array(z.object({ name: z.string(), type: z.enum(inputTypes), description: z.string().max(1_000) })).max(30),
-  examples: z.array(z.array(z.object({ input: z.string(), value: z.string() }))).max(5),
+  outputs: z
+    .array(z.object({ name: z.string(), type: z.enum(outputTypes), description: z.string().max(1_000) }))
+    .max(20),
+  examples: z.array(z.object({ inputs: values, expected: values })).max(20),
   code: z.string().min(1),
 })
 export type ActionProposal = z.infer<typeof proposalSchema>
+
+const repairSchema = z.object({
+  cause: z.string().trim().min(1).max(320),
+  change: z.string().trim().min(1).max(320),
+})
+
+export type ActionRepair = z.infer<typeof repairSchema>
 
 const moveSchema = z.object({
   next: z.enum(['ask', 'look', 'write', 'answer']),
@@ -30,7 +45,8 @@ const moveSchema = z.object({
   choices: z.array(z.string().trim().min(1).max(200)).max(4),
   path: z.string().max(2_000),
   action: proposalSchema.nullable(),
-  summary: z.string().trim().max(4_000),
+  // An incomplete explanation must never discard runnable code or cause another provider request.
+  repair: repairSchema.optional().catch(undefined),
 })
 export type ActionAgentMove = z.infer<typeof moveSchema>
 
@@ -52,18 +68,29 @@ export const actionAgentMoveSchema = object({
   action: {
     anyOf: [
       object({
+        runtime: { type: 'string', enum: proposalSchema.shape.runtime.options },
         title: text,
         description: text,
-        sentence: text,
         kind: { type: 'string', enum: proposalSchema.shape.kind.options },
         inputs: list(object({ name: text, type: { type: 'string', enum: inputTypes }, description: text })),
-        examples: list(list(object({ input: text, value: text }))),
+        outputs: list(object({ name: text, type: { type: 'string', enum: outputTypes }, description: text })),
+        examples: list(
+          object({
+            inputs: list(object({ name: text, value: text })),
+            expected: list(object({ name: text, value: text })),
+          }),
+        ),
         code: text,
       }),
       { type: 'null' },
     ],
   },
-  summary: text,
+})
+
+/** Ask for the explanation only when there is a real failure to diagnose. */
+export const actionAgentRepairSchema = object({
+  ...actionAgentMoveSchema.properties,
+  repair: object({ cause: text, change: text }),
 })
 
 export function readActionAgentMove(reply: string): ActionAgentMove | { problem: string } {
@@ -85,7 +112,7 @@ export function readActionAgentMove(reply: string): ActionAgentMove | { problem:
 
 const readers: Partial<Record<DraftInput['type'], (value: string) => ExampleValue | undefined>> = {
   number: value => (value.trim() && Number.isFinite(Number(value)) ? Number(value) : undefined),
-  boolean: value => ({ true: true, false: false })[value.trim().toLowerCase()],
+  boolean: value => (value === 'true' ? true : value === 'false' ? false : undefined),
   json: value => {
     try {
       return JSON.parse(value) as ExampleValue
@@ -95,24 +122,86 @@ const readers: Partial<Record<DraftInput['type'], (value: string) => ExampleValu
   },
 }
 
-function exampleInputs(example: ActionProposal['examples'][number], inputs: DraftInput[]) {
-  const given = new Map(example.map(({ input, value }) => [input, value]))
+function fieldValues(
+  entries: ActionProposal['examples'][number]['inputs'],
+  fields: Pick<DraftInput, 'name' | 'type'>[],
+  side: string,
+) {
+  const byName = new Map(entries.map(({ name, value }) => [name, value]))
+  if (byName.size !== entries.length || entries.length !== fields.length)
+    throw new Error('Supply each ' + side + ' exactly once per test case.')
   return Object.fromEntries(
-    inputs.map(({ name, type }) => {
-      const written = given.get(name)
-      const value = written === undefined ? undefined : (readers[type] ?? String)(written)
-      if (value === undefined) throw new Error(`Every example needs a ${type} for "${name}".`)
+    fields.map(({ name, type }) => {
+      const raw = byName.get(name)
+      const value = raw === undefined ? undefined : (readers[type] ?? String)(raw)
+      if (value === undefined || !stepValueSchema.safeParse(value).success)
+        throw new Error('Each test needs a valid ' + type + ' for ' + side + ' "' + name + '".')
       return [name, value]
     }),
   )
 }
 
-/** Types the agent can't choose, such as a stored value, stay as the person set them. */
-function describedInput(input: DraftInput, proposed: ActionProposal['inputs']): DraftInput {
-  const match = proposed.find(({ name }) => name === input.name)
-  if (!match) throw new Error(`Describe the input "${input.name}" from the sentence.`)
+function proposedTests(base: DraftDefinition, proposal: ActionProposal, inputs: DraftInput[]) {
+  const typed = proposal.outputs.length > 0
+  if (typed && !proposal.examples.length)
+    throw new Error('Generate test inputs and expected outputs for this function.')
+  const examples = proposal.examples.length ? proposal.examples : [{ inputs: [], expected: [] }]
+  const tests = examples.map(example => {
+    const supplied = fieldValues(example.inputs, inputs, 'input')
+    const expected = fieldValues(example.expected, proposal.outputs, 'expected output')
+    return { intent: proposal.title, inputs: supplied, ...(typed ? { expected } : {}) }
+  })
+  if (!typed) return tests
+  for (const [index, test] of tests.entries()) {
+    if (tests.slice(0, index).some(other => isDeepStrictEqual(test.inputs, other.inputs)))
+      throw new Error('Use distinct inputs for each unit test.')
+  }
+  preserveTests(base, tests)
+  return tests
+}
+
+function preserveTests(base: DraftDefinition, tests: DraftDefinition['agent']['examples']) {
+  // Repairs may add coverage. They cannot remove an existing test or rewrite its answer.
+  for (const saved of base.agent.examples) {
+    if (!saved.expected || !Object.keys(saved.expected).length) continue
+    const found = tests.find(test => isDeepStrictEqual(test.inputs, saved.inputs))
+    if (
+      !found ||
+      Object.entries(saved.expected).some(([name, value]) => !isDeepStrictEqual(found.expected?.[name], value))
+    )
+      throw new Error(
+        'Keep all existing test inputs and expected outputs unchanged. Fix the implementation or ask the person to review the test.',
+      )
+  }
+}
+
+/** Preserve a person's specialist input type when the agent revises its description. */
+function describedInput(input: DraftInput, proposed: ActionProposal['inputs'][number]): DraftInput {
   const keepType = !inputTypes.some(type => type === input.type)
-  return { ...input, description: match.description, type: keepType ? input.type : match.type }
+  return { ...input, description: proposed.description, type: keepType ? input.type : proposed.type }
+}
+
+function proposedInputs(base: DraftDefinition, proposal: ActionProposal): DraftDefinition['inputs'] {
+  const existing = new Map(base.inputs.map(input => [input.name, input]))
+  const omittedSpecialist = base.inputs.find(
+    input => !inputTypes.some(type => type === input.type) && !proposal.inputs.some(item => item.name === input.name),
+  )
+  if (omittedSpecialist)
+    throw new Error(`Keep the existing ${omittedSpecialist.type} input "${omittedSpecialist.name}".`)
+  return proposal.inputs.map(item =>
+    describedInput(
+      existing.get(item.name) ?? {
+        name: item.name,
+        label: item.name,
+        description: '',
+        type: item.type,
+        required: true,
+        examples: [],
+        aliases: [],
+      },
+      item,
+    ),
+  )
 }
 
 function keywords(current: DraftDefinition['human']['keywordCompatibility'], kind: ActionProposal['kind']) {
@@ -125,22 +214,42 @@ export function applyActionProposal(
   base: DraftDefinition,
   proposal: ActionProposal,
 ): { definition: DraftDefinition } | { problem: string } {
-  const problem = sentenceProblem(proposal.sentence)
-  if (problem) return { problem }
+  if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(proposal.title) && proposal.title !== base.intent.title.trim()) {
+    return {
+      problem: 'Use a function name that starts with a letter and contains only letters, numbers or underscores.',
+    }
+  }
+  if (base.execution.kind !== 'reviewed-extension') return { problem: 'A custom function needs its own handler.' }
+  if (
+    base.outputs.length &&
+    (base.outputs.length !== proposal.outputs.length ||
+      base.outputs.some(field => !proposal.outputs.some(item => item.name === field.name && item.type === field.type)))
+  ) {
+    return { problem: 'This action already declares returns. Preserve their names and types.' }
+  }
   try {
-    const named = reconcileNamedInputs(base, proposal.sentence)
-    const inputs = named.inputs.map(input => describedInput(input, proposal.inputs))
-    const examples = proposal.examples.length ? proposal.examples : [[]]
-    const definition = applyManagedStepMetadata({
-      ...named,
-      intent: { ...named.intent, title: proposal.title, description: proposal.description },
-      inputs,
-      human: { ...named.human, keywordCompatibility: keywords(named.human.keywordCompatibility, proposal.kind) },
-      agent: {
-        ...named.agent,
-        examples: examples.map(example => ({ intent: proposal.title, inputs: exampleInputs(example, inputs) })),
-      },
-    })
+    const inputs = proposedInputs(base, proposal)
+    const outputs = proposal.outputs.map(item => ({
+      storable: false,
+      ...base.outputs.find(output => output.name === item.name),
+      ...item,
+      description: item.description.trim() || item.name,
+    }))
+    const examples = proposedTests(base, proposal, inputs)
+    const definition = applyManagedStepMetadata(
+      withFunctionSignature({
+        ...base,
+        intent: { ...base.intent, title: proposal.title, description: proposal.description },
+        inputs,
+        outputs,
+        execution: { ...base.execution, runtime: proposal.runtime },
+        human: { ...base.human, keywordCompatibility: keywords(base.human.keywordCompatibility, proposal.kind) },
+        agent: {
+          ...base.agent,
+          examples,
+        },
+      }),
+    )
     const checked = stepDefinitionSchema.safeParse(definition)
     return checked.success ? { definition } : { problem: checked.error.issues[0]!.message }
   } catch (error) {

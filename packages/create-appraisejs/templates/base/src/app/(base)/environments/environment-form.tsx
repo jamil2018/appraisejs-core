@@ -43,8 +43,7 @@ const EnvironmentForm = ({
         successTitle,
         successMessage,
         errorMessage: getActionErrorMessage(res),
-        onSuccess: () =>
-          push(projectId ? withProjectScope('/settings/environments', projectId) : '/settings/environments'),
+        onSuccess: () => push(projectId ? withProjectScope('/environments', projectId) : '/environments'),
       })
     },
   })

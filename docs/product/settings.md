@@ -1,9 +1,12 @@
 # Set defaults for new work
 
-Open **Settings**. Expand a group under **Personal defaults**, make your choices and select **Save personal defaults**.
-These preferences belong to this installation. Choose tag selection as your personal default, for example.
+**Settings** opens **Personal defaults**. Choose **Appearance**, **Project defaults**, **Workspace links** or
+**Help** directly in the sidebar. On a small screen, reopen the navigation menu to choose a section.
 
-To use suites for a particular project, check the project name on the second form, choose test suites under
+In **Personal defaults**, expand a group, make your choices and select **Save personal defaults**.
+These preferences apply across this installation. For example, you can choose tags for new runs.
+
+To use suites for a particular project, open **Project defaults**, check the project name, choose test suites under
 **Execution** and select **Save project defaults**. The next independent run in that project opens with suites
 selected. You can change the selection for that run.
 To restore inheritance, clear the project field or select **Inherit personal default** and save again.
@@ -33,7 +36,9 @@ To restore inheritance, clear the project field or select **Inherit personal def
   Module-scoped runs use suites. The runner uses one test worker. A historical requested worker count may differ.
   The name can contain `{project}`, `{date}` and `{time}` in any order. For example,
   `{project} smoke {date} {time}` becomes `Store smoke 2027-01-02 14-30-00` using UTC.
-- Choose a default environment in the project form. You can choose separate environments for Journey exploration,
+- Open **Workspace → Environments** to create or edit environments for the selected project. Switching projects
+  shows the other project's environments. Each project keeps its own list.
+- In **Settings → Project defaults**, expand **Project environments** and choose a default environment. You can choose separate environments for Journey exploration,
   Journey execution, Action trials and the locator picker. Only active environments in this project are offered.
   Exploration needs a supported browser URL. Check the selected site before each operation.
 - A preference cannot expand reviewed scope. A verified design still requires its exact environment and Chromium.
@@ -48,7 +53,7 @@ keep their own revision and scope. **Report overview** puts charts first. **Deta
 configuration and puts check outcomes ahead of charts. Switch views on a report without changing your preference.
 
 With native review enabled, **New project engine** offers Playwright and Selenium WebDriver. You can override
-the choice when registering a project. For an existing project without an engine, select **Choose native engine**
+the choice when registering a project. For an existing project without an engine, open **Project defaults**, select **Choose native engine**
 and confirm the selection. A configured project keeps its engine. Native runs use Chromium and one worker.
 When native review is off, registration supports Playwright only.
-Use the Workspace links for provider connections, Git and base branch setup, CI destinations and environments.
+Use **Workspace links** to manage projects, provider connections, Git and base branch setup, and CI destinations.

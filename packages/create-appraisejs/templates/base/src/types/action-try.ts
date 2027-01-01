@@ -3,6 +3,7 @@ export type ActionTry = {
   name: string
   passed: boolean
   durationMs: number
+  comparisons?: Array<{ name: string; expected: string; actual: string; passed: boolean }>
   error?: string
   line?: number
   logs: string[]

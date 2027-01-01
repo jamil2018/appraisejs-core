@@ -41,6 +41,9 @@ export function useActionChat(
   saved: ActionChatEntry[],
 ) {
   const [entries, setEntries] = useState(saved)
+  // A reply can save several drafts while fixing its code. Present only its final result.
+  const [hasResult, setHasResult] = useState(Boolean(draft.savedDraft && saved.length))
+  const [prompt, setPrompt] = useState('')
   const [doing, setDoing] = useState<string | null>(null)
   const [provider, setProvider] = useState<ChatReplySelection>(
     selection ?? { provider: 'CHATGPT', model: defaultManagedWorkerModel.CHATGPT },
@@ -64,12 +67,17 @@ export function useActionChat(
     replyId.current = request.replyId
     draft.setAgentWorking(true)
     let done = false
+    let receivedDraft = false
     try {
-      for await (const event of sendToAgent(request, left.signal)) done = follow(event)
+      for await (const event of sendToAgent(request, left.signal)) {
+        if (event.kind === 'draft') receivedDraft = true
+        done = follow(event)
+      }
     } catch {
       done = false
     } finally {
       if (!done && !left.signal.aborted) add(lost)
+      if (receivedDraft) setHasResult(true)
       setDoing(null)
       draft.setAgentWorking(false)
       replyId.current = null
@@ -91,6 +99,7 @@ export function useActionChat(
     void work({
       ...ready,
       ...draft.target,
+      environmentId: draft.usesPage ? draft.target.environmentId : '',
       projectId,
       replyId: crypto.randomUUID(),
       selection: provider,
@@ -106,7 +115,19 @@ export function useActionChat(
     void fetch(`/api/actions/agent?${new URLSearchParams({ reply: replyId.current })}`, { method: 'DELETE' })
   }
 
-  return { busy: draft.work === 'agent', doing, entries, projectId, provider, send, setProvider, stop }
+  return {
+    hasResult,
+    prompt,
+    setPrompt,
+    busy: draft.work === 'agent',
+    doing,
+    entries,
+    projectId,
+    provider,
+    send,
+    setProvider,
+    stop,
+  }
 }
 
 export type ActionChat = ReturnType<typeof useActionChat>

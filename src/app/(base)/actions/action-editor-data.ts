@@ -22,12 +22,12 @@ import type { StepDefinitionEditorDraft } from './use-action-draft'
 async function readAgentSetup(): Promise<ActionAgentSetup | undefined> {
   const project = isChatGptReviewMode() ? null : await requireActiveProjectForMutation().catch(() => null)
   if (!project || project.automationFramework === 'SELENIUM') return undefined
-  const { availableModels, readiness, refreshing } = await readCurrentManagedJourneyProviderChoices({
+  const choices = await readCurrentManagedJourneyProviderChoices({
     targetProjectId: project.id,
     returnTo: withProjectScope('/actions/create', project.id),
   })
-  const selection = sharedTaskProviderDefault({ availableModels, readiness, refreshing })
-  return { projectId: project.id, selection, setupNeeded: !selection && !refreshing }
+  const selection = sharedTaskProviderDefault(choices)
+  return { projectId: project.id, selection, setupNeeded: !selection }
 }
 
 /** What the create screen needs besides the draft: where to try the action and what to open its code in. */
@@ -43,6 +43,8 @@ export async function readActionEditorOptions() {
   const defaults = projectId ? await readEffectiveDefaults(projectId) : {}
   return {
     agent,
+    projectId,
+    reviewMode: isChatGptReviewMode(),
     automationFramework: active?.automationFramework,
     editorKey: JSON.stringify([projectId, rows.map(row => row.id)]),
     environments: environmentFirst(rows, preferredEnvironment(rows, defaults, 'actionTrialEnvironmentId')),
