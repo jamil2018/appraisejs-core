@@ -161,6 +161,16 @@ export const seleniumSessionReporterSource = String.raw`module.exports=async fun
         row(value.caseId).steps.push({caseId:value.caseId,stepId:value.stepId,status:value.status,durationMs:value.durationMs,
           ...(value.status==='passed'?{}:{error:safeMessage})})
       }
+      for(const [prefix,key] of [['APPRAISE_SELENIUM_FLOW_SKIP ','flowSkips'],['APPRAISE_SELENIUM_FLOW_DECISION ','flowDecisions']]){
+        if(type!=='test:diagnostic'||!data.message.startsWith(prefix))continue
+        const value=JSON.parse(data.message.slice(prefix.length)),skip=key==='flowSkips'
+        if(data.nesting!==0||!id.test(value.caseId)||Object.keys(value).length!==3||
+          !(skip?id.test(value.stepId)&&['branch','blocked'].includes(value.reason):id.test(value.id)&&['then','else','error'].includes(value.arm)))throw Error()
+        const entry=row(value.caseId)
+        entry[key]??=[]
+        if(entry[key].length>=128)throw Error()
+        entry[key].push(skip?{stepId:value.stepId,reason:value.reason}:{id:value.id,arm:value.arm})
+      }
       if(type==='test:diagnostic'&&data.message.startsWith('APPRAISE_SELENIUM_LIFECYCLE ')){
         const value=JSON.parse(data.message.slice('APPRAISE_SELENIUM_LIFECYCLE '.length))
         if(data.nesting!==0||!id.test(value.caseId)||!['launch-intent','session-created','driver-quit-completed'].includes(value.event))throw Error()
@@ -186,9 +196,9 @@ export const seleniumSessionReporterSource = String.raw`module.exports=async fun
   // Only the matching native terminal receipt and last failed diagnostic
   // establish an assertion. A driver/setup/teardown error cannot launder one.
   for(const entry of cases.values()){
-    const last=entry.steps[entry.steps.length-1]
-    if(entry.outcome==='failed'&&last?.status==='failed'&&terminalAssertions.get(entry.caseId)===last.stepId)
-      entry.error='Step '+last.stepId+' failed: '+safeMessage
+    const matching=entry.steps.find(step=>step.status==='failed'&&step.stepId===terminalAssertions.get(entry.caseId))
+    if(entry.outcome==='failed'&&matching)
+      entry.error='Step '+matching.stepId+' failed: '+safeMessage
   }
   yield JSON.stringify({version:1,engine:'selenium',cases:[...cases.values()],invalid,summary})+'\n'
 }

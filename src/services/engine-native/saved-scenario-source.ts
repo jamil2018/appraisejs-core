@@ -1,3 +1,4 @@
+import { validateNativeSessionCases } from '@/lib/engine-native/native-session-contract'
 import {
   nativeScenarioFlowSchema,
   prepareNativeFlow,
@@ -303,7 +304,7 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
     }
   })
   const sessionConfiguration = parseNativeSessionConfiguration(testCase.nativeSessionResourceJson)
-  if (sessionConfiguration && (flow || visualGroups.length))
+  if (sessionConfiguration && visualGroups.length)
     throw new ServiceError(
       'Combined session resources and typed or visual flow require separate qualification.',
       'CONFLICT',
@@ -336,8 +337,15 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
     !steps[0]!.operationId.startsWith('api.request.')
   )
     throw new ServiceError('Native preparation requires a first Action opening the selected site.', 'VALIDATION', 400)
-  if (!appliedSessions)
-    prepareNativeFlow({ steps, ...(flow ? { flow } : {}), ...(visualGroups.length ? { visualGroups } : {}) })
+  const flowCase = {
+    caseId: testCase.id,
+    steps,
+    ...(flow ? { flow } : {}),
+    ...(visualGroups.length ? { visualGroups } : {}),
+  }
+  if (appliedSessions)
+    validateNativeSessionCases([{ ...flowCase, steps: appliedSessions.steps, sessions: appliedSessions.sessions }])
+  else prepareNativeFlow({ ...flowCase, steps: stockSteps })
   const isMutating = engine === 'playwright' ? isNativePlaywrightMutating : isNativeSeleniumMutating
   const changesData =
     Boolean(apiClients) ||
@@ -347,6 +355,7 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
   // Bounded qualification: source explicitly binds the single reviewed POST /login, never an export/run rewrite.
   const credentialSubmissionPath =
     !flow &&
+    !appliedSessions &&
     engine === 'selenium' &&
     process.env.APPRAISE_ENGINE_NATIVE_CREDENTIAL_QUALIFICATION === '1' &&
     process.env.APPRAISE_ENGINE_NATIVE_CREDENTIAL_LOGIN_QUALIFICATION === '1' &&

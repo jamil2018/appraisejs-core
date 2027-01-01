@@ -387,7 +387,6 @@ export function parseSeleniumNativeResult({
 }: {
   reportText: string
   exitCode: number | null
-  expectedCases: Array<{ caseId: string; stepIds: string[] }>
   expectedDiagnosticSteps?: Array<{ caseId: string; stepId: string }>
   expectedAdvancedMetricSteps?: Array<{ caseId: string; stepId: string; kind: 'visual' | 'accessibility' }>
   expectedCases: Array<{ caseId: string; stepIds: string[]; flow?: NativeFlowEvidence }>

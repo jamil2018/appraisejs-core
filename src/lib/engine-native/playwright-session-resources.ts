@@ -19,7 +19,22 @@ module.exports={test}
 
 // Reuse the exact existing value-free native reporter. Its JSON format is
 // consumed directly by the current native result parser.
-export const playwrightSessionReporterSource = credentialReporterSource
+export const playwrightSessionReporterSource = credentialReporterSource.replace(
+  "    if(a.type==='appraise.policyDenied'",
+  String.raw`    if(['appraise.flowSkip','appraise.flowDecision'].includes(a.type)){
+      try{
+        if(typeof a.description!=='string'||a.description.length>1000)continue
+        const value=JSON.parse(a.description),id=/^[A-Za-z0-9._:-]{1,200}$/
+        const skip=a.type==='appraise.flowSkip'
+        if(Object.keys(value).length!==2||
+           !(skip?id.test(value.stepId)&&['branch','blocked'].includes(value.reason):id.test(value.id)&&['then','else','error'].includes(value.arm)))continue
+        const safe=skip?{stepId:value.stepId,reason:value.reason}:{id:value.id,arm:value.arm}
+        output.push({type:a.type,description:JSON.stringify(safe)})
+      }catch{}
+      continue
+    }
+    if(a.type==='appraise.policyDenied'`,
+)
 
 /** Context ownership and authentication are engine-native direct functions.
  * No runtime Action dispatch, generated code compilation, or ambient profile.

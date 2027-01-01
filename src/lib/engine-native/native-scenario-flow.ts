@@ -491,6 +491,7 @@ export function prepareNativeFlow<T extends StepTemplate>(testCase: {
   steps: T[]
   flow?: NativeScenarioFlow
   visualGroups?: NativeVisualGroups
+  sessions?: readonly unknown[]
 }): PreparedFlow<T> {
   const templates = new Map(testCase.steps.map(s => [s.stepId, s]))
   if (templates.size !== testCase.steps.length) throw Error('Duplicate scenario Action templates.')
@@ -689,9 +690,10 @@ export function prepareNativeFlow<T extends StepTemplate>(testCase: {
     !flattened.length ||
     evidence.steps[0].guards.length ||
     evidence.steps[0].phase === 'teardown' ||
-    !['browser.navigation.goto', 'browser.navigation.navigate.to.environment.base.url'].includes(
+    (!['browser.navigation.goto', 'browser.navigation.navigate.to.environment.base.url'].includes(
       flattened[0].operationId,
-    )
+    ) &&
+      !(testCase.sessions?.length && flattened[0].operationId === 'browser.session.open'))
   )
     throw Error('First native flow occurrence must unconditionally open the selected environment.')
   return {
@@ -735,6 +737,7 @@ export function renderNativeFlow<T extends StepTemplate>(
   prepared: PreparedFlow<T>,
   calls: string[],
   engine: 'playwright' | 'selenium',
+  resourceScope?: { caseId: string },
 ) {
   if (!prepared.evidence) return renderNativeVisualGroups(calls, prepared.steps, prepared.visualGroups)
   const byId = new Map(prepared.steps.map((s, i) => [s.stepId, calls[i]]))
@@ -743,8 +746,8 @@ export function renderNativeFlow<T extends StepTemplate>(
     engine === 'playwright'
       ? `const flowSkipped=(id,reason)=>test.info().annotations.push({type:'appraise.flowSkip',description:JSON.stringify({stepId:id,reason})})
   const flowDecision=(id,arm)=>test.info().annotations.push({type:'appraise.flowDecision',description:JSON.stringify({id,arm})})`
-      : `const flowSkipped=(id,reason)=>t.diagnostic('APPRAISE_SELENIUM_FLOW_SKIP '+JSON.stringify({stepId:id,reason}))
-  const flowDecision=(id,arm)=>t.diagnostic('APPRAISE_SELENIUM_FLOW_DECISION '+JSON.stringify({id,arm}))`
+      : `const flowSkipped=(id,reason)=>t.diagnostic('APPRAISE_SELENIUM_FLOW_SKIP '+JSON.stringify({${resourceScope ? 'caseId:' + q(resourceScope.caseId) + ',' : ''}stepId:id,reason}))
+  const flowDecision=(id,arm)=>t.diagnostic('APPRAISE_SELENIUM_FLOW_DECISION '+JSON.stringify({${resourceScope ? 'caseId:' + q(resourceScope.caseId) + ',' : ''}id,arm}))`
   const skip = (nodes: CompiledNode[], reason: 'branch' | 'blocked'): string =>
     nodes
       .map(n =>

@@ -85,4 +85,5 @@ jobs:
       - run: |
           echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
           echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+      - run: APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF=1 npx --no-install vitest run src/lib/engine-native/native-api-client.integration.test.ts -t 'through ${{ matrix.engine }}' --maxWorkers=1
       - run: npx --no-install playwright test --config=e2e/native-api-client-grants.playwright.config.ts --workers=1

@@ -1,4 +1,8 @@
-import { assertReviewedDownloadPlan, reviewedDownloadRuntime } from './native-reviewed-download'
+import {
+  assertReviewedDownloadPlan,
+  reviewedDownloadRuntime,
+  reviewedDownloadPlaywrightFixture,
+} from './native-reviewed-download'
 import {
   prepareNativeFlow,
   renderNativeFlow,
@@ -180,7 +184,7 @@ const isStateful = (id: string) =>
 export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
   const reviewedDownloads = assertReviewedDownloadPlan(input.cases)
   if (validateNativeSessionCases(input.cases)) {
-    if (input.fixtures?.length || input.cases.some(c => c.flow || c.visualGroups?.length || c.apiClients?.length))
+    if (input.fixtures?.length || input.cases.some(c => c.visualGroups?.length || c.apiClients?.length))
       throw Error('Native sessions cannot mix unqualified fixture or flow resources.')
     return preparePlaywrightSessionArtifact(input, step => {
       const implementation = functions[step.operationId]
@@ -539,7 +543,9 @@ module.exports = { environmentURL, ${apiClientProtected ? 'assertNativeApiClient
         ? credentialFixtureSource(input.cases.length)
         : apiClientProtected
           ? apiClientPlaywrightFixture(playwrightFixtureSource)
-          : playwrightFixtureSource,
+          : reviewedDownloads
+            ? reviewedDownloadPlaywrightFixture(playwrightFixtureSource)
+            : playwrightFixtureSource,
     },
     {
       path: 'playwright.config.cjs',

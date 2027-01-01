@@ -18,12 +18,14 @@ export function NativeFlowEditor({
   expectedUpdatedAt,
   flowJson,
   steps,
+  sessionResources = false,
 }: {
   projectId: string
   caseId: string
   expectedUpdatedAt: string
   flowJson: string | null
   steps: Array<{ id: string; label: string }>
+  sessionResources?: boolean
 }) {
   const router = useRouter()
   const hydrated = useSyncExternalStore(subscribeHydration, hydrationReady, hydrationPending)
@@ -69,6 +71,13 @@ export function NativeFlowEditor({
         <p className="text-xs text-muted-foreground">
           Author a bounded flow using saved Action IDs. This does not run anything. Prepare and review the exact new
           source before execution. Use synthetic inputs only; they become part of exported source.
+          {sessionResources && (
+            <>
+              {' '}
+              Named session events are literal Actions: open and authenticate in setup, switch outside branches and
+              loops, close each resource in teardown. Remove this flow before changing session events.
+            </>
+          )}
         </p>
         <details className="space-y-2 text-xs">
           <summary className="font-medium">Action IDs and native flow syntax</summary>
@@ -81,8 +90,9 @@ export function NativeFlowEditor({
           </ul>
           <p>
             Root: version 1, setup, body and teardown arrays. Nodes: action, group, if (condition, then, else), repeat
-            (count 1–16), foreach (binding, values, children), foreachStored (binding, source, maxItems, children), parameters (rows with id and values, children). Use
-            literal and typed reference expressions, comparisons, transformations and JSON pointers.
+            (count 1–16), foreach (binding, values, children), foreachStored (binding, source, maxItems, children),
+            parameters (rows with id and values, children). Use literal and typed reference expressions, comparisons,
+            transformations and JSON pointers.
           </p>
           <p>
             Maximum 128 Action occurrences. Teardown runs on ordinary failed setup/body execution, but cannot be

@@ -356,7 +356,7 @@ export function prepareSeleniumArtifact(value: {
       credentialSubmissionPath ||
       reviewedExtensions.length ||
       fixtures.length ||
-      cases.some(c => c.flow || c.visualGroups?.length || c.apiClients?.length)
+      cases.some(c => c.visualGroups?.length || c.apiClients?.length)
     )
       throw Error('Native session resources do not admit managed Journey permission or custom code.')
     return prepareSeleniumSessionArtifact(

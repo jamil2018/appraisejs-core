@@ -1,12 +1,16 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useState, useTransition, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
 import { saveNativeSessionResourcesAction } from '@/actions/engine-native/native-session-source-actions'
 import { exampleSessionConfiguration } from '@/lib/engine-native/native-session-authoring'
+
+const subscribeHydration = () => () => {}
+const hydrationReady = () => true
+const hydrationPending = () => false
 
 export function NativeSessionResourceEditor({
   projectId,
@@ -22,10 +26,12 @@ export function NativeSessionResourceEditor({
   steps: Array<{ id: string; label: string }>
 }) {
   const router = useRouter()
+  const hydrated = useSyncExternalStore(subscribeHydration, hydrationReady, hydrationPending)
   const [text, setText] = useState(configuration ?? '')
   const [error, setError] = useState('')
   const [saving, start] = useTransition()
   const save = (value: string | null) => {
+    if (!hydrated) return
     setError('')
     start(async () => {
       const result = await saveNativeSessionResourcesAction({
@@ -80,6 +86,7 @@ export function NativeSessionResourceEditor({
         <Textarea
           id="native-session-resource-json"
           value={text}
+          disabled={!hydrated || saving}
           onChange={event => setText(event.target.value)}
           rows={14}
           className="font-mono text-xs"
@@ -90,11 +97,17 @@ export function NativeSessionResourceEditor({
           </p>
         )}
         <div className="flex gap-2">
-          <Button nativeButton type="button" disabled={!text.trim() || saving} onClick={() => save(text)}>
+          <Button nativeButton type="button" disabled={!hydrated || !text.trim() || saving} onClick={() => save(text)}>
             Save native session resources
           </Button>
           {configuration && (
-            <Button nativeButton type="button" variant="outline" disabled={saving} onClick={() => save(null)}>
+            <Button
+              nativeButton
+              type="button"
+              variant="outline"
+              disabled={!hydrated || saving}
+              onClick={() => save(null)}
+            >
               Remove session resources
             </Button>
           )}

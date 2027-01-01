@@ -177,7 +177,26 @@ for (const engine of ['playwright', 'selenium'] as const) {
         })
         const run = async (overrides: Record<string, string> = {}) => {
           const env = {
-            ...process.env,
+            ...Object.fromEntries(
+              [
+                'PATH',
+                'HOME',
+                'TMPDIR',
+                'TMP',
+                'TEMP',
+                'LANG',
+                'LC_ALL',
+                'CHROME_BIN',
+                'CHROMEDRIVER_PATH',
+                'PLAYWRIGHT_BROWSERS_PATH',
+                'SystemRoot',
+                'SYSTEMROOT',
+                'WINDIR',
+                'USERPROFILE',
+                'APPDATA',
+                'LOCALAPPDATA',
+              ].flatMap(key => (process.env[key] === undefined ? [] : [[key, process.env[key]!]])),
+            ),
             ...envs,
             APPRAISE_BASE_URL: baseUrl,
             APPRAISE_ALLOW_CHANGES: 'true',
@@ -200,12 +219,22 @@ for (const engine of ['playwright', 'selenium'] as const) {
           noSecret(result.stderr)
           return result
         }
+        const proxyAddress = other.address()
+        if (!proxyAddress || typeof proxyAddress === 'string') throw Error('Missing owned proxy-refusal fixture')
+        const unauthorizedProxy = 'http://127.0.0.1:' + proxyAddress.port
         for (const override of [
           { APPRAISE_ALLOW_CHANGES: 'false' },
           { APPRAISE_NATIVE_API_CLIENT_APPROVED_REFS: '[]' },
           { APPRAISE_NATIVE_API_CLIENT_BEARER_TEST_TOKEN: '' },
           { APPRAISE_NATIVE_API_CLIENT_EXTRA_TOKEN: 'unexpected-token' },
           { APPRAISE_NATIVE_API_CLIENT_APPROVED_ORIGIN: 'http://127.0.0.1:1' },
+          { HTTP_PROXY: unauthorizedProxy },
+          { HTTPS_PROXY: unauthorizedProxy },
+          { ALL_PROXY: unauthorizedProxy },
+          { http_proxy: unauthorizedProxy },
+          { NODE_USE_ENV_PROXY: '1' },
+          { APPRAISE_NATIVE_SESSION_APPROVED_REFS: '[]' },
+          { APPRAISE_NATIVE_IDENTITY_OTHER_PASSWORD: 'fixture-other-secret' },
         ]) {
           expect((await run(override)).code).toBe(1)
           expect(hits).toEqual([])

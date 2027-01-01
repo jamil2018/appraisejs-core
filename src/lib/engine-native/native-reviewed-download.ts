@@ -53,9 +53,16 @@ const downloadTarget = new URL(process.env.APPRAISE_BASE_URL||'')
 if(downloadTarget.protocol!=='http:'||downloadTarget.hostname!=='127.0.0.1'||!downloadTarget.port||
  downloadTarget.username||downloadTarget.password||downloadTarget.pathname!=='/'||downloadTarget.search||downloadTarget.hash)
  throw Error('Reviewed native file assertions require owned HTTP IPv4 loopback.')
-if(process.env.APPRAISE_NATIVE_POLICY&&process.env.APPRAISE_NATIVE_POLICY!=='1'||
+if(process.env.APPRAISE_ALLOW_CHANGES!=='true'||process.env.APPRAISE_NATIVE_POLICY&&process.env.APPRAISE_NATIVE_POLICY!=='1'||
  process.env.APPRAISE_NATIVE_ALLOW_MUTATIONS==='true'||process.env.APPRAISE_NATIVE_PERMISSION_MODE||
  process.env.APPRAISE_NATIVE_CREDENTIAL_MODE||process.env.APPRAISE_NATIVE_HTTPS_POLICY||
  process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY)throw Error('Reviewed native file assertion policy cannot mix runtime grants.')
 process.env.APPRAISE_NATIVE_POLICY='1'
 `
+
+/** Download click approval permits activation, not any upstream mutation. */
+export function reviewedDownloadPlaywrightFixture(source: string) {
+  const anchor = "(process.env.APPRAISE_BASE_URL, process.env.APPRAISE_ALLOW_CHANGES === 'true')"
+  if (source.split(anchor).length !== 2) throw Error('Reviewed Playwright download read-only policy anchor changed.')
+  return source.replace(anchor, '(process.env.APPRAISE_BASE_URL, false)')
+}

@@ -31,7 +31,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
   test(
     'review and run retained native ' + engine + ' source from ' + (throughChat ? 'Chat' : 'ordinary Create Run UI'),
     async ({ page, context, baseURL }) => {
-      test.setTimeout(240000)
+      test.setTimeout(advanced || fileProof ? 360000 : 240000)
       if (
         !process.env.APPRAISE_E2E_CHAT_JOURNEY_DB ||
         process.env.DATABASE_URL !== 'file:' + process.env.APPRAISE_E2E_CHAT_JOURNEY_DB
@@ -40,7 +40,13 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
       const targetProjectId = randomUUID()
       let writes = 0
       let wrongVisual = false
+      let probeMutation = false
       const respond: import('node:http').RequestListener = (request, response) => {
+        if (fileProof && request.url === '/forbidden' && request.method === 'POST') {
+          writes += 1
+          response.writeHead(200)
+          return response.end('unexpected')
+        }
         if ((advanced || fileProof) && request.url === '/api/order') {
           response.writeHead(200, {
             'Content-Type': 'application/json',
@@ -53,7 +59,9 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           return response.end(
             '<!doctype html><html lang="en"><head><title>Native checkout</title><style>body{background:#fff;color:#000}#picture{width:32px;height:24px;background:' +
               (wrongVisual ? 'rgb(100,0,0)' : 'rgb(20,40,60)') +
-              '}</style></head><body><main><div id="picture"></div><button id="audit" style="background:white;color:black;font:16px Arial;border:1px solid black">Checkout</button><a id="download" href="/api/order" download>Order JSON</a></main></body></html>',
+              '}</style></head><body><main><div id="picture"></div><button id="audit" style="background:white;color:black;font:16px Arial;border:1px solid black">Checkout</button><a id="download" href="/api/order" download>Order JSON</a></main>' +
+              (probeMutation ? "<script>fetch('/forbidden',{method:'POST'})</script>" : '') +
+              '</body></html>',
           )
         if (independentMutation && request.method === 'POST' && request.url === '/checkout') {
           writes += 1
@@ -531,7 +539,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           expect(Buffer.from(artifacts[0].bytes).toString()).toBe('{"total":42}')
           const link = page
             .getByRole('region', { name: 'Verified native artifacts' })
-            .getByRole('link', { name: 'View order.json' })
+            .getByRole('link', { name: 'Download order.json' })
           await expect(link).toBeVisible()
           await page.reload()
           await expect(link).toBeVisible()
@@ -710,6 +718,19 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
                     })
               expect(changedResult.cases[0].status).toBe('failed')
               expect(changedResult.cases[0].steps.at(-1)?.status).toBe('failed')
+            }
+            if (fileProof) {
+              wrongVisual = false
+              probeMutation = true
+              await expect(
+                promisify(execFile)('npm', ['test', '--silent'], {
+                  cwd: packageDir,
+                  env,
+                  timeout: 120000,
+                  encoding: 'utf8',
+                }),
+              ).rejects.toMatchObject({ code: 1 })
+              expect(writes).toBe(0)
             }
             if (independentMutation) expect(writes).toBe(2)
             expect(await prisma.engineNativeArtifact.count({ where: { targetProjectId } })).toBe(1)
