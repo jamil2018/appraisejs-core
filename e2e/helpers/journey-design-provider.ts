@@ -125,6 +125,8 @@ function fixturePlan(objective: string, followup: boolean) {
 }
 
 function planFor(objective: string, followup: boolean) {
+  if (objective.startsWith('Check one owned cart activation'))
+    return { ...shoppingPlan, criteria: shoppingPlan.criteria.slice(0, 1), included: ['/jam'] }
   if (objective.startsWith('Check the cart')) return cartPlan(followup)
   if (objective.startsWith('Check adding to the cart')) return shoppingPlan
   return objective.startsWith('Check shopping') ? shopPlan : fixturePlan(objective, followup)

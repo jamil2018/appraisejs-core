@@ -112,14 +112,14 @@ it('migrates and retains exact native decisions separately from synthetic termin
     await expect(client.engineNativeRunPermission.create({ data })).rejects.toThrow()
     // Unit of storage verification, not a claim that this fixture made a browser request.
     await expect(
-      assertNativePermissionConsumption(client, receipt, 'case', [request.requestId], [request.requestId]),
+      assertNativePermissionConsumption(client, receipt, artifact, 'case', [request.requestId], [request.requestId]),
     ).resolves.toBeUndefined()
     await client.engineNativeRunPermission.update({
       where: { requestId: request.requestId },
       data: { status: 'REFUSED' },
     })
     await expect(
-      assertNativePermissionConsumption(client, receipt, 'case', [request.requestId], [request.requestId]),
+      assertNativePermissionConsumption(client, receipt, artifact, 'case', [request.requestId], [request.requestId]),
     ).rejects.toThrow()
     expect(await client.engineNativeRunPermission.count()).toBe(1)
   } finally {

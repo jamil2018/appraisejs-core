@@ -2,6 +2,7 @@ import type { EngineNativeQualificationReceipt, Prisma, PrismaClient } from '@pr
 import { hashRuntimeCapsuleValue } from '@/lib/runtime-capsule/contracts'
 import { qualityJourneyExecutionConsentScopeSchema } from '@/lib/quality-journey/execution-contracts'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
+import type { SealedNativeArtifact } from '@/lib/engine-native/artifact'
 import type { RunPermissionRequest } from '@/lib/test-run/run-progress'
 import { ServiceError } from '@/services/shared/errors'
 import { validateRetainedExecutionUseForTestRunInTransaction } from '@/services/coordinator/quality-journey-shared-resource-use-service'
@@ -355,8 +356,9 @@ export async function answerNativeRunPermission(
 /** ALLOWED is only a decision; the native reporter must independently name each
  * exact wire consumption UUID. Do not infer traffic from the database alone. */
 export async function assertNativePermissionConsumption(
-  client: PrismaClient,
+  client: Pick<PrismaClient, 'engineNativeRunPermission'>,
   receipt: EngineNativeQualificationReceipt,
+  source: SealedNativeArtifact,
   caseId: string,
   requestIds: string[],
   consumedIds: string[],
@@ -370,11 +372,12 @@ export async function assertNativePermissionConsumption(
   )
     throw conflict()
   if (receipt.engine !== 'playwright' && receipt.engine !== 'selenium') throw conflict()
-  const source = await new EngineNativeArtifactRepository(client).readHistorical({
-    projectId: receipt.targetProjectId,
-    engine: receipt.engine,
-    artifactHash: receipt.artifactHash,
-  })
+  if (
+    source.artifactHash !== receipt.artifactHash ||
+    source.artifact.engine !== receipt.engine ||
+    source.artifact.projectId !== receipt.targetProjectId
+  )
+    throw conflict()
   const records = await client.engineNativeRunPermission.findMany({
     where: { qualificationReceiptId: receipt.id, caseId },
   })

@@ -1048,6 +1048,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           environments: await preparedExportEnvironments(project.id),
           nativeReview,
           nativeEngine,
+          localProject: project.kind === 'LOCAL_WORKSPACE',
         }
       : undefined
   const stageMessages = thread?.stageMessages ?? []

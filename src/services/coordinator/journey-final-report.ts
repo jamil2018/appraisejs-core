@@ -1,3 +1,4 @@
+import { isNativeProjectExportRecord, nativeProjectExportHistory } from '@/services/engine-native/native-project-export'
 import { exportHistory } from './project-export'
 import { coverageCheckSchema } from '@/lib/quality-journey/scenario-contracts'
 import type { QualityJourneyClosure } from '@prisma/client'
@@ -410,7 +411,8 @@ export async function readJourneyFinalReport(scope: Scope) {
   const summary = sequence(attempts, scope.targetProjectId)
   return {
     ...identity(journey, scope),
-    exports: exportHistory(journey.projectExports ?? []),
+    exports: exportHistory((journey.projectExports ?? []).filter(r => !isNativeProjectExportRecord(r))),
+    nativeExports: nativeProjectExportHistory(journey.projectExports ?? []),
     receipt,
     current,
     history: attempts.filter(a => !a.current),

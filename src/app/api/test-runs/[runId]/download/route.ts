@@ -7,7 +7,10 @@ import { ServiceError } from '@/services/shared/errors'
 import { opaqueArtifactError } from '@/app/api/test-runs/artifact-route-error'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import { exportRetainedNativeArtifact } from '@/lib/engine-native/export'
-import { verifyNativeQualificationReceipt } from '@/services/engine-native/qualification-history'
+import {
+  verifyNativeQualificationPermissionLedger,
+  verifyNativeQualificationReceipt,
+} from '@/services/engine-native/qualification-history'
 import { ACTIVE_PROJECT_COOKIE } from '@/lib/active-project'
 
 export const runtime = 'nodejs'
@@ -126,6 +129,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       const archive: ZipFile[] = []
       if (receipt.status === 'COMPLETED') {
         verifyNativeQualificationReceipt(receipt, retained)
+        await verifyNativeQualificationPermissionLedger(prisma, receipt, retained)
         archive.push({ name: engine + '-native-report.json', bytes: Buffer.from(receipt.reportText!) })
       }
       archive.push({

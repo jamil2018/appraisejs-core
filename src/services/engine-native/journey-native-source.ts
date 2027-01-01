@@ -15,6 +15,7 @@ import { exportRetainedNativeArtifact } from '@/lib/engine-native/export'
 import { isNativePlaywrightMutating } from '@/lib/engine-native/playwright'
 import { isNativeSeleniumMutating } from '@/lib/engine-native/selenium'
 import { normalizeStockNativeAction } from './saved-scenario-source'
+import { isSingleClickPermissionJourney } from '@/lib/engine-native/journey-passive-operations'
 import {
   preparedSourceRequest,
   readApprovedPreparedNativeSource,
@@ -72,6 +73,9 @@ async function readJourneyNativePlan(tx: Prisma.TransactionClient, input: Reques
   const plan = engineNativePlanSchema.parse({
     compilerRevision: ENGINE_NATIVE_COMPILER_REVISION,
     changesData,
+    ...(source.changesData && isSingleClickPermissionJourney(steps.map(s => s.operationId))
+      ? { permissionMode: 'per-request-v1' }
+      : {}),
     cases: [
       {
         caseId: selected.id,
@@ -89,7 +93,13 @@ async function readJourneyNativePlan(tx: Prisma.TransactionClient, input: Reques
     engine,
     preparationRevision: ENGINE_NATIVE_COMPILER_REVISION,
   }
-  return { engine, plan, bindingIdentity, approvalHash: hashCanonical({ approval: source.approval, approvedStepIds }) }
+  return {
+    engine,
+    plan,
+    bindingIdentity,
+    approval: source.approval,
+    approvalHash: hashCanonical({ approval: source.approval, approvedStepIds }),
+  }
 }
 
 export async function prepareJourneyNativeSource(tx: Prisma.TransactionClient, input: Request) {
@@ -150,7 +160,7 @@ export async function readRetainedJourneyNativePreparation(tx: Prisma.Transactio
   })
   if (artifact.artifact.planHash !== hashReviewedNativePlan(read.engine, read.plan))
     throw Error('Retained native Journey source differs from the current approved plan.')
-  return { artifact, binding, plan: read.plan }
+  return { artifact, binding, plan: read.plan, approval: read.approval }
 }
 export async function readRetainedJourneyNativeSource(tx: Prisma.TransactionClient, input: Request) {
   return (await readRetainedJourneyNativePreparation(tx, input)).artifact

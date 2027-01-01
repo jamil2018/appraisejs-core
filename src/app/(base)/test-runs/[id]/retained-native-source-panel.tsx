@@ -37,7 +37,11 @@ export async function RetainedNativeSourcePanel({
           regenerated
         </p>
         <p className="text-xs text-muted-foreground">
-          {receipt.policyScope ? 'Managed read-only policy' : 'Owned fixture preview without managed policy qualification'}
+          {receipt.policyScope === 'http-loopback-per-request-v1'
+            ? 'Managed per-request permission policy'
+            : receipt.policyScope
+              ? 'Managed read-only policy'
+              : 'Owned fixture preview without managed policy qualification'}
         </p>
         <p className="break-all font-mono text-xs">Source {retained.artifact.executableHash}</p>
         {active && run.intent === 'INDEPENDENT' && (

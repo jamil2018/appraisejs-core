@@ -1,3 +1,4 @@
+import { playwrightPermissionSource } from './playwright-per-request-permission'
 import { chromiumOriginGuard } from '@/lib/native-compiler/chromium-origin-guard'
 
 /** Reuse the existing owner-scoped Chromium forward proxy, but restrict the
@@ -22,11 +23,16 @@ const proxySource = [
     throw Error('Managed native origin policy currently requires an explicit HTTP loopback environment.')
   let blocked=0, proxiedReadAttempts=0, proxiedMutationAttempts=0
   const recordDenial=()=>{blocked++}
+  const permission=createPermissionGate(target.origin,allowChanges)
   const allowedMethods=new Set(allowChanges?['GET','HEAD','POST','PUT','PATCH','DELETE']:['GET','HEAD'])
   function permits(raw,method,hasBody=false) {
     try { const url=new URL(raw); return url.protocol==='http:' && url.origin===target.origin && !url.username && !url.password && allowedMethods.has(method) && (!['GET','HEAD'].includes(method)||!hasBody) }
     catch { return false }
   }`,
+  ],
+  [
+    '  const server = http.createServer((request, response) => {',
+    '  const server = http.createServer(async (request, response) => {',
   ],
   [
     '    try { destination = new URL(request.url) } catch { response.writeHead(400).end(); return }',
@@ -36,8 +42,26 @@ const proxySource = [
     "    if (destination.origin !== target.origin || destination.protocol !== 'http:' || destination.username || destination.password) {\n      response.writeHead(403).end(); return\n    }",
     `    const hasBody = request.headers['transfer-encoding'] !== undefined || (request.headers['content-length'] !== undefined && request.headers['content-length'] !== '0')
     if (!permits(destination.href,request.method,hasBody)) {
+      if(permission && request.headers[GRANT_HEADER]) permission.deny()
       recordDenial(); response.writeHead(403).end(); return
+    }
+    let authorizedBody
+    if(permission){
+      if(isReadMethod(request.method)){
+        if(request.headers[GRANT_HEADER]!==undefined){permission.deny();recordDenial();response.writeHead(403).end();return}
+      }else{
+        authorizedBody=await permission.consume(request,destination)
+        if(authorizedBody===undefined){recordDenial();if(!response.destroyed)response.writeHead(403).end();return}
+      }
     }`,
+  ],
+  [
+    "    delete headers['proxy-connection']",
+    "    delete headers['proxy-connection']\n    delete headers[GRANT_HEADER]\n    if(authorizedBody!==undefined){delete headers['transfer-encoding'];headers['content-length']=String(authorizedBody.length)}",
+  ],
+  [
+    '    request.pipe(upstream)',
+    '    if(authorizedBody!==undefined)upstream.end(authorizedBody);else request.pipe(upstream)',
   ],
   [
     '    const upstream = http.request(destination, { method: request.method, headers, timeout: timeoutMs }, received => {',
@@ -64,19 +88,23 @@ const proxySource = [
   })`,
     "  server.on('connect', (_request, socket) => { recordDenial(); socket.end('HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\n\\r\\n') })",
   ],
+  ['    close: async () => {', '    close: async () => {\n      permission?.close()'],
   [
     '  return {\n    args:',
-    '  return {\n    permits, recordDenial, denials:()=>blocked, mutationAllowed:allowChanges, stats:()=>({proxiedReadAttempts,proxiedMutationAttempts,blocked}),\n    args:',
+    '  return {\n    permits, recordDenial, denials:()=>blocked, mutationAllowed:allowChanges, permission, stats:()=>({proxiedReadAttempts,proxiedMutationAttempts,blocked}),\n    args:',
   ],
 ].reduce((source, [from, to]) => replaceOnce(source, from, to), chromiumOriginGuard)
 
 export const playwrightOriginPolicySource = `// appraise-native-policy: http-loopback-origin-method-v1
+// appraise-native-per-request-permission: v1
+${playwrightPermissionSource}
 ${proxySource}
 
 async function guardContext(context,policy,use,testInfo) {
   // Browser-process background traffic is independently blocked by the proxy,
   // not falsely attributed to a case. Context request events include redirects.
   const before=policy.stats()
+  const permissionBefore=policy.permission?.snapshot()
   const caseIds=testInfo.annotations.filter(a=>a.type==='appraise.caseId')
   if(caseIds.length!==1||typeof caseIds[0].description!=='string'||!caseIds[0].description)
     throw Error('Managed native policy lacks an exact case identity.')
@@ -89,9 +117,9 @@ async function guardContext(context,policy,use,testInfo) {
     try { allowed=policy.permits(request.url(),request.method(),!!request.postDataBuffer()?.length) }
     catch { /* Fail closed. */ }
     observedRequests.set(request,allowed)
-    if(!allowed)deniedRequests++
+    if(!allowed){deniedRequests++;policy.permission?.deny()}
     else if(['GET','HEAD'].includes(request.method()))continuedReadRequests++
-    else continuedMutationRequests++
+    else if(!policy.permission)continuedMutationRequests++
     return allowed
   }
   context.on('request', observe)
@@ -100,12 +128,21 @@ async function guardContext(context,policy,use,testInfo) {
       await route.abort('blockedbyclient').catch(()=>{})
       return
     }
+    if(policy.permission&&!isReadMethod(route.request().method())){
+      const headers=await route.request().allHeaders().catch(()=>undefined)
+      const grant=headers&&await policy.permission.authorize(route.request(),headers)
+      if(!grant){if(!headers)policy.permission.deny();deniedRequests++;await route.abort('blockedbyclient').catch(()=>{});return}
+      continuedMutationRequests++
+      try{await route.continue({headers:{...headers,[GRANT_HEADER]:grant}})}
+      catch{policy.permission.deny()}
+      return
+    }
     // Every HTTP hop, including redirects bypassing route(), is independently
     // enforced by the owner-scoped Chromium forward proxy.
     await route.continue().catch(()=>{})
   })
   await context.routeWebSocket('**/*',async socket=>{
-    deniedRequests++
+    deniedRequests++;policy.permission?.deny()
     await socket.close({code:1008,reason:'Managed native browser policy'})
   })
   try { await use(context) }
@@ -114,12 +151,23 @@ async function guardContext(context,policy,use,testInfo) {
     let closeFailure
     try { await context.close() } catch(error){closeFailure=error}
     const after=policy.stats()
+    const permissionAfter=policy.permission?.snapshot()
+    const permissionReceipt=permissionBefore&&permissionAfter?{
+      permissionMode:'per-request-v1',
+      permissionRequests:permissionAfter.requests-permissionBefore.requests,
+      permissionApprovals:permissionAfter.approvals-permissionBefore.approvals,
+      permissionConsumes:permissionAfter.consumes-permissionBefore.consumes,
+      permissionViolations:permissionAfter.violations-permissionBefore.violations,
+      permissionRequestIds:permissionAfter.requestIds.slice(permissionBefore.requestIds.length),
+      permissionConsumedIds:permissionAfter.consumedIds.slice(permissionBefore.consumedIds.length),
+    }:undefined
+    if(permissionReceipt)deniedRequests+=permissionReceipt.permissionViolations
     testInfo.annotations.push({type:'appraise.policyReceipt',description:JSON.stringify({
-      version:'1',scope:'http-loopback-origin-method-v1',caseId,mutationAllowed:policy.mutationAllowed,
+      version:'1',scope:permissionReceipt?'http-loopback-per-request-v1':'http-loopback-origin-method-v1',caseId,mutationAllowed:policy.mutationAllowed,
       continuedReadRequests,continuedMutationRequests,deniedRequests,
       proxiedReadAttempts:after.proxiedReadAttempts-before.proxiedReadAttempts,
       proxiedMutationAttempts:after.proxiedMutationAttempts-before.proxiedMutationAttempts,
-      unscopedWireDenials:after.blocked-before.blocked,
+      unscopedWireDenials:after.blocked-before.blocked,...permissionReceipt,
     })})
     if(deniedRequests){
       testInfo.annotations.push({type:'appraise.policyDenied',description:'managed-origin-method'})

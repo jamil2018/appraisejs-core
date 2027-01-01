@@ -78,7 +78,13 @@ type FrozenPreparedCapsules = Array<
   Awaited<ReturnType<typeof freezePreparedCapsules>>[number] & {
     nativeTarget?: 'playwright' | 'selenium'
     nativePreflight?: 'typed-v1'
-    retainedNativeSource?: { bindingId: string; artifactHash: string; environmentHash: string; approvalHash: string }
+    retainedNativeSource?: {
+      bindingId: string
+      artifactHash: string
+      environmentHash: string
+      approvalHash: string
+      policyScope?: 'http-loopback-per-request-v1'
+    }
   }
 >
 type ExecutionReservationReplay = { replayed: true; executionCycleId: string }
@@ -269,6 +275,13 @@ function consentScope(input: {
       ? {
           nativeSourceHashes: Object.fromEntries(
             input.frozen.map(c => [c.preparedCapsuleId, c.retainedNativeSource!.artifactHash]),
+          ),
+        }
+      : {}),
+    ...(input.frozen.every(c => c.retainedNativeSource?.policyScope)
+      ? {
+          nativePolicyScopes: Object.fromEntries(
+            input.frozen.map(c => [c.preparedCapsuleId, c.retainedNativeSource!.policyScope!]),
           ),
         }
       : {}),
@@ -545,12 +558,6 @@ async function reserveExecution(
     const envHash = environmentChoice(environment).hash
     const sources: FrozenPreparedCapsules = []
     for (const item of frozen) {
-      // No substitute for existing verified effect/lifecycle permission. Initial runtime scope is read-only.
-      if (
-        !item.harmless &&
-        item.actions.some(action => action !== 'MATERIAL_OR_UNREVIEWED_EFFECT:browser.navigation.goto@1')
-      )
-        throw conflict('Native Journey fixture execution is limited to reviewed read-only Actions.')
       const retained = await readRetainedJourneyNativePreparation(tx, {
         targetProjectId: input.targetProjectId,
         journeyId: input.journeyId,
@@ -560,12 +567,38 @@ async function reserveExecution(
         environmentHash: envHash,
         target: engine,
       })
-      if (
+      const perRequest = retained.plan.permissionMode === 'per-request-v1'
+      if (retained.artifact.artifact.extensions?.length || !hasManagedNativePolicy(retained.artifact.artifact))
+        throw conflict('Prepare policy-capable native source for this exact approved check.')
+      if (perRequest) {
+        if (
+          process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_PERMISSION_QUALIFICATION !== '1' ||
+          frozen.length !== 1 ||
+          !retained.plan.changesData ||
+          !item.actions.includes('MATERIAL_OR_UNREVIEWED_EFFECT:browser.mouse.click@1') ||
+          item.actions.some(
+            action =>
+              ![
+                'MATERIAL_OR_UNREVIEWED_EFFECT:browser.navigation.goto@1',
+                'MATERIAL_OR_UNREVIEWED_EFFECT:browser.mouse.click@1',
+              ].includes(action),
+          ) ||
+          !retained.artifact.artifact.files.some(
+            f =>
+              f.path === 'managed-policy.cjs' &&
+              f.source.includes('per-request-v1') &&
+              f.source.includes('APPRAISE_NATIVE_PERMISSION_SOCKET'),
+          )
+        )
+          throw conflict('This native check requires a separately qualified exact per-request permission policy.')
+      } else if (
         retained.plan.changesData ||
-        retained.artifact.artifact.extensions?.length ||
-        !hasManagedNativePolicy(retained.artifact.artifact)
+        (!item.harmless &&
+          item.actions.some(action => action !== 'MATERIAL_OR_UNREVIEWED_EFFECT:browser.navigation.goto@1'))
       )
-        throw conflict('Prepare policy-capable read-only native source for this exact approved check.')
+        throw conflict(
+          'Native Journey fixture execution is limited to reviewed read-only Actions or explicitly qualified one-click permission.',
+        )
       sources.push({
         ...item,
         nativeTarget: engine,
@@ -574,6 +607,7 @@ async function reserveExecution(
           artifactHash: retained.artifact.artifactHash,
           environmentHash: envHash,
           approvalHash: retained.binding.approvalHash,
+          ...(perRequest ? { policyScope: 'http-loopback-per-request-v1' as const } : {}),
         },
       })
     }

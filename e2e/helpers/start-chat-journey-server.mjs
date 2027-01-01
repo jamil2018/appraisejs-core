@@ -44,7 +44,11 @@ writeFileSync(
 )
 
 const controlled = process.argv[3] === '--controlled-design'
-if (controlled && process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
+if (
+  controlled &&
+  (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1' ||
+    process.env.APPRAISE_E2E_NATIVE_MUTATION_PERMISSION === '1')
+) {
   // Only the disposable synthetic app receives this diagnostic. Production logs
   // intentionally omit arbitrary error messages.
   const runtime = join(app, 'src/services/coordinator/quality-journey-runtime-service.ts')
@@ -58,6 +62,31 @@ if (controlled && process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
       "if (!terminal(run.status)) { console.error('Controlled native launch refusal', error instanceof Error ? error.message.slice(0, 1000) : 'Unknown'); throw error }",
     ),
   )
+  const admission = join(app, 'src/services/engine-native/native-journey-run.ts')
+  const admissionSource = readFileSync(admission, 'utf8')
+  const admissionMarker = 'const recorded = await recordNativeJourneyPrelaunchRefusal('
+  if (admissionSource.includes(admissionMarker))
+    writeFileSync(
+      admission,
+      admissionSource.replace(
+        admissionMarker,
+        "console.error('Controlled native launch refusal', error instanceof Error ? error.message.slice(0, 1000) : 'Unknown')\n" +
+          admissionMarker,
+      ),
+    )
+  if (process.env.APPRAISE_E2E_NATIVE_ADMISSION_REFUSAL === '1') {
+    const admissionSource = readFileSync(admission, 'utf8')
+    const faultPoint = 'const { sealedDefinitions } = await resolveAuthoredDefinitions({'
+    if (!admissionSource.includes(faultPoint)) throw Error('Missing native prelaunch fault point')
+    writeFileSync(
+      admission,
+      admissionSource.replace(
+        faultPoint,
+        "if (process.env.APPRAISE_E2E_NATIVE_ADMISSION_REFUSAL === '1') throw Error('Controlled synthetic prelaunch refusal')\n" +
+          faultPoint,
+      ),
+    )
+  }
   const route = join(app, 'src/app/api/quality-journeys/[journeyId]/prepared-source/route.ts')
   const source = readFileSync(route, 'utf8')
   const marker = '// Frozen-source verification can contain identifiers; do not expose unfiltered internals.'

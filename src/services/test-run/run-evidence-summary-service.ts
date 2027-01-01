@@ -67,7 +67,8 @@ export type RunEvidenceSummary = {
   logExcerpt: string[]
   completed: boolean
 }
-type EvidenceClient = Pick<PrismaClient, 'testRun' | 'testRunLog'> & Partial<Pick<PrismaClient, 'report'>>
+type EvidenceClient = Pick<PrismaClient, 'testRun' | 'testRunLog'> &
+  Partial<Pick<PrismaClient, 'report' | 'engineNativeRunPermission'>>
 
 type TestRunForEvidence = NonNullable<Awaited<ReturnType<typeof loadTestRunForEvidence>>>
 type ScenarioForEvidence = ParsedReport['features'][number]['scenarios'][number]
@@ -405,6 +406,16 @@ async function summarizeNativeRunEvidence(testRun: TestRunForEvidence, client: E
     )
       throw Error('Native source metadata changed.')
     const result = verifyNativeQualificationReceipt(receipt, retained)
+    if (receipt.policyScope === 'http-loopback-per-request-v1') {
+      if (!client.engineNativeRunPermission) throw Error('Native permission ledger unavailable.')
+      const { verifyNativeQualificationPermissionLedger } =
+        await import('@/services/engine-native/qualification-history')
+      await verifyNativeQualificationPermissionLedger(
+        { engineNativeRunPermission: client.engineNativeRunPermission },
+        receipt,
+        retained,
+      )
+    }
     const membership = new Map(testRun.testCases.map(c => [c.testCaseId, c]))
     if (result.cases.length !== membership.size || membership.size !== testRun.testCases.length)
       throw Error('Native membership changed.')

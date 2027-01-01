@@ -1,0 +1,348 @@
+import { createServer } from 'node:http'
+import { createServer as createSocketServer } from 'node:net'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { createHash, randomBytes } from 'node:crypto'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { expect, it } from 'vitest'
+import { prepareSeleniumArtifact } from './selenium'
+import {
+  parseSeleniumNativeResult,
+  parseSeleniumNativePolicyEvidence,
+  parseSeleniumBrowserLifecycle,
+} from './selenium-result'
+const exec = promisify(execFile)
+const action = { id: 'action', version: '1', definitionHash: 'sha256:' + '1'.repeat(64) }
+const s = (stepId: string, operationId: string, inputs: Record<string, string | number | boolean>) => ({
+  stepId,
+  operationId,
+  inputs,
+  action,
+  version: '1' as const,
+})
+const cases = [
+  'allow',
+  'body',
+  'slow',
+  'refuse',
+  'duplicate',
+  'late',
+  'timeout',
+  'cancel',
+  'external',
+  'reserved',
+  'frame',
+  'redirect',
+  'oversize',
+  'badquery',
+  'malformed',
+].map(id => ({
+  caseId: id,
+  scenarioRevisionId: 'rev-' + id,
+  title: id,
+  steps: [
+    s('open', 'browser.navigation.goto', { url: '/page?mode=' + id }),
+    s('click', 'browser.mouse.click', { target: '#send' }),
+    s('wait', 'browser.waits.timeout', { timeout: id === 'late' ? 750 : 200 }),
+    s('result', 'browser.assertions.text', { target: '#result', text: 'Accepted' }),
+  ],
+}))
+it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.platform === 'win32')(
+  'binds each native Selenium mutation to a private broker decision and exact one-use wire request, refuses concurrent/late/cancelled/external writes',
+  async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'selenium-per-request-'))
+    const permissionSocket = path.join(root, 'permission.sock'),
+      lifecycleSocket = path.join(root, 'lifecycle.sock'),
+      cancelFile = path.join(root, 'cancel')
+    const token = randomBytes(32).toString('hex')
+    const requests: Array<{
+      caseId: string
+      stepId: string
+      origin: string
+      method: string
+      path: string
+      requestId: string
+      valid: boolean
+    }> = []
+    const hits: Array<{ caseId: string; body: string; reserved: boolean }> = []
+    const lifecycle: Array<{ type: string; id: string }> = []
+    let outsideHits = 0,
+      redirectHits = 0
+    const outside = createServer((_req, res) => {
+      outsideHits++
+      res.end('outside')
+    })
+    await new Promise<void>(r => outside.listen(0, '127.0.0.1', r))
+    const outsideAddress = outside.address()
+    if (!outsideAddress || typeof outsideAddress === 'string') throw Error('No outside fixture')
+    const selectOrigin = 'http://127.0.0.1:' + outsideAddress.port
+    const server = createServer(async (req, res) => {
+      const url = new URL(req.url ?? '/', 'http://localhost')
+      if (url.pathname === '/redirect') {
+        redirectHits++
+        res.writeHead(307, { Location: selectOrigin + '/external' }).end()
+        return
+      }
+      if (url.pathname === '/frame') {
+        res.setHeader('Content-Type', 'text/html')
+        res.end(
+          '<!doctype html><script>onmessage=()=>fetch("/write?mode=frame",{method:"POST"}).catch(()=>{})</script>',
+        )
+        return
+      }
+      if (url.pathname === '/write') {
+        const chunks: Buffer[] = []
+        for await (const chunk of req) chunks.push(chunk)
+        hits.push({
+          caseId: url.searchParams.get('mode') ?? '',
+          body: Buffer.concat(chunks).toString(),
+          reserved: Object.keys(req.headers).some(name => name.startsWith('x-appraise-native-permission-')),
+        })
+        res.end('Accepted')
+        return
+      }
+      const mode = url.searchParams.get('mode') ?? 'allow',
+        local = '/write?mode=' + mode
+      const call = (destination: string, options: Record<string, unknown>) =>
+        'fetch(' +
+        JSON.stringify(destination) +
+        ',' +
+        JSON.stringify(options) +
+        ').then(r=>r.text()).then(text=>{result.textContent=text}).catch(()=>{})'
+      const base = { method: 'POST' }
+      const code =
+        mode === 'frame'
+          ? 'document.querySelector("iframe").contentWindow.postMessage("go","*")'
+          : mode === 'redirect'
+            ? call('/redirect?mode=redirect', base)
+            : mode === 'oversize'
+              ? call(local, { ...base, headers: { 'Content-Type': 'text/plain' }, body: 'x'.repeat(2049) })
+              : mode === 'badquery'
+                ? call(local + '&token=fixture', base)
+                : mode === 'body'
+                  ? call(local, { ...base, headers: { 'Content-Type': 'text/plain' }, body: 'owned body' })
+                  : mode === 'duplicate'
+                    ? call(local, base) + ';' + call(local, base)
+                    : mode === 'late'
+                      ? 'setTimeout(()=>{' + call(local, base) + '},350)'
+                      : mode === 'external'
+                        ? call(selectOrigin + '/external', base)
+                        : mode === 'reserved'
+                          ? call(local, { ...base, headers: { 'x-appraise-native-permission-grant': 'forged' } })
+                          : call(local, base)
+      res.setHeader('Content-Type', 'text/html')
+      res.end(
+        '<!doctype html><button id="send">Send</button><div id="result">Initial</div>' +
+          (mode === 'frame' ? '<iframe src="/frame"></iframe>' : '') +
+          '<script>send.onclick=()=>{' +
+          code +
+          '}</script>',
+      )
+    })
+    const broker = createSocketServer(socket => {
+      socket.setEncoding('utf8')
+      let data = ''
+      socket.on('error', () => {})
+      socket.on('data', chunk => {
+        data += chunk
+        if (!data.endsWith('\n')) return
+        let req
+        try {
+          req = JSON.parse(data)
+        } catch {
+          socket.destroy()
+          return
+        }
+        const valid =
+          Object.keys(req).sort().join(',') === 'caseId,method,origin,path,requestId,stepId,token,version' &&
+          req.token === token &&
+          req.version === 1 &&
+          /^[a-f0-9-]{36}$/.test(req.requestId)
+        requests.push({
+          caseId: req.caseId,
+          stepId: req.stepId,
+          origin: req.origin,
+          method: req.method,
+          path: req.path,
+          requestId: req.requestId,
+          valid,
+        })
+        if (req.caseId === 'cancel' || req.caseId === 'timeout') return
+        const response = () =>
+          socket.end(
+            JSON.stringify({
+              version: 1,
+              requestId: req.requestId,
+              answer: req.caseId === 'refuse' ? 'REFUSED' : 'ALLOWED',
+              ...(req.caseId === 'malformed' ? { unexpected: true } : {}),
+            }) + '\n',
+          )
+        setTimeout(response, req.caseId === 'slow' ? 2200 : req.caseId === 'duplicate' ? 300 : 20)
+      })
+    })
+    const life = createSocketServer(socket => {
+      socket.setEncoding('utf8')
+      let data = ''
+      socket.on('data', chunk => {
+        data += chunk
+        if (data.endsWith('\n')) {
+          const message = JSON.parse(data)
+          lifecycle.push(message)
+          socket.end(JSON.stringify({ type: 'ack', id: message.id }) + '\n')
+        }
+      })
+    })
+    try {
+      await Promise.all([
+        new Promise<void>(r => server.listen(0, '127.0.0.1', r)),
+        new Promise<void>(r => broker.listen(permissionSocket, r)),
+        new Promise<void>(r => life.listen(lifecycleSocket, r)),
+      ])
+      const address = server.address()
+      if (!address || typeof address === 'string') throw Error('No target fixture')
+      const origin = 'http://127.0.0.1:' + address.port
+      const artifact = prepareSeleniumArtifact({ cases, changesData: true })
+      for (const label of ['managed', 'exported']) {
+        const cwd = path.join(root, label)
+        for (const file of artifact.files) {
+          const target = path.join(cwd, file.path)
+          await mkdir(path.dirname(target), { recursive: true })
+          await writeFile(target, file.source)
+        }
+        await exec('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd, timeout: 120000 })
+        for (const id of cases.map(c => c.caseId)) {
+          const file = 'tests/' + createHash('sha256').update(id).digest('hex') + '.test.cjs'
+          const args = artifact.entrypoint.slice(1).filter(token => !token.startsWith('tests/') || token === file)
+          const env = {
+            ...process.env,
+            APPRAISE_BASE_URL: origin,
+            APPRAISE_ALLOW_CHANGES: 'true',
+            APPRAISE_NATIVE_POLICY: '1',
+            APPRAISE_NATIVE_PERMISSION_MODE: 'per-request-v1',
+            APPRAISE_NATIVE_PERMISSION_SOCKET: permissionSocket,
+            APPRAISE_NATIVE_PERMISSION_TOKEN: token,
+            APPRAISE_NATIVE_PERMISSION_WAIT_MS: id === 'slow' ? '3500' : '500',
+            APPRAISE_NATIVE_LIFECYCLE_SOCKET: lifecycleSocket,
+            APPRAISE_NATIVE_CANCEL_FILE: id === 'cancel' ? cancelFile : '',
+          }
+          if (id === 'cancel') await rm(cancelFile, { force: true })
+          const startHits = hits.length,
+            startRequests = requests.length,
+            startLifecycle = lifecycle.length
+          const running = exec(process.execPath, args, { cwd, env, timeout: 45000, maxBuffer: 8 * 1024 * 1024 }).then(
+            r => ({ ...r, code: 0 }),
+            e => ({ code: e.code, stdout: String(e.stdout), stderr: String(e.stderr) }),
+          )
+          if (id === 'cancel') {
+            const deadline = Date.now() + 15000
+            while (requests.length === startRequests && Date.now() < deadline) await new Promise(r => setTimeout(r, 20))
+            expect(requests.length).toBe(startRequests + 1)
+            await writeFile(cancelFile, 'stop', { mode: 0o600 })
+          }
+          const result = await running,
+            expectedCases = [{ caseId: id, stepIds: cases.find(c => c.caseId === id)!.steps.map(s => s.stepId) }]
+          const proof = { reportText: result.stdout, exitCode: result.code, expectedCases }
+          const detail = result.stdout + '\n' + result.stderr
+          const parsed = parseSeleniumNativeResult(proof).cases[0]
+          if (id === 'allow' || id === 'body' || id === 'slow') {
+            expect(parsed.status, detail).toBe('passed')
+            expect(result.code, detail).toBe(0)
+            expect(hits.slice(startHits)).toEqual([
+              { caseId: id, body: id === 'body' ? 'owned body' : '', reserved: false },
+            ])
+            expect(parseSeleniumNativePolicyEvidence(proof)[0].policy).toMatchObject({
+              scope: 'http-loopback-per-request-v1',
+              permissionMode: 'per-request-v1',
+              permissionRequests: 1,
+              permissionApprovals: 1,
+              permissionConsumes: 1,
+              permissionViolations: 0,
+              permissionRequestIds: [requests[startRequests]?.requestId],
+              permissionConsumedIds: [requests[startRequests]?.requestId],
+            })
+          } else {
+            expect(parsed.status, detail).toBe('error')
+            expect(result.code, detail).toBe(1)
+            expect(hits.length).toBe(startHits)
+            expect(parseSeleniumNativePolicyEvidence(proof)[0].policy).toBeNull()
+          }
+          const related = requests.slice(startRequests)
+          if (
+            ['allow', 'body', 'slow', 'refuse', 'duplicate', 'timeout', 'cancel', 'redirect', 'malformed'].includes(id)
+          )
+            expect(related, detail).toHaveLength(1)
+          else expect(related, detail).toHaveLength(0)
+          for (const req of related)
+            expect({
+              valid: req.valid,
+              caseId: req.caseId,
+              stepId: req.stepId,
+              origin: req.origin,
+              method: req.method,
+              path: req.path,
+            }).toEqual({
+              valid: true,
+              caseId: id,
+              stepId: 'click',
+              origin,
+              method: 'POST',
+              path: (id === 'redirect' ? '/redirect' : '/write') + '?mode=' + id,
+            })
+          expect(parseSeleniumBrowserLifecycle(proof)[0].events, detail).toEqual([
+            'launch-intent',
+            'session-created',
+            'driver-quit-completed',
+          ])
+          expect(lifecycle.slice(startLifecycle).map(e => e.type)).toEqual(['launch', 'closed'])
+          expect(lifecycle[startLifecycle].id).toBe(lifecycle[startLifecycle + 1].id)
+          expect(outsideHits).toBe(0)
+          expect(detail.includes(token)).toBe(false)
+        }
+        // Exact portable source remains runnable without a broker. Ordinary
+        // managed policy with no permission mode still denies the same POST.
+        for (const mode of ['read-only', 'portable']) {
+          const startRequests = requests.length,
+            startHits = hits.length
+          const file = 'tests/' + createHash('sha256').update('allow').digest('hex') + '.test.cjs'
+          const args = artifact.entrypoint.slice(1).filter(token => !token.startsWith('tests/') || token === file)
+          const result = await exec(process.execPath, args, {
+            cwd,
+            env: {
+              ...process.env,
+              APPRAISE_BASE_URL: origin,
+              APPRAISE_ALLOW_CHANGES: 'true',
+              APPRAISE_NATIVE_POLICY: mode === 'read-only' ? '1' : '',
+              APPRAISE_NATIVE_PERMISSION_MODE: '',
+              APPRAISE_NATIVE_PERMISSION_SOCKET: '',
+              APPRAISE_NATIVE_PERMISSION_TOKEN: '',
+              APPRAISE_NATIVE_CANCEL_FILE: '',
+            },
+            timeout: 45000,
+          }).then(
+            r => ({ ...r, code: 0 }),
+            e => ({ code: e.code, stdout: String(e.stdout), stderr: String(e.stderr) }),
+          )
+          expect(result.code, result.stdout + '\n' + result.stderr).toBe(mode === 'read-only' ? 1 : 0)
+          expect(requests.length).toBe(startRequests)
+          expect(hits.length).toBe(startHits + (mode === 'portable' ? 1 : 0))
+        }
+        for (const file of artifact.files) expect(await readFile(path.join(cwd, file.path), 'utf8')).toBe(file.source)
+      }
+      expect(new Set(requests.map(r => r.requestId)).size).toBe(requests.length)
+      expect(redirectHits).toBe(2)
+    } finally {
+      server.closeAllConnections()
+      outside.closeAllConnections()
+      await Promise.all([
+        new Promise<void>(r => server.close(() => r())),
+        new Promise<void>(r => outside.close(() => r())),
+        new Promise<void>(r => broker.close(() => r())),
+        new Promise<void>(r => life.close(() => r())),
+      ])
+      await rm(root, { recursive: true, force: true })
+    }
+  },
+  360000,
+)

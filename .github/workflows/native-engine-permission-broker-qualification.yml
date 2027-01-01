@@ -19,3 +19,38 @@ jobs:
       - run: npx --no-install prisma generate
       - run: npm run migration:inventory:check
       - run: npx --no-install vitest run src/services/engine-native/native-permission-broker.test.ts src/services/engine-native/native-run-permission-service.test.ts src/services/engine-native/native-run-permission-storage.integration.test.ts src/services/test-run/run-permission-service.test.ts --reporter=default
+  native-request-ui:
+    name: Native Journey permission UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [Playwright, Selenium]
+        decision: [ALLOWED, REFUSED]
+    env:
+      E2E_PORT: '3219'
+      APPRAISE_ENGINE_NATIVE_REVIEW: '1'
+      APPRAISE_ENGINE_NATIVE_JOURNEY_RUN_QUALIFICATION: '1'
+      APPRAISE_ENGINE_NATIVE_JOURNEY_PERMISSION_QUALIFICATION: '1'
+      APPRAISE_E2E_NATIVE_MUTATION_PERMISSION: '1'
+      APPRAISE_NATIVE_FIXTURE_ORIGIN: http://127.0.0.1:43218
+      NEXT_TELEMETRY_DISABLED: '1'
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.native-playwright-browsers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Require native Selenium Chrome and driver
+        if: matrix.engine == 'Selenium'
+        run: |
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+          google-chrome --version
+          chromedriver --version
+      - run: npx --no-install playwright test --config=e2e/journey-design.playwright.config.ts --grep 'native approved ${{ matrix.engine }} one-click permission ${{ matrix.decision }}' --workers=1

@@ -100,15 +100,21 @@ function build() {
       })),
     },
   } as unknown as PrismaClient
-  return { receipt, request, decision, client }
+  return { receipt, request, decision, client, artifact }
 }
 describe('native wire consumption evidence and exact permission scope', () => {
   it('accepts only matching durable UI decisions and independent opaque wire consumptions', async () => {
     const f = build()
-    await expect(assertNativePermissionConsumption(f.client, f.receipt, 'case', [id], [id])).resolves.toBeUndefined()
-    await expect(assertNativePermissionConsumption(f.client, f.receipt, 'case', [id], [])).rejects.toThrow()
-    await expect(assertNativePermissionConsumption(f.client, f.receipt, 'case', [id, id], [id, id])).rejects.toThrow()
-    await expect(assertNativePermissionConsumption(f.client, f.receipt, 'foreign', [id], [id])).rejects.toThrow()
+    await expect(
+      assertNativePermissionConsumption(f.client, f.receipt, f.artifact, 'case', [id], [id]),
+    ).resolves.toBeUndefined()
+    await expect(assertNativePermissionConsumption(f.client, f.receipt, f.artifact, 'case', [id], [])).rejects.toThrow()
+    await expect(
+      assertNativePermissionConsumption(f.client, f.receipt, f.artifact, 'case', [id, id], [id, id]),
+    ).rejects.toThrow()
+    await expect(
+      assertNativePermissionConsumption(f.client, f.receipt, f.artifact, 'foreign', [id], [id]),
+    ).rejects.toThrow()
     for (const change of [
       (d: typeof f.decision) => {
         d.status = 'REFUSED'
@@ -128,7 +134,9 @@ describe('native wire consumption evidence and exact permission scope', () => {
     ]) {
       const bad = build()
       change(bad.decision)
-      await expect(assertNativePermissionConsumption(bad.client, bad.receipt, 'case', [id], [id])).rejects.toThrow()
+      await expect(
+        assertNativePermissionConsumption(bad.client, bad.receipt, bad.artifact, 'case', [id], [id]),
+      ).rejects.toThrow()
     }
     expect(nativeRequestScopeHash(f.receipt, { ...f.request, stepId: 'different' })).not.toBe(f.decision.scopeHash)
   })

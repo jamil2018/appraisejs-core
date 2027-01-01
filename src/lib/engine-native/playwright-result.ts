@@ -7,7 +7,7 @@ const policyCount = z.number().int().min(0).max(1_000_000)
 const policyReceiptSchema = z
   .object({
     version: z.literal('1'),
-    scope: z.literal('http-loopback-origin-method-v1'),
+    scope: z.enum(['http-loopback-origin-method-v1', 'http-loopback-per-request-v1']),
     caseId: z.string().min(1).max(1000),
     mutationAllowed: z.boolean(),
     continuedReadRequests: policyCount,
@@ -16,6 +16,13 @@ const policyReceiptSchema = z
     proxiedMutationAttempts: policyCount,
     deniedRequests: policyCount,
     unscopedWireDenials: policyCount,
+    permissionMode: z.literal('per-request-v1').optional(),
+    permissionRequests: policyCount.optional(),
+    permissionApprovals: policyCount.optional(),
+    permissionConsumes: policyCount.optional(),
+    permissionViolations: policyCount.optional(),
+    permissionRequestIds: z.array(z.string().uuid()).max(128).optional(),
+    permissionConsumedIds: z.array(z.string().uuid()).max(128).optional(),
   })
   .strict()
 export type PlaywrightNativePolicyReceipt = z.infer<typeof policyReceiptSchema>
@@ -24,6 +31,7 @@ type PlaywrightNativeReportInput = {
   exitCode: number | null
   expectedCases: Array<{ caseId: string; stepIds: string[] }>
   requireManagedPolicy?: boolean
+  requireManagedPermission?: boolean
 }
 
 const annotation = z.object({ type: z.string(), description: z.string().optional() })
@@ -157,7 +165,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
       requireEvidence(
         JSON.stringify(dialogIDs(test.annotations, 'appraise.policyReceipt')) === JSON.stringify(receiptAnnotations) &&
           receiptAnnotations.length <= 1 &&
-          receiptAnnotations.every(value => typeof value === 'string' && value.length <= 3000),
+          receiptAnnotations.every(value => typeof value === 'string' && value.length <= 16384),
         'contradictory managed policy execution receipt',
       )
       let policyReceipt: PlaywrightNativePolicyReceipt | null = null
@@ -174,6 +182,48 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
               (policyReceipt.continuedMutationRequests === 0 && policyReceipt.proxiedMutationAttempts === 0)),
           'contradictory managed policy execution counts',
         )
+        const p = policyReceipt
+        if (p.permissionMode) {
+          requireEvidence(
+            p.scope === 'http-loopback-per-request-v1' &&
+              p.mutationAllowed &&
+              p.permissionRequests !== undefined &&
+              p.permissionApprovals !== undefined &&
+              p.permissionConsumes !== undefined &&
+              p.permissionViolations !== undefined &&
+              p.permissionRequestIds !== undefined &&
+              p.permissionConsumedIds !== undefined &&
+              p.permissionRequestIds.length === p.permissionRequests &&
+              p.permissionConsumedIds.length === p.permissionConsumes &&
+              new Set(p.permissionRequestIds).size === p.permissionRequestIds.length &&
+              new Set(p.permissionConsumedIds).size === p.permissionConsumedIds.length &&
+              p.permissionConsumedIds.every(
+                (id, index) =>
+                  p.permissionRequestIds!.includes(id) &&
+                  (index === 0 ||
+                    p.permissionRequestIds!.indexOf(id) >
+                      p.permissionRequestIds!.indexOf(p.permissionConsumedIds![index - 1])),
+              ) &&
+              p.permissionApprovals <= p.permissionRequests &&
+              p.permissionConsumes <= p.permissionApprovals &&
+              p.permissionConsumes === p.proxiedMutationAttempts &&
+              p.continuedMutationRequests === p.permissionApprovals &&
+              (p.permissionViolations === 0 || p.deniedRequests > 0),
+            'contradictory one-use mutation permission receipt',
+          )
+        } else
+          requireEvidence(
+            p.scope === 'http-loopback-origin-method-v1' &&
+              [
+                p.permissionRequests,
+                p.permissionApprovals,
+                p.permissionConsumes,
+                p.permissionViolations,
+                p.permissionRequestIds,
+                p.permissionConsumedIds,
+              ].every(v => v === undefined),
+            'unexpected permission count without scope',
+          )
       }
       policyByCase.set(caseId, policyReceipt)
 
@@ -192,6 +242,13 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
             !unhandledDialogs.length &&
             !policyDenied &&
             (!input.requireManagedPolicy || !!policyReceipt) &&
+            (!input.requireManagedPermission || policyReceipt?.permissionMode === 'per-request-v1') &&
+            (!policyReceipt?.permissionMode ||
+              (policyReceipt.permissionViolations === 0 &&
+                policyReceipt.permissionRequests === policyReceipt.permissionApprovals &&
+                policyReceipt.permissionApprovals === policyReceipt.permissionConsumes &&
+                JSON.stringify(policyReceipt.permissionRequestIds) ===
+                  JSON.stringify(policyReceipt.permissionConsumedIds))) &&
             observed.length === expectedSteps.length &&
             stoppedAt === -1,
           'incomplete or contradictory passing case',
