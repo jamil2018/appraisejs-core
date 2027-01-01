@@ -358,7 +358,8 @@ async function summarizeNativeRunEvidence(testRun: TestRunForEvidence, client: E
         if (
           hashRuntimeCapsuleValue(envelope) !== testRun.qualityJourneyExecutionEvidence.receiptHash ||
           envelope.nativeReceiptHash !== receipt.receiptHash ||
-          envelope.nativeArtifactHash !== receipt.artifactHash
+          envelope.nativeArtifactHash !== receipt.artifactHash ||
+          envelope.nativePolicyScope !== receipt.policyScope
         )
           throw Error('Native Journey evidence seal')
       }

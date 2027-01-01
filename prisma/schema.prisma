@@ -624,6 +624,7 @@ model EngineNativeQualificationReceipt {
   caseId            String
   environmentId     String
   fixtureOrigin     String
+  policyScope       String?
   engine            String
   status            String
   startedAt         DateTime @default(now())

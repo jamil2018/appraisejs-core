@@ -1,3 +1,4 @@
+import { nativePolicyScope } from '@/lib/engine-native/result'
 import type { PrismaClient } from '@prisma/client'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
 import { loadJourneyCapsuleSourceInTransaction, verifyJourneyResourceBytes } from '@/lib/runtime-capsule/journey-source'
@@ -151,6 +152,7 @@ export async function startReservedNativeJourneyFixture(input: {
           caseTitle: selected.title,
           environmentId: env.id,
           fixtureOrigin: origin.origin,
+          policyScope: nativePolicyScope(engine),
           engine,
           status: 'RUNNING',
         },

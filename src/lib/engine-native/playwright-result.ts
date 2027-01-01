@@ -3,6 +3,28 @@ import { z } from 'zod'
 type Status = 'passed' | 'failed' | 'skipped' | 'error'
 type StepResult = { stepId: string; status: Status; durationMs?: number; error?: string }
 type CaseResult = { caseId: string; status: Status; steps: StepResult[] }
+const policyCount = z.number().int().min(0).max(1_000_000)
+const policyReceiptSchema = z
+  .object({
+    version: z.literal('1'),
+    scope: z.literal('http-loopback-origin-method-v1'),
+    caseId: z.string().min(1).max(1000),
+    mutationAllowed: z.boolean(),
+    continuedReadRequests: policyCount,
+    continuedMutationRequests: policyCount,
+    proxiedReadAttempts: policyCount,
+    proxiedMutationAttempts: policyCount,
+    deniedRequests: policyCount,
+    unscopedWireDenials: policyCount,
+  })
+  .strict()
+export type PlaywrightNativePolicyReceipt = z.infer<typeof policyReceiptSchema>
+type PlaywrightNativeReportInput = {
+  reportText: string
+  exitCode: number | null
+  expectedCases: Array<{ caseId: string; stepIds: string[] }>
+  requireManagedPolicy?: boolean
+}
 
 const annotation = z.object({ type: z.string(), description: z.string().optional() })
 const failure = z.object({ message: z.string().optional(), value: z.string().optional() })
@@ -57,11 +79,10 @@ function boundedMessage(error: z.infer<typeof failure>): string | undefined {
  * emitted only when its native expect throws is required for assertion failure.
  * An ordinary runner/driver exception is never upgraded to a failed assertion.
  */
-export function parsePlaywrightNativeResult(input: {
-  reportText: string
-  exitCode: number | null
-  expectedCases: Array<{ caseId: string; stepIds: string[] }>
-}): { cases: CaseResult[] } {
+function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
+  cases: CaseResult[]
+  policyEvidence: Array<{ caseId: string; policyReceipt: PlaywrightNativePolicyReceipt | null }>
+} {
   requireEvidence(input.reportText.length <= 8 * 1024 * 1024, 'report exceeds size bound')
   requireEvidence(input.exitCode === 0 || input.exitCode === 1, 'missing or unsupported process exit status')
   requireEvidence(input.expectedCases.length > 0 && input.expectedCases.length <= 256, 'invalid expected case count')
@@ -76,6 +97,7 @@ export function parsePlaywrightNativeResult(input: {
   }
   const parsed = report.parse(JSON.parse(input.reportText))
   const projected = new Map<string, CaseResult>()
+  const policyByCase = new Map<string, PlaywrightNativePolicyReceipt | null>()
   for (const suite of parsed.suites) {
     for (const spec of suite.specs) {
       const test = spec.tests[0]
@@ -131,6 +153,30 @@ export function parsePlaywrightNativeResult(input: {
         'contradictory managed policy receipt',
       )
       const policyDenied = policyMarkers.length === 1
+      const receiptAnnotations = dialogIDs(attempt.annotations, 'appraise.policyReceipt')
+      requireEvidence(
+        JSON.stringify(dialogIDs(test.annotations, 'appraise.policyReceipt')) === JSON.stringify(receiptAnnotations) &&
+          receiptAnnotations.length <= 1 &&
+          receiptAnnotations.every(value => typeof value === 'string' && value.length <= 3000),
+        'contradictory managed policy execution receipt',
+      )
+      let policyReceipt: PlaywrightNativePolicyReceipt | null = null
+      if (receiptAnnotations.length) {
+        try {
+          policyReceipt = policyReceiptSchema.parse(JSON.parse(receiptAnnotations[0]!))
+        } catch {
+          throw Error('Invalid Playwright native report: malformed managed policy execution receipt')
+        }
+        requireEvidence(
+          policyReceipt.caseId === caseId &&
+            policyReceipt.deniedRequests > 0 === policyDenied &&
+            (policyReceipt.mutationAllowed ||
+              (policyReceipt.continuedMutationRequests === 0 && policyReceipt.proxiedMutationAttempts === 0)),
+          'contradictory managed policy execution counts',
+        )
+      }
+      policyByCase.set(caseId, policyReceipt)
+
       const unhandledDialogs = dialogIntents.filter(id => !handledDialogs.includes(id))
       const stoppedAt = observed.findIndex(s => s.error || s.duration < 0)
       requireEvidence(stoppedAt < 0 || stoppedAt === observed.length - 1, 'steps recorded after an Action error')
@@ -145,6 +191,7 @@ export function parsePlaywrightNativeResult(input: {
             !markers.length &&
             !unhandledDialogs.length &&
             !policyDenied &&
+            (!input.requireManagedPolicy || !!policyReceipt) &&
             observed.length === expectedSteps.length &&
             stoppedAt === -1,
           'incomplete or contradictory passing case',
@@ -230,5 +277,24 @@ export function parsePlaywrightNativeResult(input: {
   const cases = input.expectedCases.map(c => projected.get(c.caseId)!)
   const unsuccessful = cases.some(c => c.status === 'failed' || c.status === 'error')
   requireEvidence(unsuccessful === (input.exitCode === 1), 'case statuses contradict process exit code')
-  return { cases }
+  return {
+    cases,
+    policyEvidence: input.expectedCases.map(({ caseId }) => ({
+      caseId,
+      policyReceipt: policyByCase.get(caseId) ?? null,
+    })),
+  }
+}
+
+/** Backward-compatible native result projection. Managed callers explicitly
+ * require native policy evidence for every passing case. */
+export function parsePlaywrightNativeResult(input: PlaywrightNativeReportInput): { cases: CaseResult[] } {
+  return { cases: projectPlaywrightNativeReport(input).cases }
+}
+/** Independently validated policy counters; absent on ordinary portable runs.
+ * Cancellation/error cannot invent a pass if the worker never emitted receipt. */
+export function parsePlaywrightNativePolicyEvidence(input: PlaywrightNativeReportInput): {
+  cases: Array<{ caseId: string; policyReceipt: PlaywrightNativePolicyReceipt | null }>
+} {
+  return { cases: projectPlaywrightNativeReport(input).policyEvidence }
 }

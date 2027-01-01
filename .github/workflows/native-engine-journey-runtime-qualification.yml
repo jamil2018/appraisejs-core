@@ -15,6 +15,9 @@ jobs:
       APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME: '1'
       APPRAISE_NATIVE_FIXTURE_ORIGIN: http://127.0.0.1:43218
       NEXT_TELEMETRY_DISABLED: '1'
+      # The controlled server sets HOME to its disposable app; share only the
+      # installed browser binaries with the server and native runner.
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.native-playwright-browsers
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

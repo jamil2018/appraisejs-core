@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
 import { hashRuntimeCapsuleValue, hashRuntimeCapsuleBytes } from '@/lib/runtime-capsule/contracts'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
+import { nativePolicyScope } from '@/lib/engine-native/result'
 import { verifyNativeQualificationReceipt } from './qualification-history'
 import { summarizeRunEvidence } from '@/services/test-run/run-evidence-summary-service'
 
@@ -51,7 +52,8 @@ export async function readNativeJourneyEvidence(client: PrismaClient, testRunId:
     (receipt.journeyExecutionCycleId !== cycle.id ||
       receipt.targetProjectId !== cycle.targetProjectId ||
       receipt.artifactHash !== retainedHash ||
-      receipt.engine !== engine)
+      receipt.engine !== engine ||
+      receipt.policyScope !== nativePolicyScope(engine))
   )
     throw Error('Native Journey receipt belongs to a different execution.')
   let result: ReturnType<typeof verifyNativeQualificationReceipt> | null = null
@@ -89,6 +91,7 @@ export async function readNativeJourneyEvidence(client: PrismaClient, testRunId:
             })),
           },
           rawReportHash: receipt.reportHash,
+          policyScope: receipt.policyScope,
         }),
       ),
     )
@@ -142,6 +145,7 @@ export async function readNativeJourneyEvidence(client: PrismaClient, testRunId:
     nativeReceiptHash: receipt?.receiptHash ?? null,
     nativeRawReportHash: receipt?.reportHash ?? null,
     nativeExecutableHash: artifact.artifact.executableHash,
+    nativePolicyScope: receipt?.policyScope ?? null,
     environmentSnapshotHash: run.environmentSnapshotHash,
     status: run.status,
     result: run.result,

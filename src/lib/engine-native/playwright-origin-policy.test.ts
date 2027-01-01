@@ -7,7 +7,11 @@ import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { preparePlaywrightArtifact, type PlaywrightArtifactStep } from './playwright'
 import { playwrightOriginPolicySource } from './playwright-origin-policy'
-import { parsePlaywrightNativeResult } from './playwright-result'
+import {
+  parsePlaywrightNativeResult,
+  parsePlaywrightNativePolicyEvidence,
+  type PlaywrightNativePolicyReceipt,
+} from './playwright-result'
 const exec = promisify(execFile)
 type Action = [string, PlaywrightArtifactStep['inputs']]
 function scenario(caseId: string, url: string, expected = 'done') {
@@ -43,6 +47,80 @@ it('ships identical source with explicit HTTP loopback scope and no raw policy d
   expect(fixture).toContain("process.env.APPRAISE_NATIVE_POLICY === '1'")
   expect(fixture).toContain("process.env.APPRAISE_ALLOW_CHANGES === 'true'")
 })
+it('requires exact bounded native case receipt for managed success and rejects contradictory evidence', () => {
+  const expectedCases = [{ caseId: 'case', stepIds: ['step'] }]
+  const receipt: PlaywrightNativePolicyReceipt = {
+    version: '1',
+    scope: 'http-loopback-origin-method-v1',
+    caseId: 'case',
+    mutationAllowed: false,
+    continuedReadRequests: 2,
+    continuedMutationRequests: 0,
+    proxiedReadAttempts: 2,
+    proxiedMutationAttempts: 0,
+    deniedRequests: 0,
+    unscopedWireDenials: 1,
+  }
+  const makeReport = (receipts: unknown[], denied = false) => {
+    const annotations = [
+      { type: 'appraise.caseId', description: 'case' },
+      ...receipts.map(value => ({ type: 'appraise.policyReceipt', description: JSON.stringify(value) })),
+      ...(denied ? [{ type: 'appraise.policyDenied', description: 'managed-origin-method' }] : []),
+    ]
+    return JSON.stringify({
+      errors: [],
+      suites: [
+        {
+          specs: [
+            {
+              title: 'case: fixture',
+              tests: [
+                {
+                  annotations,
+                  expectedStatus: 'passed',
+                  status: 'expected',
+                  results: [
+                    {
+                      status: 'passed',
+                      retry: 0,
+                      duration: 2,
+                      annotations,
+                      errors: [],
+                      steps: [{ title: 'step', duration: 1 }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+  }
+  const input = (reportText: string, requireManagedPolicy = true) => ({
+    reportText,
+    exitCode: 0,
+    expectedCases,
+    requireManagedPolicy,
+  })
+  expect(parsePlaywrightNativePolicyEvidence(input(makeReport([]), false)).cases).toEqual([
+    { caseId: 'case', policyReceipt: null },
+  ])
+  expect(() => parsePlaywrightNativeResult(input(makeReport([])))).toThrow()
+  expect(parsePlaywrightNativePolicyEvidence(input(makeReport([receipt]))).cases).toEqual([
+    { caseId: 'case', policyReceipt: receipt },
+  ])
+  for (const [receipts, denied] of [
+    [[{ ...receipt, caseId: 'other' }], false],
+    [[{ ...receipt, proxiedReadAttempts: -1 }], false],
+    [[{ ...receipt, proxiedMutationAttempts: 1 }], false],
+    [[{ ...receipt, deniedRequests: 1 }], true],
+    [[receipt, receipt], false],
+    [[{ ...receipt, unexpected: 'sensitive' }], false],
+  ] as Array<[unknown[], boolean]>)
+    expect(() => parsePlaywrightNativeResult(input(makeReport(receipts, denied)))).toThrow()
+})
+
 describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
   'physical managed HTTP loopback origin and method enforcement',
   () => {
@@ -176,16 +254,30 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
           expect(execution.code, execution.stdout + '\n' + execution.stderr).toBe(expected)
           const reportText = await readFile(path.join(cwd, 'test-results/report.json'), 'utf8')
           expect(reportText).not.toContain('synthetic-body-do-not-log')
-          const projected = parsePlaywrightNativeResult({
+          const input = {
             reportText,
             exitCode: expected,
             expectedCases: cases.map(c => ({ caseId: c.caseId, stepIds: c.steps.map(s => s.stepId) })),
-          })
+            requireManagedPolicy: policy,
+          }
+          const projected = parsePlaywrightNativeResult(input)
+          const evidence = parsePlaywrightNativePolicyEvidence(input)
           for (const f of artifact.files) expect(await readFile(path.join(cwd, f.path), 'utf8')).toBe(f.source)
-          return { projected, reportText }
+          return { projected, reportText, evidence }
         }
         const readers = await run('readers', readCases, false, 0)
         expect(readers.projected.cases.map(c => c.status)).toEqual(['passed', 'passed', 'passed'])
+        for (const c of readers.evidence.cases) {
+          expect(c.policyReceipt).toMatchObject({
+            caseId: c.caseId,
+            mutationAllowed: false,
+            continuedMutationRequests: 0,
+            proxiedMutationAttempts: 0,
+            deniedRequests: 0,
+          })
+          expect(c.policyReceipt!.continuedReadRequests).toBeGreaterThan(0)
+          expect(c.policyReceipt!.proxiedReadAttempts).toBeGreaterThan(0)
+        }
         expect(
           received
             .filter(r => r.url === '/resource')
@@ -203,12 +295,28 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
           'error',
         ])
         expect(denied.reportText).toContain('appraise.policyDenied')
+        for (const c of denied.evidence.cases) {
+          expect(c.policyReceipt).toMatchObject({
+            caseId: c.caseId,
+            mutationAllowed: false,
+            continuedMutationRequests: 0,
+            proxiedMutationAttempts: 0,
+          })
+          expect(c.policyReceipt!.deniedRequests).toBeGreaterThan(0)
+        }
         expect(received.filter(r => r.url === '/write')).toHaveLength(0)
         expect(outsideHits).toBe(0)
         expect(outsideUpgrades).toBe(0)
         expect(outsideConnections).toBe(0)
         const approved = await run('approved', approvedCases, true, 0)
         expect(approved.projected.cases[0].status).toBe('passed')
+        expect(approved.evidence.cases[0].policyReceipt).toMatchObject({
+          caseId: 'approved',
+          mutationAllowed: true,
+          continuedMutationRequests: 4,
+          proxiedMutationAttempts: 4,
+          deniedRequests: 0,
+        })
         expect(
           received
             .filter(r => r.url === '/write')
@@ -218,6 +326,7 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
         // Same exported bytes without the opt-in managed fence remain native.
         const portable = await run('portable', [scenario('portable', '/external-resource')], false, 0, false)
         expect(portable.projected.cases[0].status).toBe('passed')
+        expect(portable.evidence.cases[0].policyReceipt).toBeNull()
         expect(outsideHits).toBe(1)
       } finally {
         for (const server of [inner, outside]) {

@@ -27,6 +27,14 @@ module.exports = async function*(source) {
         entry.lifecycle.push(JSON.parse(data.message.slice('APPRAISE_SELENIUM_LIFECYCLE '.length)))
       } catch { invalid.push('invalid lifecycle diagnostic') }
     }
+    if (type === 'test:diagnostic' && data.message.startsWith('APPRAISE_SELENIUM_POLICY ')) {
+      try {
+        if (!data.file || data.nesting !== 0) throw Error('no originating test file')
+        const entry = row(data.file)
+        if(entry.policy) throw Error('duplicate managed policy receipt')
+        entry.policy=JSON.parse(data.message.slice('APPRAISE_SELENIUM_POLICY '.length))
+      } catch { invalid.push('invalid managed policy diagnostic') }
+    }
     if (type === 'test:pass' || type === 'test:fail') {
       const match = /^([A-Za-z0-9._:-]+): /.exec(data.name)
       if (data.nesting !== 0 || !data.file || !match || data.todo) {
@@ -61,6 +69,15 @@ const stepSchema = z
   .strict()
 const lifecycleEvents = ['launch-intent', 'session-created', 'driver-quit-completed'] as const
 const lifecycleSchema = z.object({ caseId: identifier, event: z.enum(lifecycleEvents) }).strict()
+const policyReceipt = z
+  .object({
+    caseId: identifier,
+    scope: z.literal('http-loopback-get-head-v1'),
+    continuedReadRequests: z.number().int().min(1),
+    proxiedReadAttempts: z.number().int().min(1),
+    unscopedWireDenials: z.number().int().nonnegative(),
+  })
+  .strict()
 const reportCase = z
   .object({
     caseId: identifier,
@@ -68,6 +85,7 @@ const reportCase = z
     error: z.string().max(4000).optional(),
     steps: z.array(stepSchema).max(128),
     lifecycle: z.array(lifecycleSchema).max(3).optional(),
+    policy: policyReceipt.optional(),
   })
   .strict()
 const counts = z
@@ -143,6 +161,10 @@ export function parseSeleniumNativeResult({
     cases: expected.map(({ caseId, stepIds }) => {
       const actual = byId.get(caseId)!
       const seen = actual.steps
+      if (actual.policy && actual.policy.caseId !== caseId)
+        throw new Error('Managed Selenium policy receipt identity mismatch')
+      if (actual.outcome === 'skipped' && actual.policy)
+        throw new Error('Native skip contains contradictory policy evidence')
       if (actual.lifecycle?.some((event, index) => event.caseId !== caseId || event.event !== lifecycleEvents[index]))
         throw new Error('Invalid native browser lifecycle order or identity')
       if (
@@ -202,4 +224,13 @@ export function parseSeleniumBrowserLifecycle(input: Parameters<typeof parseSele
   return reportSchema
     .parse(JSON.parse(input.reportText))
     .cases.map(({ caseId, lifecycle }) => ({ caseId, events: (lifecycle ?? []).map(event => event.event) }))
+}
+
+/** Native receipt proves the optional HTTP loopback guard observed actual
+ * continued native reads and proxy forwarding attempts, not blanket browser safety. */
+export function parseSeleniumNativePolicyEvidence(input: Parameters<typeof parseSeleniumNativeResult>[0]) {
+  parseSeleniumNativeResult(input)
+  return reportSchema
+    .parse(JSON.parse(input.reportText))
+    .cases.map(({ caseId, policy }) => ({ caseId, policy: policy ?? null }))
 }

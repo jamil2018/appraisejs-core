@@ -36,6 +36,9 @@ export async function RetainedNativeSourcePanel({
           {receipt.engine === 'playwright' ? 'Native Playwright' : 'Native Selenium WebDriver'} · retained, not
           regenerated
         </p>
+        <p className="text-xs text-muted-foreground">
+          {receipt.policyScope ? 'Managed read-only policy' : 'Owned fixture preview without managed policy qualification'}
+        </p>
         <p className="break-all font-mono text-xs">Source {retained.artifact.executableHash}</p>
         {active && run.intent === 'INDEPENDENT' && (
           <a

@@ -108,7 +108,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       const receipt = testRun.engineNativeQualification
       if (receipt.engine !== 'playwright' && receipt.engine !== 'selenium')
         throw new ServiceError('Invalid retained native engine.', 'CONFLICT', 409)
-      const engine = receipt.engine
+      const engine: 'playwright' | 'selenium' = receipt.engine
       const repository = new EngineNativeArtifactRepository(prisma)
       const scope = { repository, projectId: targetProjectId, engine, artifactHash: receipt.artifactHash }
       const retained = await repository.readHistorical(scope)
@@ -137,6 +137,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
             status: testRun.status,
             result: testRun.result,
             reportHash: receipt.reportHash,
+            policyScope: receipt.policyScope,
             receiptHash: receipt.receiptHash,
           }),
         ),
