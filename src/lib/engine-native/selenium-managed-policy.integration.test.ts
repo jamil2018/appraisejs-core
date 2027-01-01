@@ -220,7 +220,10 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
               '\n' +
               JSON.stringify({ getHits, headHits, externalHits, mutationHits, upgradeHits, workerReadyHits }),
           ).toMatchObject({ caseId: 'read', status: 'passed' })
-          expect(parsed.cases.find(c => c.caseId === 'changed-expected')).toMatchObject({
+          expect(
+            parsed.cases.find(c => c.caseId === 'changed-expected'),
+            result.stdout + '\n' + result.stderr,
+          ).toMatchObject({
             status: 'failed',
             steps: [{ status: 'passed' }, { status: 'failed' }, { status: 'skipped' }],
           })
