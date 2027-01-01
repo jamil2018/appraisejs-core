@@ -81,8 +81,11 @@ function credentialSafeValue(value){
     ![...value].some(ch=>{const n=ch.codePointAt(0);return n<32||n===127||n>=0xe000&&n<=0xf8ff||n>0xffff})
 }
 function credentialPreflight(authSubmission){
-  const mode=process.env.APPRAISE_NATIVE_CREDENTIAL_MODE, managed=mode==='brokered-http-loopback-v1'
-  if(process.env.APPRAISE_NATIVE_POLICY!=='1'||!['isolated-dom-v1','brokered-http-loopback-v1'].includes(mode)||
+  const mode=process.env.APPRAISE_NATIVE_CREDENTIAL_MODE,httpsMode=mode==='brokered-https-loopback-v1',managed=mode==='brokered-http-loopback-v1'||httpsMode
+  const selected=new URL(process.env.APPRAISE_BASE_URL)
+  const httpsRuntime=process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY||process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH
+  if(httpsMode?(selected.protocol!=='https:'||process.env.APPRAISE_NATIVE_HTTPS_POLICY!=='owned-loopback-ca-v1'||!process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY||!/^sha256:[a-f0-9]{64}$/.test(process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH??'')):(selected.protocol!=='http:'||httpsRuntime))throw Error(credentialSafeMessage)
+  if(process.env.APPRAISE_NATIVE_POLICY!=='1'||!['isolated-dom-v1','brokered-http-loopback-v1','brokered-https-loopback-v1'].includes(mode)||
     (authSubmission?(!managed||process.env.APPRAISE_NATIVE_PERMISSION_MODE!=='per-request-v1'):!!process.env.APPRAISE_NATIVE_PERMISSION_MODE)||process.env.APPRAISE_NATIVE_ALLOW_MUTATIONS==='true'||
     process.env.SELENIUM_REMOTE_URL||!process.env.CHROME_BIN||!process.env.CHROMEDRIVER_PATH||
     ['NODE_OPTIONS','DEBUG','NODE_DEBUG','SELENIUM_DEBUG','CHROMEDRIVER_VERBOSE','CHROME_LOG_FILE'].some(name=>process.env[name])||

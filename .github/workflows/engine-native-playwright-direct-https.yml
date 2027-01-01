@@ -1,0 +1,38 @@
+name: Native Playwright direct authorized HTTPS
+on:
+  push:
+    branches: [codex/engine-native-playwright-direct-https]
+permissions:
+  contents: read
+jobs:
+  direct:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APPRAISE_NATIVE_PLAYWRIGHT_DIRECT_HTTPS_PROOF: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: sudo apt-get update && sudo apt-get install -y libnss3-tools
+      - run: npx playwright install --with-deps chromium
+      - run: npx vitest run src/lib/engine-native/playwright-direct-https.test.ts --maxWorkers=1
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF: '1'
+      APPRAISE_NATIVE_PLAYWRIGHT_HTTPS_PROOF: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: sudo apt-get update && sudo apt-get install -y libnss3-tools
+      - run: npx playwright install --with-deps chromium
+      - run: npx vitest run src/lib/engine-native/playwright*.test.ts --maxWorkers=1

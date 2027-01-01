@@ -141,3 +141,32 @@ describe('managed native verdict requires independently parsed case policy proof
     ).toThrow()
   })
 })
+
+it.each(['playwright', 'selenium'] as const)('direct HTTPS %s evidence must match the frozen hash, navigation and non-relay proof', engine => {
+  const trust = 'sha256:' + 'f'.repeat(64)
+  const {sealed,result} = fixture(engine,'valid')
+  const scope = 'https-direct-authorized-read-v1'
+  const proof = {
+    scope, mutationAllowed:false, continuedReadRequests:0, continuedMutationRequests:0,
+    proxiedReadAttempts:0,proxiedMutationAttempts:0,deniedRequests:0,unscopedWireDenials:0,
+    directTrustHash:trust,directTrustMode:'custom-public-ca',directAuthorizedReadRequests:1,
+    directAuthorizedMutationRequests:0,directUpstreamReadAttempts:1,directUpstreamMutationAttempts:0,
+    directFulfilledResponses:1,directResponseBytes:100,tlsVerifiedRequests:1,tlsRejectedRequests:0,directDroppedCookieResponses:0,
+  }
+  function withProof(p: Record<string,unknown>) {
+    const raw = JSON.parse(result.reportText)
+    if (engine === 'playwright') {
+      const test = raw.suites[0].specs[0].tests[0]
+      const annotations = [{type:'appraise.caseId',description:'owned'},{type:'appraise.policyReceipt',description:JSON.stringify({...p,version:'1',caseId:'owned'})}]
+      test.annotations=annotations;test.results[0].annotations=annotations
+    } else raw.cases[0].policy={...p,caseId:'owned'}
+    const reportText=JSON.stringify(raw)
+    return {...result,reportText,reportHash:'sha256:'+createHash('sha256').update(reportText).digest('hex')}
+  }
+  const policy={scope,tlsTrustHash:trust,requireNavigation:true}
+  expect(verifyHistoricalNativeResult(sealed,withProof(proof),policy).cases[0].status).toBe('passed')
+  expect(()=>verifyHistoricalNativeResult(sealed,withProof(proof),{...policy,tlsTrustHash:'sha256:'+'a'.repeat(64)})).toThrow()
+  expect(()=>verifyHistoricalNativeResult(sealed,withProof({...proof,proxiedReadAttempts:1}),policy)).toThrow()
+  expect(()=>verifyHistoricalNativeResult(sealed,withProof({...proof,directAuthorizedReadRequests:0,directUpstreamReadAttempts:0,directFulfilledResponses:0,tlsVerifiedRequests:0}),policy)).toThrow()
+  expect(()=>verifyHistoricalNativeResult(sealed,withProof(proof),{...policy,scope:'https-loopback-get-head-v1'})).toThrow()
+})

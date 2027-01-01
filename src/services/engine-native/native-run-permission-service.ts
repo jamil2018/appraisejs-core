@@ -1,4 +1,4 @@
-import { isNativeJourneyPermissionScope, isNativeHttpsPolicyScope } from '@/lib/engine-native/managed-policy-scope'
+import { isNativeJourneyPermissionScope, isNativeHttpsPolicyScope, isNativeDirectHttpsPolicyScope } from '@/lib/engine-native/managed-policy-scope'
 import type { EngineNativeQualificationReceipt, Prisma, PrismaClient } from '@prisma/client'
 import { hashRuntimeCapsuleValue } from '@/lib/runtime-capsule/contracts'
 import { qualityJourneyExecutionConsentScopeSchema } from '@/lib/quality-journey/execution-contracts'
@@ -284,7 +284,7 @@ export async function startNativeRunPermissionSession(input: {
   const ui = new Map<string, NativePermissionAnswer>()
   const broker = await startNativePermissionBroker({
     origin: receipt.fixtureOrigin,
-    ...(receipt.tlsTrustHash ? { httpsTrustHash: receipt.tlsTrustHash } : {}),
+    ...(receipt.tlsTrustHash ? { httpsTrustHash: receipt.tlsTrustHash, directHttps: isNativeDirectHttpsPolicyScope(receipt.policyScope) } : {}),
     approvedSteps: input.approvedSteps,
     timeoutMs: input.timeoutMs,
     allowedMethods: input.allowedMethods,

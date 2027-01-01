@@ -71,7 +71,7 @@ export async function startReservedNativeJourneyFixture(input: {
           env.passwordEnvironmentVariable ||
           env.discoveryAuthTransitPolicyJson
         )
-          throw Error('Native Journey qualification requires its exact anonymous owned fixture.')
+          throw Error('Native Journey qualification requires its exact anonymous approved target.')
         const binding = await tx.engineNativeJourneyBinding.findUniqueOrThrow({ where: { id: frozen.bindingId } })
         if (
           binding.targetProjectId !== cycle.targetProjectId ||
@@ -86,7 +86,7 @@ export async function startReservedNativeJourneyFixture(input: {
         )
           throw Error('Native Journey prepared source differs from the consumed grant.')
         const engine = identity.nativeTarget
-        const policyScope = ownedNativeJourneyPolicyScope(engine, permissionMode, ownedTarget.https)
+        const policyScope = ownedNativeJourneyPolicyScope(engine, permissionMode, ownedTarget.https, ownedTarget.direct)
         const tlsTrustHash = ownedTarget.https ? ownedTarget.trustHash : undefined
         if (frozen.policyScope !== policyScope || frozen.tlsTrustHash !== tlsTrustHash)
           throw Error('The reviewed native HTTPS trust or policy changed before reservation.')

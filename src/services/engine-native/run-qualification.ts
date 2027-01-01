@@ -1,4 +1,4 @@
-import { isNativeHttpsPolicyScope, ownedNativeJourneyPolicyScope } from '@/lib/engine-native/managed-policy-scope'
+import { isNativeHttpsPolicyScope, isNativeDirectHttpsPolicyScope, ownedNativeJourneyPolicyScope } from '@/lib/engine-native/managed-policy-scope'
 import { ownedNativeTargetScope } from './managed-https-admission'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -436,6 +436,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
   )
     throw Error('Native fixture receipt is not the current reserved execution.')
   const httpsPolicy = isNativeHttpsPolicyScope(receipt.policyScope)
+  const directHttps = isNativeDirectHttpsPolicyScope(receipt.policyScope)
   if (httpsPolicy) {
     if (
       !receipt.tlsTrustHash ||
@@ -446,7 +447,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
       input.enforceNativeCredentials ||
       input.enforceNativeCredentialLogin ||
       (input.enforceNativePermission && process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_PERMISSION_QUALIFICATION !== '1') ||
-      receipt.policyScope !== ownedNativeJourneyPolicyScope(engine, Boolean(input.enforceNativePermission), true)
+      receipt.policyScope !== ownedNativeJourneyPolicyScope(engine, Boolean(input.enforceNativePermission), true, directHttps)
     )
       throw Error('Reviewed native HTTPS fixture trust changed or scope was not admitted.')
   } else if (receipt.tlsTrustHash) throw Error('Unexpected TLS trust on non-HTTPS native receipt.')
@@ -529,7 +530,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
     if (await requested()) throw new NativeQualificationCancelled(null)
     if (httpsPolicy) {
       const actual = await ownedNativeTargetScope(baseUrl)
-      if (!actual.https || actual.trustHash !== receipt.tlsTrustHash || actual.origin !== receipt.fixtureOrigin)
+      if (!actual.https || Boolean(actual.direct) !== directHttps || actual.trustHash !== receipt.tlsTrustHash || actual.origin !== receipt.fixtureOrigin)
         throw Error('Reviewed native HTTPS trust changed before launch.')
     }
     const scope = { repository, projectId: receipt.targetProjectId, engine, artifactHash: receipt.artifactHash }
@@ -618,7 +619,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
       materialized,
       baseUrl,
       approvedFixtureOrigin: receipt.fixtureOrigin,
-      ...(receipt.tlsTrustHash ? { tlsTrustHash: receipt.tlsTrustHash } : {}),
+      ...(receipt.tlsTrustHash ? { tlsTrustHash: receipt.tlsTrustHash, directHttps } : {}),
       ...(portableTarget
         ? { approvedIndependentTarget: baseUrl, allowIndependentChanges: approvedIndependentChanges }
         : {}),
@@ -682,7 +683,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
     })
     const retained = await repository.read(scope)
     if (input.enforceNativePermission) {
-      const nativeProof = readNativePermissionProofs(retained, launched, receipt.tlsTrustHash ?? undefined)
+      const nativeProof = readNativePermissionProofs(retained, launched, receipt.tlsTrustHash ?? undefined, directHttps)
       for (const proof of nativeProof.proofs)
         await assertNativePermissionConsumption(
           input.client,

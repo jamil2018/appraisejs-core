@@ -102,7 +102,61 @@ const coherentPermission = (row: z.infer<typeof permissionPolicy>) =>
   row.permissionConsumedIds.length === row.permissionConsumes &&
   new Set(row.permissionRequestIds).size === row.permissionRequestIds.length &&
   row.permissionRequestIds.every((id, index) => id === row.permissionConsumedIds[index])
+const directPolicy = policyBase.extend({
+  continuedReadRequests: z.literal(0),
+  continuedMutationRequests: z.literal(0),
+  proxiedReadAttempts: z.literal(0),
+  proxiedMutationAttempts: z.literal(0),
+  deniedRequests: z.literal(0),
+  directTrustHash: tlsTrustHash,
+  directTrustMode: z.enum(['custom-public-ca', 'node-builtin-ca']),
+  directAuthorizedReadRequests: z.number().int().min(0).max(128),
+  directAuthorizedMutationRequests: z.number().int().min(0).max(1),
+  directUpstreamReadAttempts: z.number().int().min(0).max(128),
+  directUpstreamMutationAttempts: z.number().int().min(0).max(1),
+  directFulfilledResponses: z.number().int().min(0).max(128),
+  directResponseBytes: z
+    .number()
+    .int()
+    .min(0)
+    .max(16 * 1024 * 1024),
+  directDroppedCookieResponses: z.literal(0),
+  tlsVerifiedRequests: z.number().int().min(0).max(128),
+  tlsRejectedRequests: z.literal(0),
+})
+const coherentDirect = (row: z.infer<typeof directPolicy>) =>
+  row.directAuthorizedReadRequests === row.directUpstreamReadAttempts &&
+  row.directAuthorizedMutationRequests === row.directUpstreamMutationAttempts &&
+  row.directFulfilledResponses === row.directUpstreamReadAttempts + row.directUpstreamMutationAttempts &&
+  row.tlsVerifiedRequests === row.directFulfilledResponses
 const policyReceipt = z.union([
+  directPolicy
+    .extend({
+      scope: z.literal('https-direct-authorized-read-v1'),
+      mutationAllowed: z.literal(false),
+      directAuthorizedMutationRequests: z.literal(0),
+      directUpstreamMutationAttempts: z.literal(0),
+    })
+    .strict()
+    .refine(coherentDirect, 'Incoherent direct HTTPS read evidence'),
+  directPolicy
+    .extend({
+      scope: z.literal('https-direct-authorized-per-request-v1'),
+      mutationAllowed: z.literal(true),
+      permissionMode: z.literal('per-request-v1'),
+      permissionRequests: z.number().int().min(0).max(1),
+      permissionApprovals: z.number().int().min(0).max(1),
+      permissionConsumes: z.number().int().min(0).max(1),
+      permissionViolations: z.literal(0),
+      permissionRequestIds: z.array(permissionId).max(1),
+      permissionConsumedIds: z.array(permissionId).max(1),
+    })
+    .strict()
+    .refine(
+      row =>
+        coherentDirect(row) && coherentPermission(row) && row.permissionConsumes === row.directUpstreamMutationAttempts,
+      'Incoherent direct HTTPS permission evidence',
+    ),
   policyBase.extend({ scope: z.literal('http-loopback-get-head-v1') }).strict(),
   policyBase.extend({ scope: z.literal('https-loopback-get-head-v1'), tlsTrustHash }).strict(),
   policyBase
@@ -122,8 +176,37 @@ const policyReceipt = z.union([
     .strict(),
   policyBase
     .extend({
+      scope: z.literal('https-loopback-credential-dom-v1'),
+      tlsTrustHash,
+      credentialMode: z.literal('brokered-https-loopback-v1'),
+      credentialFillCount: z.number().int().min(1).max(128),
+      credentialRequestId: z.string().uuid(),
+    })
+    .strict(),
+  policyBase
+    .extend({
       scope: z.literal('http-loopback-credential-auth-v1'),
       credentialMode: z.literal('brokered-http-loopback-v1'),
+      credentialFillCount: z.literal(2),
+      credentialRequestId: z.string().uuid(),
+      permissionMode: z.literal('per-request-v1'),
+      permissionRequests: z.literal(1),
+      permissionApprovals: z.literal(1),
+      permissionConsumes: z.literal(1),
+      permissionViolations: z.literal(0),
+      permissionRequestIds: z.array(permissionId).length(1),
+      permissionConsumedIds: z.array(permissionId).length(1),
+    })
+    .strict()
+    .refine(
+      row => row.permissionRequestIds[0] === row.permissionConsumedIds[0],
+      'Incoherent credential auth permission evidence',
+    ),
+  policyBase
+    .extend({
+      scope: z.literal('https-loopback-credential-auth-v1'),
+      tlsTrustHash,
+      credentialMode: z.literal('brokered-https-loopback-v1'),
       credentialFillCount: z.literal(2),
       credentialRequestId: z.string().uuid(),
       permissionMode: z.literal('per-request-v1'),
@@ -224,13 +307,18 @@ export function parseSeleniumNativeResult({
   exitCode,
   expectedCases,
   expectedHttpsTrustHash,
+  expectedDirectHttpsTrustHash,
 }: {
   reportText: string
   exitCode: number | null
   expectedCases: Array<{ caseId: string; stepIds: string[] }>
   expectedHttpsTrustHash?: string
+  expectedDirectHttpsTrustHash?: string
 }): SeleniumNativeResult {
   const admittedTrust = expectedHttpsTrustHash === undefined ? undefined : tlsTrustHash.parse(expectedHttpsTrustHash)
+  const admittedDirectTrust =
+    expectedDirectHttpsTrustHash === undefined ? undefined : tlsTrustHash.parse(expectedDirectHttpsTrustHash)
+  if (admittedTrust && admittedDirectTrust) throw Error('Ambiguous native Selenium HTTPS trust modes')
   if (Buffer.byteLength(reportText) > 8 * 1024 * 1024) throw new Error('Native Selenium report too large')
   const expected = z
     .array(z.object({ caseId: identifier, stepIds: z.array(identifier).min(1).max(128) }))
@@ -334,6 +422,14 @@ export function parseSeleniumNativeResult({
         (!actual.policy || !('tlsTrustHash' in actual.policy) || actual.policy.tlsTrustHash !== admittedTrust)
       )
         throw Error('Managed Selenium HTTPS policy receipt differs from admitted trust.')
+      if (
+        admittedDirectTrust &&
+        (status === 'passed' || status === 'failed' || actual.policy) &&
+        (!actual.policy ||
+          !('directTrustHash' in actual.policy) ||
+          actual.policy.directTrustHash !== admittedDirectTrust)
+      )
+        throw Error('Managed Selenium direct HTTPS policy receipt differs from admitted trust.')
       return {
         caseId,
         status,

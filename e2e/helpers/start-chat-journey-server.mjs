@@ -101,7 +101,7 @@ if (
   )
 }
 if (controlled && process.env.APPRAISE_E2E_NATIVE_HTTPS_JOURNEY === '1') {
-  const ca = join(process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY, 'ca.pem')
+  const ca = process.env.APPRAISE_E2E_NATIVE_DIRECT_HTTPS_JOURNEY === '1' ? process.env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE : join(process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY, 'ca.pem')
   const nss = join(app, '.pki', 'nssdb')
   // The owned HTTPS worker forbids executable/cache overrides. Point its
   // disposable HOME's normal pinned Chromium cache at the test-installed copy.
@@ -124,6 +124,7 @@ if (controlled) {
 // Keep its account lookup and dispatch inside this disposable fixture too.
 copyFileSync('e2e/helpers/journey-design-provider.ts', join(app, 'src/services/coordinator/chatgpt-journey-sender.ts'))
 
+const { APPRAISE_E2E_NATIVE_HTTPS_FIXTURE_DIR: _privateFixtureDir, ...appEnv } = process.env
 const server = spawn(
   process.execPath,
   ['node_modules/next/dist/bin/next', 'dev', '-H', '127.0.0.1', '-p', process.argv[2]],
@@ -131,7 +132,7 @@ const server = spawn(
     cwd: app,
     stdio: 'inherit',
     env: {
-      ...process.env,
+      ...appEnv,
       // Serialize capsule writes and concurrent Journey reads on the disposable SQLite server.
       DATABASE_URL: process.env.DATABASE_URL + '?connection_limit=1' + (controlled ? '&socket_timeout=30' : ''),
       ...(controlled ? { HOME: app } : {}),

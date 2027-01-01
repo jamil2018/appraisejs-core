@@ -39,8 +39,9 @@ A managed HTTPS qualification requires all of:
 - Distinct scopes: `https-loopback-get-head-v1`, or
   `https-loopback-per-request-v1` with exact native Selenium receipt,
   matching count/opaque IDs, actual native driver close and supervised drain.
-  The existing HTTP scopes retain their old meaning. Credentials under this
-  HTTPS relay remain unqualified and fail before browser start.
+  The existing HTTP scopes retain their old meaning. A separately protected
+  [owned HTTPS credential qualification](./selenium-https-credential.md) uses
+  its own distinct mode and result scopes; ambient credentials remain refused.
 
 ## Production-safe general HTTPS path
 

@@ -1,4 +1,4 @@
-import { nativeHttpsOwnedPolicy } from './managed-policy-scope'
+import { nativeHttpsOwnedPolicy, nativeDirectHttpsPolicy } from './managed-policy-scope'
 import { ownedNativeTargetScope } from '@/services/engine-native/managed-https-admission'
 import { createHash } from 'node:crypto'
 import { readFile, realpath, stat, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -69,6 +69,7 @@ export async function launchMaterializedNativeQualification(input: {
   baseUrl: string
   approvedFixtureOrigin: string
   tlsTrustHash?: string
+  directHttps?: boolean
   approvedIndependentTarget?: string
   allowIndependentChanges?: boolean
   timeoutMs?: number
@@ -97,6 +98,7 @@ export async function launchMaterializedNativeQualification(input: {
     if (
       !owned.https ||
       owned.trustHash !== input.tlsTrustHash ||
+      Boolean(owned.direct) !== Boolean(input.directHttps) ||
       owned.origin !== input.approvedFixtureOrigin ||
       !input.enforceManagedPolicy ||
       input.approvedIndependentTarget ||
@@ -105,6 +107,7 @@ export async function launchMaterializedNativeQualification(input: {
       throw Error('Native managed HTTPS exact trust changed before browser launch.')
   }
 
+  if (input.directHttps && !input.tlsTrustHash) throw Error('Direct HTTPS requires reviewed trust.')
   if (input.allowIndependentChanges && !input.approvedIndependentTarget)
     throw Error('Independent data changes require exact reviewed target admission.')
   if (input.approvedIndependentTarget) {
@@ -119,7 +122,7 @@ export async function launchMaterializedNativeQualification(input: {
       throw Error('Native standard independent launch requires its exact reviewed anonymous target.')
   } else if (
     (target.protocol !== 'http:' && !(target.protocol === 'https:' && input.tlsTrustHash)) ||
-    !['127.0.0.1', '[::1]'].includes(target.hostname) ||
+    (!input.directHttps && !['127.0.0.1', '[::1]'].includes(target.hostname)) ||
     target.username ||
     target.password ||
     target.search ||
@@ -153,7 +156,7 @@ export async function launchMaterializedNativeQualification(input: {
   const { artifact } = retained
   if (
     input.enforceManagedPolicy &&
-    (!hasManagedNativePolicy(artifact) || artifact.extensions?.length || target.hostname !== '127.0.0.1')
+    (!hasManagedNativePolicy(artifact) || artifact.extensions?.length || (!input.directHttps && target.hostname !== '127.0.0.1'))
   )
     throw Error('Retained source lacks qualified managed origin policy for this fixture.')
   if (
@@ -194,7 +197,14 @@ export async function launchMaterializedNativeQualification(input: {
   const env: Record<string, string> = { APPRAISE_BASE_URL: target.href }
   if (input.allowFixtureChanges === true || input.allowIndependentChanges === true) env.APPRAISE_ALLOW_CHANGES = 'true'
   if (input.enforceManagedPolicy) env.APPRAISE_NATIVE_POLICY = '1'
-  if (input.tlsTrustHash) {
+  if (input.directHttps) {
+    env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY = nativeDirectHttpsPolicy
+    env.APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH = input.tlsTrustHash!
+    if (process.env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE)
+      env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE = process.env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE
+    if (target.hostname === '127.0.0.1')
+      env.APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK = '1'
+  } else if (input.tlsTrustHash) {
     env.APPRAISE_NATIVE_HTTPS_POLICY = nativeHttpsOwnedPolicy
     env.APPRAISE_NATIVE_HTTPS_DIRECTORY = process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY!
     env.APPRAISE_NATIVE_HTTPS_TRUST_HASH = input.tlsTrustHash

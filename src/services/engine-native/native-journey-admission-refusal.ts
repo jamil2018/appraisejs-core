@@ -1,4 +1,4 @@
-import { isNativeHttpsPolicyScope } from '@/lib/engine-native/managed-policy-scope'
+import { isNativeHttpsPolicyScope, isNativeDirectHttpsPolicyScope } from '@/lib/engine-native/managed-policy-scope'
 import type { PrismaClient } from '@prisma/client'
 import { hashRuntimeCapsuleValue } from '@/lib/runtime-capsule/contracts'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
@@ -51,13 +51,9 @@ export async function recordNativeJourneyPrelaunchRefusal(
         return false
       const environment = restoreJourneyExecutionEnvironment(run)
       const fixture = new URL(environment.baseUrl)
-      const configured = process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN
       // A changed/missing trust file is a legitimate prelaunch refusal. Verify the
       // frozen claim and exact literal fixture origin without using the missing trust.
       if (
-        !configured ||
-        fixture.origin !== new URL(configured).origin ||
-        fixture.hostname !== '127.0.0.1' ||
         !['http:', 'https:'].includes(fixture.protocol) ||
         fixture.username ||
         fixture.password ||
@@ -73,6 +69,9 @@ export async function recordNativeJourneyPrelaunchRefusal(
       const selected = frozen.find(
         (s: { preparedCapsuleId: string }) => s.preparedCapsuleId === owner.preparedCapsuleId,
       )
+      const direct = isNativeDirectHttpsPolicyScope(selected?.retainedNativeSource?.policyScope)
+      const configured = direct ? process.env.APPRAISE_NATIVE_DIRECT_HTTPS_ORIGIN : process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN
+      if (!configured || fixture.origin !== new URL(configured).origin || (!direct && fixture.hostname !== '127.0.0.1')) return false
       if (
         !selected?.retainedNativeSource ||
         isNativeHttpsPolicyScope(selected.retainedNativeSource.policyScope) !== (fixture.protocol === 'https:') ||

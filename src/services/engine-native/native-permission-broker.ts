@@ -4,6 +4,7 @@ import { chmod, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { nativeDirectTargetOrigin } from './managed-https-admission'
 
 const identifier = z.string().regex(/^[A-Za-z0-9._:-]{1,256}$/)
 const requestSchema = z
@@ -31,6 +32,7 @@ type BrokerInput = {
   origin: string
   // Present only for an explicitly frozen owned HTTPS scope. The native worker independently proves TLS.
   httpsTrustHash?: string
+  directHttps?: boolean
   approvedSteps: readonly ApprovedStep[]
   timeoutMs?: number
   allowedMethods?: readonly Request['method'][]
@@ -99,15 +101,16 @@ function socketAnswer(socket: Socket, requestId: string, answer: NativePermissio
 export async function startNativePermissionBroker(input: BrokerInput) {
   if (process.platform === 'win32') throw invalid()
   const origin = new URL(input.origin)
+  if (input.directHttps && (origin.protocol !== 'https:' || nativeDirectTargetOrigin(input.origin) !== input.origin)) throw invalid()
   if (
     (origin.protocol !== 'http:' &&
       !(origin.protocol === 'https:' && /^sha256:[a-f0-9]{64}$/.test(input.httpsTrustHash ?? ''))) ||
     (origin.protocol === 'http:' && !!input.httpsTrustHash) ||
-    origin.hostname !== '127.0.0.1' ||
+    (!input.directHttps && origin.hostname !== '127.0.0.1') ||
     origin.origin !== input.origin ||
     origin.username ||
     origin.password ||
-    !origin.port
+    (!input.directHttps && !origin.port)
   )
     throw invalid()
   const approved = input.approvedSteps.map(step => ({ ...step }))
@@ -118,6 +121,7 @@ export async function startNativePermissionBroker(input: BrokerInput) {
   )
     throw invalid()
   const allowedMethods = new Set(input.allowedMethods ?? ['POST'])
+  if (input.directHttps && (allowedMethods.size !== 1 || !allowedMethods.has('POST'))) throw invalid()
   if (!allowedMethods.size || [...allowedMethods].some(method => !['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)))
     throw invalid()
   const timeoutMs = input.timeoutMs ?? 600000

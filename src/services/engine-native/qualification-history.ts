@@ -1,4 +1,4 @@
-import { isNativeHttpsPolicyScope, isNativeJourneyPermissionScope } from '@/lib/engine-native/managed-policy-scope'
+import { isNativeHttpsPolicyScope, isNativeJourneyPermissionScope, isNativeDirectHttpsPolicyScope } from '@/lib/engine-native/managed-policy-scope'
 import { createHash } from 'node:crypto'
 import {
   nativeCredentialLoginScopeForEngine,
@@ -194,6 +194,7 @@ export async function verifyNativeQualificationPermissionLedger(
       exitCode: row.exitCode,
     },
     row.tlsTrustHash ?? undefined,
+    isNativeDirectHttpsPolicyScope(row.policyScope),
   )
   for (const proof of proofs)
     await assertNativePermissionConsumption(client, row, retained, proof.caseId, proof.requestIds, proof.consumedIds)

@@ -1,3 +1,4 @@
+import { playwrightDirectHttpsMarker, playwrightDirectHttpsSource } from './playwright-direct-https'
 import { playwrightPermissionSource } from './playwright-per-request-permission'
 import { playwrightHttpsPolicyMarker, playwrightHttpsTransportSource } from './playwright-https-transport'
 import { nativeCredentialLoginMarker } from './credential-login-scope'
@@ -188,9 +189,11 @@ export const playwrightOriginPolicySource = `// appraise-native-policy: http-loo
 // appraise-native-per-request-permission: v1
 ${nativeCredentialLoginMarker}
 ${playwrightHttpsPolicyMarker}
+${playwrightDirectHttpsMarker}
 ${playwrightHttpsTransportSource}
 ${playwrightPermissionSource}
 ${proxySource}
+${playwrightDirectHttpsSource}
 
 async function guardContext(context,policy,use,testInfo) {
   // Browser-process background traffic is independently blocked by the proxy,
@@ -273,5 +276,5 @@ async function guardContext(context,policy,use,testInfo) {
     if(closeFailure)throw Error('Managed native case context did not close cleanly.')
   }
 }
-module.exports = {startOriginProxy,guardContext}
+module.exports = {startOriginProxy,guardContext,startDirectHttpsTransport,guardDirectHttpsContext}
 `

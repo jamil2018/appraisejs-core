@@ -170,6 +170,124 @@ describe('native Selenium report', () => {
       expect(() => evidence({ ...policy, ...changes })).toThrow()
   })
 
+  it('binds HTTPS credential evidence to strict engine-owned TLS and separate exact credential/auth receipts', () => {
+    const validCase = { caseId: 'a', outcome: 'passed', steps: [passed, { ...passed, stepId: 'two' }] }
+    const expectedHttpsTrustHash = 'sha256:' + 'c'.repeat(64)
+    const id = '2b71c42c-bbd4-4e7c-9fe1-f04ce29a38c2',
+      grant = 'ca12b83f-431a-4b90-ada3-bd0995ae8703'
+    const dom = {
+      caseId: 'a',
+      scope: 'https-loopback-credential-dom-v1',
+      tlsTrustHash: expectedHttpsTrustHash,
+      continuedReadRequests: 1,
+      proxiedReadAttempts: 1,
+      unscopedWireDenials: 0,
+      credentialMode: 'brokered-https-loopback-v1',
+      credentialFillCount: 2,
+      credentialRequestId: id,
+    }
+    const auth = {
+      ...dom,
+      scope: 'https-loopback-credential-auth-v1',
+      permissionMode: 'per-request-v1',
+      permissionRequests: 1,
+      permissionApprovals: 1,
+      permissionConsumes: 1,
+      permissionViolations: 0,
+      permissionRequestIds: [grant],
+      permissionConsumedIds: [grant],
+    }
+    const evidence = (policy: unknown) =>
+      parseSeleniumNativePolicyEvidence({
+        reportText: JSON.stringify(report([{ ...validCase, policy }], 'passed')),
+        exitCode: 0,
+        expectedCases,
+        expectedHttpsTrustHash,
+      })
+    expect(evidence(dom)[0].policy).toEqual(dom)
+    expect(evidence(auth)[0].policy).toEqual(auth)
+    for (const invalid of [
+      { ...dom, credentialMode: 'brokered-http-loopback-v1' },
+      { ...dom, tlsTrustHash: undefined },
+      { ...auth, credentialFillCount: 1 },
+      { ...auth, permissionConsumedIds: [id] },
+      { ...auth, scope: dom.scope },
+      { ...auth, tlsTrustHash: 'sha256:' + 'd'.repeat(64) },
+    ])
+      expect(() => evidence(invalid)).toThrow()
+  })
+
+  it('does not confuse verified Node HTTPS fulfillment with native browser TLS relay evidence', () => {
+    const validCase = { caseId: 'a', outcome: 'passed', steps: [passed, { ...passed, stepId: 'two' }] }
+    const expectedDirectHttpsTrustHash = 'sha256:' + 'e'.repeat(64)
+    const read = {
+      caseId: 'a',
+      scope: 'https-direct-authorized-read-v1',
+      mutationAllowed: false,
+      continuedReadRequests: 0,
+      continuedMutationRequests: 0,
+      proxiedReadAttempts: 0,
+      proxiedMutationAttempts: 0,
+      deniedRequests: 0,
+      unscopedWireDenials: 2,
+      directTrustHash: expectedDirectHttpsTrustHash,
+      directTrustMode: 'custom-public-ca',
+      directAuthorizedReadRequests: 2,
+      directAuthorizedMutationRequests: 0,
+      directUpstreamReadAttempts: 2,
+      directUpstreamMutationAttempts: 0,
+      directFulfilledResponses: 2,
+      directResponseBytes: 123,
+      directDroppedCookieResponses: 0,
+      tlsVerifiedRequests: 2,
+      tlsRejectedRequests: 0,
+    }
+    const evidence = (policy: unknown) =>
+      parseSeleniumNativePolicyEvidence({
+        reportText: JSON.stringify(report([{ ...validCase, policy }], 'passed')),
+        exitCode: 0,
+        expectedCases,
+        expectedDirectHttpsTrustHash,
+      })
+    expect(evidence(read)[0].policy).toEqual(read)
+    const id = '2b71c42c-bbd4-4e7c-9fe1-f04ce29a38c2'
+    const write = {
+      ...read,
+      scope: 'https-direct-authorized-per-request-v1',
+      mutationAllowed: true,
+      directAuthorizedMutationRequests: 1,
+      directUpstreamMutationAttempts: 1,
+      directFulfilledResponses: 3,
+      tlsVerifiedRequests: 3,
+      permissionMode: 'per-request-v1',
+      permissionRequests: 1,
+      permissionApprovals: 1,
+      permissionConsumes: 1,
+      permissionViolations: 0,
+      permissionRequestIds: [id],
+      permissionConsumedIds: [id],
+    }
+    expect(evidence(write)[0].policy).toEqual(write)
+    for (const altered of [
+      undefined,
+      { ...read, directTrustHash: 'sha256:' + 'f'.repeat(64) },
+      { ...read, continuedReadRequests: 1 },
+      { ...read, tlsVerifiedRequests: 1 },
+      { ...read, directFulfilledResponses: 1 },
+      { ...read, directDroppedCookieResponses: 1 },
+      { ...write, permissionConsumedIds: [] },
+      {
+        caseId: 'a',
+        scope: 'https-loopback-get-head-v1',
+        tlsTrustHash: expectedDirectHttpsTrustHash,
+        continuedReadRequests: 2,
+        proxiedReadAttempts: 2,
+        unscopedWireDenials: 0,
+      },
+    ])
+      expect(() => evidence(altered)).toThrow()
+  })
+
   it('validates exact owned artifact metadata, producer membership and partial failed-case receipts', () => {
     const id = '2b71c42c-bbd4-4e7c-9fe1-f04ce29a38c2'
     const receipt = {

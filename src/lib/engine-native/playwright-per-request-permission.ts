@@ -47,7 +47,7 @@ function createPermissionGate(origin,allowChanges) {
   const mode=process.env.APPRAISE_NATIVE_PERMISSION_MODE
   if(!mode)return undefined
   if(mode!=='per-request-v1'||process.env.APPRAISE_NATIVE_POLICY!=='1'||!allowChanges||process.platform==='win32')
-    throw Error('Native per-request permission requires explicit managed HTTP mutation scope.')
+    throw Error('Native per-request permission requires explicit managed mutation scope.')
   const socketPath=process.env.APPRAISE_NATIVE_PERMISSION_SOCKET
   const token=process.env.APPRAISE_NATIVE_PERMISSION_TOKEN
   if(!socketPath||!token||!/^[A-Za-z0-9_-]{32,128}$/.test(token))
@@ -137,6 +137,19 @@ function createPermissionGate(origin,allowChanges) {
     settle(state,true)
     return body
   }
-  return {begin,authorize,consume,deny,snapshot,close:()=>{if(active){active.controller.abort();settle(active,false);active=undefined}}}
+  // Direct HTTPS fulfills the browser response, so never forge a browser wire
+  // header or IncomingMessage. Consume the exact in-worker grant immediately
+  // before the one owned upstream request; the direct receipt records that attempt.
+  function consumeDirect(value,destination,method,body) {
+    const state=active,grant=state?.grant
+    if(!state||state.denied||!grant||grant.value!==value||grant.state!==state||
+      grant.url!==destination.href||grant.method!==method||bodyHash(body)!==grant.digest||cancelledPermissionRun()){
+      deny(state);return false
+    }
+    state.grant=undefined
+    consumes++;consumedIds.push(grant.requestId);settle(state,true)
+    return true
+  }
+  return {begin,authorize,consume,consumeDirect,deny,snapshot,close:()=>{if(active){active.controller.abort();settle(active,false);active=undefined}}}
 }
 `

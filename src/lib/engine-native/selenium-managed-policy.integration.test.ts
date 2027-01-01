@@ -9,6 +9,7 @@ import { expect, it } from 'vitest'
 import { prepareSeleniumArtifact } from './selenium'
 import { seleniumManagedPolicySource } from './selenium-managed-policy'
 import { seleniumOwnedHttpsSource } from './selenium-owned-https'
+import { seleniumDirectHttpsSource } from './selenium-direct-https'
 import { parseSeleniumNativeResult, parseSeleniumNativePolicyEvidence } from './selenium-result'
 const exec = promisify(execFile)
 const action = { id: 'action', version: '1', definitionHash: 'sha256:' + '1'.repeat(64) }
@@ -374,6 +375,7 @@ it('survives actual denied CONNECT peer resets without an unhandled worker excep
   try {
     await writeFile(path.join(root, 'managed-policy.cjs'), seleniumManagedPolicySource)
     await writeFile(path.join(root, 'owned-https.cjs'), seleniumOwnedHttpsSource)
+    await writeFile(path.join(root, 'direct-https.cjs'), seleniumDirectHttpsSource)
     const { stdout, stderr } = await exec(
       process.execPath,
       [
