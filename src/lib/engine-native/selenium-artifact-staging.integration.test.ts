@@ -77,13 +77,35 @@ const cases = [
       expected: 'wrong.txt',
     }),
   ]),
+  c('screens-only', [
+    open(),
+    s('page', 'browser.data.diagnostics.capture.page.screenshot', { variableName: 'page' }),
+    s('element', 'browser.pointer.capture.element.screenshot', { elementName: '#picture', variableName: 'element' }),
+  ]),
+  c('external-download', [
+    open(),
+    s('external', 'browser.downloads.click.and.store.download', { elementName: '#external', variableName: 'external' }),
+  ]),
 ]
 it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
   'stages real native per-case screenshots and downloads, isolates upload, rejects oversized artifacts and exact changed filename',
   async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'selenium-artifacts-'))
-    let downloadHits = 0
+    let downloadHits = 0,
+      externalHits = 0
+    const external = createServer((_req, res) => {
+      externalHits++
+      res.end('must not be reached')
+    })
+    await new Promise<void>(resolve => external.listen(0, '127.0.0.1', resolve))
+    const outside = external.address()
+    if (!outside || typeof outside === 'string') throw Error('No external fixture')
+    const outsideUrl = 'http://127.0.0.1:' + outside.port
     const server = createServer((req, res) => {
+      if (req.url === '/redirect-download') {
+        res.writeHead(302, { Location: outsideUrl + '/external' }).end()
+        return
+      }
       if (req.url === '/small' || req.url === '/big') {
         downloadHits++
         const bytes = req.url === '/small' ? Buffer.from('owned bytes') : Buffer.alloc(17 * 1024 * 1024, 65)
@@ -97,7 +119,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
       } else {
         res.setHeader('Content-Type', 'text/html')
         res.end(
-          `<!doctype html><style>body{height:${req.url === '/large-page' ? 50000 : 1400}px}#picture{width:100px;height:80px;background:#456}</style><div id="picture"></div><a id="small" href="/small">Small</a><a id="big" href="/big">Big</a><input type="file" id="upload"><div id="result"></div><button id="timer" onclick="setTimeout(()=>document.getElementById('small').click(),750)">Delayed download</button><script>document.getElementById('upload').addEventListener('change',async e=>document.getElementById('result').textContent=await e.target.files[0].text())</script>`,
+          `<!doctype html><style>body{height:${req.url === '/large-page' ? 50000 : 1400}px}#picture{width:100px;height:80px;background:#456}</style><div id="picture"></div><a id="small" href="/small">Small</a><a id="big" href="/big">Big</a><a id="external" href="/redirect-download">External</a><input type="file" id="upload"><div id="result"></div><button id="timer" onclick="setTimeout(()=>document.getElementById('small').click(),750)">Delayed download</button><script>document.getElementById('upload').addEventListener('change',async e=>document.getElementById('result').textContent=await e.target.files[0].text())</script>`,
         )
       }
     })
@@ -166,13 +188,38 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
           steps: [{ status: 'passed' }, { status: 'error', error: expect.stringContaining('pixel limit') }],
         })
         expect(parsed.cases[4]).toMatchObject({ status: 'failed' })
-        const dirs = (await readdir(cwd)).filter(n => n.startsWith('native-artifacts-'))
-        const receipts = await Promise.all(
-          dirs.map(async dir => ({
-            dir,
-            manifest: JSON.parse(await readFile(path.join(cwd, dir, 'manifest.json'), 'utf8')),
-          })),
+        expect(parsed.cases[5]).toMatchObject({ status: 'passed' })
+        expect(parsed.cases[6]).toMatchObject({ status: 'error' })
+        expect(externalHits).toBe(0)
+        const noPolicyScreens = await run(
+          '',
+          args.filter(
+            arg =>
+              !arg.startsWith('tests/') ||
+              arg === 'tests/' + createHash('sha256').update('screens-only').digest('hex') + '.test.cjs',
+          ),
         )
+        expect(noPolicyScreens.code, noPolicyScreens.stdout + '\n' + noPolicyScreens.stderr).toBe(0)
+        expect(
+          parseSeleniumNativeResult({
+            reportText: noPolicyScreens.stdout,
+            exitCode: 0,
+            expectedCases: [expectedCases[5]],
+          }).cases[0]?.status,
+        ).toBe('passed')
+        const dirs = (await readdir(cwd)).filter(n => n.startsWith('native-artifacts-'))
+        const receipts = []
+        for (const dir of dirs) {
+          const names = await readdir(path.join(cwd, dir))
+          // Policy denials may leave an empty private output directory, but
+          // never publish a manifest or retain browser quarantine contents.
+          if (!names.includes('manifest.json')) {
+            expect(names).toEqual([])
+            continue
+          }
+          receipts.push({ dir, manifest: JSON.parse(await readFile(path.join(cwd, dir, 'manifest.json'), 'utf8')) })
+        }
+        expect(receipts.filter(r => r.manifest.caseId === 'screens-only')).toHaveLength(2)
         const good = receipts.find(r => r.manifest.caseId === 'good')!
         expect(good.manifest.items).toHaveLength(5)
         expect(receipts.find(r => r.manifest.caseId === 'oversize-download')?.manifest.items).toHaveLength(0)
@@ -200,7 +247,11 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
       }
     } finally {
       server.closeAllConnections()
-      await new Promise<void>(resolve => server.close(() => resolve()))
+      external.closeAllConnections()
+      await Promise.all([
+        new Promise<void>(resolve => server.close(() => resolve())),
+        new Promise<void>(resolve => external.close(() => resolve())),
+      ])
       await rm(root, { recursive: true, force: true })
     }
   },

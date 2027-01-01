@@ -32,19 +32,28 @@ export const seleniumArtifactOperationIds = new Set<string>(seleniumArtifactOper
 export const seleniumArtifactSource = `
 // Private runtime output, never source code or arbitrary reviewed local paths.
 const { randomUUID: artifactUUID, createHash: artifactHash } = require('node:crypto')
-const { mkdtemp: artifactDir, mkdir: artifactMkdir, writeFile: artifactWrite, rm: artifactRemove, lstat: artifactStat, readFile: artifactRead, readdir: artifactList, open: artifactOpen }=require('node:fs/promises')
+const { mkdtemp: artifactDir, mkdir: artifactMkdir, writeFile: artifactWrite, rm: artifactRemove, lstat: artifactStat, readdir: artifactList, open: artifactOpen }=require('node:fs/promises')
 const {constants:artifactFsFlags}=require('node:fs')
 const artifactPath=require('node:path')
 const MAX_ARTIFACT_BYTES=16*1024*1024
 const MAX_CASE_BYTES=32*1024*1024
 const MAX_CASE_FILES=16
+function portableArtifactName(name){
+  return typeof name==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name)&&!name.endsWith('.')&&!/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:[.]|$)/i.test(name)
+}
+async function assertSelectedTopLevel(context,operation){
+  const {driver,baseURL}=context
+  const actual=await driver.executeScript(()=>({origin:location.origin,topLevel:window===window.top}))
+  if(!actual.topLevel||actual.origin!==new URL(baseURL).origin||new URL(await driver.getCurrentUrl()).origin!==actual.origin)
+    throw Error(operation+' requires the selected top-level environment')
+}
 function assertScreenshotPixels(pixels){
   if(!Number.isFinite(pixels)||pixels<=0||pixels>16*1024*1024)throw Error('Native screenshot pixel limit exceeded')
 }
 async function saveArtifact(context,name,filename,bytes,type){
   const state=context.artifacts
   if(!state)throw Error('Native artifact staging unavailable')
-  if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(filename))throw Error('Invalid native artifact basename')
+  if(!portableArtifactName(filename))throw Error('Invalid native artifact basename')
   if(!Buffer.isBuffer(bytes)||bytes.length>MAX_ARTIFACT_BYTES||state.bytes+bytes.length>MAX_CASE_BYTES||state.items.size>=MAX_CASE_FILES)throw Error('Native artifact byte or file limit exceeded')
   state.root??=await artifactDir(artifactPath.join(process.cwd(),'native-artifacts-'))
   const id=artifactUUID(),folder=artifactPath.join(state.root,id),file=artifactPath.join(folder,filename)
@@ -71,8 +80,8 @@ function decodeScreenshot(data){
   return bytes
 }
 async function capturePageScreenshot(context,{variableName}){
-  const {driver,baseURL}=context
-  if(new URL(await driver.getCurrentUrl()).origin!==new URL(baseURL).origin)throw Error('Screenshot page is outside selected environment')
+  const {driver}=context
+  await assertSelectedTopLevel(context,'Screenshot')
   assertScreenshotPixels(await driver.executeScript(()=>document.documentElement.scrollWidth*document.documentElement.scrollHeight*devicePixelRatio*devicePixelRatio))
   const {BrowsingContext}=require('selenium-webdriver/bidi/generated/browsing_context')
   const domain=await BrowsingContext.create(driver)
@@ -80,8 +89,8 @@ async function capturePageScreenshot(context,{variableName}){
   await saveArtifact(context,variableName,'screenshot.png',decodeScreenshot(result.data),'screenshot')
 }
 async function captureElementScreenshot(context,{elementName,variableName}){
-  const {driver,baseURL}=context
-  if(new URL(await driver.getCurrentUrl()).origin!==new URL(baseURL).origin)throw Error('Screenshot page is outside selected environment')
+  const {driver}=context
+  await assertSelectedTopLevel(context,'Screenshot')
   const element=await one(driver,elementName)
   if(!await element.isDisplayed())throw Error('Screenshot target is not displayed')
   const rect=await element.getRect(),ratio=await driver.executeScript(()=>devicePixelRatio)
@@ -90,6 +99,7 @@ async function captureElementScreenshot(context,{elementName,variableName}){
 }
 async function setupDownloadStaging(context){
   if(process.env.APPRAISE_NATIVE_POLICY!=='1')throw Error('Native downloads require the qualified HTTP loopback read-only policy')
+  if(typeof artifactFsFlags.O_NOFOLLOW!=='number')throw Error('Native download no-follow file opening unavailable on this platform')
   const {driver,artifacts:state}=context
   const {Browser}=require('selenium-webdriver/bidi/generated/browser')
   const {BrowsingContext}=require('selenium-webdriver/bidi/generated/browsing_context')
@@ -106,7 +116,7 @@ async function setupDownloadStaging(context){
       active.error='Invalid or ambiguous native download start';return
     }
     try{
-      if(new URL(event.url).origin!==new URL(context.baseURL).origin||new URL(event.url).protocol!=='http:'||(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(event.suggestedFilename)))throw Error()
+      if(new URL(event.url).origin!==new URL(context.baseURL).origin||new URL(event.url).protocol!=='http:'||!portableArtifactName(event.suggestedFilename))throw Error()
     }catch{active.error='Native download destination or name unsupported';return}
     active.begin=event
   })
@@ -159,20 +169,21 @@ async function clickDownloadTarget(context,elementName,window){
 async function getDownload(context,elementName){
   const {driver,artifacts:state,signal}=context
   if(!state.browser||state.activeDownload||state.items.size>=MAX_CASE_FILES)throw Error('Native download not available')
-  if(new URL(await driver.getCurrentUrl()).origin!==new URL(context.baseURL).origin)throw Error('Download page is outside selected environment')
-  const active={context:await driver.getWindowHandle()}
+  await assertSelectedTopLevel(context,'Download')
+  const active={context:await driver.getWindowHandle(),folder:await artifactDir(artifactPath.join(state.quarantine,'attempt-'))}
   state.activeDownload=active
   const limit=Math.min(MAX_ARTIFACT_BYTES,MAX_CASE_BYTES-state.bytes)
   try{
-    await state.browser.setDownloadBehavior({downloadBehavior:{type:'allowed',destinationFolder:state.quarantine}})
+    await state.browser.setDownloadBehavior({downloadBehavior:{type:'allowed',destinationFolder:active.folder}})
     if(elementName!==undefined)await clickDownloadTarget(context,elementName,active.context)
     const until=Date.now()+10000
     while(!active.end){
+      await context.policy.check()
       if(active.error)throw Error(active.error)
-      const files=await artifactList(state.quarantine)
+      const files=await artifactList(active.folder)
       if(files.length>2)throw Error('Native download output ambiguous')
       for(const name of files){
-        const info=await artifactStat(artifactPath.join(state.quarantine,name)).catch(()=>null)
+        const info=await artifactStat(artifactPath.join(active.folder,name)).catch(()=>null)
         if(info&&(!info.isFile()||info.isSymbolicLink()||info.size>limit))throw Error('Native download byte limit or file type exceeded')
       }
       if(Date.now()>=until)throw Error('Native download event timed out')
@@ -180,7 +191,7 @@ async function getDownload(context,elementName){
     }
     if(active.error)throw Error(active.error)
     const file=artifactPath.resolve(active.end.filepath)
-    if(artifactPath.dirname(file)!==state.quarantine)throw Error('Native download path is outside owned quarantine')
+    if(artifactPath.dirname(file)!==active.folder)throw Error('Native download path is outside owned quarantine')
     const bytes=await readOwnedDownload(file,limit)
     return {filename:active.begin.suggestedFilename,bytes}
   }finally{
@@ -188,7 +199,7 @@ async function getDownload(context,elementName){
     await state.browser.setDownloadBehavior({downloadBehavior:{type:'denied'}})
     // Remove only files from the dedicated browser quarantine. If a browser
     // still has an open handle, final cleanup runs after actual driver.quit.
-    for(const filename of await artifactList(state.quarantine))await artifactRemove(artifactPath.join(state.quarantine,filename),{recursive:true,force:true})
+    await artifactRemove(active.folder,{recursive:true,force:true})
   }
 }
 async function clickAndStoreDownload(context,{elementName,variableName}){
@@ -225,8 +236,8 @@ async function availableArtifact(context,variableName){
 }
 async function assertOwnedDownloadPath(context,{variableName}){assert.ok(await availableArtifact(context,variableName),'Owned staged download unavailable')}
 async function uploadOwnedDownload(context,{elementName,variableName}){
-  const {driver,baseURL}=context
-  if(new URL(await driver.getCurrentUrl()).origin!==new URL(baseURL).origin)throw Error('Upload page is outside selected environment')
+  const {driver}=context
+  await assertSelectedTopLevel(context,'Upload')
   const item=await availableArtifact(context,variableName)
   if(!item)throw Error('Reviewed stored file is not an owned download artifact')
   const element=await one(driver,elementName)
