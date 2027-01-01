@@ -59,6 +59,8 @@ const correct: Action[] = [
   storedFilename,
   screenshot,
   elementShot,
+  ['browser.data.diagnostics.log.stored.variable', { variableName: 'filePath' }],
+  ['browser.data.diagnostics.log.stored.variable', { variableName: 'pageCapture' }],
 ]
 function scenario(caseId: string, actions: Action[]) {
   return {
@@ -314,6 +316,10 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
           const evidence = parsePlaywrightNativeArtifactEvidence(input)
           expect(projected.cases.map(c => c.status)).toEqual(['passed', 'failed', 'error', 'error', 'error'])
           expect(projected.cases[0].steps.every(s => s.status === 'passed')).toBe(true)
+          expect(projected.cases[0].steps.slice(-2).map(s => s.diagnostic)).toEqual([
+            { type: 'artifactPath', value: '[REDACTED]' },
+            { type: 'screenshot', value: '[REDACTED]' },
+          ])
           expect(projected.cases.slice(1).every(c => c.steps.slice(0, -1).every(s => s.status === 'passed'))).toBe(true)
           const files = (await walkFiles(path.join(cwd, 'test-results'))).filter(p =>
             p.includes(path.sep + 'native-artifacts' + path.sep),

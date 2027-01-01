@@ -111,7 +111,7 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
         res.end(`<!doctype html><title>Parity</title>
       <input id="file" type="file" onchange="this.files[0].text().then(t=>document.querySelector('#uploaded').textContent=this.files[0].name+':'+t)">
       <p id="uploaded"></p><a id="download" href="/download">Download</a>
-      <input id="password" type="password" oninput="fetch('/password-observed',{method:'POST',body:this.value}).then(()=>document.querySelector('#status').textContent=this.value.length>=32?'valid':'invalid');document.getElementById('echoPassword').textContent=this.value"><p id="status"></p><p id="echoPassword"></p>
+      <input id="password" type="password" oninput="fetch('/password-observed',{method:'POST',body:this.value}).then(()=>document.querySelector('#status').textContent=this.value.length>=32?'valid':'invalid');document.getElementById('echo').textContent=this.value"><p id="status"></p><p id="echo"></p>
       <input id="plain"><p id="expected">correct</p>`)
       })
       try {
@@ -187,8 +187,9 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
           expect(secret.result.cases[0].status).toBe('passed')
           await scanSecrets(secret.cwd)
           expect(secret.result.cases[0].steps[2].diagnostic).toEqual({ type: 'sensitive', value: '[REDACTED]' })
-          expect(observed.at(-1)).toMatch(/^[A-Za-z0-9_-]{32}Aa1!$/)
-          for (const value of observed.filter(v => v.length >= 36)) expect(secret.output).not.toContain(value)
+          expect(/^[A-Za-z0-9_-]{32}Aa1!$/.test(observed.at(-1) ?? ''), 'Generated password contract').toBe(true)
+          for (const value of observed.filter(v => v.length >= 36))
+            expect(secret.output.includes(value), 'Generated secret leaked').toBe(false)
           expect(
             (await readdir(path.join(secret.cwd, 'test-results'))).filter(
               n => n.endsWith('.png') || n.endsWith('.zip'),
@@ -208,10 +209,21 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
         )
         expect(wrong.result.cases[0].status).toBe('error')
         await scanSecrets(wrong.cwd)
+        const taint = await run(
+          'secret-derived-storage',
+          [
+            ...secretActions.slice(0, 4),
+            ['browser.store.store.element.text', { elementName: '#echo', variableName: 'plainEcho' }],
+          ],
+          1,
+        )
+        expect(taint.result.cases[0].status).toBe('error')
+        await scanSecrets(taint.cwd)
         const changed = await run('secret-mismatch', [...secretActions.slice(0, 4), equals('#status', 'wrong')], 1)
         expect(changed.result.cases[0].status).toBe('failed')
         await scanSecrets(changed.cwd)
-        for (const value of observed.filter(v => v.length >= 36)) expect(changed.output).not.toContain(value)
+        for (const value of observed.filter(v => v.length >= 36))
+          expect(changed.output.includes(value), 'Generated secret leaked').toBe(false)
       } finally {
         server.closeAllConnections()
         if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()))

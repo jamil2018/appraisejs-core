@@ -47,6 +47,7 @@ const randomActions: Action[] = randomIds.flatMap((id, i): Action[] => [
 const popupActions: Action[] = [
   click,
   waitPopup,
+  ['browser.data.diagnostics.log.stored.variable', { variableName: 'openedPage' }],
   [
     'browser.text.assertion.assert.element.equals.text',
     { elementName: '#main', elementText: 'Main', shouldEqual: true },
@@ -185,10 +186,11 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
         expect(projected.cases.map(c => c.status)).toEqual(['passed', 'failed', 'failed', 'failed', 'failed', 'error'])
         expect(projected.cases[0].steps.every(s => s.status === 'passed')).toBe(true)
         const diagnostics = projected.cases[0].steps.flatMap(s => (s.diagnostic ? [s.diagnostic] : []))
-        expect(diagnostics).toHaveLength(7)
-        expect(diagnostics.every(d => d.type === 'synthetic' && d.value.length > 0 && d.value !== '[REDACTED]')).toBe(
-          true,
-        )
+        expect(diagnostics).toHaveLength(8)
+        expect(diagnostics.at(-1)).toEqual({ type: 'popup', value: '[REDACTED]' })
+        expect(
+          diagnostics.slice(0, 7).every(d => d.type === 'synthetic' && d.value.length > 0 && d.value !== '[REDACTED]'),
+        ).toBe(true)
 
         expect(projected.cases.slice(1).every(c => c.steps.slice(0, -1).every(s => s.status === 'passed'))).toBe(true)
         expect(reportText).not.toContain('synthetic private message')

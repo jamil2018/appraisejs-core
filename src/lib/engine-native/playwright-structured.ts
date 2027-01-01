@@ -128,7 +128,7 @@ const locatorMethods: Record<string, Contract> = {
   ),
   selectText: locator('selectText', noArgs, options({ force, timeout })),
   setInputFiles: {
-    args: z.tuple([z.union([fileReference, z.array(fileReference).max(16)])]),
+    args: z.tuple([z.union([fileReference, z.array(fileReference).min(1).max(16)])]),
     options: options({ timeout, noWaitAfter: z.boolean().optional() }),
     fixtures: true,
     body: "if(new URL(page.url()).origin!==new URL(baseURL).origin)throw Error('Upload outside selected environment.'); const values=Array.isArray(input.args[0])?input.args[0]:[input.args[0]]; await page.locator(input.elementName).setInputFiles(values.map(reviewedFixturePayload),input.options)",
@@ -184,7 +184,7 @@ export const nativeStructuredLocatorMethods = Object.freeze(Object.keys(locatorM
 export const nativeStructuredPageMethods = Object.freeze(Object.keys(pageMethods).sort())
 
 /** Preparation-time specialization: arbitrary methods, JSON options, deferred
- * refs and filesystem targets fail here. The runtime receives no method name
+ * methods, unsafe refs and filesystem targets fail here. The runtime receives no method name
  * or JSON argument strings and contains no generic dispatcher. */
 export function prepareStructuredPlaywrightInvocation(
   id: string,

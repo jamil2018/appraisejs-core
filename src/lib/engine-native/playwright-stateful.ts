@@ -130,7 +130,7 @@ export function validateStatefulPlaywrightInputs(operationId: string, input: unk
 // to disk or printed by the variable helpers. Runtime values cannot be used as
 // a file path, module specifier, executable code or cross-origin navigation.
 export const playwrightStatefulSource = `function createActionState(annotations,page,outputPath) {
-  const state = { variables: new Map(), dialogs: [], annotations }
+  const state = { variables: new Map(), sensitiveValues: new Set(), dialogs: [], annotations }
   if (page) attachDiagnostics(state,page)
   if (outputPath) initializeArtifactStaging(state,outputPath)
   return state
@@ -152,6 +152,9 @@ async function readSafeField(locator, kind, attribute) {
 function putVariable(state, name, value, type = 'string') {
   if (typeof value !== 'string' || value.length > 16384)
     throw Error('Stored native variable is not a bounded string.')
+  if(type==='sensitive')state.sensitiveValues.add(value)
+  else if([...state.sensitiveValues].some(secret=>value.includes(secret)))
+    throw Error('Generated sensitive runtime value cannot be derived into ordinary storage.')
   state.variables.set(name, {type,value})
 }
 
@@ -160,6 +163,7 @@ function recordVariableDiagnostic(state,name,stepId) {
   const type=item?.type==='url'?'string':item?.type==='page'?'popup':item?.type
   if(!['string','synthetic','sensitive','download','artifactPath','screenshot','popup'].includes(type))
     throw Error('Required typed diagnostic variable is unavailable.')
+  if(type==='synthetic'&&(typeof item.value!=='string'||item.value.length>1000))throw Error('Synthetic diagnostic value exceeds its bound.')
   const cases=state.annotations.filter(a=>a.type==='appraise.caseId')
   if(cases.length!==1||typeof cases[0].description!=='string')throw Error('Missing native diagnostic case identity.')
   state.annotations.push({type:'appraise.variableDiagnostic',description:JSON.stringify({caseId:cases[0].description,stepId,diagnostic:{type,value:type==='synthetic'?item.value:'[REDACTED]'}})})
@@ -231,6 +235,7 @@ async function finishActionState(state) {
     for (const receipt of state.dialogs) if (receipt.listener) receipt.page.off('dialog',receipt.listener)
     state.detachDiagnostics?.()
     state.variables.clear()
+    state.sensitiveValues.clear()
   }
 }
 `
