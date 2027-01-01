@@ -34,7 +34,15 @@ try {
   assert.ok(before)
   assert.equal(db.prepare('SELECT count(*) n FROM TestRun').get().n, 0)
   await page.getByRole('button', { name: 'Run native on configured fixture', exact: true }).click()
-  await page.getByText('Native qualification result', { exact: true }).waitFor({ timeout: 180000 })
+  try { await page.getByText('Native qualification result', { exact: true }).waitFor({ timeout: 180000 }) }
+  catch (error) {
+    console.error('Installed owned-fixture result unavailable', JSON.stringify({
+      alerts: await page.getByRole('alert').allTextContents(),
+      runs: db.prepare('SELECT id,status,result FROM TestRun').all(),
+      receipts: db.prepare('SELECT status,errorMessage,resultJson FROM EngineNativeQualificationReceipt').all(),
+    }).slice(0, 6000))
+    throw error
+  }
   const run = db.prepare('SELECT id,runId,status,result FROM TestRun WHERE targetProjectId=?').get(project.id)
   assert.equal(run.status, 'COMPLETED')
   assert.equal(run.result, 'PASSED')

@@ -13,8 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - flavor: starter
-            engine: PLAYWRIGHT
+          # Retest the unresolved blank/Selenium package while collecting diagnostics.
           - flavor: blank
             engine: SELENIUM
     env:
@@ -40,6 +39,8 @@ jobs:
           cp e2e/helpers/native-historical-reopen.mjs e2e/helpers/native-installed-first.mjs "$qualification/"
           export CHROME_BIN="$(command -v google-chrome)"
           export CHROMEDRIVER_PATH="$(command -v chromedriver)"
+          "$CHROME_BIN" --version
+          "$CHROMEDRIVER_PATH" --version
           app_pid=''
           repo="$GITHUB_WORKSPACE"
           stop_app() {
