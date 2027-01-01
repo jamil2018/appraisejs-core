@@ -35,7 +35,10 @@ async function createManagedPolicy(target,options,configuration={}){
   const pending=new Set()
   const upstreams=new Set()
   let armed=false,nativeAllowed=0,proxiedAllowed=0,domain,subscription,intercept
-  const debug=(name,fields={})=>{if(process.env.APPRAISE_NATIVE_POLICY_DEBUG==='1')console.error('[native-policy]',name,JSON.stringify(fields))}
+  const debugEnabled=process.env.APPRAISE_NATIVE_POLICY_DEBUG==='1'
+  const debugTrace=[]
+  const debug=(name,fields={})=>{if(debugEnabled&&debugTrace.length<40)debugTrace.push({name,...fields})}
+  const policyError=message=>new Error(message+(debugEnabled?' [native-policy '+JSON.stringify(debugTrace).slice(0,3000)+']':''))
   const violate=reason=>{if(armed&&violations.length<100)violations.push(reason);debug('violation',{armed,reason})}
   // Defense in depth: all owned browser HTTP connections, including a service
   // worker or a channel without a browsing context, must pass this loopback
@@ -64,6 +67,7 @@ async function createManagedPolicy(target,options,configuration={}){
     upstream.end()
   })
   const denySocket=(request,socket)=>{
+    debug('proxy-tunnel',{method:request.method,selected:request.url===target.host,loopback:(request.url??'').split(':')[0]==='127.0.0.1'})
     violate('Managed native policy denied a CONNECT or WebSocket upgrade')
     socket.end('HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n')
   }
@@ -85,22 +89,29 @@ async function createManagedPolicy(target,options,configuration={}){
         await Promise.race([Promise.allSettled([...pending]),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Managed native network decisions did not complete')),remaining)})])
       }finally{clearTimeout(timer)}
     }
-    if(violations.length)throw new Error(violations[0])
+    if(violations.length)throw policyError(violations[0])
   }
   return {
     async attach(driver){
       const {Network}=require('selenium-webdriver/bidi/generated/network')
       domain=await Network.create(driver)
-      subscription=await domain.addCallback(Network.BEFORE_REQUEST_SENT,event=>{
-        const request=event.request
+      // Native protocol revisions may add optional metadata. Validate only the
+      // actual guard-critical wire fields rather than trusting a broader generated record.
+      subscription=await domain.addCallback({method:'network.beforeRequestSent'},event=>{
+        const request=event?.request
+        if(!request||typeof request.request!=='string'||typeof request.url!=='string'||typeof request.method!=='string'||typeof event.isBlocked!=='boolean'){
+          violate('Managed native browser emitted an invalid request decision event')
+          if(event?.isBlocked===true&&typeof request?.request==='string')void domain.failRequest({request:request.request}).catch(()=>undefined)
+          return
+        }
         const allowed=allowedRequest(origin,request.method,request.url)
-        debug('browser-request',{blocked:event.isBlocked,allowed,method:request.method,matchingIntercept:event.intercepts?.includes(intercept)??false})
+        debug('browser-request',{blocked:event.isBlocked,allowed,method:request.method,matchingIntercept:Array.isArray(event.intercepts)&&event.intercepts.includes(intercept)})
         if(!event.isBlocked){
           if(!allowed)violate(explain(origin,request.method,request.url))
           return
         }
         const work=Promise.resolve().then(async()=>{
-          if(!intercept||!event.intercepts?.includes(intercept)){
+          if(!intercept||!Array.isArray(event.intercepts)||!event.intercepts.includes(intercept)){
             violate('Managed native browser request had no matching interception decision')
             await domain.failRequest({request:request.request});return
           }
@@ -130,7 +141,7 @@ async function createManagedPolicy(target,options,configuration={}){
       // requests caused by the last action have a decision before test success.
       await sleep(300)
       await check()
-      if(!nativeAllowed||!proxiedAllowed)throw new Error('Managed native policy lacks actual browser and proxy read evidence')
+      if(!nativeAllowed||!proxiedAllowed)throw policyError('Managed native policy lacks actual browser and proxy read evidence')
     },
     async close(){
       // The native driver is already being quit or failed to start. Destroy only
