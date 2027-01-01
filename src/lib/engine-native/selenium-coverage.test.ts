@@ -17,14 +17,14 @@ const open = {
 }
 
 describe('Selenium stock operation inventory', () => {
-  it('maps 111 of 127 stock IDs, with every new operations and exact named stock parameters; no unknown ID', () => {
+  it('maps 119 of 127 stock IDs, with every new operations and exact named stock parameters; no unknown ID', () => {
     const catalog = new Map(stock.map(op => [op.id, op]))
     expect(stock).toHaveLength(127)
     expect(extendedSeleniumOperations).toHaveLength(39)
-    expect(seleniumSupportedOperationIds).toHaveLength(111)
-    expect(new Set(seleniumSupportedOperationIds).size).toBe(111)
-    expect(stock.filter(op => !seleniumSupportedOperationIds.includes(op.id))).toHaveLength(16)
-    expect(statefulSeleniumOperations).toHaveLength(37)
+    expect(seleniumSupportedOperationIds).toHaveLength(119)
+    expect(new Set(seleniumSupportedOperationIds).size).toBe(119)
+    expect(stock.filter(op => !seleniumSupportedOperationIds.includes(op.id))).toHaveLength(8)
+    expect(statefulSeleniumOperations).toHaveLength(45)
     expect(diagnosticSeleniumOperations).toHaveLength(10)
     for (const [id, schema] of [
       ...extendedSeleniumOperations,

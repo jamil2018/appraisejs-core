@@ -94,7 +94,7 @@ describe('native stateful preparation and receipt consistency', () => {
     expect(spec).toContain('await actions.finishActionState(state)')
     expect(spec).toContain('APPRAISE_ALLOW_CHANGES')
     expect(code).not.toMatch(/cucumber|CustomWorld|console\.log|node:fs/)
-    expect(nativePlaywrightOperationIds).toHaveLength(122)
+    expect(nativePlaywrightOperationIds).toHaveLength(123)
     for (const action of [
       ['browser.store.store.text.input.text', { elementName: '#password', variableName: 'saved' }],
       ['browser.data.diagnostics.log.stored.variable', { variableName: 'saved' }],

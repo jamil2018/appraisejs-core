@@ -38,6 +38,7 @@ describe('expanded native Playwright action preparation', () => {
         sample[p.name] =
           p.type === 'number' ? 1 : p.type === 'boolean' ? true : p.type === 'locator' ? '#target' : 'sample'
       }
+      if (id === 'browser.browser.assertion.assert.full.url') sample.expected = 'https://example.invalid/checkout'
       if (id.endsWith('wait.for.load.state')) sample.state = 'domcontentloaded'
       if (id.endsWith('wait.for.response')) sample.status = 200
       return operation(id, sample, index + 1)

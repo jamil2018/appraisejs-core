@@ -85,3 +85,29 @@ Separate qualified commits:
 - Selenium native file staging and wire transport [53064524224](https://github.com/jamil2018/appraisejs-core/actions/runs/53064524224) (33/33): per-case bounded screenshot/download/stored upload, read-only owned HTTP download fence and actual socket reset/held cancellation. Native staging is not yet Appraise evidence ingestion; Chrome's transient download quarantine is not an OS disk quota. Selenium inventory now 110/127; Playwright eligible 122/127, including the described standalone credential restriction and two partial structured definitions.
 
 These exact worker commits are integrated on a separate review candidate with a new preparation revision. Re-run the combined hosted gate before any release consideration. Remaining production permission, credential and origin/runtime boundary parity, artifact custody, CI orchestration/packaging/Windows and general Action semantics remain explicit blockers.
+
+### Native runtime integration checkpoint — 2027-01-01
+
+This is a review-branch checkpoint, not a release authorization. The stable integrated review `fe1bb14a1a3ef7d59504b5003f881bc9fc308585` passed [23/23 hosted jobs](https://github.com/jamil2018/appraisejs-core/actions/runs/53077876068). Subsequent combined candidates have exposed real gaps: immediate WebDriver title verification can race a form navigation, and superseded asynchronous name validation can leave the source-review submit button disabled. The proposed fixes require a fresh combined run, not merely the older independent passes.
+
+Separate exact browser qualifications completed:
+
+| Scope | Evidence |
+| --- | --- |
+| Native-only packaged Starter (Playwright) and Blank (Selenium), without the Cucumber dependency or executable, including retained old report and log reopening | [Both installed package lanes](https://github.com/jamil2018/appraisejs-core/actions/runs/53077260391) |
+| Native CI archive, direct runner and tamper refusal (not live PR registration/dispatch) | [Native CI package](https://github.com/jamil2018/appraisejs-core/actions/runs/53073078006) |
+| Ordinary Chat reviewed anonymous HTTPS, stale environment refusal and explicit data-changing consent | [Both Chat lanes](https://github.com/jamil2018/appraisejs-core/actions/runs/53078446664) |
+| Actual failed Journey → verified failure in Chat → fresh approval → native rerun with same artifact, preserving original evidence | [Both historical rerun lanes](https://github.com/jamil2018/appraisejs-core/actions/runs/53078056115) |
+| Windows owned browser lifecycle, exact export, passing/failing/grouped runs and cancellation | [Windows managed lanes](https://github.com/jamil2018/appraisejs-core/actions/runs/53076200275) |
+| Windows standard anonymous reviewed target, rejected stale/unapproved writes, actual approved POST and cancellation | [Windows standard lanes](https://github.com/jamil2018/appraisejs-core/actions/runs/53079695833) |
+| Hosted macOS managed browser lifecycle using both real engines (not the operator's physical Mac) | [macOS managed lanes](https://github.com/jamil2018/appraisejs-core/actions/runs/53078267151) |
+| Playwright synthetic owned HTTP credential and login; independent actual app and engine proof (62 checks and two UI suites) | [Playwright login](https://github.com/jamil2018/appraisejs-core/actions/runs/53077736934) |
+| Selenium synthetic owned HTTP credential and login; independent actual app and engine proof (38 checks and two UI suites) | [Selenium login](https://github.com/jamil2018/appraisejs-core/actions/runs/53079140510) |
+
+The selected engine owns the actual saved source, tests, runtime dependency lock and result adapter. The native credential fixture issue and single approved request are separate durable ledgers; the credential reference is resolved privately at runtime. Source review also carries the selected environment version; changing it requires a new review. A portable test may be exported unchanged, but must not pretend to reproduce the private managed broker or permission context.
+
+**Remaining release gates:** exact consolidated native-only build and fresh install without operator preview flags; broader managed Journey HTTPS/origin/credential and permission policies without weakening TLS or browser isolation; general Action and reviewed custom handler parity; Windows managed mutation/credential and browser platform scope; actual CI registration/dispatch and complete migration/rollback rehearsal. Unsupported operations must be explained and fail closed, never silently run a Cucumber capsule or regenerate reviewed source. Old executable packages are not required to reopen retained history. Existing shared catalog source and legacy readers are not evidence that the executable runner is still used by a native artifact.
+
+Do not merge the release branch, publish packages or change existing project engine selections from this checkpoint.
+
+Additional physical Action parity: [Selenium 3/3](https://github.com/jamil2018/appraisejs-core/actions/runs/53080484175) includes real wheel scroll and seven Faker-generated synthetic values passed through ordinary WebDriver input and assertions using identical managed/export source; stock inventory maps 119/127. [Playwright 8/8](https://github.com/jamil2018/appraisejs-core/actions/runs/53080639377) includes exact literal full-URL assertion (canonical HTTP(S), no credentials, query or fragment), with actual correct/failing URLs; inventory maps 123/127. These counts describe mapped operation IDs, not unconditional support of every parameter, managed permission, platform, or operation combination. Deliberately excluded secret logging/password generation and arbitrary local file paths are not claimed as supported.

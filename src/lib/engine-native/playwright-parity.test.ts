@@ -90,7 +90,8 @@ it('keeps Faker an exact optional dependency, refuses secret and unsupported art
       'browser.structured.operations.run.structured.page.operation',
       { operation: 'eval', argumentsJson: '[]', optionsJson: '{}' },
     ],
-    ['browser.browser.assertion.assert.full.url', { expected: 'https://external.invalid' }],
+    ['browser.browser.assertion.assert.full.url', { expected: 'https://user:secret@external.invalid/' }],
+    ['browser.browser.assertion.assert.full.url', { expected: 'https://external.invalid/?token=secret' }],
   ] as Action[])
     expect(() => preparePlaywrightArtifact({ cases: [scenario('bad', [open, [id, inputs]])] })).toThrow()
 })
@@ -136,7 +137,14 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
         const addr = server.address()
         if (!addr || typeof addr === 'string') throw Error('Missing address')
         const cases = [
-          scenario('good', goodActions),
+          scenario('good', [
+            ...goodActions,
+            ['browser.browser.assertion.assert.full.url', { expected: 'http://127.0.0.1:' + addr.port + '/child' }],
+          ]),
+          scenario('wrong-full-url', [
+            open,
+            ['browser.browser.assertion.assert.full.url', { expected: 'http://127.0.0.1:' + addr.port + '/wrong' }],
+          ]),
           scenario('console', [['browser.navigation.goto', { url: '/console' }], consoleCheck]),
           scenario('network', [['browser.navigation.goto', { url: '/network' }], networkCheck]),
           scenario('accessible-failure', [open, ['browser.assertions.accessible', { target: '#unnamed' }]]),
@@ -173,7 +181,7 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
           exitCode: 1,
           expectedCases: cases.map(c => ({ caseId: c.caseId, stepIds: c.steps.map(s => s.stepId) })),
         })
-        expect(projected.cases.map(c => c.status)).toEqual(['passed', 'failed', 'failed', 'failed', 'error'])
+        expect(projected.cases.map(c => c.status)).toEqual(['passed', 'failed', 'failed', 'failed', 'failed', 'error'])
         expect(projected.cases[0].steps.every(s => s.status === 'passed')).toBe(true)
         expect(projected.cases.slice(1).every(c => c.steps.slice(0, -1).every(s => s.status === 'passed'))).toBe(true)
         expect(reportText).not.toContain('synthetic private message')

@@ -87,8 +87,7 @@ export async function runSavedNativeQualification(input: {
   const configured = process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN
   const independentTarget = !!input.independentTargetHash
   if (
-    (process.platform === 'win32' &&
-      (process.env.APPRAISE_NATIVE_WINDOWS_QUALIFICATION !== '1' || independentTarget)) ||
+    (process.platform === 'win32' && process.env.APPRAISE_NATIVE_WINDOWS_QUALIFICATION !== '1') ||
     (!independentTarget && !configured)
   )
     throw Error('Configure the owned native qualification fixture first.')
@@ -551,11 +550,15 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
         maxBuffer: 1024 * 1024,
         ...(input.enforceNativeCredentials
           ? {
-              env: Object.fromEntries(
-                ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP'].flatMap(key =>
-                  process.env[key] ? [[key, process.env[key]!]] : [],
+              env: {
+                // A fixed value, not inherited credential or provider environment.
+                NODE_ENV: 'test',
+                ...Object.fromEntries(
+                  ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP'].flatMap(key =>
+                    process.env[key] ? [[key, process.env[key]!]] : [],
+                  ),
                 ),
-              ),
+              },
             }
           : {}),
       },

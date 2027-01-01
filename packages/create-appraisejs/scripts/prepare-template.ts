@@ -39,7 +39,9 @@ import { shouldExcludePreparedConfigPath } from './template-config-filter.js'
 import { shouldExcludeBundledTemplatePath } from '../src/sync-templates-utils.js'
 import { shouldBackfillLegacyEnvironmentConfig, shouldExcludeTemplatePath } from '../../../src/lib/template-sync-utils'
 
-const nativeOnlyScaffold = process.env.APPRAISE_NATIVE_PACKAGE_QUALIFICATION === '1'
+// Native execution is the package default on this isolated migration branch.
+// An explicit compatibility-only build remains available for migration rehearsals.
+const nativeOnlyScaffold = process.env.APPRAISE_LEGACY_PACKAGE_COMPATIBILITY !== '1'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const packageRoot = path.join(__dirname, '..')
 const repoRoot = path.join(packageRoot, '..', '..')

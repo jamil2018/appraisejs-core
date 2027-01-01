@@ -1,0 +1,24 @@
+name: Selenium native Action parity
+on:
+  push:
+    branches: [codex/engine-native-selenium-action-parity]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - name: Require actual Chrome and ChromeDriver
+        run: |
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+          google-chrome --version
+          chromedriver --version
+      - run: npx --no-install vitest run src/lib/engine-native/selenium-coverage.test.ts src/lib/engine-native/selenium-stateful.integration.test.ts --maxWorkers=1

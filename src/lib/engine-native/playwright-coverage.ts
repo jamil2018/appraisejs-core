@@ -25,6 +25,7 @@ const origin =
 export const expandedPlaywrightFunctions: Record<string, PlaywrightNativeFunction> = {
   'browser.navigation.go.back': action('goBack', "await page.goBack({ waitUntil: 'domcontentloaded' })"),
   'browser.browser.state.go.forward': action('goForward', "await page.goForward({ waitUntil: 'domcontentloaded' })"),
+  'browser.browser.assertion.assert.full.url': action('checkFullURL', 'await expect(page).toHaveURL(input.expected)'),
   'browser.browser.assertion.assert.url.contains': action(
     'checkURLContains',
     'expect(page.url()).toContain(input.expected)',
@@ -251,6 +252,29 @@ const finite = z.number().finite()
 const nonnegativeInt = finite.int().min(0).max(100_000)
 const positiveInt = finite.int().min(1).max(16_384)
 const bounds: Record<string, Record<string, z.ZodType>> = {
+  // The literal URL is reviewed executable source: refuse credentials and unreviewed
+  // query/fragment payloads. This assertion does not navigate or expand network authority.
+  'browser.browser.assertion.assert.full.url': {
+    expected: z
+      .string()
+      .max(2000)
+      .refine(value => {
+        try {
+          const url = new URL(value)
+          return (
+            ['http:', 'https:'].includes(url.protocol) &&
+            !url.username &&
+            !url.password &&
+            !url.search &&
+            !url.hash &&
+            url.href === value
+          )
+        } catch {
+          return false
+        }
+      }),
+  },
+
   'browser.viewport.set': { width: positiveInt, height: positiveInt },
   'browser.forms.select.dropdown.option.by.index': { index: nonnegativeInt },
   'browser.tabs.frames.dialogs.switch.browser.tab': { index: nonnegativeInt },
