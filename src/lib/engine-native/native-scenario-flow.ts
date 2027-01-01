@@ -6,9 +6,9 @@ import { z } from 'zod'
 const safeName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/)
 const safeId = z.string().regex(/^[A-Za-z0-9._:-]{1,200}$/)
 const printable = z.string().max(2000)
-const scalar = z.union([printable, z.number().finite(), z.boolean()])
-export type FlowValue = string | number | boolean
-export type FlowType = 'string' | 'number' | 'boolean'
+const scalar = z.union([printable, z.number().finite(), z.boolean(), z.array(printable).max(128)])
+export type FlowValue = string | number | boolean | string[]
+export type FlowType = 'string' | 'number' | 'boolean' | 'string[]'
 export type FlowSensitivity = 'synthetic' | 'observed' | 'sensitive'
 export type FlowExpression =
   | { kind: 'literal'; value: FlowValue }
@@ -24,12 +24,14 @@ export type FlowExpression =
     }
   | { kind: 'regexMatch' | 'regexExtract'; value: FlowExpression; pattern: string; ignoreCase: boolean }
   | { kind: 'jsonPointer'; value: FlowExpression; pointer: string; type: FlowType }
+  | { kind: 'arrayAt'; value: FlowExpression; index: number }
 export type FlowNode =
   | { kind: 'action'; id: string; stepId: string; inputs?: Record<string, FlowExpression> }
   | { kind: 'group'; id: string; name: string; children: FlowNode[] }
   | { kind: 'if'; id: string; condition: FlowExpression; then: FlowNode[]; else: FlowNode[] }
   | { kind: 'repeat'; id: string; count: number; children: FlowNode[] }
   | { kind: 'foreach'; id: string; binding: string; values: FlowValue[]; children: FlowNode[] }
+  | { kind: 'foreachStored'; id: string; binding: string; source: string; maxItems: number; children: FlowNode[] }
   | {
       kind: 'parameters'
       id: string
@@ -42,10 +44,11 @@ export type NativeScenarioFlow = {
   body: FlowNode[]
   teardown: FlowNode[]
 }
-const type = z.enum(['string', 'number', 'boolean'])
+const type = z.enum(['string', 'number', 'boolean', 'string[]'])
 const expression: z.ZodType<FlowExpression> = z.lazy(() =>
   z.union([
     z.object({ kind: z.literal('literal'), value: scalar }).strict(),
+    z.object({ kind: z.literal('arrayAt'), value: expression, index: z.number().int().min(0).max(127) }).strict(),
     z.object({ kind: z.literal('reference'), name: safeName, source: z.enum(['binding', 'stored']), type }).strict(),
     z
       .object({
@@ -122,6 +125,16 @@ const node: z.ZodType<FlowNode> = z.lazy(() =>
         id: safeName,
         binding: safeName,
         values: z.array(scalar).min(1).max(16),
+        children: z.array(node).min(1).max(128),
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal('foreachStored'),
+        id: safeName,
+        binding: safeName,
+        source: safeName,
+        maxItems: z.number().int().min(1).max(16),
         children: z.array(node).min(1).max(128),
       })
       .strict(),
@@ -216,7 +229,7 @@ export const nativeFlowEvidenceSchema = z
   .strict()
 export type NativeFlowEvidence = z.infer<typeof nativeFlowEvidenceSchema>
 type Phase = 'setup' | 'body' | 'teardown'
-type Bindings = Map<string, FlowValue>
+type Bindings = Map<string, FlowValue | CompiledExpression>
 type CompiledExpression = { type: FlowType; sensitivity: FlowSensitivity; source: string; constant?: FlowValue }
 type CompiledNode =
   | { kind: 'action'; stepId: string; groups: string[] }
@@ -228,6 +241,7 @@ type PreparedFlow<T extends StepTemplate> = {
   body: CompiledNode[]
   teardown: CompiledNode[]
   dynamicInputSources: Map<string, Record<string, string>>
+  redactedInputSteps: Set<string>
   visualGroups: Map<string, string>
 }
 const q = (v: unknown) => JSON.stringify(v).replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029')
@@ -235,8 +249,9 @@ const safeVariable = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/
 const sensitive = /pass(?:word|code|phrase)|secret|token|credential|authorization|api[_-]?key|session[_-]?id/i
 const shortId = (label: string, path: string) =>
   'flow-' + label + '-' + createHash('sha256').update(path).digest('hex').slice(0, 40)
-const literalType = (value: FlowValue): FlowType => typeof value as FlowType
-const sample = (t: FlowType): FlowValue => (t === 'string' ? 'sample' : t === 'number' ? 1 : true)
+const literalType = (value: FlowValue): FlowType => (Array.isArray(value) ? 'string[]' : (typeof value as FlowType))
+const sample = (t: FlowType): FlowValue =>
+  t === 'string' ? 'sample' : t === 'number' ? 1 : t === 'string[]' ? ['sample'] : true
 const rank: Record<FlowSensitivity, number> = { synthetic: 0, observed: 1, sensitive: 2 }
 const join = (a: FlowSensitivity, b: FlowSensitivity) => (rank[a] > rank[b] ? a : b)
 const knownStored = new Map<string, FlowSensitivity>([
@@ -316,7 +331,12 @@ function compileExpression(expr: FlowExpression, bindings: Bindings, store: Stor
       throw Error('Sensitive or invalid scenario data reference.')
     if (expr.source === 'binding') {
       const v = bindings.get(expr.name)
-      if (v === undefined || literalType(v) !== expr.type) throw Error('Missing or incorrectly typed scenario binding.')
+      if (v === undefined) throw Error('Missing or incorrectly typed scenario binding.')
+      if (typeof v === 'object' && !Array.isArray(v)) {
+        if (v.type !== expr.type) throw Error('Incorrectly typed dynamic scenario binding.')
+        return v
+      }
+      if (literalType(v) !== expr.type) throw Error('Missing or incorrectly typed scenario binding.')
       return { type: expr.type, sensitivity: 'synthetic', source: q(v), constant: v }
     }
     const v = store.get(expr.name)
@@ -346,6 +366,11 @@ function compileExpression(expr: FlowExpression, bindings: Bindings, store: Stor
         ')',
     }
   }
+  if (expr.kind === 'arrayAt') {
+    const v = compileExpression(expr.value, bindings, store)
+    if (v.type !== 'string[]') throw Error('Array index requires a typed list.')
+    return { type: 'string', sensitivity: v.sensitivity, source: 'flowString((' + v.source + ')[' + expr.index + '])' }
+  }
   if (expr.kind === 'jsonPointer') {
     const v = compileExpression(expr.value, bindings, store)
     if (v.type !== 'string') throw Error('JSON pointer requires string JSON.')
@@ -368,7 +393,9 @@ function compileExpression(expr: FlowExpression, bindings: Bindings, store: Stor
     const out: FlowType = ['equal', 'contains', 'lessThan'].includes(kind) ? 'boolean' : a.type
     const source =
       kind === 'equal'
-        ? '(' + a.source + ' === ' + b.source + ')'
+        ? a.type === 'string[]'
+          ? '(JSON.stringify(' + a.source + ') === JSON.stringify(' + b.source + '))'
+          : '(' + a.source + ' === ' + b.source + ')'
         : kind === 'contains'
           ? '(' + a.source + ').includes(' + b.source + ')'
           : kind === 'lessThan'
@@ -399,7 +426,7 @@ function compileExpression(expr: FlowExpression, bindings: Bindings, store: Stor
     return { type: 'string', sensitivity: v.sensitivity, source: 'flowDateText(' + v.source + ')' }
   if (expr.kind === 'number' && v.type === 'string')
     return { type: 'number', sensitivity: v.sensitivity, source: 'flowNumber(' + v.source + ')' }
-  if (expr.kind === 'length' && v.type === 'string')
+  if (expr.kind === 'length' && (v.type === 'string' || v.type === 'string[]'))
     return { type: 'number', sensitivity: v.sensitivity, source: '(' + v.source + ').length' }
   throw Error('Invalid scenario transformation input type.')
 }
@@ -431,9 +458,29 @@ function addStore(step: StepTemplate, store: Store) {
   )
     return
   // Unknown/opaque writes invalidate prior typing; no implicit promotion.
-  for (const key of ['variableName', 'filenameVariable', 'pathVariable', 'responseVariable', 'artifactVariable']) {
+  for (const key of [
+    'variableName',
+    'filenameVariable',
+    'pathVariable',
+    'responseVariable',
+    'artifactVariable',
+    'responseName',
+    'outputName',
+  ]) {
     const name = step.inputs[key]
     if (typeof name === 'string') store.delete(name)
+  }
+  if (step.operationId === 'api.response.extract.json') {
+    const name = step.inputs.outputName,
+      kind = step.inputs.outputType
+    if (
+      typeof name === 'string' &&
+      safeVariable.test(name) &&
+      !sensitive.test(name) &&
+      ['string', 'number', 'boolean', 'string[]'].includes(String(kind))
+    )
+      store.set(name, { type: kind as FlowType, sensitivity: 'observed' })
+    return
   }
   if (typeof variable !== 'string') return
   const sensitivity = knownStored.get(step.operationId)
@@ -461,6 +508,7 @@ export function prepareNativeFlow<T extends StepTemplate>(testCase: {
     body: [],
     teardown: [],
     dynamicInputSources: new Map(),
+    redactedInputSteps: new Set(),
     visualGroups,
   }
   if (!testCase.flow) return delta
@@ -521,8 +569,14 @@ export function prepareNativeFlow<T extends StepTemplate>(testCase: {
           if (!allowed || !Object.hasOwn(inputs, key))
             throw Error('Native flow input reference is not qualified for ' + template.operationId + '.' + key)
           const v = compileExpression(expr, bindings, store)
-          if (v.type !== allowed || v.sensitivity !== 'synthetic')
-            throw Error('Native dynamic Action inputs require an exact non-sensitive synthetic value.')
+          const readOnly =
+            template.operationId.startsWith('browser.assertions.') ||
+            template.operationId === 'browser.text.assertion.assert.element.equals.text'
+          if (v.type !== allowed || v.sensitivity === 'sensitive' || (v.sensitivity === 'observed' && !readOnly))
+            throw Error(
+              'Native dynamic Action inputs require an exact non-sensitive synthetic value, except observed read-only assertions.',
+            )
+          if (v.sensitivity === 'observed') delta.redactedInputSteps.add(stepId)
           // Existing engine schemas validate a typed sample; runtime pure helper verifies the real value.
           inputs[key] = v.constant ?? sample(v.type)
           if (v.constant === undefined) dynamic[key] = v.source
@@ -548,6 +602,52 @@ export function prepareNativeFlow<T extends StepTemplate>(testCase: {
         const e = compile(n.else, phase, path + '/else', bindings, store, [...guards, { id, arm: 'else' }], groups)
         store = intersectAssigned(t.store, e.store)
         code.push({ kind: 'branch', id, source: v.source, then: t.nodes, else: e.nodes })
+      } else if (n.kind === 'foreachStored') {
+        if (bindings.has(n.binding) || sensitive.test(n.binding) || sensitive.test(n.source))
+          throw Error('Stored-list scope has an invalid binding or source.')
+        const v = store.get(n.source)
+        if (!v || v.type !== 'string[]' || v.sensitivity === 'sensitive')
+          throw Error('Stored-list foreach requires a definitely assigned non-secret typed list.')
+        const writesSource = (child: FlowNode): boolean => {
+          if (child.kind === 'action') {
+            const step = templates.get(child.stepId)!
+            return [
+              'variableName',
+              'filenameVariable',
+              'pathVariable',
+              'responseName',
+              'outputName',
+              'responseVariable',
+              'artifactVariable',
+            ].some(k => step.inputs[k] === n.source)
+          }
+          if (child.kind === 'if') return [...child.then, ...child.else].some(writesSource)
+          return child.children.some(writesSource)
+        }
+        if (n.children.some(writesSource)) throw Error('Stored-list foreach cannot mutate its source list binding.')
+        const source = 'flowList(flowRead(' + q(n.source) + ',"string[]"),' + n.maxItems + ')'
+        for (let i = 0; i < n.maxItems; i++) {
+          const id = shortId('branch', path + '/slot-' + i)
+          evidence.branches.push({ id, phase, guards, at: flattened.length })
+          const scope = new Map(bindings)
+          scope.set(n.binding, {
+            type: 'string',
+            sensitivity: v.sensitivity,
+            source: 'flowString((' + source + ')[' + i + '])',
+          })
+          const t = compile(
+            n.children,
+            phase,
+            path + '/slot-' + i,
+            scope,
+            store,
+            [...guards, { id, arm: 'then' }],
+            [...groups, 'Stored list item ' + (i + 1)],
+          )
+          // Optional iterations cannot establish definite values for their successors.
+          store = intersectAssigned(t.store, store)
+          code.push({ kind: 'branch', id, source: '(' + source + ').length > ' + i, then: t.nodes, else: [] })
+        }
       } else if (n.kind === 'group') {
         const next = compile(n.children, phase, path, bindings, store, guards, [...groups, n.name])
         store = next.store
@@ -712,13 +812,14 @@ export function renderNativeFlow<T extends StepTemplate>(
   if(process.env.APPRAISE_NATIVE_POLICY==='1'||process.env.APPRAISE_NATIVE_PERMISSION_MODE||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY) throw Error('Executable native flow is only qualified for standard reviewed independent targets.')
   let flowPrimaryError, flowCleanupError
   ${record}
-  const flowInput=(v,kind)=>{if(typeof v!==kind||(kind==='number'&&!Number.isFinite(v))||(kind==='string'&&(v.length>2000||/[\\u0000-\\u001f\\u007f]/.test(v))))throw Error('Native flow value does not satisfy its typed contract.');return v}
+  const flowInput=(v,kind)=>{if(kind==='string[]'){if(!Array.isArray(v)||v.length>128||v.some(x=>typeof x!=='string'||x.length>2000||/[\\u0000-\\u001f\\u007f]/.test(x)))throw Error('Native flow list does not satisfy its typed contract.');return v.slice()}if(typeof v!==kind||(kind==='number'&&!Number.isFinite(v))||(kind==='string'&&(v.length>2000||/[\\u0000-\\u001f\\u007f]/.test(v))))throw Error('Native flow value does not satisfy its typed contract.');return v}
   const flowNumber=v=>{if(typeof v!=='number'&&(typeof v!=='string'||!/^[-+]?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)$/.test(v)))throw Error('Native flow value is not a bounded number.');return flowInput(Number(v),'number')}
   const flowString=v=>flowInput(v,'string')
+  const flowList=(v,max)=>{const list=flowInput(v,'string[]');if(list.length>max)throw Error('Observed flow list exceeds reviewed iteration bound.');return list}
   const flowRegex=(v,pattern,ignoreCase,extract)=>{flowString(v);const match=new RegExp(pattern,ignoreCase?'i':'').exec(v);if(!extract)return !!match;if(!match)throw Error('Native flow regex did not match.');return flowString(match[0])}
   const flowDateEpoch=v=>{if(typeof v!=='string'||!/^\\d{4}-\\d{2}-\\d{2}$/.test(v))throw Error('Native flow date requires ISO YYYY-MM-DD.');const n=Date.parse(v+'T00:00:00.000Z');if(!Number.isFinite(n)||new Date(n).toISOString().slice(0,10)!==v)throw Error('Invalid native flow date.');return n}
   const flowDateText=v=>{if(!Number.isSafeInteger(v)||Math.abs(v)>8640000000000000)throw Error('Invalid native flow date epoch.');return flowString(new Date(v).toISOString().slice(0,10))}
-  const flowRead=(name,kind)=>{const item=${variableMap}.get(name);if(typeof item==='string')return flowInput(item,kind);if(!item||!['string','synthetic','url','number','boolean'].includes(item.type)||item.sensitivity==='sensitive')throw Error('Native flow reference unavailable.');return flowInput(item.value,kind)}
+  const flowRead=(name,kind)=>{const item=${variableMap}.get(name);if(typeof item==='string')return flowInput(item,kind);if(!item||!['string','synthetic','url','number','boolean','string[]'].includes(item.type)||item.sensitivity==='sensitive')throw Error('Native flow reference unavailable.');return flowInput(item.value,kind)}
   const flowPointer=(text,pointer,kind)=>{if(typeof text!=='string'||text.length>16384)throw Error('Native flow JSON exceeds its bound.');let value;try{value=JSON.parse(text)}catch{throw Error('Invalid native flow JSON.')}for(const key of pointer===''?[]:pointer.slice(1).split('/').map(part=>part.replace(/~1/g,'/').replace(/~0/g,'~'))){if(value===null||typeof value!=='object'||!Object.hasOwn(value,key)||['__proto__','prototype','constructor'].includes(key))throw Error('Native flow JSON path unavailable.');value=value[key]}return flowInput(value,kind)}
   try {
 ${render(prepared.setup, 'setup')}

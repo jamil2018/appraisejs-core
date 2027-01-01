@@ -78,9 +78,10 @@ export function NativeFlowEditor({
             literal and typed reference expressions, comparisons, transformations and JSON pointers.
           </p>
           <p>
-            Maximum 128 Action occurrences. Flow is supported for standard independent native execution only; not
-            managed Journey, collaborative scenario exchange or custom/credential Actions. Remove flow before changing
-            saved Action templates.
+            Maximum 128 Action occurrences. Teardown runs on ordinary failed setup/body execution, but cannot be
+            promised after process interruption or forced termination. Flow is supported for standard independent native
+            execution only; not managed Journey, collaborative scenario exchange or custom/credential Actions. Remove
+            flow before changing saved Action templates.
           </p>
         </details>
         <Textarea

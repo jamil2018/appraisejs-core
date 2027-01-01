@@ -271,6 +271,15 @@ const ViewReport = async ({
           ) : (
             <p className="text-sm text-muted-foreground">This step has no recorded screenshot.</p>
           )}
+          {selectedStep.nativeFlowSkipReason && (
+            <p className="rounded-lg border bg-muted/30 p-3 text-sm" aria-label="Native flow skip reason">
+              {selectedStep.nativeFlowSkipReason === 'branch'
+                ? 'Not selected by the observed branch.'
+                : selectedStep.nativeFlowSkipReason === 'blocked'
+                  ? 'Blocked by a preceding native flow failure.'
+                  : 'No completed Action evidence was returned.'}
+            </p>
+          )}
           {selectedStep.errorMessage && (
             <pre
               className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-muted/30 p-3 text-xs"

@@ -3,7 +3,13 @@ import type { NativeFlowEvidence } from './native-scenario-flow'
 import { z } from 'zod'
 
 type Status = 'passed' | 'failed' | 'skipped' | 'error'
-type StepResult = { stepId: string; status: Status; durationMs?: number; error?: string }
+type StepResult = {
+  stepId: string
+  status: Status
+  durationMs?: number
+  error?: string
+  skipReason?: 'branch' | 'blocked' | 'missing'
+}
 type CaseResult = { caseId: string; status: Status; steps: StepResult[] }
 const policyCount = z.number().int().min(0).max(1_000_000)
 const policyReceiptSchema = z
@@ -634,7 +640,12 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
       }
       const steps: StepResult[] = expectedSteps.map((stepId, index) => {
         const action = flow ? observed.find(s => s.title === stepId) : observed[index]
-        if (!action) return { stepId, status: 'skipped' }
+        if (!action)
+          return {
+            stepId,
+            status: 'skipped',
+            ...(flow ? { skipReason: flow.skips.get(stepId)?.reason ?? 'missing' } : {}),
+          }
         const durationMs = action.duration >= 0 ? action.duration : undefined
         const uncertainTail = ['timedOut', 'interrupted'].includes(attempt.status) && action === observed.at(-1)
         const status: Status =

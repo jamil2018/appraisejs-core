@@ -349,7 +349,13 @@ export type SeleniumNativeResult = {
   cases: Array<{
     caseId: string
     status: SeleniumCaseStatus
-    steps: Array<{ stepId: string; status: SeleniumCaseStatus; durationMs?: number; error?: string }>
+    steps: Array<{
+      stepId: string
+      status: SeleniumCaseStatus
+      durationMs?: number
+      error?: string
+      skipReason?: 'branch' | 'blocked' | 'missing'
+    }>
   }>
 }
 
@@ -525,7 +531,11 @@ export function parseSeleniumNativeResult({
                 durationMs: item.durationMs,
                 ...(item.error !== undefined && { error: item.error }),
               }
-            : { stepId, status: 'skipped' as const }
+            : {
+                stepId,
+                status: 'skipped' as const,
+                ...(flow ? { skipReason: flow.skips.get(stepId)?.reason ?? 'missing' } : {}),
+              }
         }),
       }
     }),

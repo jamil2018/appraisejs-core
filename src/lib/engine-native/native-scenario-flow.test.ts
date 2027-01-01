@@ -234,6 +234,58 @@ describe('native scenario flow preparation and retained identity', () => {
     }
     expect(() => prepareNativeFlow(blocked)).toThrow(/not qualified/)
   })
+  it('precompiles a bounded observed list into explicit occurrence guards and rejects mutation or unknown lists', () => {
+    const list = {
+      caseId: 'typed-list',
+      steps: [
+        steps[0],
+        action('extract', 'api.response.extract.json', {
+          responseName: 'response',
+          pointer: '/names',
+          outputName: 'names',
+          outputType: 'string[]',
+        }),
+        steps[2],
+      ],
+      flow: {
+        version: 1,
+        setup: [n('open', 'open'), n('extract', 'extract')],
+        body: [
+          {
+            kind: 'foreachStored',
+            id: 'items',
+            source: 'names',
+            binding: 'name',
+            maxItems: 3,
+            children: [
+              {
+                kind: 'action',
+                id: 'check',
+                stepId: 'a',
+                inputs: { text: { kind: 'reference', source: 'binding', name: 'name', type: 'string' } },
+              },
+            ],
+          },
+        ],
+        teardown: [],
+      } as NativeScenarioFlow,
+    }
+    const actual = prepareNativeFlow(list)
+    expect(actual.steps).toHaveLength(5)
+    expect(actual.evidence!.branches).toHaveLength(3)
+    expect(actual.redactedInputSteps.size).toBe(3)
+    expect(new Set(actual.steps.map(s => s.stepId)).size).toBe(5)
+    const change = structuredClone(list)
+    const loop = change.flow.body[0] as Extract<FlowNode, { kind: 'foreachStored' }>
+    loop.children.push(n('overwrite', 'extract'))
+    expect(() => prepareNativeFlow(change)).toThrow(/cannot mutate/)
+    loop.children.pop()
+    loop.source = 'unknown'
+    expect(() => prepareNativeFlow(change)).toThrow(/definitely assigned/)
+    loop.source = 'names'
+    loop.maxItems = 100
+    expect(() => prepareNativeFlow(change)).toThrow()
+  })
   it('preserves visual grouping without reordering historical flat actions', () => {
     for (const engine of ['playwright', 'selenium'] as const) {
       const maker = engine === 'playwright' ? preparePlaywrightArtifact : prepareSeleniumArtifact
@@ -388,6 +440,218 @@ describe.skipIf(!requiredPhysical)('real native browser flow, retained source an
             expect(cleanup).toBe(prior + 1)
             for (const file of source) expect(await readFile(path.join(cwd, file.path))).toEqual(file.bytes)
           }
+        }
+      } finally {
+        server.closeAllConnections()
+        if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()))
+        await rm(root, { recursive: true, force: true })
+      }
+    },
+    240000,
+  )
+})
+
+const catalogueSteps = [
+  action('openCatalogue', 'browser.navigation.goto', { url: '/' }),
+  action('item', 'browser.forms.fill', { target: '#item', value: 'placeholder' }),
+  action('availability', 'browser.store.store.element.text', {
+    elementName: '#availability',
+    variableName: 'availability',
+  }),
+  action('available', 'browser.assertions.text', { target: '#display', text: 'Available' }),
+  action('unavailable', 'browser.assertions.text', { target: '#display', text: 'Unavailable' }),
+  action('screenshot', 'browser.data.diagnostics.capture.page.screenshot', { variableName: 'loopShot' }),
+  action('cleanupCatalogue', 'browser.navigation.goto', { url: '/cleanup' }),
+]
+const catalogueFlow: NativeScenarioFlow = {
+  version: 1,
+  setup: [n('openCatalogue', 'openCatalogue')],
+  body: [
+    {
+      kind: 'foreach',
+      id: 'catalogueItems',
+      binding: 'sku',
+      values: ['sku-1', 'sku-2'],
+      children: [
+        {
+          kind: 'action',
+          id: 'selectItem',
+          stepId: 'item',
+          inputs: { value: { kind: 'reference', name: 'sku', source: 'binding', type: 'string' } },
+        },
+        n('readAvailability', 'availability'),
+        {
+          kind: 'if',
+          id: 'stockBranch',
+          condition: {
+            kind: 'equal',
+            left: { kind: 'reference', source: 'stored', name: 'availability', type: 'string' },
+            right: { kind: 'literal', value: 'Available' },
+          },
+          then: [n('available', 'available')],
+          else: [n('unavailable', 'unavailable')],
+        },
+        n('capture', 'screenshot'),
+      ],
+    },
+  ],
+  teardown: [n('cleanupCatalogue', 'cleanupCatalogue')],
+}
+describe.skipIf(!requiredPhysical)('occurrence-specific screenshot custody', () => {
+  it.each(['playwright', 'selenium'] as const)(
+    'reverses catalogue branch outcomes with two distinct screenshots and retains first evidence on failed second %s iteration',
+    async engine => {
+      if (engine === 'selenium' && (!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH))
+        throw Error('Required matching WebDriver unavailable.')
+      const { createHash } = await import('node:crypto')
+      const { parsePlaywrightNativeArtifactEvidence } = await import('./playwright-result')
+      const { parseSeleniumNativeArtifactEvidence } = await import('./selenium-result')
+      const { expectedNativeArtifactSteps, validateNativeArtifactManifest } =
+        await import('@/services/engine-native/native-artifact-custody')
+      const plan = {
+        changesData: true,
+        cases: [
+          {
+            caseId: 'catalogue',
+            scenarioRevisionId: 'catalogue-v1',
+            title: 'Owned catalogue flow',
+            steps: catalogueSteps,
+            flow: catalogueFlow,
+          },
+        ],
+      }
+      const generated = engine === 'playwright' ? preparePlaywrightArtifact(plan) : prepareSeleniumArtifact(plan)
+      const retained = sealNativeArtifact({ projectId: 'catalogue-fixture', engine, plan, generated })
+      const flow = retained.artifact.cases[0].flow!
+      const expectedCases = [{ caseId: 'catalogue', stepIds: flow.steps.map(s => s.stepId), flow }]
+      const expectedArtifactSteps = expectedNativeArtifactSteps(retained)
+      expect(expectedArtifactSteps).toHaveLength(2)
+      const ids = new Set(expectedArtifactSteps.map(s => s.stepId))
+      expect(ids.size).toBe(2)
+      const root = await mkdtemp(path.join(tmpdir(), 'native-flow-catalogue-'))
+      let reverse = false,
+        mismatch = false,
+        items: string[] = [],
+        cleanup = 0
+      const server = createServer((request, response) => {
+        if (request.url === '/cleanup') {
+          cleanup++
+          return response.end('<!doctype html><title>Cleaned</title>')
+        }
+        if (request.url?.startsWith('/item/')) {
+          items.push(request.url.slice('/item/'.length))
+          return response.end('ok')
+        }
+        if (request.url === '/favicon.ico') {
+          response.statusCode = 204
+          return response.end()
+        }
+        response.setHeader('Content-Type', 'text/html')
+        response.end(`<!doctype html><title>Catalogue</title><input id="item"><p id="availability"></p><h1 id="display"></h1>
+    <script>let current=''; document.getElementById('item').addEventListener('input',e=>{
+     const sku=e.target.value;if(!['sku-1','sku-2'].includes(sku)||current===sku)return;current=sku;
+     const status=(sku==='sku-1')!==${reverse}?'Available':'Unavailable';
+     document.getElementById('availability').textContent=status;document.getElementById('display').textContent=(sku==='sku-2'&&${mismatch})?'Broken':status;
+     fetch('/item/'+sku);
+    })</script>`)
+      })
+      try {
+        await new Promise<void>((resolve, reject) => {
+          server.once('error', reject)
+          server.listen(0, '127.0.0.1', resolve)
+        })
+        const address = server.address()
+        if (!address || typeof address === 'string') throw Error('No catalogue fixture.')
+        const env = {
+          ...process.env,
+          APPRAISE_BASE_URL: 'http://127.0.0.1:' + address.port,
+          APPRAISE_ALLOW_CHANGES: 'true',
+        }
+        const source = nativeArtifactFiles({
+          projectId: 'catalogue-fixture',
+          engine,
+          artifactHash: retained.artifactHash,
+          artifactJson: nativeArtifactJson(retained),
+        })
+        for (const file of source) {
+          const target = path.join(root, file.path)
+          await mkdir(path.dirname(target), { recursive: true })
+          await writeFile(target, file.bytes)
+        }
+        await exec('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: root, timeout: 120000 })
+        for (const [flipped, bad] of [
+          [false, false],
+          [true, false],
+          [false, true],
+        ] as const) {
+          reverse = flipped
+          mismatch = bad
+          items = []
+          const prior = cleanup
+          const run = await exec('npm', ['test', '--silent'], {
+            cwd: root,
+            env,
+            timeout: 120000,
+            maxBuffer: 8 * 1024 * 1024,
+          }).then(
+            r => ({ code: 0, stdout: r.stdout }),
+            e => ({ code: e.code, stdout: e.stdout }),
+          )
+          const reportText =
+            engine === 'playwright' ? await readFile(path.join(root, 'test-results/report.json'), 'utf8') : run.stdout
+          const input = { reportText, exitCode: run.code, expectedCases, expectedArtifactSteps }
+          const result = engine === 'playwright' ? parsePlaywrightNativeResult(input) : parseSeleniumNativeResult(input)
+          const receipts = (
+            engine === 'playwright'
+              ? parsePlaywrightNativeArtifactEvidence(input).cases
+              : parseSeleniumNativeArtifactEvidence(input)
+          ).flatMap(c => c.artifacts)
+          const verified = validateNativeArtifactManifest(retained, result, receipts)
+          expect(result.cases[0].status).toBe(bad ? 'failed' : 'passed')
+          expect(verified).toHaveLength(bad ? 1 : 2)
+          expect(new Set(verified.map(r => r.artifactId)).size).toBe(verified.length)
+          expect(new Set(verified.map(r => r.relativePath)).size).toBe(verified.length)
+          if (!bad) expect(new Set(verified.map(r => r.sha256)).size).toBe(2)
+          for (const receipt of verified) {
+            expect(ids.has(receipt.stepId)).toBe(true)
+            const png = await readFile(path.join(root, receipt.relativePath))
+            expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+            expect('sha256:' + createHash('sha256').update(png).digest('hex')).toBe(receipt.sha256)
+          }
+          const statuses = result.cases[0].steps
+          const byTemplate = (id: string) =>
+            statuses
+              .filter(s => flow.steps.find(x => x.stepId === s.stepId)?.templateStepId === id)
+              .map(s => [s.status, s.skipReason ?? null])
+          expect(byTemplate('available')).toEqual(
+            flipped
+              ? [
+                  ['skipped', 'branch'],
+                  ['passed', null],
+                ]
+              : [
+                  ['passed', null],
+                  ['skipped', 'branch'],
+                ],
+          )
+          expect(byTemplate('unavailable')).toEqual(
+            flipped
+              ? [
+                  ['passed', null],
+                  ['skipped', 'branch'],
+                ]
+              : [
+                  ['skipped', 'branch'],
+                  [bad ? 'failed' : 'passed', null],
+                ],
+          )
+          expect(byTemplate('screenshot')).toEqual([['passed', null], bad ? ['skipped', 'blocked'] : ['passed', null]])
+          expect(byTemplate('cleanupCatalogue')).toEqual([['passed', null]])
+          expect(cleanup).toBe(prior + 1)
+          expect(items).toEqual(['sku-1', 'sku-2'])
+          // Deleting a passing occurrence's receipt is not a screenshot pass.
+          expect(() => validateNativeArtifactManifest(retained, result, verified.slice(1))).toThrow()
+          for (const file of source) expect(await readFile(path.join(root, file.path))).toEqual(file.bytes)
         }
       } finally {
         server.closeAllConnections()

@@ -266,7 +266,7 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     try { ${call} }
     catch (error) {
       if (error?.constructor?.name === 'ExpectError' && typeof error.matcherResult?.pass === 'boolean') test.info().annotations.push({ type: 'appraise.assertionFailure', description: ${stringify(step.stepId)} })
-      ${credentialProtected ? "throw Error('Credential-protected native action or runner error.')" : "if (process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY === 'authorized-request-v1') throw Error('Managed direct HTTPS native action or runner error.'); throw error"}
+      ${preparedFlow.redactedInputSteps.has(step.stepId) ? "throw Error('Native observed-value assertion failed.')" : credentialProtected ? "throw Error('Credential-protected native action or runner error.')" : "if (process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY === 'authorized-request-v1') throw Error('Managed direct HTTPS native action or runner error.'); throw error"}
     } finally { await finishPermissionAction(permission) }
   })`
     })
