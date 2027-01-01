@@ -92,3 +92,14 @@ Distinct `https-direct-session-authorized-read-v1` and
 `directSessionRejectedCookies` counters. Explicit admitted mode and trust hash
 are checked by the parser; no raw cookie/token or header appears in evidence.
 Any validation failure closes the ephemeral jar and fails the case.
+Managed direct-only ChromeDriver uses page-load strategy `none` to avoid a
+classic element command holding the driver queue while native BiDi must fulfill
+a paused navigation request. This does not admit incomplete navigation: the
+worker binds each bounded top-context navigation ID to its actual native start,
+exact verified document response fulfillment, native load, and current context
+URL; mismatched, duplicate, aborted or incomplete navigation fails closed.
+A bounded post-pointer settlement barrier handles immediate script navigation,
+and a read assertion/wait crossing a new navigation epoch is not treated as
+valid evidence of the new document. A browser-originated request still never
+uses direct network access. This scope does not promise that a future delayed
+script will initiate navigation after the bounded observation window.
