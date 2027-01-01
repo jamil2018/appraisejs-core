@@ -21,16 +21,17 @@ test.use({ storageState: { cookies: [], origins: [] } })
 const sites: Server[] = []
 let lateHeading = 'Your orders'
 let placedOrders = 0
-async function serveSite() {
+const asyncShop =
+  '<h1>Shop</h1><button>Order</button><p></p><script>document.querySelector("button").onclick = async () => { await fetch("/orders", { method: "POST" }); document.querySelector("p").textContent = "Thank you" }</script>'
+
+async function serveSite(shop = asyncShop) {
   const site = createServer((request, response) => {
     response.setHeader('content-type', 'text/html; charset=utf-8')
     if (request.url === '/orders') {
       placedOrders += 1
-      response.end()
-    } else if (request.url === '/shop')
-      response.end(
-        '<h1>Shop</h1><button>Order</button><p></p><script>document.querySelector("button").onclick = async () => { await fetch("/orders", { method: "POST" }); document.querySelector("p").textContent = "Thank you" }</script>',
-      )
+      if (request.method === 'POST') response.end('<p>Thank you</p>')
+      else response.writeHead(405).end()
+    } else if (request.url === '/shop') response.end(shop)
     else if (request.url === '/late')
       response.end(
         `<main><h1>Loading…</h1></main><script>setTimeout(() => (document.querySelector("main").innerHTML = "<h1>${lateHeading}</h1>"), 500)</script>`,
@@ -203,7 +204,9 @@ test('a registered project gets its first test from the dashboard, after a slow 
 
 test('Chat runs and exports tests that are already saved, without a provider', async ({ page }) => {
   test.setTimeout(150_000)
-  const host = await serveSite()
+  // Saved text assertions read once. Navigate on submit so the server must acknowledge
+  // the order before the receipt is read. Drafted tests below still exercise async updates.
+  const host = await serveSite('<h1>Shop</h1><form method="post" action="/orders"><button>Order</button></form>')
   await page.goto('/projects')
   await page.getByRole('button', { name: 'Register project', exact: true }).click()
   const register = page.getByRole('dialog', { name: 'Register project' })
