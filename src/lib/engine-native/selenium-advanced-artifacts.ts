@@ -20,6 +20,20 @@ function advancedMetric(context,name,type){
 async function assertStagedJson(context,input){advanced.assertJson(await advancedReadArtifact(context,input.variableName,false),input.pointer,input.expectedJson)}
 async function assertStagedCsvCell(context,input){advanced.assertCsv(await advancedReadArtifact(context,input.variableName,false),input.row,input.column,input.expected)}
 async function assertStagedPdfContains(context,input){await advanced.assertPdf(await advancedReadArtifact(context,input.variableName,false),input.expected)}
+async function captureStableVisual(context,input){
+  await assertSelectedTopLevel(context,'Stable visual');
+  if(context.variables.has(input.variableName))throw Error('Stable visual output variable already assigned.');
+  const verify=async()=>{
+    const dimensions=await context.driver.executeAsyncScript(function(done){
+      Promise.race([document.fonts.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error()),5000))]).then(()=>done({width:innerWidth,height:innerHeight,ratio:devicePixelRatio,fonts:document.fonts.status}),()=>done(null));
+    });
+    if(!dimensions||dimensions.width!==input.viewportWidth||dimensions.height!==input.viewportHeight||dimensions.ratio!==1||dimensions.fonts!=='loaded')throw Error('Reviewed viewport, font or pixel ratio not stable.');
+  };
+  const element=await one(context.driver,input.elementName);
+  const capture=async()=>{const box=await element.getRect();if(!await element.isDisplayed()||box.width*box.height>4*1024*1024)throw Error('Visual element unavailable or oversized.');return decodeScreenshot(await element.takeScreenshot());};
+  await verify();const first=await capture();await sleep(input.settleMs,undefined,{signal:context.signal});await verify();const second=await capture();advanced.assertStablePixels(first,second);
+  await saveArtifact(context,input.variableName,'screenshot.png',second,'screenshot');
+}
 async function compareVisualBaseline(context,input){
   const bytes=await advancedReadArtifact(context,input.variableName,true);
   const match=/^fixture:([^:]+):(sha256:[a-f0-9]{64})$/.exec(input.baselineRef);
@@ -30,7 +44,7 @@ async function compareVisualBaseline(context,input){
   if(baseline.length>1024*1024||baseline.toString('base64')!==binding.base64||'sha256:'+artifactHash('sha256').update(baseline).digest('hex')!==match[2])throw Error('Visual baseline binding changed.');
   const result=advanced.comparePng(bytes,baseline,input.channelTolerance);
   if(context.variables.has(input.comparisonVariable)||context.variables.has(input.diffVariable))throw Error('Advanced comparison output variable already assigned.');
-  await saveArtifact(context,input.diffVariable,'visual-diff.png',result.diff,'screenshot');
+  await saveArtifact(context,input.diffVariable,'screenshot.png',result.diff,'screenshot');
   context.variables.set(input.comparisonVariable,{type:'visualComparison',value:result.metrics});
   context.advancedMetrics={kind:'visual',metrics:result.metrics};
 }
@@ -53,5 +67,5 @@ async function scanAccessibility(context,input){
   context.advancedMetrics={kind:'accessibility',metrics};
 }
 async function assertAccessibilityScan(context,input){advanced.assertAccessibility(advancedMetric(context,input.scanVariable,'accessibilityScan'),input.maxViolations,input.maxIncomplete)}
-Object.assign(module.exports,{assertStagedJson,assertStagedCsvCell,assertStagedPdfContains,compareVisualBaseline,assertVisualComparison,scanAccessibility,assertAccessibilityScan});
+Object.assign(module.exports,{assertStagedJson,assertStagedCsvCell,assertStagedPdfContains,captureStableVisual,compareVisualBaseline,assertVisualComparison,scanAccessibility,assertAccessibilityScan});
 `

@@ -36,7 +36,14 @@ const c = (caseId: string, steps: ReturnType<typeof step>[]) => ({
 const visual = (changed: boolean) =>
   c(changed ? 'visual-bad' : 'visual-good', [
     open(changed ? '/visual-bad' : '/visual-good'),
-    step('capture', 'browser.pointer.capture.element.screenshot', { elementName: '#picture', variableName: 'actual' }),
+    step('viewport', 'browser.viewport.set', { width: 800, height: 600 }),
+    step('capture', 'browser.visual.capture.stable', {
+      elementName: '#picture',
+      variableName: 'actual',
+      viewportWidth: 800,
+      viewportHeight: 600,
+      settleMs: 200,
+    }),
     step('compare', 'browser.visual.compare.baseline', {
       variableName: 'actual',
       baselineRef,
@@ -115,11 +122,11 @@ function pdf(text: string) {
       '\n%%EOF\n',
   )
 }
-it('prepares seven new direct Actions for both native engines, exact source and dependency lock, rejects missing fixture and loose metric pairs', () => {
+it('prepares eight new direct Actions for both native engines, exact source and dependency lock, rejects missing fixture and loose metric pairs', () => {
   for (const prepare of [preparePlaywrightArtifact, prepareSeleniumArtifact]) {
     const artifact = prepare({ cases, changesData: true, fixtures: bindings })
     expect(artifact.stepMappings.filter(m => advancedArtifactDescriptors.some(d => d.id === m.action.id))).toHaveLength(
-      14,
+      16,
     )
     expect(artifact.files.some(f => f.path === 'advanced-artifact-runtime.cjs')).toBe(true)
     expect(artifact.files.filter(f => f.path === 'package-lock.json')[0].source).toContain('axe-core')
@@ -177,9 +184,9 @@ for (const engine of ['playwright', 'selenium'] as const) {
         res.end(
           '<!doctype html><html lang="en"><head><title>Audit fixture</title><style>body{background:#fff;color:#000}#picture{width:32px;height:24px;background:' +
             (url === '/visual-bad' ? 'rgb(100,0,0)' : 'rgb(20,40,60)') +
-            '}</style></head><body><main><div id="picture"></div><section id="audit"><button>' +
+            '}</style></head><body><main><div id="picture"></div><button id="audit" style="background:white;color:black;font:16px Arial;border:1px solid black">' +
             (url === '/a11y-bad' ? '' : 'Checkout') +
-            '</button></section>' +
+            '</button>' +
             links +
             '</main></body></html>',
         )
@@ -241,15 +248,16 @@ for (const engine of ['playwright', 'selenium'] as const) {
             expectedCases,
             expectedAdvancedMetricSteps,
           })
-          expect(parsed.cases.map(c => c.status)).toEqual(
-            group.map(c => (c.caseId.endsWith('-good') ? 'passed' : 'failed')),
-          )
+          expect(
+            parsed.cases.map(c => c.status),
+            JSON.stringify(parsed.cases),
+          ).toEqual(group.map(c => (c.caseId.endsWith('-good') ? 'passed' : 'failed')))
           if (fixtures) {
-            expect(parsed.cases[0].steps[2].advancedMetric).toMatchObject({
+            expect(parsed.cases[0].steps[3].advancedMetric).toMatchObject({
               kind: 'visual',
               metrics: { changed: 0, pixels: 768 },
             })
-            expect(parsed.cases[1].steps[2].advancedMetric).toMatchObject({
+            expect(parsed.cases[1].steps[3].advancedMetric).toMatchObject({
               kind: 'visual',
               metrics: { changed: 768, pixels: 768 },
             })

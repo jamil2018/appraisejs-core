@@ -45,14 +45,15 @@ async function assertPdf(bytes, expected) {
   let worker;
   try {
     const extracted=await new Promise((resolve,reject)=>{
-      worker=new Worker(require.resolve('./advanced-pdf-worker.cjs'), {workerData:Uint8Array.from(bytes),resourceLimits:{maxOldGenerationSizeMb:96,maxYoungGenerationSizeMb:16}});
-      const timer=setTimeout(()=>{worker.terminate();reject(Error('PDF extraction exceeded time budget.'));},12000);
+      worker=new Worker(require.resolve('./advanced-pdf-worker.cjs'), {workerData:{bytes:Uint8Array.from(bytes),expected},stdout:true,stderr:true,resourceLimits:{maxOldGenerationSizeMb:192,maxYoungGenerationSizeMb:32}});
+      worker.stdout.resume();worker.stderr.resume();
+      const timer=setTimeout(()=>{worker.terminate();reject(Error('PDF extraction exceeded time budget.'));},20000);
       worker.once('message',result=>{clearTimeout(timer);resolve(result)});
       worker.once('error',()=>{clearTimeout(timer);reject(Error('PDF text extraction failed.'));});
       worker.once('exit',()=>{clearTimeout(timer);reject(Error('PDF text extraction ended without result.'));});
     });
-    if(typeof extracted!=='string')throw Error('PDF text extraction failed.');
-    if(!extracted.includes(expected)) assert.fail('PDF text differs from reviewed assertion.');
+    if(typeof extracted!=='boolean')throw Error('PDF text extraction failed.');
+    if(!extracted) assert.fail('PDF text differs from reviewed assertion.');
   } finally { if(worker) await worker.terminate(); }
 }
 function decodePng(bytes) {
@@ -60,6 +61,10 @@ function decodePng(bytes) {
   const width=bytes.readUInt32BE(16), height=bytes.readUInt32BE(20);
   if(!width || !height || width*height>MAX_PIXELS) throw Error('Visual comparison pixel limit exceeded.');
   try { return PNG.sync.read(bytes,{checkCRC:true}); } catch { throw Error('Invalid visual PNG.'); }
+}
+function assertStablePixels(first,second){
+ const a=decodePng(first),b=decodePng(second);
+ if(a.width!==b.width||a.height!==b.height||!a.data.equals(b.data))throw Error('Visual target did not remain stable across native captures.');
 }
 function comparePng(actualBytes, baselineBytes, tolerance) {
   const actual=decodePng(actualBytes), baseline=decodePng(boundedBytes(baselineBytes));
@@ -94,15 +99,17 @@ function assertAccessibility(metrics,maxViolations,maxIncomplete) {
   if(!metrics || !Number.isSafeInteger(metrics.violationCount)|| !Number.isSafeInteger(metrics.incompleteCount))throw Error('Accessibility audit metrics unavailable.');
   if(metrics.violationCount>maxViolations||metrics.incompleteCount>maxIncomplete)assert.fail('Accessibility violations or incomplete checks exceeded reviewed limits.');
 }
-module.exports={assertJson,assertCsv,assertPdf,comparePng,assertVisual,accessibilityMetrics,assertAccessibility};
+module.exports={assertJson,assertCsv,assertPdf,assertStablePixels,comparePng,assertVisual,accessibilityMetrics,assertAccessibility};
 `
 export const advancedPdfWorker = String.raw`'use strict';
 const {workerData,parentPort}=require('node:worker_threads');
 (async()=>{
-  let task, doc;
+  let task, doc, result=null;
   try {
     const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
-    task=getDocument({data:new Uint8Array(workerData),isEvalSupported:false,useSystemFonts:false,disableFontFace:true,stopAtErrors:true,disableRange:true,disableStream:true,disableAutoFetch:true});
+    const path=require('node:path');
+    const fonts=path.join(path.dirname(require.resolve('pdfjs-dist/package.json')),'standard_fonts')+path.sep;
+    task=getDocument({data:new Uint8Array(workerData.bytes),isEvalSupported:false,useSystemFonts:false,disableFontFace:true,stopAtErrors:true,disableRange:true,disableStream:true,disableAutoFetch:true,useWorkerFetch:false,standardFontDataUrl:fonts,verbosity:0});
     doc=await task.promise;
     if(doc.numPages<1||doc.numPages>20)throw Error('PDF page bounds exceeded.');
     const pages=[]; let chars=0;
@@ -111,8 +118,8 @@ const {workerData,parentPort}=require('node:worker_threads');
       const text=content.items.map(x=>'str' in x?x.str:'').join(' ');
       chars+=text.length;if(chars>100000)throw Error('PDF character limit exceeded.'); pages.push(text);page.cleanup();
     }
-    parentPort.postMessage(pages.join('\n'));
-  } catch {parentPort.postMessage(null);}
-  finally {if(doc)await doc.destroy();else if(task)await task.destroy();}
+    result=pages.join('\n').includes(workerData.expected);
+  } catch {result=null;}
+  finally {try{if(doc)await doc.destroy();else if(task)await task.destroy();}catch{result=null;} parentPort.postMessage(result);}
 })();
 `

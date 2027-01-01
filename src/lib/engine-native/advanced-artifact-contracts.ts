@@ -35,6 +35,18 @@ export const advancedArtifactOperations = {
     name: 'assertStagedPdfContains',
     inputs: z.object({ variableName: variable, expected: text.min(1) }).strict(),
   },
+  'browser.visual.capture.stable': {
+    name: 'captureStableVisual',
+    inputs: z
+      .object({
+        elementName: z.string().min(1).max(512),
+        variableName: variable,
+        viewportWidth: z.number().int().min(1).max(3000),
+        viewportHeight: z.number().int().min(1).max(3000),
+        settleMs: z.number().int().min(100).max(2000),
+      })
+      .strict(),
+  },
   'browser.visual.compare.baseline': {
     name: 'compareVisualBaseline',
     inputs: z

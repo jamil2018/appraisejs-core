@@ -17,6 +17,19 @@ export const playwrightAdvancedArtifactFunctions: Record<AdvancedArtifactOperati
     'artifact.file.assert.pdf.contains',
     'await advancedExpect(async()=>advanced.assertPdf(await advancedReadArtifact(state,input.variableName,false),input.expected))',
   ),
+  'browser.visual.capture.stable': action(
+    'browser.visual.capture.stable',
+    `if(new URL(page.url()).origin!==new URL(baseURL).origin || state.variables.has(input.variableName))throw Error('Stable visual target or output unavailable.');
+    const verify=async()=>{const dimensions=await page.evaluate(async()=>{
+      await Promise.race([document.fonts.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('Fonts are not ready.')),5000))]);
+      return {width:innerWidth,height:innerHeight,ratio:devicePixelRatio,fonts:document.fonts.status};
+    });if(dimensions.width!==input.viewportWidth||dimensions.height!==input.viewportHeight||dimensions.ratio!==1||dimensions.fonts!=='loaded')throw Error('Reviewed viewport, font or pixel ratio not stable.');};
+    await verify();const target=page.locator(input.elementName);
+    if(await target.count()!==1)throw Error('Stable visual target must be unique.');
+    const capture=async()=>{const box=await target.boundingBox();if(!box||box.width*box.height>4*1024*1024)throw Error('Visual element pixel limit exceeded.');return target.screenshot({timeout:5000});};
+    const first=await capture();await new Promise(resolve=>setTimeout(resolve,input.settleMs));await verify();
+    const second=await capture();advanced.assertStablePixels(first,second);await storeScreenshot(state,input.variableName,second,stepId)`,
+  ),
   'browser.visual.compare.baseline': action(
     'browser.visual.compare.baseline',
     `const bytes=await advancedReadArtifact(state,input.variableName,true);

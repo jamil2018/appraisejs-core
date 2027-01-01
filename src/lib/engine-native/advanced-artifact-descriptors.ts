@@ -50,6 +50,25 @@ const props = {
     inputs: [file, field('expected', 'string', 'Required PDF text fragment.')],
     exampleInputs: { variableName: 'download', expected: 'Invoice' },
   },
+  'browser.visual.capture.stable': {
+    title: 'Capture stable visual element',
+    summary:
+      'Require known viewport, 1x pixel ratio, loaded fonts and two pixel-identical captures; use fixed native viewport beforehand.',
+    inputs: [
+      field('elementName', 'locator', 'Unique browser element.'),
+      ref('variableName'),
+      numeric('viewportWidth', 1, 3000, 'Expected viewport CSS pixels wide.'),
+      numeric('viewportHeight', 1, 3000, 'Expected viewport CSS pixels high.'),
+      numeric('settleMs', 100, 2000, 'Interval between identical captures.'),
+    ],
+    exampleInputs: {
+      elementName: '#picture',
+      variableName: 'screenshot',
+      viewportWidth: 800,
+      viewportHeight: 600,
+      settleMs: 200,
+    },
+  },
   'browser.visual.compare.baseline': {
     title: 'Compare screenshot with reviewed PNG',
     summary:
@@ -105,14 +124,16 @@ export const advancedArtifactDescriptors = Object.keys(advancedArtifactOperation
     engines: ['playwright', 'selenium'] as const,
     ...props[id],
     outputs:
-      id === 'browser.visual.compare.baseline'
-        ? [
-            { name: 'comparisonVariable', type: 'visualComparison', description: 'Opaque count/digest metric.' },
-            { name: 'diffVariable', type: 'screenshot', description: 'Owned binary diff.' },
-          ]
-        : id === 'browser.accessibility.scan'
-          ? [{ name: 'scanVariable', type: 'accessibilityScan', description: 'Opaque rule count metric.' }]
-          : [],
+      id === 'browser.visual.capture.stable'
+        ? [{ name: 'variableName', type: 'screenshot', description: 'Owned stable native screenshot.' }]
+        : id === 'browser.visual.compare.baseline'
+          ? [
+              { name: 'comparisonVariable', type: 'visualComparison', description: 'Opaque count/digest metric.' },
+              { name: 'diffVariable', type: 'screenshot', description: 'Owned binary diff.' },
+            ]
+          : id === 'browser.accessibility.scan'
+            ? [{ name: 'scanVariable', type: 'accessibilityScan', description: 'Opaque rule count metric.' }]
+            : [],
   }
 })
 export function advancedArtifactImplementationMaterial(
