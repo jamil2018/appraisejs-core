@@ -81,8 +81,7 @@ export async function runSavedNativeQualification(input: {
   const configured = process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN
   const independentTarget = !!input.independentTargetHash
   if (
-    (process.platform === 'win32' &&
-      (process.env.APPRAISE_NATIVE_WINDOWS_QUALIFICATION !== '1' || independentTarget)) ||
+    (process.platform === 'win32' && process.env.APPRAISE_NATIVE_WINDOWS_QUALIFICATION !== '1') ||
     (!independentTarget && !configured)
   )
     throw Error('Configure the owned native qualification fixture first.')

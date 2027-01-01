@@ -158,7 +158,17 @@ async function goToPath({driver, baseURL,policy}, {url}) {
   await policy.navigate(driver,target.href)
 }
 async function reload({driver}) { await driver.navigate().refresh() }
-async function assertTitle({driver}, {expected}) { assert.equal(await driver.getTitle(), expected) }
+async function assertTitle({driver}, {expected}) {
+  // WebDriver click resolves before a form submission/navigation necessarily replaces
+  // the document. Match the native test assertion's bounded eventual semantics.
+  const deadline = Date.now() + 5000
+  let observed = await driver.getTitle()
+  while (observed !== expected && Date.now() < deadline) {
+    await sleep(50)
+    observed = await driver.getTitle()
+  }
+  assert.equal(observed, expected)
+}
 async function assertFullUrl({driver}, {expected}) { assert.equal(await driver.getCurrentUrl(), expected) }
 async function assertUrlContains({driver,policy}, {expected}) {
   const observed = await policy.currentUrl(driver)

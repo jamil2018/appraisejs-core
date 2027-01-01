@@ -80,12 +80,14 @@ export async function launchMaterializedNativeQualification(input: {
   if (
     windows &&
     (process.env.APPRAISE_NATIVE_WINDOWS_QUALIFICATION !== '1' ||
-      !input.enforceManagedPolicy ||
+      (!input.enforceManagedPolicy && !input.approvedIndependentTarget) ||
       input.allowFixtureChanges ||
       input.permission ||
       input.credential)
   )
-    throw Error('Native Windows qualification admits only the exact managed read-only fixture.')
+    throw Error(
+      'Native Windows qualification requires an exact reviewed independent target or managed read-only fixture.',
+    )
   const target = new URL(input.baseUrl)
   if (input.allowIndependentChanges && !input.approvedIndependentTarget)
     throw Error('Independent data changes require exact reviewed target admission.')
