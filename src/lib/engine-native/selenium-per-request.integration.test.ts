@@ -24,6 +24,8 @@ const s = (stepId: string, operationId: string, inputs: Record<string, string | 
 })
 const cases = [
   'allow',
+  'allow-delayed',
+  'missing-timestamp',
   'body',
   'navigate',
   'navigate-cancel',
@@ -31,6 +33,7 @@ const cases = [
   'refuse',
   'duplicate',
   'late',
+  'late-delayed',
   'timeout',
   'cancel',
   'external',
@@ -49,7 +52,7 @@ const cases = [
     s('click', 'browser.mouse.click', { target: '#send' }),
     id === 'navigate' || id === 'navigate-cancel'
       ? s('wait', 'browser.wait.wait.for.url.route', { route: '/cart' })
-      : s('wait', 'browser.waits.timeout', { timeout: id === 'late' ? 750 : 200 }),
+      : s('wait', 'browser.waits.timeout', { timeout: id.startsWith('late') ? 750 : 200 }),
     s('result', 'browser.assertions.text', { target: '#result', text: 'Accepted' }),
   ],
 }))
@@ -152,7 +155,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
                     ? call(local, { ...base, headers: { 'Content-Type': 'text/plain' }, body: 'owned body' })
                     : mode === 'duplicate'
                       ? call(local, base) + ';' + call(local, base)
-                      : mode === 'late'
+                      : mode.startsWith('late')
                         ? 'setTimeout(()=>{' + call(local, base) + '},350)'
                         : mode === 'external'
                           ? call(selectOrigin + '/external', base)
@@ -241,7 +244,47 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
         await exec('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd, timeout: 120000 })
         for (const id of cases.map(c => c.caseId)) {
           const file = 'tests/' + createHash('sha256').update(id).digest('hex') + '.test.cjs'
-          const args = artifact.entrypoint.slice(1).filter(token => !token.startsWith('tests/') || token === file)
+          let args = artifact.entrypoint.slice(1).filter(token => !token.startsWith('tests/') || token === file)
+          // Test-only transport observation, outside the retained artifact. In
+          // the actual local WebDriver process, delay callback reception without
+          // modifying its native timestamp/method/context/body. The production
+          // policy has no instrumentation option. The malformed timestamp case
+          // alone removes that field to exercise fail-closed validation.
+          const instrument = ['allow-delayed', 'late-delayed', 'missing-timestamp'].includes(id)
+          const audit = path.join(root, label + '-' + id + '.timing.jsonl')
+          if (instrument) {
+            const preload = path.join(root, label + '-' + id + '.preload.cjs')
+            const delay = id === 'allow-delayed' ? 175 : id === 'late-delayed' ? 30 : 0
+            await writeFile(
+              preload,
+              `const {createRequire}=require('node:module')
+const {appendFileSync}=require('node:fs')
+const nativeRequire=createRequire(require('node:path').join(process.cwd(),'package.json'))
+const {Network}=nativeRequire('selenium-webdriver/bidi/generated/network')
+const {Input}=nativeRequire('selenium-webdriver/bidi/generated/input')
+const audit=(record)=>appendFileSync(${JSON.stringify(audit)},JSON.stringify(record)+'\n')
+const originalPerform=Input.prototype.performActions
+Input.prototype.performActions=async function(...args){
+  audit({phase:'start',at:Date.now()})
+  try{return await originalPerform.apply(this,args)}finally{audit({phase:'end',at:Date.now()})}
+}
+const originalAdd=Network.prototype.addCallback
+Network.prototype.addCallback=function(descriptor,handler){
+  if(descriptor.method!=='network.beforeRequestSent')return originalAdd.call(this,descriptor,handler)
+  return originalAdd.call(this,descriptor,event=>{
+    if(!event.isBlocked||event.request?.method!=='POST')return handler(event)
+    audit({phase:'received',at:Date.now(),timestamp:event.timestamp})
+    setTimeout(()=>{
+      audit({phase:'delivered',at:Date.now(),timestamp:event.timestamp})
+      handler(${id === 'missing-timestamp' ? '{...event,timestamp:undefined}' : 'event'})
+    },${delay})
+  })
+}
+`,
+              { mode: 0o600 },
+            )
+            args = ['--require', preload, ...args]
+          }
           const env = {
             ...process.env,
             APPRAISE_BASE_URL: origin,
@@ -280,7 +323,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
           const proof = { reportText: result.stdout, exitCode: result.code, expectedCases }
           const detail = result.stdout + '\n' + result.stderr
           const parsed = parseSeleniumNativeResult(proof).cases[0]
-          if (id === 'allow' || id === 'body' || id === 'navigate' || id === 'slow') {
+          if (id === 'allow' || id === 'allow-delayed' || id === 'body' || id === 'navigate' || id === 'slow') {
             expect(parsed.status, detail).toBe('passed')
             expect(result.code, detail).toBe(0)
             expect(hits.slice(startHits)).toEqual([
@@ -306,10 +349,40 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
             } else expect(hits.length).toBe(startHits)
             expect(parseSeleniumNativePolicyEvidence(proof)[0].policy).toBeNull()
           }
+          if (instrument) {
+            const observed = (await readFile(audit, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+            // No page clock, body, URL, token or request metadata is used in
+            // this audit, only native event timestamp and trusted host clocks.
+            expect(observed.filter(row => row.phase === 'start')).toHaveLength(1)
+            expect(observed.filter(row => row.phase === 'end')).toHaveLength(1)
+            expect(observed.filter(row => row.phase === 'received')).toHaveLength(1)
+            expect(observed.filter(row => row.phase === 'delivered')).toHaveLength(1)
+            const started = observed.find(row => row.phase === 'start').at
+            const completed = observed.find(row => row.phase === 'end').at
+            const received = observed.find(row => row.phase === 'received')
+            const delivered = observed.find(row => row.phase === 'delivered')
+            expect(Number.isSafeInteger(received.timestamp)).toBe(true)
+            expect(delivered.timestamp).toBe(received.timestamp)
+            expect(received.timestamp).toBeGreaterThanOrEqual(started)
+            if (id !== 'missing-timestamp') {
+              // Arrival must be outside the old 50ms tail yet *inside* the
+              // new reception drain; both outcomes exercise native timing,
+              // not the policy merely having closed before a late callback.
+              expect(delivered.at, JSON.stringify(observed)).toBeGreaterThan(completed + 50)
+              expect(delivered.at, JSON.stringify(observed)).toBeLessThan(completed + 500)
+              if (id === 'allow-delayed')
+                expect(received.timestamp, JSON.stringify(observed)).toBeLessThanOrEqual(completed + 50)
+              else {
+                expect(received.timestamp, JSON.stringify(observed)).toBeGreaterThan(completed + 50)
+                expect(parsed.steps[1].error, detail).toContain('outside trusted native activation timing')
+              }
+            } else expect(parsed.steps[1].error, detail).toContain('outside trusted native activation timing')
+          }
           const related = requests.slice(startRequests)
           if (
             [
               'allow',
+              'allow-delayed',
               'body',
               'navigate',
               'navigate-cancel',

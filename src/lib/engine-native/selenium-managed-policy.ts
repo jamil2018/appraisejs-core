@@ -9,6 +9,10 @@ const path=require('node:path')
 const {randomUUID,createHash}=require('node:crypto')
 const GRANT_HEADER='x-appraise-native-permission-grant'
 const MAX_WRITE_BYTES=2048
+// Preserve the existing native initiation bound; only callback delivery can
+// drain longer. Neither clock nor activation markers come from page script.
+const ACTIVATION_TAIL_MS=50
+const ACTIVATION_DELIVERY_DRAIN_MS=500
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
 const reserved=name=>name.toLowerCase().startsWith('x-appraise-native-permission-')
 const requestPath=url=>{
@@ -283,7 +287,15 @@ async function createManagedPolicy(target,options,configuration={}){
     }
     await check()
   }
-  async function decideMutation(event,request){
+  function withinActivation(step,timestamp,receivedWall,receivedMono){
+    const activation=step?.activation
+    if(!activation||!Number.isSafeInteger(timestamp)||timestamp<activation.startWall||timestamp>receivedWall||
+      receivedMono<activation.startMono)return false
+    if(activation.endWall!==undefined&&
+      (timestamp>activation.endWall+ACTIVATION_TAIL_MS||receivedMono>activation.endMono+ACTIVATION_DELIVERY_DRAIN_MS))return false
+    return true
+  }
+  async function decideMutation(event,request,receivedWall,receivedMono){
     const step=currentStep
     const refuse=async(reason)=>{
       denyPermission(reason)
@@ -293,6 +305,8 @@ async function createManagedPolicy(target,options,configuration={}){
       event.redirectCount!==0||event.navigation!==null||signal?.aborted||request.method!=='POST'||!sameOrigin(origin,request.url)||
       !Array.isArray(request.headers)||request.headers.some(header=>typeof header?.name!=='string'||reserved(header.name)))
       return refuse('Managed native policy denied an out-of-scope or duplicate mutation')
+    if(!withinActivation(step,event.timestamp,receivedWall,receivedMono))
+      return refuse('Managed native policy denied mutation outside trusted native activation timing')
     const url=new URL(request.url),exactPath=requestPath(url)
     const credentialAuth=credentialShield&&!!credentialAuthPath
     if(credentialShield&&(!credentialAuth||!exactCredentialAuthUrl(url)||!exactCredentialFields()||
@@ -386,10 +400,35 @@ async function createManagedPolicy(target,options,configuration={}){
       const handle=await driver.getWindowHandle()
       currentStep={id:identity.stepId,eligible:topLevel&&handle===topContext,context:handle,claimed:false,invalid:false}
     },
+    beginActivation(context){
+      const step=currentStep
+      if(!permission||!step?.eligible||step.invalid||step.activation||context!==step.context||
+        context!==topContext||signal?.aborted)throw Error('Managed native pointer activation unavailable')
+      step.activation={startWall:Date.now(),startMono:performance.now()}
+    },
+    endActivation(context,completed){
+      const step=currentStep,activation=step?.activation
+      if(!activation||activation.endWall!==undefined||context!==step.context)throw Error('Managed native pointer activation mismatch')
+      activation.endWall=Date.now()
+      activation.endMono=performance.now()
+      if(!completed||activation.endWall<activation.startWall||activation.endMono<activation.startMono){
+        step.invalid=true;revoke()
+      }
+    },
     async endStep(){
       if(!permission)return
       try{
-        if(currentStep?.eligible)await sleep(50,undefined,{signal})
+        // A request already initiated by native pointer dispatch can be
+        // delivered to Node after the 50ms initiation tail. Keep the exact
+        // Action receptive for a bounded extra delivery drain only; the
+        // independent native event timestamp decides when it was initiated.
+        if(currentStep?.eligible&&currentStep.activation?.endMono!==undefined){
+          const deliveryDeadline=currentStep.activation.endMono+ACTIVATION_DELIVERY_DRAIN_MS
+          while(!currentStep.claimed&&!currentStep.invalid&&!violations.length&&performance.now()<deliveryDeadline){
+            signal?.throwIfAborted()
+            await sleep(Math.min(10,Math.max(1,deliveryDeadline-performance.now())),undefined,{signal})
+          }
+        }
         await check()
         if(currentStep?.consumed){
           // Wire consumption proves dispatch, not response observation. A
@@ -438,6 +477,7 @@ async function createManagedPolicy(target,options,configuration={}){
       // Native protocol revisions may add optional metadata. Validate only the
       // actual guard-critical wire fields rather than trusting a broader generated record.
       subscription=await domain.addCallback({method:'network.beforeRequestSent'},event=>{
+        const receivedWall=Date.now(),receivedMono=performance.now()
         const request=event?.request
         if(!request||typeof request.request!=='string'||typeof request.url!=='string'||typeof request.method!=='string'||typeof event.isBlocked!=='boolean'){
           violate('Managed native browser emitted an invalid request decision event')
@@ -456,7 +496,7 @@ async function createManagedPolicy(target,options,configuration={}){
             await domain.failRequest({request:request.request});return
           }
           if(!allowed||credentialShield){
-            if(permission&&(!credentialShield||credentialAuthPath))return decideMutation(event,request)
+            if(permission&&(!credentialShield||credentialAuthPath))return decideMutation(event,request,receivedWall,receivedMono)
             violate(credentialShield?shieldError:explain(origin,request.method,request.url))
             await domain.failRequest({request:request.request});return
           }

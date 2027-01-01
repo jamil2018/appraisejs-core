@@ -211,7 +211,7 @@ async function waitMilliseconds({signal}, {timeout}) { await sleep(timeout,undef
 async function waitSeconds({signal}, {duration}) { await sleep(duration*1000,undefined,{signal}) }
 async function click(context, {target}) {
   const {driver,policy}=context
-  if(policy.permissionMode==='per-request-v1')return nativeBidiClickTarget(context,target,await driver.getWindowHandle())
+  if(policy.permissionMode==='per-request-v1')return nativeBidiClickTarget(context,target,await driver.getWindowHandle(),true)
   await (await one(driver, target)).click()
 }
 async function clear({driver}, {elementName}) { await (await one(driver, elementName)).clear() }

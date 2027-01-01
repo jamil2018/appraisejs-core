@@ -31,7 +31,7 @@ const caseFor = (id: string) => ({
     s('username', seleniumCredentialOperationId, { target: '#username' }),
     s('password', seleniumCredentialOperationId, { target: '#password' }),
     s('submit', 'browser.mouse.click', { target: '#submit' }),
-    s('wait', 'browser.waits.timeout', { timeout: id === 'late' ? 800 : 200 }),
+    s('wait', 'browser.waits.timeout', { timeout: id.startsWith('late') ? 800 : 200 }),
     s('verify', 'browser.assertions.text', { target: '#status', text: 'accepted' }),
   ],
 })
@@ -154,7 +154,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
     if(mode==='external')route=${JSON.stringify(outside + '/auth')};
     return fetch(route,{method:'POST',headers,body:JSON.stringify(body)}).then(r=>r.text()).then(t=>status.textContent=t).catch(()=>{});
   }
-  document.querySelector('#submit').onclick=()=>{if(mode==='late')setTimeout(send,350);else if(mode==='duplicate'){send();setTimeout(send,500)}else if(mode==='simultaneous'){send();send()}else send()};
+  document.querySelector('#submit').onclick=()=>{if(mode.startsWith('late'))setTimeout(send,350);else if(mode==='duplicate'){send();setTimeout(send,500)}else if(mode==='simultaneous'){send();send()}else send()};
   </script>`)
     })
     const cred = createSocketServer(socket => {
@@ -263,6 +263,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
       for (const label of ['managed', 'exported']) {
         for (const id of [
           'allow',
+          'allow-repeat',
           'wrong',
           'echo-response',
           'refuse',
@@ -276,6 +277,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
           'duplicate',
           'simultaneous',
           'late',
+          'late-repeat',
           'pending-cancel',
           'held-cancel',
         ]) {
@@ -356,6 +358,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
           expect(credentials[initial.credentials].valid).toBe(true)
           const expectedPermission = [
             'allow',
+            'allow-repeat',
             'wrong',
             'echo-response',
             'refuse',
@@ -373,12 +376,12 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
             expect(permissions.slice(initial.permissions).length, result.stdout).toBeLessThanOrEqual(1)
           } else expect(permissions.slice(initial.permissions), result.stdout).toHaveLength(expectedPermission)
           expect(permissions.slice(initial.permissions).every(item => item.valid)).toBe(true)
-          const expectedHit = ['allow', 'wrong', 'echo-response', 'redirect', 'held-cancel'].includes(id) ? 1 : 0
+          const expectedHit = ['allow', 'allow-repeat', 'wrong', 'echo-response', 'redirect', 'held-cancel'].includes(id) ? 1 : 0
           expect(authHits.slice(initial.hits)).toHaveLength(expectedHit)
           for (const hit of authHits.slice(initial.hits))
             expect(hit).toMatchObject({ caseId: id, correct: id !== 'wrong', exact: true, headersSafe: true })
-          if (id === 'allow' || id === 'wrong' || id === 'echo-response') {
-            expect(projected.status, result.stdout).toBe(id === 'allow' ? 'passed' : 'failed')
+          if (id.startsWith('allow') || id === 'wrong' || id === 'echo-response') {
+            expect(projected.status, result.stdout).toBe(id.startsWith('allow') ? 'passed' : 'failed')
             expect(policy).toMatchObject({
               scope: 'http-loopback-credential-auth-v1',
               credentialMode: 'brokered-http-loopback-v1',
