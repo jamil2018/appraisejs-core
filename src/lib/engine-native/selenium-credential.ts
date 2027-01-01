@@ -29,16 +29,24 @@ const permitted = new Set([
 
 export function isSeleniumCredentialPlan(
   steps: Array<{ operationId: string; reviewedExtension?: boolean; locatorMode?: string }>,
+  authSubmission = false,
 ) {
+  const credentials = steps.flatMap((step, index) =>
+    step.operationId === seleniumCredentialOperationId ? [index] : [],
+  )
+  const clicks = steps.flatMap((step, index) => (step.operationId === 'browser.mouse.click' ? [index] : []))
   return (
     steps.length >= 2 &&
     ['browser.navigation.goto', 'browser.navigation.navigate.to.environment.base.url'].includes(steps[0].operationId) &&
-    steps.some(step => step.operationId === seleniumCredentialOperationId) &&
+    credentials.length > 0 &&
+    (!authSubmission
+      ? clicks.length === 0
+      : clicks.length === 1 && credentials.length === 2 && credentials.every(index => index < clicks[0])) &&
     steps.every(
       (step, index) =>
         !step.reviewedExtension &&
         step.locatorMode !== 'journey' &&
-        permitted.has(step.operationId) &&
+        (permitted.has(step.operationId) || (authSubmission && step.operationId === 'browser.mouse.click')) &&
         (index === 0 ||
           !['browser.navigation.goto', 'browser.navigation.navigate.to.environment.base.url'].includes(
             step.operationId,
@@ -46,6 +54,10 @@ export function isSeleniumCredentialPlan(
     )
   )
 }
+export const seleniumCredentialSubmissionPath = z
+  .string()
+  .regex(/^[/][A-Za-z0-9._/-]{1,160}$/)
+  .refine(value => !value.includes('//') && value.split('/').every(segment => segment !== '.' && segment !== '..'))
 
 export const seleniumCredentialSource = `
 // appraise-native-credential-custody: v1
@@ -53,7 +65,7 @@ const credentialSafeMessage='Credential-protected native action or runner error.
 const credentialNet=require('node:net')
 const credentialFs=require('node:fs')
 const credentialPath=require('node:path')
-const {randomUUID:credentialUUID}=require('node:crypto')
+const {randomUUID:credentialUUID,createHash:credentialHash}=require('node:crypto')
 const credentialStepErrorSymbol=Symbol('credential-safe-native-step')
 function credentialStepError(stepId,cancelled){
   const message=cancelled?'Credential-protected native execution cancelled.':credentialSafeMessage
@@ -68,10 +80,10 @@ function credentialSafeValue(value){
   return typeof value==='string'&&value.length>0&&value.length<=4096&&
     ![...value].some(ch=>{const n=ch.codePointAt(0);return n<32||n===127||n>=0xe000&&n<=0xf8ff||n>0xffff})
 }
-function credentialPreflight(){
+function credentialPreflight(authSubmission){
   const mode=process.env.APPRAISE_NATIVE_CREDENTIAL_MODE, managed=mode==='brokered-http-loopback-v1'
   if(process.env.APPRAISE_NATIVE_POLICY!=='1'||!['isolated-dom-v1','brokered-http-loopback-v1'].includes(mode)||
-    process.env.APPRAISE_NATIVE_PERMISSION_MODE||process.env.APPRAISE_NATIVE_ALLOW_MUTATIONS==='true'||
+    (authSubmission?(!managed||process.env.APPRAISE_NATIVE_PERMISSION_MODE!=='per-request-v1'):!!process.env.APPRAISE_NATIVE_PERMISSION_MODE)||process.env.APPRAISE_NATIVE_ALLOW_MUTATIONS==='true'||
     process.env.SELENIUM_REMOTE_URL||!process.env.CHROME_BIN||!process.env.CHROMEDRIVER_PATH||
     ['NODE_OPTIONS','DEBUG','NODE_DEBUG','SELENIUM_DEBUG','CHROMEDRIVER_VERBOSE','CHROME_LOG_FILE'].some(name=>process.env[name])||
     process.execArgv.some(arg=>/^(?:--inspect(?:-brk)?|--cpu-prof|--heap-prof|--report-on-fatalerror|--report-uncaught-exception|--report-on-signal|--trace-events-enabled)(?:=|$)/.test(arg)))
@@ -129,7 +141,12 @@ async function obtainCredential(context){
     socket.on('close',()=>done(null))
   })
   signal.throwIfAborted()
-  context.policy.credentialLoaded(requestId)
+  let authHashes
+  if(context.policy.credentialAuthSubmission){
+    if(!credentialSafeValue(values.username))throw Error(credentialSafeMessage)
+    authHashes=[JSON.stringify({username:values.username,password:values.password}),JSON.stringify({password:values.password,username:values.username})].map(body=>credentialHash('sha256').update(body).digest('hex'))
+  }
+  context.policy.credentialLoaded(requestId,authHashes)
   context.credentialValues=values
   return values
 }
@@ -164,7 +181,7 @@ async function fillConfiguredCredential(context,{target}){
     await element.sendKeys(value)
     signal.throwIfAborted()
     await policy.check()
-    policy.credentialFilled()
+    policy.credentialFilled(kind)
   }catch{throw Error(credentialSafeMessage)}
 }
 Object.assign(module.exports,{credentialPreflight,credentialChildEnvironment,credentialStepError,safeCredentialTerminal,credentialSafeMessage,fillConfiguredCredential})
