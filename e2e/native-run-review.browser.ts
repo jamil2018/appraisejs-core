@@ -342,17 +342,21 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           await page.goto('/test-cases/modify/' + authored.id + '?project=' + targetProjectId)
           await page.getByRole('button', { name: /Continue/ }).click()
           await page.getByRole('tab', { name: 'Linear' }).click()
-          const apiAssertion = page.getByRole('button', {
-            name: /Move (api\.response\.assert\.json\.equals|Assert API JSON equals) up/,
-          })
-          await apiAssertion.locator('..').getByRole('button', { name: 'Edit' }).click()
+          // JSON and variable inputs redact the sentence. Find the exact bound Action instead.
+          const editor = page.getByRole('region', { name: 'Linear step editor' })
+          async function editAction(signature: RegExp) {
+            const binding = page.getByRole('region', { name: 'Action function' }).filter({
+              has: page.locator(':scope > code').filter({ hasText: signature }),
+            })
+            const row = editor.getByRole('button', { name: 'Edit', exact: true }).locator('..').filter({ has: binding })
+            await expect(row.getByText('Hidden value', { exact: true }).first()).toBeVisible()
+            await row.getByRole('button', { name: 'Edit', exact: true }).click()
+          }
+          await editAction(/^api\.response\.assert\.json\.equals\(/)
           await expect(page.getByRole('dialog', { name: 'Configure step parameters' })).toBeVisible()
           await page.getByLabel('expectedJson', { exact: true }).fill('42')
           await page.getByRole('button', { name: 'Save step' }).click()
-          const visualCompare = page.getByRole('button', {
-            name: /Move (browser\.visual\.compare\.baseline|Compare screenshot with reviewed PNG) up/,
-          })
-          await visualCompare.locator('..').getByRole('button', { name: 'Edit' }).click()
+          await editAction(/^browser\.visual\.compare\.baseline\(/)
           await page.getByLabel('baselineRef', { exact: true }).setInputFiles({
             name: 'reviewed-baseline.png',
             mimeType: 'image/png',
