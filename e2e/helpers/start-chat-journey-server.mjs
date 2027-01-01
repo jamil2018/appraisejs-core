@@ -1,5 +1,15 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { basename, join } from 'node:path'
 
 // Keep the provider double inside a disposable app. The shipped app has no fixture switch.
@@ -34,6 +44,33 @@ writeFileSync(
 )
 
 const controlled = process.argv[3] === '--controlled-design'
+if (controlled && process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
+  // Only the disposable synthetic app receives this diagnostic. Production logs
+  // intentionally omit arbitrary error messages.
+  const runtime = join(app, 'src/services/coordinator/quality-journey-runtime-service.ts')
+  const text = readFileSync(runtime, 'utf8')
+  const anchor = 'if (!terminal(run.status)) throw error'
+  if (!text.includes(anchor)) throw Error('Missing controlled Journey diagnostic anchor')
+  writeFileSync(
+    runtime,
+    text.replace(
+      anchor,
+      "if (!terminal(run.status)) { console.error('Controlled native launch refusal', error instanceof Error ? error.message.slice(0, 1000) : 'Unknown'); throw error }",
+    ),
+  )
+  const route = join(app, 'src/app/api/quality-journeys/[journeyId]/prepared-source/route.ts')
+  const source = readFileSync(route, 'utf8')
+  const marker = '// Frozen-source verification can contain identifiers; do not expose unfiltered internals.'
+  if (!source.includes(marker)) throw Error('Missing controlled preparation diagnostic anchor')
+  writeFileSync(
+    route,
+    source.replace(
+      marker,
+      marker +
+        "\nconsole.error('Controlled native preparation refusal', error instanceof Error ? error.message.slice(0, 1000) : 'Unknown')",
+    ),
+  )
+}
 if (controlled) {
   execFileSync(process.execPath, ['--import', 'tsx', 'scripts/sync-step-definitions.ts'], { stdio: 'inherit' })
 }

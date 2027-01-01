@@ -202,10 +202,18 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
           })
           await allow.click()
           await expect
-            .poll(async () => (await prisma.qualityJourneyExecutionCycle.findFirst({ where }))?.status, {
-              timeout: 180000,
-            })
-            .toBe('COMPLETED')
+            .poll(
+              async () => {
+                const active = await prisma.qualityJourneyExecutionCycle.findFirst({
+                  where,
+                  include: { testRuns: true },
+                })
+                return active?.status === 'COMPLETED' || active?.testRuns.some(r => r.status === 'OWNERSHIP_LOST')
+              },
+              { timeout: 180000 },
+            )
+            .toBe(true)
+          expect((await prisma.qualityJourneyExecutionCycle.findFirstOrThrow({ where })).status).toBe('COMPLETED')
           const cycle = await prisma.qualityJourneyExecutionCycle.findFirstOrThrow({
             where,
             include: {
@@ -257,11 +265,30 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
             where: { targetProjectId: id },
             select: { role: true, status: true, attempts: { select: { status: true, failureJson: true } } },
           })
+          const runs = await prisma.qualityJourneyExecutionCycle.findMany({
+            where: { targetProjectId: id },
+            select: {
+              status: true,
+              testRuns: {
+                select: {
+                  status: true,
+                  testRun: {
+                    select: {
+                      status: true,
+                      result: true,
+                      engineNativeQualification: { select: { status: true, errorMessage: true } },
+                    },
+                  },
+                },
+              },
+            },
+          })
           console.log(
             'Controlled native Journey failure',
             JSON.stringify({
               records,
               work,
+              runs,
               counts: site.counts,
               view: (
                 await page

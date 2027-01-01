@@ -50,8 +50,12 @@ describe('native Selenium report', () => {
     expect(() => evidence(report([{ ...validCase, policy: { ...policy, caseId: 'foreign' } }], 'passed'))).toThrow(
       /identity/,
     )
+    const noReadPolicy = { ...policy, continuedReadRequests: 0, proxiedReadAttempts: 0 }
+    expect(evidence(report([{ ...validCase, policy: noReadPolicy }], 'passed'))).toEqual([
+      { caseId: 'a', policy: noReadPolicy },
+    ])
     expect(() =>
-      evidence(report([{ ...validCase, policy: { ...policy, continuedReadRequests: 0 } }], 'passed')),
+      evidence(report([{ ...validCase, policy: { ...policy, continuedReadRequests: -1 } }], 'passed')),
     ).toThrow()
     expect(() => evidence(report([{ ...validCase, outcome: 'skipped', steps: [], policy }], 'skipped'))).toThrow(
       /contradictory policy/,

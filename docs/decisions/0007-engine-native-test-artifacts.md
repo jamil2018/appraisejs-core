@@ -57,3 +57,18 @@ Acceptance for every supported engine: identical native Action and test source d
 ## Release boundary
 
 This is a substantive replacement of execution and export, not a routine 1.0 fix. Keep it on `codex/engine-native-runtime-migration` from the pinned release tree; do not merge into `appraise-1.0`, publish, overwrite existing test artifacts or claim runtime parity from this ADR/spike. Integration timing and cutover require explicit release direction and verified gates.
+
+## Qualification checkpoint (2027-01-01)
+
+The isolated review branch `codex/engine-native-runtime-review` at `d083d26fa42c81d5e6bf65f5cfac50b1bbe475cd` passed the 79-check [hosted qualification](https://github.com/jamil2018/appraisejs-core/actions/runs/53059495616) without skips. These are not 79 stock-operation parity assertions. The scope includes:
+
+- Actual ordinary Create Run UI, separately using native Playwright and native Selenium, a retained source review before starting, an actual browser, persisted TestRun and native report, and no Cucumber execution capsule.
+- Stable Action / step identity, native output parsing, source identity and source-retirement checks, grouped runs and explicit cancellation with observed browser/process closure.
+- Real custom Action authoring, engine-specific trial, human review/publication and execution or export; changed source/invalidated approval prevents reuse.
+- Actual approved Journey source preparation and direct ZIP export; the downloaded Playwright source passes correct and fails changed owned fixture. This does not prove managed Journey runtime.
+
+The independently verified stock-Action preparation inventory has 121 of 127 eligible Playwright definitions (two structurally partial) and 101 of 127 eligible Selenium definitions. Eligibility is bounded per documented typed input/domain; it is not an assertion that every input or unsupported operation works.
+
+The separate managed runtime qualification branch introduces a native, engine-specific read-only HTTP IPv4 loopback origin/method guard. Independent physical runs [Playwright 30/30](https://github.com/jamil2018/appraisejs-core/actions/runs/53060598642) and [Selenium 31/31](https://github.com/jamil2018/appraisejs-core/actions/runs/53060357696) verify real reads, denied requests before the target receives them, cancellation in managed navigation, and exact portable source without that opt-in managed context. The root managed result adapter requires actual case-bound policy evidence, not merely a helper filename. This does not establish HTTPS, credentials, arbitrary origins, mutation grants, or unrestricted custom handlers. Existing bounded unguarded previews remain clearly separate. A managed run may not fall back to that mode.
+
+Managed Journey execution, full production authorization and platform qualification, per-case staged artifact custody, Git/CI folder exports, scaffold and package sync, and remaining Action/Chat/Journey parity are still release gates. Cucumber production execution has **not** been removed; historical reader compatibility will be preserved. The release branch is not changed.
