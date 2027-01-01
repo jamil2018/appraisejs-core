@@ -1,0 +1,80 @@
+name: Native engine historical evidence rehearsal
+on:
+  push:
+    branches: [codex/engine-native-historical-reopen]
+permissions:
+  contents: read
+jobs:
+  historical-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      DATABASE_URL: file:${{ runner.temp }}/historical-native-upgrade.db
+      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/historical-native-browsers
+      ENVIRONMENT: local
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Actual previous release run then reopen existing evidence in candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$(git rev-parse HEAD)"
+          cp e2e/helpers/native-historical-reopen.mjs "$RUNNER_TEMP/native-historical-reopen.mjs"
+          export CHROME_BIN="$(command -v google-chrome)"
+          database="$RUNNER_TEMP/historical-native-upgrade.db"
+          checkpoint="$RUNNER_TEMP/historical-native-evidence.json"
+          app_pid=''
+          stop_app() {
+            if [ -n "$app_pid" ]; then
+              kill -TERM -- "-$app_pid" 2>/dev/null || true
+              wait "$app_pid" 2>/dev/null || true
+              app_pid=''
+            fi
+          }
+          trap 'stop_app; tail -80 "$RUNNER_TEMP/historical-app.log" || true' EXIT
+          start_app() {
+            setsid node node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 3220 > "$RUNNER_TEMP/historical-app.log" 2>&1 &
+            app_pid=$!
+            for i in $(seq 1 120); do
+              if curl -fsS 'http://127.0.0.1:3220/projects' >/dev/null 2>&1; then return; fi
+              if ! kill -0 "$app_pid" 2>/dev/null; then cat "$RUNNER_TEMP/historical-app.log"; return 1; fi
+              sleep 2
+            done
+            return 1
+          }
+          git checkout --detach 2bdc144c3356db724c30f6df57dd60041e3145df
+          npm ci --ignore-scripts
+          npx --no-install prisma generate
+          node e2e/apply-migrations.mjs
+          npm run build:cucumber-runtime
+          npm run build:locator-picker-companion
+          npm run build:appraisejs
+          npm run sync-step-definitions
+          npx --no-install playwright install --with-deps chromium
+          start_app
+          node "$RUNNER_TEMP/native-historical-reopen.mjs" legacy 3220 "$database" "$checkpoint"
+          stop_app
+          git checkout --detach "$candidate"
+          npm ci --ignore-scripts
+          npx --no-install prisma generate
+          node e2e/apply-migrations.mjs
+          npm run build:locator-picker-companion
+          npm run build:appraisejs
+          # The source candidate still contains legacy contracts and dependencies;
+          # this gate tests the historical reader without its executable, not package parity.
+          rm -rf packages/cucumber-runtime/dist node_modules/.bin/cucumber-js node_modules/@cucumber/cucumber/bin .next
+          test ! -e packages/cucumber-runtime/dist
+          test ! -e node_modules/.bin/cucumber-js
+          test ! -e node_modules/@cucumber/cucumber/bin
+          start_app
+          node "$RUNNER_TEMP/native-historical-reopen.mjs" reopen 3220 "$database" "$checkpoint"
+          stop_app
+          test ! -e packages/cucumber-runtime/dist
+          test ! -e node_modules/.bin/cucumber-js
