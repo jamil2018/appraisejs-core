@@ -1,3 +1,4 @@
+import { nativeApiClientCiReferenceReview, nativeApiClientCiEnvironment } from './native-api-client-ci'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
@@ -87,6 +88,7 @@ for (const engine of ['playwright', 'selenium'] as const) {
     async () => {
       const root = await mkdtemp(path.join(tmpdir(), 'appraise-api-auth-'))
       let echo = false,
+        changed = false,
         forbidden = 0
       const hits: string[] = []
       const other = createServer((_req, res) => {
@@ -116,7 +118,7 @@ for (const engine of ['playwright', 'selenium'] as const) {
         ) {
           hits.push('bearer')
           status = 200
-          body = echo ? { outcome: token } : { outcome: 'accepted' }
+          body = echo ? { outcome: token } : { outcome: changed ? 'changed' : 'accepted' }
         }
         if (url.pathname === '/api/basic' && req.method === 'POST' && auth === 'Basic ' + basic) {
           const chunks = []
@@ -160,10 +162,34 @@ for (const engine of ['playwright', 'selenium'] as const) {
           approvalHash: apiClientIdentityApproval(scope, manifest).hash,
           values,
         })
+        const ciScope = {
+          ...scope,
+          targetReviewHash:
+            'sha256:' +
+            createHash('sha256')
+              .update('owned-target-review:' + baseUrl)
+              .digest('hex'),
+        }
+        const ciReview = nativeApiClientCiReferenceReview(ciScope, manifest)
+        const mapped = nativeApiClientCiEnvironment(ciScope, manifest, ciReview.hash)
+        // Simulate CI using only synthetic values indexed by the literal aliases. Do not create or read real CI secrets.
+        const fixtureSecrets = Object.fromEntries(
+          mapped.secretReferences.map(r => [
+            r.githubSecret,
+            r.field === 'token' ? token : r.field === 'username' ? username : password,
+          ]),
+        )
+        const mappedEnv = {
+          ...mapped.publicEnv,
+          ...Object.fromEntries(mapped.secretReferences.map(r => [r.envName, fixtureSecrets[r.githubSecret]])),
+        }
+        expect(mappedEnv).toEqual(envs)
         const privateTexts = [token, username, password, basic]
         const noSecret = (text: string) => {
           for (const secret of privateTexts) expect(text.includes(secret)).toBe(false)
         }
+        noSecret(JSON.stringify(ciReview))
+        noSecret(mapped.yamlEnvLines.join('\n'))
         for (const file of artifact.files) {
           noSecret(file.source)
           const out = path.join(root, file.path)
@@ -175,7 +201,7 @@ for (const engine of ['playwright', 'selenium'] as const) {
           timeout: 90000,
           maxBuffer: 5 * 1024 * 1024,
         })
-        const run = async (overrides: Record<string, string> = {}) => {
+        const run = async (overrides: Record<string, string> = {}, credentials: Record<string, string> = envs) => {
           const env = {
             ...Object.fromEntries(
               [
@@ -197,7 +223,7 @@ for (const engine of ['playwright', 'selenium'] as const) {
                 'LOCALAPPDATA',
               ].flatMap(key => (process.env[key] === undefined ? [] : [[key, process.env[key]!]])),
             ),
-            ...envs,
+            ...credentials,
             APPRAISE_BASE_URL: baseUrl,
             APPRAISE_ALLOW_CHANGES: 'true',
             ...overrides,
@@ -256,6 +282,27 @@ for (const engine of ['playwright', 'selenium'] as const) {
         expect((await report(correct)).cases[0].status).toBe('passed')
         expect(hits.splice(0)).toEqual(['bearer', 'basic', 'redirect'])
         expect(forbidden).toBe(0)
+        const ciCorrect = await run({}, mappedEnv)
+        expect(ciCorrect.code).toBe(0)
+        expect((await report(ciCorrect)).cases[0].status).toBe('passed')
+        expect(hits.splice(0)).toEqual(['bearer', 'basic', 'redirect'])
+        expect(forbidden).toBe(0)
+        for (const override of [
+          { APPRAISE_NATIVE_API_CLIENT_BEARER_TEST_TOKEN: '' },
+          { APPRAISE_BASE_URL: unauthorizedProxy + '/' },
+          { APPRAISE_ALLOW_CHANGES: 'false' },
+        ]) {
+          expect((await run(override, mappedEnv)).code).toBe(1)
+          expect(hits).toEqual([])
+          expect(forbidden).toBe(0)
+        }
+        changed = true
+        const changedResult = await run({}, mappedEnv)
+        expect(changedResult.code).toBe(1)
+        expect((await report(changedResult)).cases[0].status).toBe('failed')
+        expect(hits.splice(0)).toEqual(['bearer'])
+        expect(forbidden).toBe(0)
+        changed = false
         echo = true
         const rejected = await run()
         expect(rejected.code).toBe(1)
