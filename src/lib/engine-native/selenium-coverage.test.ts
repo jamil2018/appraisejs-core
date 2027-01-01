@@ -3,6 +3,7 @@ import stock from '../../../packages/cucumber-runtime/src/operations/definitions
 import { prepareSeleniumArtifact, seleniumSupportedOperationIds } from './selenium'
 import { extendedSeleniumOperations } from './selenium-actions-extended'
 import { statefulSeleniumOperations } from './selenium-stateful'
+import { seleniumCredentialOperations } from './selenium-credential'
 import { seleniumArtifactOperations } from './selenium-artifact-staging'
 import { diagnosticSeleniumOperations } from './selenium-diagnostics'
 
@@ -16,13 +17,13 @@ const open = {
 }
 
 describe('Selenium stock operation inventory', () => {
-  it('maps 110 of 127 stock IDs, with every new operations and exact named stock parameters; no unknown ID', () => {
+  it('maps 111 of 127 stock IDs, with every new operations and exact named stock parameters; no unknown ID', () => {
     const catalog = new Map(stock.map(op => [op.id, op]))
     expect(stock).toHaveLength(127)
     expect(extendedSeleniumOperations).toHaveLength(39)
-    expect(seleniumSupportedOperationIds).toHaveLength(110)
-    expect(new Set(seleniumSupportedOperationIds).size).toBe(110)
-    expect(stock.filter(op => !seleniumSupportedOperationIds.includes(op.id))).toHaveLength(17)
+    expect(seleniumSupportedOperationIds).toHaveLength(111)
+    expect(new Set(seleniumSupportedOperationIds).size).toBe(111)
+    expect(stock.filter(op => !seleniumSupportedOperationIds.includes(op.id))).toHaveLength(16)
     expect(statefulSeleniumOperations).toHaveLength(37)
     expect(diagnosticSeleniumOperations).toHaveLength(10)
     for (const [id, schema] of [
@@ -30,6 +31,7 @@ describe('Selenium stock operation inventory', () => {
       ...statefulSeleniumOperations,
       ...diagnosticSeleniumOperations,
       ...seleniumArtifactOperations,
+      ...seleniumCredentialOperations,
     ]) {
       expect(catalog.has(id), id).toBe(true)
       const op = catalog.get(id)!

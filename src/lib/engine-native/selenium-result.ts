@@ -89,6 +89,21 @@ const policyReceipt = z.union([
   policyBase.extend({ scope: z.literal('http-loopback-get-head-v1') }).strict(),
   policyBase
     .extend({
+      scope: z.literal('http-loopback-credential-dom-v1'),
+      credentialMode: z.literal('isolated-dom-v1'),
+      credentialFillCount: z.number().int().min(1).max(128),
+    })
+    .strict(),
+  policyBase
+    .extend({
+      scope: z.literal('http-loopback-credential-dom-v1'),
+      credentialMode: z.literal('brokered-http-loopback-v1'),
+      credentialFillCount: z.number().int().min(1).max(128),
+      credentialRequestId: z.string().uuid(),
+    })
+    .strict(),
+  policyBase
+    .extend({
       scope: z.literal('http-loopback-per-request-v1'),
       permissionMode: z.literal('per-request-v1'),
       permissionRequests: z.number().int().nonnegative(),
