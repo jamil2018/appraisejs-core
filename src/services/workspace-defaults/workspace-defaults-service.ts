@@ -68,13 +68,17 @@ export async function readProjectDefaults(
 
 export async function readEffectiveDefaults(projectId: string, client: DefaultsReader = prisma) {
   const [personal, project] = await Promise.all([readPersonalDefaults(client), readProjectDefaults(projectId, client)])
-  return effectiveDefaults(personal, project)
+  const merged = effectiveDefaults(personal, project)
+  if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1') merged.autonomy = 'ASK'
+  return merged
 }
 
 export async function savePersonalDefaults(input: unknown) {
   const schema =
     process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1' ? nativePersonalDefaultsSchema : personalDefaultsSchema
   const values = schema.parse(input)
+  if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1' && values.autonomy === 'BALANCED')
+    throw new ServiceError('Native Journeys require explicit approval and run permission.', 'VALIDATION')
   const payload = JSON.stringify(values)
   await prisma.workspaceDefaults.upsert({
     where: { id: personalId },
@@ -85,6 +89,8 @@ export async function savePersonalDefaults(input: unknown) {
 
 export async function saveProjectDefaults(projectId: string, input: unknown) {
   const values = projectDefaultsSchema.parse(input)
+  if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1' && values.autonomy === 'BALANCED')
+    throw new ServiceError('Native Journeys require explicit approval and run permission.', 'VALIDATION')
   await prisma.$transaction(async tx => {
     const project = await tx.targetProject.findUnique({ where: { id: projectId }, select: { id: true } })
     if (!project) throw new ServiceError('Choose an existing project.', 'NOT_FOUND')

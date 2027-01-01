@@ -1,4 +1,4 @@
-import { readAutonomousStep } from './journey-autonomy-service'
+import { readAutonomousStep, takeAutonomousStep } from './journey-autonomy-service'
 import { readReviewPlacement } from './reviewed-placement'
 import { assertVerifiedPreparedIntent } from './prepared-approved-intent'
 import { verifiedTargetPacket } from './journey-suite-custody'
@@ -1414,6 +1414,18 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
     const journey = await f.client.qualityJourney.findUniqueOrThrow({ where: { id: f.scope.journeyId } })
     const ready = await readAutonomousStep({ ...journey, autonomy: 'FULL' }, f.client)
     expect(ready).toBe(multiModule ? null : 'APPROVE_SCENARIOS')
+    const native = process.env.APPRAISE_ENGINE_NATIVE_REVIEW
+    try {
+      process.env.APPRAISE_ENGINE_NATIVE_REVIEW = '1'
+      expect(await readAutonomousStep({ ...journey, autonomy: 'FULL' }, f.client)).toBeNull()
+      for (const step of ['APPROVE_SCENARIOS', 'START_RUN'] as const)
+        expect(
+          await takeAutonomousStep({ ...f.scope, expectedStateHash: journey.stateHash }, step, f.client),
+        ).toBe(false)
+    } finally {
+      if (native === undefined) delete process.env.APPRAISE_ENGINE_NATIVE_REVIEW
+      else process.env.APPRAISE_ENGINE_NATIVE_REVIEW = native
+    }
     expect(await readAutonomousStep({ ...journey, autonomy: 'ASK' }, f.client)).toBeNull()
   }
   async function verifySingletonMembership(

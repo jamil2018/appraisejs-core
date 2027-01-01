@@ -91,6 +91,9 @@ export async function replayReviewedFlow(
       APPRAISE_ALLOW_CHANGES: 'true',
     }
     delete env.APPRAISE_NATIVE_POLICY
+    const verifySource = job.steps.find((step: { name?: string }) => step.name === 'Verify exact reviewed source')
+    expect(verifySource).toMatchObject({ 'working-directory': '.', run: expect.any(String) })
+    await exec('bash', ['-e', '-o', 'pipefail', '-c', verifySource.run], { cwd: dir, env, timeout: 30_000 })
     await exec('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd, env, timeout: 120000 })
     const { stdout } = await exec('npm', ['test', '--silent'], {
       cwd,

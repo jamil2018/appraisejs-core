@@ -1,7 +1,7 @@
 name: Selenium worker direct HTTPS ephemeral session qualification
 on:
   push:
-    branches: [codex/engine-native-selenium-direct-session]
+    branches: [codex/appraise-1.0-combined-review, codex/engine-native-selenium-direct-session]
 permissions:
   contents: read
 jobs:

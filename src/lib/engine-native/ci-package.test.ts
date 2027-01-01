@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, unlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, dirname } from 'node:path'
 import { expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { createHash } from 'node:crypto'
@@ -94,4 +98,46 @@ it.each(['playwright', 'selenium'] as const)('requires explicit mutation dispatc
   ).toBe('test "$APPRAISE_ALLOW_CHANGES" = true')
   for (const f of retained.artifact.files)
     expect(files.find(x => x.name.endsWith('/' + f.path))!.bytes).toEqual(Buffer.from(f.source))
+})
+
+it.each(['playwright', 'selenium'] as const)('pins the exact clean %s CI file set before test discovery', engine => {
+  const retained = sealNativeArtifact({
+    projectId: 'project',
+    engine,
+    plan,
+    generated: engine === 'playwright' ? preparePlaywrightArtifact(plan) : prepareSeleniumArtifact(plan),
+  })
+  const files = nativeCiPackageFiles(retained)
+  const workflow = parse(files.find(f => f.name.startsWith('.github/workflows/'))!.bytes.toString())
+  const guard = workflow.jobs['native-tests'].steps.find(
+    (s: { name?: string }) => s.name === 'Verify exact reviewed source',
+  ).run
+  const cwd = mkdtempSync(join(tmpdir(), 'native-ci-clean-'))
+  try {
+    for (const file of files) {
+      const path = join(cwd, file.name)
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path, file.bytes)
+    }
+    const verify = () => spawnSync('bash', ['-c', guard], { cwd, encoding: 'utf8' })
+    const original = verify()
+    expect(original.status, original.stderr).toBe(0)
+    const extra = join(
+      cwd,
+      workflow.jobs['native-tests'].defaults.run['working-directory'],
+      'tests',
+      engine === 'playwright' ? 'unreviewed.spec.js' : 'unreviewed.test.cjs',
+    )
+    writeFileSync(extra, '')
+    expect(verify().status).toBe(1)
+    unlinkSync(extra)
+    const manifest = join(cwd, files.find(f => f.name.endsWith('.sha256'))!.name)
+    symlinkSync(manifest, extra)
+    expect(verify().status).toBe(1)
+    unlinkSync(extra)
+    writeFileSync(manifest, '\n', { flag: 'a' })
+    expect(verify().status).toBe(1)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
 })

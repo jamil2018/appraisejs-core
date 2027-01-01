@@ -2,7 +2,7 @@
 
 import { Plus } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { createContext, useContext, type ReactNode, useRef, useState, useTransition, type FormEvent } from 'react'
+import { useRef, useState, useTransition, type FormEvent } from 'react'
 
 import { registerTargetProjectAction } from '@/actions/target-project/target-project-actions'
 import { Button } from '@/components/ui/button'
@@ -22,32 +22,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/hooks/use-toast'
 import { withProjectScope } from '@/lib/project-scope'
 
-import type { PersonalDefaults } from '@/lib/workspace-defaults/defaults'
-
-const Engine = createContext<{ nativeReview: boolean; value: NonNullable<PersonalDefaults['newProjectEngine']> }>({
-  nativeReview: false,
-  value: 'PLAYWRIGHT',
-})
-
-export function useRegistrationEngine() {
-  return useContext(Engine)
-}
-
-export function RegistrationEngine({
-  value,
-  nativeReview = false,
-  children,
-}: {
-  nativeReview?: boolean
-  value: PersonalDefaults['newProjectEngine']
-  children: ReactNode
-}) {
-  return (
-    <Engine.Provider value={{ nativeReview, value: nativeReview ? (value ?? 'PLAYWRIGHT') : 'PLAYWRIGHT' }}>
-      {children}
-    </Engine.Provider>
-  )
-}
+import { useRegistrationEngine } from './registration-engine'
 
 type TargetKind = 'LOCAL_APP' | 'REMOTE_BLACK_BOX'
 

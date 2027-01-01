@@ -26,6 +26,9 @@ export async function prepareNativeSourceAction(input: unknown) {
     })
     return {
       ok: true as const,
+      needsCredentialReview: prepared.artifact.stepMappings.some(
+        m => m.action.id === 'browser.forms.fill.configured.credential',
+      ),
       artifactHash: prepared.artifactHash,
       engine: prepared.artifact.engine,
       executableHash: prepared.artifact.executableHash,
@@ -51,6 +54,7 @@ export async function runNativeSourceQualificationAction(input: unknown) {
       requestId: value.requestId,
       managedRoot: defaultNativeQualificationRoot(),
       createQualificationTestRun: true,
+      requireCredentialTargetReview: true,
     })
     return { ok: true as const, ...run }
   } catch (error) {

@@ -113,8 +113,15 @@ then reopen provider setup. A successful lookup alone does not establish Journey
 
 ## Run or export saved tests
 
-In an ordinary chat, ask “Run the Home smoke suite on Local”, “Run “Guest checkout”” or “Run my tests”.
+In the installed native app, ask “Run the Home smoke suite on Local”, “Run “Guest checkout”” or “Run my tests”.
 This works without an AI provider. If you have several environments and name none, Chat asks which one to use.
+
+Review the exact native source, environment and any proposed changes before starting a run, including a
+read-only run. Download the retained source from the run. For independent scenarios, see
+[Reviewing an independent native flow](running-tests.md#reviewing-an-independent-native-flow).
+Whole-project Playwright export is unavailable in native mode.
+
+### Earlier compatibility workspaces
 
 - Tests that only open and read pages start right away.
 - If any test clicks, types or uses a custom step, Chat lists the tests, marks those that may change data and
@@ -142,7 +149,9 @@ and Journey approval separate. See [Creating tests](creating-tests.md).
 
 ## Set autonomy for new Journeys
 
-**Autonomy** in the composer applies to Journeys you start from this chat. It starts at **Ask at each step**.
+Native Journeys always ask at each step. Choosing a provider or engine gives no run permission.
+
+In compatibility workspaces, **Autonomy** in the composer applies to Journeys you start from this chat. It starts at **Ask at each step**.
 See [what each setting allows](journey.md#choose-how-much-appraise-does-on-its-own) before you raise it.
 
 ## Continue a conversation

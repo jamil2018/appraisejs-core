@@ -28,6 +28,14 @@ count as Journey evidence.
 
 You can also [ask for a run in Chat](chat.md#run-or-export-saved-tests).
 
+## Native execution scope
+
+The installed native workspace enables independent Playwright and Selenium runs. A development checkout
+defaults to compatibility mode. Managed native Journey execution requires a separately qualified owned
+target and `APPRAISE_ENGINE_NATIVE_JOURNEY_RUN_QUALIFICATION=1`, even for a read-only check. The installed
+defaults leave this off. Choosing an engine or reviewing source does not grant permission to run.
+Managed Journeys combining advanced Actions and external authenticated targets remain outside this scope.
+
 ## Reviewing an independent native flow
 
 In the native review build, open an independent Playwright or Selenium scenario. Under **Executable native flow**,

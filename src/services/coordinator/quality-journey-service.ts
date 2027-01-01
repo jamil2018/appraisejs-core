@@ -2056,7 +2056,7 @@ export async function createQualityJourneyInTransaction(
       hostingMode,
       managedWorkerProvider,
       managedChatGptAccountKey: input.managedChatGptAccountKey,
-      autonomy: input.autonomy,
+      autonomy: input.autonomy && readJourneyAutonomy(input.autonomy),
       ...preferences,
       hostingProvenance: hostingMode === 'APP_SERVER_LOCAL_V1' ? 'EXPLICIT_INTERNAL_V1' : 'CREATED_COMPATIBILITY_V1',
       activeCycleId: cycleId,

@@ -87,7 +87,7 @@ function SharedFields({
         title="AI & agents"
         hint="Models are selected only for new work. Their availability is checked by the composer. Saving preferences does not connect to a provider, start a request, or approve an action."
       >
-        <AiDefaults value={value} project={project} />
+        <AiDefaults value={value} project={project} nativeReview={nativeReview} />
       </Group>
       <Group
         title="Execution"

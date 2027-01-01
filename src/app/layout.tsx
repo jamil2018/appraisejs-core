@@ -1,4 +1,4 @@
-import { RegistrationEngine } from '@/components/projects/register-project-dialog'
+import { RegistrationEngine } from '@/components/projects/registration-engine'
 import { readPersonalDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
 import { listStepDefinitionDraftsAction } from '@/actions/step-definition/step-definition-actions'
 import { ComposerDraftProvider } from '@/components/navigation/composer-draft'

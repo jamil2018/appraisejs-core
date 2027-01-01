@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test'
 import { createServer } from 'node:http'
 import prisma from '../src/config/db-config'
+import { advancedMetricSchema } from '../src/lib/engine-native/advanced-artifact-bundle'
 import type { NativeArtifact } from '../src/lib/engine-native/artifact'
 import { ensureBuiltInStepDefinitionReadiness } from '../src/services/step-definition/built-in-readiness-service'
 import { proposeTests } from './helpers/chat-test-proposal'
@@ -248,7 +249,7 @@ async function review(page: Page, engine: Engine, edited: Awaited<ReturnType<typ
   expect(artifact).toMatchObject({
     projectId: targetProjectId,
     engine: engine.toLowerCase(),
-    cases: [{ caseId, title }],
+    cases: [{ caseId }],
   })
   expect(artifact.stepMappings).toEqual(
     steps.map(step => ({
@@ -259,6 +260,7 @@ async function review(page: Page, engine: Engine, edited: Awaited<ReturnType<typ
     })),
   )
   const source = artifact.files.find(file => file.path.startsWith('tests/'))!
+  expect(source.source).toContain(caseId + ': ' + title)
   expect(source.source).toContain(reviewedPath)
   expect(source.source).not.toContain('/history')
   const displayed = page.locator('main pre').filter({ hasText: reviewedPath })
@@ -299,6 +301,35 @@ async function review(page: Page, engine: Engine, edited: Awaited<ReturnType<typ
     expect(await prisma.testRun.count({ where })).toBe(0)
   }
   return { start, prepared }
+}
+
+async function checkReportIntegrity(page: Page, href: string, id: string) {
+  // Attach a valid metric to a click that never emitted one in this disposable report.
+  const injected = JSON.stringify(
+    advancedMetricSchema.parse({
+      kind: 'accessibility',
+      metrics: { violations: [], incomplete: [], violationCount: 0, incompleteCount: 0, passRules: 1 },
+    }),
+  )
+  await page.goto(href)
+  const evidence = page.getByLabel('Step evidence')
+  await expect(evidence.getByText(title, { exact: true })).toBeVisible()
+  await prisma.reportStep.update({
+    where: { id, nativeAdvancedMetricJson: null },
+    data: { nativeAdvancedMetricJson: injected },
+  })
+  try {
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'Couldn’t verify native report' })).toBeVisible()
+    await expect(evidence).toHaveCount(0)
+  } finally {
+    await prisma.reportStep.update({
+      where: { id, nativeAdvancedMetricJson: injected },
+      data: { nativeAdvancedMetricJson: null },
+    })
+  }
+  await page.reload()
+  await expect(evidence.getByText(title, { exact: true })).toBeVisible()
 }
 
 for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
@@ -358,6 +389,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
       expect(receipt).toMatchObject({
         engine: engine.toLowerCase(),
         artifactHash: prepared.artifactHash,
+        caseTitle: title,
         targetProjectId,
         environmentId,
       })
@@ -378,12 +410,14 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
       expect(records.map(row => row.matchLocation)).toEqual(edited.steps.map(step => 'native:' + step.id))
       const statuses = records.map(row => row.status)
       expect(statuses).toEqual(['PASSED', 'PASSED', 'PASSED'])
-      await page.goto('/reports/' + reportId + '?project=' + targetProjectId + '&step=' + records[1].id)
+      const report = '/reports/' + reportId + '?project=' + targetProjectId + '&step=' + records[1].id
+      await page.goto(report)
       const evidence = page.getByLabel('Step evidence').getByText(title, { exact: true })
       await expect(evidence).toBeVisible()
       await page.reload()
       await expect(evidence).toBeVisible()
       await replayReviewedFlow(page, run.id, prepared, statuses, address.port)
+      await checkReportIntegrity(page, report, records[1].id)
       expect(visits).toEqual([...expected, ...expected])
       expect(await prisma.engineNativeArtifact.findMany({ where })).toEqual([prepared])
       expect(await prisma.testRun.count({ where })).toBe(1)

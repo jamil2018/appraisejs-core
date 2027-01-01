@@ -206,6 +206,8 @@ export async function setJourneyAutonomy(
   { journeyId, targetProjectId, autonomy }: Scope & { autonomy: JourneyAutonomy },
   client: PrismaClient = prisma,
 ) {
+  if (readJourneyAutonomy(autonomy) !== autonomy)
+    throw new ServiceError('Native Journeys require explicit approval and run permission.', 'CONFLICT', 409)
   const changed = await client.qualityJourney.updateMany({
     where: { id: journeyId, targetProjectId, hostingMode: 'APP_SERVER_LOCAL_V1', stage: { not: 'CLOSED' } },
     data: { autonomy },

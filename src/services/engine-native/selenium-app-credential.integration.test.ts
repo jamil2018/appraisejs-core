@@ -199,6 +199,11 @@ it.runIf(process.platform !== 'win32' && ioEngine === '1')(
           requestId: randomUUID(),
           managedRoot: path.join(root, 'runs'),
         }
+        const beforeReview = await client.testRun.count({ where: { targetProjectId: project.id } })
+        await expect(
+          runSavedNativeQualification({ ...selection, requireCredentialTargetReview: true }),
+        ).rejects.toThrow(/credential environment changed/)
+        expect(await client.testRun.count({ where: { targetProjectId: project.id } })).toBe(beforeReview)
         const launched = await runSavedNativeQualification(selection)
         const result = launched.result
         const receipt = await client.engineNativeQualificationReceipt.findUniqueOrThrow({ where: { id: launched.id } })

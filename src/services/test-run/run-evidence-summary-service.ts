@@ -1,3 +1,5 @@
+import { advancedMetricSchema } from '@/lib/engine-native/advanced-artifact-bundle'
+import { nativeVariableDiagnostic } from '@/lib/engine-native/native-variable-diagnostic'
 import prisma from '@/config/db-config'
 import {
   independentScenarioMatcher,
@@ -508,6 +510,15 @@ async function summarizeNativeRunEvidence(testRun: TestRunForEvidence, client: E
                 ? 'SKIPPED'
                 : 'UNDEFINED'
         if (
+          s.nativeFlowSkipReason !== (expected.status === 'skipped' ? (expected.skipReason ?? null) : null) ||
+          s.nativeDiagnosticJson !==
+            ('diagnostic' in expected && expected.diagnostic !== undefined
+              ? JSON.stringify(nativeVariableDiagnostic.parse(expected.diagnostic))
+              : null) ||
+          s.nativeAdvancedMetricJson !==
+            ('advancedMetric' in expected && expected.advancedMetric !== undefined
+              ? JSON.stringify(advancedMetricSchema.parse(expected.advancedMetric))
+              : null) ||
           s.matchLocation !== 'native:' + expected.stepId ||
           s.name !== mappings[i].action.id ||
           s.status !== status ||

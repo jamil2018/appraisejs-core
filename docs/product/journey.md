@@ -77,7 +77,10 @@ model. They are the agent's notes, so check the saved criteria, scenarios and re
 
 ## Choose how much Appraise does on its own
 
-Set **Autonomy** in the Chat or Journey composer. The initial setting is **Ask at each step**. Switching modes keeps your choice.
+Native Journeys always **Ask at each step**. Approve the scenarios, review the source and grant permission
+for the selected environment separately. Automatic approvals from earlier workspaces do not grant native permission.
+
+In compatibility workspaces, set **Autonomy** in the Chat or Journey composer. The initial setting is **Ask at each step**. Switching modes keeps your choice.
 A checkmark shows the current setting. Select **Learn more** for details about when Appraise always pauses.
 
 | Setting                | Criteria, scenarios and first test run | Changes to data      |

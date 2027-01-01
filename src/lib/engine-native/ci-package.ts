@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { requiresReviewedDownloadScope } from './native-reviewed-download'
 import { nativeCiIdentityEnvironment, type NativeCiIdentityApproval } from './native-ci-identity-review'
 import { zipBuffer } from '@/lib/zip-buffer'
@@ -29,6 +30,32 @@ export function nativeCiPackageFiles(
   })
   const packagePaths = files.map(file => ({ name: directory + '/' + file.path, bytes: file.bytes }))
   const hashes = files.map(file => file.hash.slice(7) + '  ' + directory + '/' + file.path).join('\n') + '\n'
+  // Pin the inventory in the reviewed workflow, outside of the copied test tree.
+  // Auto-discovery must never see a second test, a symlink or an extra runner configuration.
+  const manifestHash = createHash('sha256').update(hashes).digest('hex')
+  const verify = `set -euo pipefail
+node --input-type=commonjs <<'VERIFY'
+const fs = require('node:fs')
+const assert = require('node:assert/strict')
+const {createHash} = require('node:crypto')
+for (const dir of ['.github', '.github/appraise-source', 'appraise-tests', '${directory}']) {
+  assert(fs.lstatSync(dir).isDirectory(), 'Expected a directory without symlinks')
+}
+assert(fs.lstatSync('${manifest}').isFile(), 'Expected a regular source manifest')
+const manifest = fs.readFileSync('${manifest}')
+assert.equal(createHash('sha256').update(manifest).digest('hex'), '${manifestHash}', 'Source manifest changed')
+const expected = new Set(manifest.toString().trimEnd().split('\\n').map(row => row.slice(66)))
+function check(dir) {
+  for (const entry of fs.readdirSync(dir, {withFileTypes:true})) {
+    const path = dir + '/' + entry.name
+    if (entry.isDirectory()) check(path)
+    else assert(entry.isFile() && expected.delete(path), 'Unexpected native source entry: ' + path)
+  }
+}
+check('${directory}')
+assert.equal(expected.size, 0, 'Missing native source files')
+VERIFY
+sha256sum --check --strict ${manifest}`
   const selenium = artifact.engine === 'selenium'
   const ownedDownload = requiresReviewedDownloadScope(artifact.stepMappings.map(step => step.action.id))
   const reportPath = selenium ? directory + '/native-report.json' : directory + '/test-results/report.json'
@@ -82,7 +109,8 @@ jobs:
           node-version: '22'
       - name: Verify exact reviewed source
         working-directory: .
-        run: sha256sum --check --strict ${manifest}
+        run: |
+          ${verify.replaceAll('\n', '\n          ')}
 ${
   allowDataChanges
     ? `      - name: Require explicit data-changing execution approval
@@ -127,7 +155,7 @@ This is the exact retained executable package, plus a separate manual GitHub Act
 Copy these files into a clean review branch of your authorized test repository. Review the diff and run the unchanged native package locally before merging:
 
 \`\`\`bash
-sha256sum --check --strict ${manifest}
+${verify}
 cd ${directory}
 npm ci --include=dev --ignore-scripts
 ${selenium ? 'export CHROME_BIN="$(command -v google-chrome)" CHROMEDRIVER_PATH="$(command -v chromedriver)"' : 'npx --no-install playwright install chromium'}

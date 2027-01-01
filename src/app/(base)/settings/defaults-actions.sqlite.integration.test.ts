@@ -274,6 +274,8 @@ it('enables Selenium defaults only for native registration, preserving fixed eng
     vi.stubEnv('APPRAISE_ENGINE_NATIVE_REVIEW', '0')
     expect(await updatePersonalDefaults(personal)).toMatchObject({ success: false })
     vi.stubEnv('APPRAISE_ENGINE_NATIVE_REVIEW', '1')
+    expect(await updatePersonalDefaults({ ...personal, autonomy: 'BALANCED' })).toMatchObject({ success: false })
+    expect(await updateProjectDefaults('alpha', { autonomy: 'BALANCED' })).toMatchObject({ success: false })
     expect(await updatePersonalDefaults(personal)).toMatchObject({ success: true })
     expect(await updateProjectDefaults('alpha', { newProjectEngine: 'PLAYWRIGHT' })).toMatchObject({ success: false })
     const path = await mkdtemp(join(directory, 'native-'))

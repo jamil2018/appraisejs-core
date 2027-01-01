@@ -1,11 +1,11 @@
 # Set defaults for new work
 
 Open **Settings**. Expand a group under **Personal defaults**, make your choices and select **Save personal defaults**.
-These preferences belong to this local installation. For example, you can use Firefox and tag selection across projects.
+These preferences belong to this installation. Choose tag selection as your personal default, for example.
 
-To change that setup for just one project, check the project name on the second form, choose WebKit under
-**Execution** and select **Save project defaults**. Leave the selection method empty to keep tags. The next independent run in
-that project opens with WebKit and tags. Change either on the run form when you need a one-off exception.
+To use suites for a particular project, check the project name on the second form, choose test suites under
+**Execution** and select **Save project defaults**. The next independent run in that project opens with suites
+selected. You can change the selection for that run.
 To restore inheritance, clear the project field or select **Inherit personal default** and save again.
 
 ## AI and agents
@@ -16,8 +16,9 @@ To restore inheritance, clear the project field or select **Inherit personal def
 - A secondary Chat model uses the same provider. Automatic routing and delegation are off initially.
   Enable either explicitly. Delegation supports one or two workers. Additional requests may consume provider quota.
   A local lookup stays local. Asking the agent a question with it can share a limited summary.
-- **Ask at each step** is the initial autonomy level. **Ask before changes** can run tests automatically after you
-  start a Journey. **Full autonomy** must be chosen for an individual Journey.
+- Native Journeys always **Ask at each step**. You approve scenarios and give separate run permission.
+  In earlier compatibility workspaces, **Ask before changes** can start runs automatically and
+  **Full autonomy** must be chosen for an individual Journey.
 - Check the composer before starting. You can change a model or effort there. When switching between Chat and Journey,
   an explicit choice can travel with your draft. An unavailable selection may need to be replaced before continuing.
   Saving settings neither connects a provider nor starts a task.

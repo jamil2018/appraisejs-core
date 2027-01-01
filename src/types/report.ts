@@ -20,7 +20,13 @@ export const reportListInclude = {
 } satisfies Prisma.ReportInclude
 
 export const reportDetailInclude = {
-  testRun: { include: { ...runRelations, runtimeCapsule: { select: { id: true } } } },
+  testRun: {
+    include: {
+      ...runRelations,
+      runtimeCapsule: { select: { id: true } },
+      engineNativeQualification: { select: { id: true } },
+    },
+  },
   features: { include: { tags: true, scenarios: { include: scenarioExecution } } },
   testCases: {
     include: {

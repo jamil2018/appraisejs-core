@@ -1,3 +1,4 @@
+import { automaticNativeDecision } from '@/services/coordinator/prepared-scenario-approval'
 import { readModulePaths } from '@/services/shared/module-paths'
 import { preparedIntentRelations, verifiedMappings } from '@/services/coordinator/prepared-approved-intent'
 import { verifiedTargetPacket, currentReviewedGroup } from '@/services/coordinator/journey-suite-custody'
@@ -86,7 +87,13 @@ type SourceScenario = {
   scenarioRevisionId: string
   stableScenarioId: string
   behavioralIntentJson: string
-  decisions?: Array<{ id: string; actor: string; decision: string; carriedFromDecisionId: string | null }>
+  decisions?: Array<{
+    id: string
+    actor: string
+    decision: string
+    idempotencyKey?: string
+    carriedFromDecisionId: string | null
+  }>
 }
 type DisplayMaterialization = Pick<Materialization, 'status' | 'scenarioRevisionId'> & {
   preparationVerified?: boolean
@@ -188,7 +195,11 @@ function preparedScenarioFromRecord(
       ...(scenario?.decisions && {
         directApproval: scenario.decisions.some(
           d =>
-            d.id === record.decisionId && d.actor === 'USER' && d.decision === 'APPROVED' && !d.carriedFromDecisionId,
+            !automaticNativeDecision(d.idempotencyKey) &&
+            d.id === record.decisionId &&
+            d.actor === 'USER' &&
+            d.decision === 'APPROVED' &&
+            !d.carriedFromDecisionId,
         ),
       }),
       ...(record.preparedCapsule.capsuleHash ? { capsuleHash: record.preparedCapsule.capsuleHash } : {}),
@@ -214,7 +225,9 @@ export async function readPreparedScenarioData(
       scenarioRevisionId: true,
       stableScenarioId: true,
       behavioralIntentJson: true,
-      decisions: { select: { id: true, actor: true, decision: true, carriedFromDecisionId: true } },
+      decisions: {
+        select: { id: true, actor: true, decision: true, idempotencyKey: true, carriedFromDecisionId: true },
+      },
     },
   })
   const scenarios = preparedScenarioData(materializations, sourceScenarios)

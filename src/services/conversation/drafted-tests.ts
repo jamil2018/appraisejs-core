@@ -442,37 +442,56 @@ async function refuseDuplicates(tx: Tx, targetProjectId: string, plan: DraftPlan
   }
 }
 
-/** Choose a Selenium locator before review. The exact CSS or rendered-text selector is
- * part of the draft plan, never inferred from a Playwright selector on execution. */
-function bindSeleniumControls(tests: DraftPlan['tests'], controls: DraftPlan['controls'], group: DraftedTests) {
+function bindSeleniumElement(step: PlannedStep, control: Control, request: DraftedStep, saved?: string) {
+  if (saved !== undefined) {
+    if (parseSeleniumNativeLocator(saved)?.kind !== 'css')
+      throw new UnfinishedDraft(
+        'This saved control needs a compatible Selenium CSS locator. Review the control before drafting again.',
+      )
+    control.selector = saved
+  } else if (request.element !== 'password field') {
+    if (request.element !== 'button')
+      throw new UnfinishedDraft('Choose a saved CSS control for this Selenium step.')
+    control.selector = 'button[aria-label=' + JSON.stringify(request.name) + ']'
+    step.words += ' (button with this exact aria-label)'
+  }
+}
+
+/** Pin text checks to the requested value. A matching locator name alone cannot
+ * prove that its selector still tests the words shown in the draft. */
+function bindDraftControl(
+  step: PlannedStep,
+  request: DraftedStep,
+  existing: Map<string, string>,
+  selenium: boolean,
+) {
+  const { control } = step
+  if (!control) return
+  const saved = existing.get(control.name)
+  if (['see_text', 'not_see_text'].includes(request.do)) {
+    if (selenium) {
+      control.selector = 'selenium-text=' + JSON.stringify(request.value)
+      step.words += ' (exact visible text)'
+    }
+    if (saved !== undefined && saved !== control.selector)
+      throw new UnfinishedDraft(
+        'The saved text locator no longer checks the requested words. Review the control before drafting again.',
+      )
+  } else if (selenium) bindSeleniumElement(step, control, request, saved)
+  if (selenium && !parseSeleniumNativeLocator(control.selector))
+    throw new UnfinishedDraft('Choose a compatible saved CSS control or a shorter exact label for Selenium.')
+}
+
+function bindDraftControls(
+  tests: DraftPlan['tests'],
+  controls: DraftPlan['controls'],
+  group: DraftedTests,
+  selenium: boolean,
+) {
   const existing = new Map(controls?.controls.map(row => [row.name, row.value]))
   for (const [i, test] of tests.entries()) {
     for (const [j, step] of test.steps.entries()) {
-      const request = group.tests[i]!.steps[j]!
-      const { control } = step
-      if (!control) continue
-      const saved = existing.get(control.name)
-      const rendered = request.do === 'see_text' || request.do === 'not_see_text'
-      if (saved !== undefined) {
-        const locator = parseSeleniumNativeLocator(saved)
-        if (!locator || (locator.kind !== 'css' && !rendered))
-          throw new UnfinishedDraft(
-            'This saved control needs a compatible Selenium CSS locator. Review the control before drafting again.',
-          )
-        control.selector = saved
-        continue
-      }
-      if (rendered) {
-        control.selector = 'selenium-text=' + JSON.stringify(request.value)
-        step.words += ' (exact visible text)'
-      } else if (request.element !== 'password field') {
-        if (request.element !== 'button')
-          throw new UnfinishedDraft('Choose a saved CSS control for this Selenium step.')
-        control.selector = 'button[aria-label=' + JSON.stringify(request.name) + ']'
-        step.words += ' (button with this exact aria-label)'
-      }
-      if (!parseSeleniumNativeLocator(control.selector))
-        throw new UnfinishedDraft('Choose a compatible saved CSS control or a shorter exact label for Selenium.')
+      bindDraftControl(step, group.tests[i]!.steps[j]!, existing, selenium)
     }
   }
 }
@@ -509,7 +528,7 @@ async function prepareDraft(tx: Tx, targetProjectId: string, groups: DraftedTest
     destinations.add(key)
     const names = tests.flatMap(test => test.steps.flatMap(step => (step.control ? [step.control.name] : [])))
     const controls = await resolveChatControls(tx, targetProjectId, canonical, names)
-    if (automationFramework === 'SELENIUM') bindSeleniumControls(tests, controls, group)
+    bindDraftControls(tests, controls, group, automationFramework === 'SELENIUM')
     const plan = { module: canonical, suite, tests, controls }
     const groupView = proposedGroup(plan)
     await refuseDuplicates(tx, targetProjectId, plan, groupView)

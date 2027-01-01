@@ -4,7 +4,7 @@ import { ArrowRight, LoaderCircle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useId, useState, useTransition, type FormEvent } from 'react'
 
-import { useRegistrationEngine } from '@/components/projects/register-project-dialog'
+import { useRegistrationEngine } from '@/components/projects/registration-engine'
 import { createFirstTestAction } from '@/actions/first-test/first-test-actions'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'

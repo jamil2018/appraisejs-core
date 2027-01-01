@@ -403,6 +403,8 @@ export async function prepareReviewedNativeChatRun(scope: MessageScope, reviewHa
     tx => prepareSavedNativeSelectionInTransaction(tx, { projectId: scope.targetProjectId, cases }),
     { timeout: 30000 },
   )
+  if (prepared.artifact.stepMappings.some(m => m.action.id === 'browser.forms.fill.configured.credential'))
+    throw new ServiceError('Review this credential environment and source in Create Run.', 'CONFLICT', 409)
   let targetReview: { hash: string; baseUrl: string; changesData: boolean } | undefined
   if (process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS === '1') {
     const env = await prisma.environment.findFirst({
@@ -469,6 +471,7 @@ async function startNativeChatRun(
       requestId: claimed.testRunId,
       managedRoot: defaultNativeQualificationRoot(),
       createQualificationTestRun: true,
+      requireCredentialTargetReview: true,
       runSelection: {
         id: claimed.testRunId,
         name,

@@ -460,3 +460,33 @@ it('pins the reviewed engine and exact Selenium controls before saving a Chat dr
   expect(denied.text).toContain('compatible Selenium CSS')
   expect(await testCount(targetProjectId)).toBe(1)
 })
+
+it.each(['PLAYWRIGHT', 'SELENIUM'] as const)(
+  'rejects a renamed text assertion target before review and at confirmation in %s',
+  async automationFramework => {
+    const targetProjectId = 'changed-text-' + automationFramework
+    await project(targetProjectId, [])
+    await client.targetProject.update({ where: { id: targetProjectId }, data: { automationFramework } })
+    const draft = (suite: string, kind: string) => ({
+      module: 'Orders',
+      suite,
+      tests: [{ title: 'Check order result', steps: [open, { ...thanks, do: kind }] }],
+    })
+    await save(targetProjectId, draft('Original', 'see_text'))
+    const row = await client.locator.findFirstOrThrow({ where: { targetProjectId, name: 'text “Thank you”' } })
+    const pending = await propose(targetProjectId, draft('Pending', 'not_see_text'))
+    expect(pending.proposal).toBeDefined()
+    const differentText =
+      automationFramework === 'SELENIUM' ? 'selenium-text="Wrong message"' : ':text("Wrong message"):visible >> nth=0'
+    for (const value of ['#result', differentText]) {
+      await client.locator.update({ where: { id: row.id }, data: { value } })
+      await expect(pending.confirm!()).rejects.toThrow(/changed/)
+      for (const kind of ['see_text', 'not_see_text']) {
+        const denied = await propose(targetProjectId, draft('Another suite', kind))
+        expect(denied.text).toContain('no longer checks the requested words')
+        expect(denied.proposal).toBeUndefined()
+      }
+    }
+    expect(await testCount(targetProjectId)).toBe(1)
+  },
+)

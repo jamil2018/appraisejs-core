@@ -1,6 +1,7 @@
 # ADR-0007: Execute and export one engine-native test artifact
 
-Date: 2027-01-01 (Asia/Dhaka).  
+Date: 2027-01-01 (Asia/Dhaka).
+
 Status: user-selected architectural direction; implementation proposal and bounded qualification spike, not a release cutover.
 
 ## Decision

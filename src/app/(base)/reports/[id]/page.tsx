@@ -119,15 +119,32 @@ const ViewReport = async ({
 
   const report: ReportDetailWithRelations = reportResponse.data
   const testRun = report.testRun
+  const nativeReport =
+    !!testRun.engineNativeQualification || report.features.some(feature => feature.uri?.startsWith('native:'))
   const currentEvidence =
-    testRun.runtimeCapsule &&
-    testRun.evidenceHealth === 'valid' &&
-    (testRun.status === 'COMPLETED' || testRun.status === 'CANCELLED')
+    nativeReport ||
+    (testRun.runtimeCapsule &&
+      testRun.evidenceHealth === 'valid' &&
+      (testRun.status === 'COMPLETED' || testRun.status === 'CANCELLED'))
       ? await summarizeRunEvidence(testRun.runId, undefined, undefined, {
           id: testRun.id,
           targetProjectId: testRun.targetProjectId,
         })
       : null
+  if (
+    nativeReport &&
+    (!testRun.engineNativeQualification || !currentEvidence || currentEvidence.evidenceHealth.startsWith('invalid_'))
+  ) {
+    return (
+      <AuthoringLoadError
+        subject="Report"
+        title="Couldn’t verify native report"
+        listHref={moduleExecutionHref('/reports', activeProject.id, selectedModule?.id)}
+        listLabel={selectedModule ? 'Back to module reports' : 'Back to project reports'}
+        message="The run receipt, source or report no longer matches its recorded evidence."
+      />
+    )
+  }
   const selectedCase =
     typeof selectedStepId === 'string'
       ? report.testCases.find(testCase => testCase.reportScenario?.steps.some(step => step.id === selectedStepId))
