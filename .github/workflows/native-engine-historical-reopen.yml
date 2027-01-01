@@ -10,8 +10,6 @@ jobs:
     timeout-minutes: 30
     env:
       NEXT_TELEMETRY_DISABLED: '1'
-      DATABASE_URL: file:${{ runner.temp }}/historical-native-upgrade.db
-      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/historical-native-browsers
       ENVIRONMENT: local
     steps:
       - uses: actions/checkout@v7
@@ -29,6 +27,8 @@ jobs:
           cp e2e/helpers/native-historical-reopen.mjs "$RUNNER_TEMP/native-historical-reopen.mjs"
           export CHROME_BIN="$(command -v google-chrome)"
           database="$RUNNER_TEMP/historical-native-upgrade.db"
+          export DATABASE_URL="file:$database"
+          export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/historical-native-browsers"
           checkpoint="$RUNNER_TEMP/historical-native-evidence.json"
           app_pid=''
           stop_app() {
