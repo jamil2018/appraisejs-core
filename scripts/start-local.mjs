@@ -6,7 +6,7 @@ import { attachLauncher, workspaceBinding } from './lib/launcher.mjs'
 
 import { resolveLocalNextArgs } from './lib/local-startup.mjs'
 import { ensureBuiltInStepDefinitionReadiness } from './lib/built-in-readiness.mjs'
-import { ensureCucumberRuntimeReadiness } from './lib/runtime-readiness.mjs'
+import { ensureSelectedRuntimeReadiness } from './lib/runtime-readiness.mjs'
 import { ensureOperationHandlerSourceCurrent } from './lib/operation-handler-source-readiness.mjs'
 import { assertDatabaseCompatibility } from './lib/database-compatibility.mjs'
 
@@ -18,7 +18,7 @@ try {
   const observeStop = launched ? attachLauncher() : undefined
   await assertDatabaseCompatibility()
   ensureOperationHandlerSourceCurrent()
-  ensureCucumberRuntimeReadiness(process.platform === 'win32' ? 'npm.cmd' : 'npm')
+  ensureSelectedRuntimeReadiness(process.platform === 'win32' ? 'npm.cmd' : 'npm')
   ensureBuiltInStepDefinitionReadiness(process.platform === 'win32' ? 'npm.cmd' : 'npm')
   // Keep Next bound to the SQLite file that passed the startup guard.
   const { workspace, url } = workspaceBinding(process.cwd(), process.env)

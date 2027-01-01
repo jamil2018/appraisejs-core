@@ -1,0 +1,35 @@
+name: Native first test qualification
+on:
+  push:
+    branches: [codex/engine-native-first-test]
+permissions:
+  contents: read
+jobs:
+  native-first:
+    name: Provider-free first test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [PLAYWRIGHT, SELENIUM]
+    env:
+      E2E_PORT: '3222'
+      APPRAISE_ENGINE_NATIVE_MANAGED_POLICY: '1'
+      APPRAISE_E2E_FIRST_ENGINE: ${{ matrix.engine }}
+      NEXT_TELEMETRY_DISABLED: '1'
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.native-playwright-browsers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Require Chrome and ChromeDriver
+        run: |
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+      - run: npx --no-install playwright test --config=e2e/native-first-test.playwright.config.ts --workers=1

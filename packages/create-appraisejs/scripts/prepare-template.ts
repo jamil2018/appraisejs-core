@@ -338,6 +338,8 @@ function writeTemplatePackageJson(): void {
     build: 'npm run build:local',
     'build:local':
       'npm run generate-db-client && npm run build:cucumber-runtime && npm run build:locator-picker-companion && next build',
+    'build:native-review':
+      'node scripts/check-native-review-readiness.mjs && npm run generate-db-client && npm run build:locator-picker-companion && next build',
     start: 'node scripts/start-local.mjs start',
     'generate-db-client': 'npx prisma generate --schema prisma/schema.prisma',
     'migrate-db': 'node scripts/migrate-compatible.mjs',

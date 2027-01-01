@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { ensureCucumberRuntimeReadiness } from './runtime-readiness.mjs'
+import { ensureCucumberRuntimeReadiness, ensureSelectedRuntimeReadiness } from './runtime-readiness.mjs'
 
 describe('Cucumber runtime readiness', () => {
   it('does not rebuild an existing runtime entrypoint', () => {
@@ -33,5 +33,40 @@ describe('Cucumber runtime readiness', () => {
         stdio: 'pipe',
       }),
     ).toThrow('did not produce')
+  })
+})
+
+describe('native review startup readiness', () => {
+  it('does not build or require the legacy executable when explicitly opted in', () => {
+    const spawnSync = vi.fn()
+    const existsSync = vi.fn((file: string) => !file.includes('cucumber-runtime'))
+    expect(
+      ensureSelectedRuntimeReadiness('npm', {
+        cwd: '/repo',
+        env: { APPRAISE_ENGINE_NATIVE_REVIEW: '1' },
+        spawnSync,
+        existsSync,
+      }),
+    ).toMatchObject({ mode: 'native', built: false })
+    expect(spawnSync).not.toHaveBeenCalled()
+    expect(existsSync.mock.calls.every(([file]) => !file.includes('cucumber-runtime'))).toBe(true)
+  })
+  it('fails native startup if a required native helper is missing, without legacy fallback', () => {
+    const spawnSync = vi.fn()
+    expect(() =>
+      ensureSelectedRuntimeReadiness('npm', {
+        cwd: '/repo',
+        env: { APPRAISE_ENGINE_NATIVE_REVIEW: '1' },
+        spawnSync,
+        existsSync: () => false,
+      }),
+    ).toThrow('native engine source')
+    expect(spawnSync).not.toHaveBeenCalled()
+  })
+  it('retains normal legacy startup behavior when native review is not opted in', () => {
+    expect(ensureSelectedRuntimeReadiness('npm', { cwd: '/repo', env: {}, existsSync: () => true })).toMatchObject({
+      mode: 'legacy',
+      built: false,
+    })
   })
 })

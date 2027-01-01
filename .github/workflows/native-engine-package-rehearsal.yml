@@ -1,0 +1,131 @@
+name: Native executable-free installed package rehearsal
+on:
+  push:
+    branches: [codex/engine-native-package-rehearsal]
+permissions:
+  contents: read
+jobs:
+  installed:
+    name: Installed native and legacy evidence upgrade
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flavor: starter
+            engine: PLAYWRIGHT
+          - flavor: blank
+            engine: SELENIUM
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      ENVIRONMENT: local
+      FLAVOR: ${{ matrix.flavor }}
+      ENGINE: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Build exact old and candidate packages, exercise installed apps
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$(git rev-parse HEAD)"
+          qualification="$RUNNER_TEMP/native-package"
+          mkdir -p "$qualification"/{old-pack,new-pack,old-tools,new-tools}
+          cp e2e/helpers/native-historical-reopen.mjs e2e/helpers/native-installed-first.mjs "$qualification/"
+          export CHROME_BIN="$(command -v google-chrome)"
+          export CHROMEDRIVER_PATH="$(command -v chromedriver)"
+          app_pid=''
+          repo="$GITHUB_WORKSPACE"
+          stop_app() {
+            if [ -n "$app_pid" ]; then
+              kill -TERM -- "-$app_pid" 2>/dev/null || true
+              wait "$app_pid" 2>/dev/null || true
+              app_pid=''
+            fi
+          }
+          trap 'stop_app; tail -80 "$qualification/app.log" || true' EXIT
+          pack_release() {
+            local ref="$1" out="$2"
+            local source="$qualification/src-$(basename "$out")"
+            git -C "$repo" worktree add --detach "$source" "$ref"
+            cd "$source"
+            npm ci --ignore-scripts
+            npx --no-install prisma generate
+            npm --prefix packages/create-appraisejs ci --ignore-scripts
+            npm --prefix packages/create-appraisejs run build
+            ( cd packages/create-appraisejs && npm pack --ignore-scripts --pack-destination "$out" )
+            ( cd packages/appraisejs && npm ci --ignore-scripts && npm run build && npm pack --ignore-scripts --pack-destination "$out" )
+            sha256sum "$out"/*.tgz
+          }
+          scaffold() {
+            local pack="$1" tools="$2" dest="$3"
+            npm install --prefix "$tools" --ignore-scripts --no-audit --no-fund "$pack"/create-appraisejs-*.tgz "$pack"/appraisejs-*.tgz
+            node --input-type=module - "$tools" "$dest" "$FLAVOR" <<'NODE'
+          import { pathToFileURL } from 'node:url'
+          import { join } from 'node:path'
+          const [tools,directory,template] = process.argv.slice(2)
+          const { createProject } = await import(pathToFileURL(join(tools,'node_modules/create-appraisejs/dist/create-project.js')).href)
+          await createProject({ directory, template, packageManager: 'npm', runInstall: false, playwrightBrowsers: [] })
+          NODE
+          }
+          start_app() {
+            setsid npm run start -- --port 3224 > "$qualification/app.log" 2>&1 &
+            app_pid=$!
+            for i in $(seq 1 180); do
+              if curl -fsS 'http://127.0.0.1:3224/projects' >/dev/null 2>&1; then return; fi
+              if ! kill -0 "$app_pid" 2>/dev/null; then cat "$qualification/app.log"; return 1; fi
+              sleep 2
+            done
+            return 1
+          }
+          pack_release 2bdc144c3356db724c30f6df57dd60041e3145df "$qualification/old-pack"
+          scaffold "$qualification/old-pack" "$qualification/old-tools" "$qualification/old-app"
+          cd "$qualification/old-app"
+          export DATABASE_URL="file:$PWD/prisma/dev.db"
+          npm ci --ignore-scripts
+          npm run setup:db
+          npm run build:local
+          npx --no-install playwright install --with-deps chromium
+          start_app
+          node "$qualification/native-historical-reopen.mjs" legacy 3224 "$PWD/prisma/dev.db" "$qualification/old-evidence.json"
+          stop_app
+          unset DATABASE_URL
+          pack_release "$candidate" "$qualification/new-pack"
+          scaffold "$qualification/new-pack" "$qualification/new-tools" "$qualification/new-app"
+          cd "$qualification/new-app"
+          export DATABASE_URL="file:$PWD/prisma/dev.db"
+          export APPRAISE_ENGINE_NATIVE_REVIEW=1
+          export APPRAISE_ENGINE_NATIVE_MANAGED_POLICY=1
+          export APPRAISE_NATIVE_FIXTURE_ORIGIN=http://127.0.0.1:43217
+          npm ci --ignore-scripts
+          # Preserve legacy contract source and type declarations for this transitional
+          # package, but prove the old executable and compiled runtime are absent.
+          rm -rf node_modules/.bin/cucumber-js node_modules/@cucumber/cucumber/bin packages/cucumber-runtime/dist
+          test ! -e node_modules/.bin/cucumber-js
+          test ! -e node_modules/@cucumber/cucumber/bin
+          test ! -e packages/cucumber-runtime/dist
+          npm run setup:db
+          npm run build:native-review
+          start_app
+          node "$qualification/native-installed-first.mjs" 3224 "$PWD/prisma/dev.db" "$ENGINE" "$qualification/native-source.zip"
+          stop_app
+          # Real historical data is produced solely by the old disposable app.
+          # Preserve the fresh native run as a separate fixture; migrate the copied
+          # old SQLite/evidence into the exact candidate installation.
+          mv prisma/dev.db "$qualification/fresh-native.db"
+          if [ -d .appraise ]; then mv .appraise "$qualification/fresh-native-evidence"; fi
+          cp "$qualification/old-app/prisma/dev.db" prisma/dev.db
+          cp -a "$qualification/old-app/.appraise" .appraise
+          npm run migrate-db
+          start_app
+          node "$qualification/native-historical-reopen.mjs" reopen 3224 "$PWD/prisma/dev.db" "$qualification/old-evidence.json"
+          stop_app
+          test ! -e node_modules/.bin/cucumber-js
+          test ! -e node_modules/@cucumber/cucumber/bin
+          test ! -e packages/cucumber-runtime/dist

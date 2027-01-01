@@ -53,9 +53,11 @@ function Step({
 export function FirstJourneyStart({
   providers,
   registration,
+  nativeReview,
 }: {
   providers: FirstJourneyProviders
   registration: ReactNode
+  nativeReview?: boolean
 }) {
   const { refresh } = useRouter()
   const connected = providers.connected.length > 0
@@ -115,7 +117,7 @@ export function FirstJourneyStart({
           <p className="max-w-prose text-sm text-muted-foreground">
             AppraiseJS opens the page, saves a test for its heading and runs it. You can start a Journey afterwards.
           </p>
-          <FirstTestForm />
+          <FirstTestForm nativeReview={nativeReview} />
         </div>
       </EvidenceDisclosure>
     </section>
