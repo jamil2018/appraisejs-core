@@ -354,7 +354,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           })
           await visualCompare.locator('..').getByRole('button', { name: 'Edit' }).click()
           await page.getByLabel('baselineRef', { exact: true }).setInputFiles({
-            name: 'baseline.png',
+            name: 'reviewed-baseline.png',
             mimeType: 'image/png',
             buffer: Buffer.from(
               'iVBORw0KGgoAAAANSUhEUgAAACAAAAAYCAYAAACbU/80AAAAPklEQVR4AcXBAQEAIAyAME4GQxjC/rV8DLY5931CEpOYxCQmMYlJTGISk5jEJCYxiUlMYhKTmMQkJjGJSWwB4XoBp3i4kv8AAAAASUVORK5CYII=',
@@ -363,7 +363,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           })
           await page.getByRole('button', { name: 'Bind selected fixture' }).click()
           await expect(page.getByRole('status').filter({ hasText: 'Bound fixture:' })).toContainText(
-            'fixture:baseline.png:',
+            'fixture:reviewed-baseline.png:',
           )
           await page.getByRole('button', { name: 'Save step' }).click()
           await page.getByRole('button', { name: 'Save test scenario' }).click()
@@ -375,7 +375,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           const invocations = saved.steps.map(s => JSON.parse(s.invocationJson))
           expect(invocations.find(i => i.step.id === 'api.response.assert.json.equals').inputs.expectedJson).toBe('42')
           expect(invocations.find(i => i.step.id === 'browser.visual.compare.baseline').inputs.baselineRef).toMatch(
-            /^fixture:baseline\.png:sha256:[a-f0-9]{64}$/,
+            /^fixture:reviewed-baseline\.png:sha256:[a-f0-9]{64}$/,
           )
         }
         let runName = 'Native reviewed run'

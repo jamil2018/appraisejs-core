@@ -118,6 +118,49 @@ function chooseStepDefinition(name = 'Set viewport') {
 }
 
 describe('flow authoring projections', () => {
+  it('carries the reviewed fixture scope into both native scenario authoring projections', async () => {
+    const fixtureDefinition: StepDefinitionOption = {
+      ...definition,
+      reference: { id: 'browser.visual.compare.baseline', version: '1', definitionHash: 'sha256:fixture' },
+      title: 'Compare screenshot with reviewed PNG',
+      signature: 'Compare against {baselineRef}',
+      inputs: [{ name: 'baselineRef', type: 'string', required: true }],
+    }
+    const node = createAuthoredFlowNode(fixtureDefinition, 'fixture')
+    const Harness = () => {
+      const [view, setView] = useState<'graph' | 'linear'>('graph')
+      const [nodesOrder, setNodesOrder] = useState({ fixture: node } as NodeOrderMap)
+      const flow = useMemo(() => flowFromNodeOrder(nodesOrder), [nodesOrder])
+      const publish = useCallback((next: AuthoredFlow) => setNodesOrder(nodeOrderFromFlow(next) as NodeOrderMap), [])
+      const invocationController = useFlowInvocationController({ flow, definitions: [fixtureDefinition], publish })
+      return (
+        <>
+          <button onClick={() => setView('linear')}>Linear</button>
+          <TestCaseFlow
+            initialNodesOrder={nodesOrder}
+            stepDefinitions={[fixtureDefinition]}
+            resources={{ ...resources, nativeFixtureProjectId: 'owned-project' }}
+            onNodeOrderChange={setNodesOrder}
+            invocationController={invocationController}
+            view={view}
+          />
+        </>
+      )
+    }
+    render(<Harness />)
+    await screen.findByRole('region', { name: 'Graph step editor' })
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByLabelText('baselineRef')).toHaveAttribute('type', 'file')
+    expect(screen.getByRole('button', { name: 'Bind selected fixture' })).toBeDisabled()
+    closeGraphDetails()
+    fireEvent.click(screen.getByRole('button', { name: 'Linear' }))
+    await screen.findByRole('region', { name: 'Linear step editor' })
+    if (!screen.queryByRole('dialog', { name: 'Configure step parameters' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByLabelText('baselineRef')).toHaveAttribute('type', 'file')
+    expect(screen.getByRole('button', { name: 'Bind selected fixture' })).toBeDisabled()
+  })
+
   it('keeps an invalid invocation draft and its error while switching graph and linear projections', async () => {
     const node = createAuthoredFlowNode(definition, 'viewport')
     const Harness = () => {

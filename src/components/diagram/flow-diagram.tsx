@@ -83,8 +83,16 @@ function useFlowDiagramInteractions(flow: AuthoredFlow, editor: FlowInvocationCo
 }
 
 export default function FlowDiagram(props: FlowDiagramWithControllerProps) {
-  const { stepDefinitions, locators, locatorGroups, environments, modules, onInlineLocatorSave, layoutRefreshKey } =
-    props
+  const {
+    stepDefinitions,
+    locators,
+    locatorGroups,
+    environments,
+    modules,
+    onInlineLocatorSave,
+    nativeFixtureProjectId,
+    layoutRefreshKey,
+  } = props
   const flowInstanceRef = useRef<ReactFlowInstance<Node<DiagramNodeData>, Edge> | null>(null)
   const detailsFallbackRef = useRef<HTMLButtonElement>(null)
   const detailsCloseRef = useRef<HTMLButtonElement>(null)
@@ -240,7 +248,14 @@ export default function FlowDiagram(props: FlowDiagramWithControllerProps) {
               <FlowInvocationEditor
                 controller={drawerEditor}
                 variant="sidebar"
-                resources={{ locators, locatorGroups, environments, modules, onInlineLocatorSave }}
+                resources={{
+                  locators,
+                  locatorGroups,
+                  environments,
+                  modules,
+                  onInlineLocatorSave,
+                  nativeFixtureProjectId,
+                }}
               />
             ) : null}
           </FlowAuthoringSidebar>
