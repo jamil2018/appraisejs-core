@@ -4,6 +4,7 @@ export const seleniumManagedPolicySource = `// APPRAISE_NATIVE_SELENIUM_POLICY_V
 const http=require('node:http')
 const {ownedHttpsConfiguration,createOwnedHttpsRelay}=require('./owned-https.cjs')
 const {beginActivation,endActivation,activationAccepts,drainActivation}=require('./mutation-activation.cjs')
+const {createDirectHttpsPolicy}=require('./direct-https.cjs')
 const net=require('node:net')
 const fs=require('node:fs')
 const path=require('node:path')
@@ -86,12 +87,15 @@ function explain(origin,method,raw){
 async function createManagedPolicy(target,options,configuration={}){
   const mode=process.env.APPRAISE_NATIVE_POLICY
   const permission=permissionConfiguration(mode,configuration)
+  const directRuntime=process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE
+  if(directRuntime)return createDirectHttpsPolicy(target,options,configuration,{permission,askPermission,requestPath})
   const credentialMode=configuration.credentialProtected?process.env.APPRAISE_NATIVE_CREDENTIAL_MODE:null
   const credentialAuthPath=configuration.credentialSubmissionPath
-  if(credentialAuthPath&&(!configuration.credentialProtected||credentialMode!=='brokered-http-loopback-v1'||!permission||
+  const brokeredCredential=['brokered-http-loopback-v1','brokered-https-loopback-v1'].includes(credentialMode)
+  if(credentialAuthPath&&(!configuration.credentialProtected||!brokeredCredential||!permission||
     typeof credentialAuthPath!=='string'||!/^[/][A-Za-z0-9._/-]{1,160}$/.test(credentialAuthPath)||credentialAuthPath.includes('//')||credentialAuthPath.split('/').some(segment=>segment==='.'||segment==='..')))
     throw Error('Invalid explicit native credential auth submission path')
-  if(configuration.credentialProtected&&(mode!=='1'||(!credentialAuthPath&&permission)||!['isolated-dom-v1','brokered-http-loopback-v1'].includes(credentialMode)))
+  if(configuration.credentialProtected&&(mode!=='1'||(!credentialAuthPath&&permission)||!['isolated-dom-v1','brokered-http-loopback-v1','brokered-https-loopback-v1'].includes(credentialMode)))
     throw Error('Invalid protected native credential policy')
   if(!configuration.credentialProtected&&process.env.APPRAISE_NATIVE_CREDENTIAL_MODE)
     throw Error('Credential runtime requires a protected artifact')
@@ -102,8 +106,8 @@ async function createManagedPolicy(target,options,configuration={}){
   if(!['http:','https:'].includes(target.protocol)||target.hostname!=='127.0.0.1'||!target.port||target.username||target.password||target.hash)
     throw new Error('Managed Selenium policy requires an explicitly selected IPv4 loopback origin')
   const ownedHttps=target.protocol==='https:'
-  if((ownedHttps&&configuration.credentialProtected)||(!ownedHttps&&httpsRuntime))
-    throw Error('Owned HTTPS relay credential or HTTP combination is not qualified')
+  if((ownedHttps&&configuration.credentialProtected&&credentialMode!=='brokered-https-loopback-v1')||(!ownedHttps&&(httpsRuntime||credentialMode==='brokered-https-loopback-v1')))
+    throw Error('Owned HTTPS relay requires matching protected runtime scope')
   const tlsConfiguration=ownedHttps?ownedHttpsConfiguration(target):null
   if(process.env.APPRAISE_NATIVE_ALLOW_MUTATIONS==='true')
     throw new Error('Managed Selenium mutation permissions are not yet qualified')
@@ -360,7 +364,7 @@ async function createManagedPolicy(target,options,configuration={}){
     },
     credentialLoaded(id,authHashes){
       if(!credentialShield||credentialWasLoaded||
-        (credentialMode==='brokered-http-loopback-v1'?!/^[a-f0-9-]{36}$/.test(id??''):id!==null))
+        (brokeredCredential?!/^[a-f0-9-]{36}$/.test(id??''):id!==null))
         throw Error('Native credential load identity invalid')
       if(credentialAuthPath){
         if(!Array.isArray(authHashes)||authHashes.length!==2||authHashes.some(value=>typeof value!=='string'||!/^[a-f0-9]{64}$/.test(value)))
@@ -516,7 +520,7 @@ async function createManagedPolicy(target,options,configuration={}){
       if(credentialMode&&(!credentialShield||!credentialWasLoaded||credentialFillCount<1))throw Error('Native credential DOM fill evidence unavailable')
       if(credentialAuthPath&&(!exactCredentialFields()||permissionRequests!==1||permissionApprovals!==1||permissionConsumes!==1||permissionViolations!==0))
         throw Error('Native credential auth submission evidence incomplete')
-      return {scope:ownedHttps?(permission?'https-loopback-per-request-v1':'https-loopback-get-head-v1'):credentialAuthPath?'http-loopback-credential-auth-v1':credentialMode?'http-loopback-credential-dom-v1':permission?'http-loopback-per-request-v1':'http-loopback-get-head-v1',continuedReadRequests:nativeAllowed,proxiedReadAttempts:proxiedAllowed,unscopedWireDenials:unscopedDenied,...(ownedHttps?{tlsTrustHash:tlsConfiguration.trustHash}:{}),...(permission?{permissionMode:'per-request-v1',permissionRequests,permissionApprovals,permissionConsumes,permissionViolations,permissionRequestIds,permissionConsumedIds}:{}),...(credentialMode?{credentialMode,credentialFillCount,...(credentialRequestId?{credentialRequestId}:{})}:{})}
+      return {scope:ownedHttps?(credentialAuthPath?'https-loopback-credential-auth-v1':credentialMode?'https-loopback-credential-dom-v1':permission?'https-loopback-per-request-v1':'https-loopback-get-head-v1'):credentialAuthPath?'http-loopback-credential-auth-v1':credentialMode?'http-loopback-credential-dom-v1':permission?'http-loopback-per-request-v1':'http-loopback-get-head-v1',continuedReadRequests:nativeAllowed,proxiedReadAttempts:proxiedAllowed,unscopedWireDenials:unscopedDenied,...(ownedHttps?{tlsTrustHash:tlsConfiguration.trustHash}:{}),...(permission?{permissionMode:'per-request-v1',permissionRequests,permissionApprovals,permissionConsumes,permissionViolations,permissionRequestIds,permissionConsumedIds}:{}),...(credentialMode?{credentialMode,credentialFillCount,...(credentialRequestId?{credentialRequestId}:{})}:{})}
     },
     async close(){
       // The native driver is already being quit or failed to start. Destroy only

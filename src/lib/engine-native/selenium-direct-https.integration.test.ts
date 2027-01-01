@@ -1,0 +1,497 @@
+import { createServer } from 'node:https'
+import { createServer as createSocketServer } from 'node:net'
+import { rootCertificates } from 'node:tls'
+import { createHash, X509Certificate, randomBytes } from 'node:crypto'
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { promisify } from 'node:util'
+import { expect, it } from 'vitest'
+import { prepareSeleniumArtifact } from './selenium'
+import {
+  parseSeleniumNativeResult,
+  parseSeleniumNativePolicyEvidence,
+  parseSeleniumBrowserLifecycle,
+} from './selenium-result'
+
+const exec = promisify(execFile)
+const step = (stepId: string, operationId: string, inputs: Record<string, string | number | boolean> = {}) => ({
+  stepId,
+  operationId,
+  inputs,
+  version: '1' as const,
+  action: { id: operationId, version: '1', definitionHash: 'sha256:' + 'a'.repeat(64) },
+})
+const open = (url: string) => step('open', 'browser.navigation.goto', { url })
+const wait = (timeout: number) => step('wait', 'browser.waits.timeout', { timeout })
+const assertText = (text: string) => step('verify', 'browser.assertions.text', { target: '#result', text })
+const click = step('click', 'browser.mouse.click', { target: '#send' })
+const make = (id: string, steps: ReturnType<typeof step>[]) => ({
+  caseId: id,
+  scenarioRevisionId: 'rev-' + id,
+  title: id,
+  steps,
+})
+const cases = [
+  make('read', [
+    open('/page?mode=read'),
+    step('ready', 'browser.synchronization.wait.for.element.text', {
+      elementName: '#result',
+      expectedText: 'Read ready',
+    }),
+  ]),
+  make('wrong', [open('/page?mode=wrong'), assertText('Original')]),
+  make('client-error', [open('/client-error'), assertText('Not found')]),
+  make('server-error', [open('/server-error'), assertText('Healthy')]),
+  make('post-error', [open('/page?mode=post-error'), click, wait(250), assertText('Accepted')]),
+  ...['allow', 'refuse', 'cancel', 'replay', 'late', 'no-permission', 'write-redirect', 'wrong-method'].map(id =>
+    make(id, [open('/page?mode=' + id), click, wait(250), assertText('Accepted')]),
+  ),
+  make('external', [open('/page?mode=external'), wait(250), assertText('Accepted')]),
+  make('redirect', [open('/redirect')]),
+  make('oversize', [open('/oversize')]),
+  make('cookie', [open('/cookie')]),
+  make('encoded', [open('/encoded')]),
+  make('socket', [open('/page?mode=socket'), wait(600), assertText('Opened')]),
+  make('worker', [open('/page?mode=worker'), wait(1500), assertText('Worker wrote')]),
+  make('wrong-trust', [open('/page?mode=wrong'), assertText('Original')]),
+  make('untrusted-ca', [open('/page?mode=wrong'), assertText('Original')]),
+  make('builtin-ca', [open('/page?mode=wrong'), assertText('Original')]),
+]
+const digest = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest()
+const trustHash = (certificates: readonly (Buffer | string)[]) =>
+  'sha256:' +
+  digest(
+    Buffer.concat([
+      Buffer.from('appraise-native-direct-https-ca-v1\n'),
+      ...certificates.map(value => digest(new X509Certificate(value).raw)),
+    ]),
+  ).toString('hex')
+const enabled = process.env.APPRAISE_SE_OWNED_HTTPS_PROOF === '1'
+
+it.runIf(enabled)(
+  'native WebDriver fulfills independently verified HTTPS without any target leaf/key in the native runner; only exact selected requests dispatch',
+  async () => {
+    const leafDirectory = process.env.APPRAISE_SE_UNTRUSTED_TLS_TEST_DIRECTORY
+    const otherCaDirectory = process.env.APPRAISE_SE_OWNED_TLS_TEST_DIRECTORY
+    if (!leafDirectory || !otherCaDirectory || !process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)
+      throw Error('Actual isolated direct HTTPS fixture required.')
+    const tlsOptions = {
+      cert: await readFile(path.join(leafDirectory, 'certificate.pem')),
+      key: await readFile(path.join(leafDirectory, 'private-key.pem')),
+    }
+    // This target CA is intentionally NOT installed in Chromium's NSS trust store.
+    // The actual server key stays in the parent fixture; the native worker gets
+    // only the explicit public CA file in a separate private directory.
+    const root = await mkdtemp(path.join(tmpdir(), 'selenium-direct-https-'))
+    const trustDirectory = path.join(root, 'public-trust'),
+      wrongTrustDirectory = path.join(root, 'wrong-public-trust')
+    await mkdir(trustDirectory, { mode: 0o700 })
+    await mkdir(wrongTrustDirectory, { mode: 0o700 })
+    const ca = await readFile(path.join(leafDirectory, 'ca.pem')),
+      wrongCa = await readFile(path.join(otherCaDirectory, 'ca.pem'))
+    const caFile = path.join(trustDirectory, 'ca.pem'),
+      wrongCaFile = path.join(wrongTrustDirectory, 'ca.pem')
+    await writeFile(caFile, ca, { mode: 0o600 })
+    await writeFile(wrongCaFile, wrongCa, { mode: 0o600 })
+    expect(await readdir(trustDirectory)).toEqual(['ca.pem'])
+    const admittedTrustHash = trustHash([ca]),
+      wrongCaHash = trustHash([wrongCa])
+    const token = randomBytes(32).toString('hex'),
+      permissionSocket = path.join(root, 'permission.sock'),
+      lifeSocket = path.join(root, 'life.sock'),
+      cancelFile = path.join(root, 'cancel')
+    let outsideHits = 0,
+      successorHits = 0,
+      upgrades = 0
+    const hits: { method: string; url: string; body: string; tls: boolean; reserved: boolean }[] = []
+    const requests: { caseId: string; requestId: string; valid: boolean }[] = []
+    const lifecycle: { type: string; id: string }[] = []
+    const listen = async (server: ReturnType<typeof createServer>) => {
+      await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
+      const address = server.address()
+      if (!address || typeof address === 'string') throw Error('No owned server address.')
+      return 'https://127.0.0.1:' + address.port
+    }
+    const external = createServer(tlsOptions, (_req, res) => {
+      outsideHits++
+      res.end('outside')
+    })
+    external.on('upgrade', (_req, socket) => {
+      outsideHits++
+      socket.destroy()
+    })
+    const externalOrigin = await listen(external)
+    const server = createServer(tlsOptions, async (req, res) => {
+      const url = new URL(req.url ?? '/', 'https://localhost')
+      const parts: Buffer[] = []
+      for await (const part of req) parts.push(part)
+      hits.push({
+        method: req.method ?? '',
+        url: req.url ?? '',
+        body: Buffer.concat(parts).toString(),
+        tls: 'encrypted' in req.socket && req.socket.encrypted === true,
+        reserved: Object.keys(req.headers).some(k => k.startsWith('x-appraise-native-permission-')),
+      })
+      if (url.pathname === '/successor') {
+        successorHits++
+        res.end('denied')
+        return
+      }
+      if (url.pathname === '/redirect') {
+        res.writeHead(302, { Location: '/successor' }).end()
+        return
+      }
+      if (url.pathname === '/client-error' || url.pathname === '/server-error') {
+        res
+          .writeHead(url.pathname === '/client-error' ? 404 : 503, { 'Content-Type': 'text/html' })
+          .end(
+            '<!doctype html><h1 id="result">' +
+              (url.pathname === '/client-error' ? 'Not found' : 'Unavailable') +
+              '</h1>',
+          )
+        return
+      }
+      if (url.pathname === '/oversize') {
+        res.end('x'.repeat(2 * 1024 * 1024 + 1))
+        return
+      }
+      if (url.pathname === '/cookie') {
+        res.setHeader('Set-Cookie', 'fixture=not-forwarded; Secure; HttpOnly')
+        res.end('Cookie denied')
+        return
+      }
+      if (url.pathname === '/encoded') {
+        res.writeHead(200, { 'Content-Encoding': 'gzip' }).end('not an admitted response')
+        return
+      }
+      if (url.pathname === '/get' || url.pathname === '/head') {
+        res.end('owned')
+        return
+      }
+      if (url.pathname === '/write') {
+        if (url.searchParams.get('mode') === 'post-error') {
+          res.writeHead(422, { 'Content-Type': 'text/plain' }).end('Rejected')
+          return
+        }
+        if (url.searchParams.get('mode') === 'write-redirect') {
+          res.writeHead(307, { Location: '/successor' }).end()
+          return
+        }
+        res.end('Accepted')
+        return
+      }
+      if (url.pathname === '/sw.js') {
+        res
+          .writeHead(200, { 'Content-Type': 'application/javascript' })
+          .end(
+            'self.addEventListener("install",e=>e.waitUntil(self.skipWaiting()));self.addEventListener("activate",e=>e.waitUntil((async()=>{await clients.claim();await fetch("/write?mode=worker",{method:"POST"});})()));',
+          )
+        return
+      }
+      if (url.pathname !== '/page') {
+        res.writeHead(204).end()
+        return
+      }
+      const mode = url.searchParams.get('mode') ?? ''
+      const send =
+        'fetch("/write?mode=' +
+        mode +
+        '",{method:"' +
+        (mode === 'wrong-method' ? 'PUT' : 'POST') +
+        '",headers:{"Content-Type":"text/plain"},body:"direct owned body"})'
+      const script =
+        mode === 'read'
+          ? 'Promise.all([fetch("/get").then(r=>r.text()),fetch("/head",{method:"HEAD"})]).then(()=>result.textContent="Read ready")'
+          : mode === 'external'
+            ? 'fetch(' + JSON.stringify(externalOrigin + '/outside') + ').catch(()=>{})'
+            : mode === 'socket'
+              ? 'const socket=new WebSocket(location.origin.replace("https:","wss:")+"/socket");socket.onopen=()=>result.textContent="Opened"'
+              : mode === 'worker'
+                ? 'navigator.serviceWorker.register("/sw.js").catch(()=>{})'
+                : mode === 'late'
+                  ? 'send.onclick=()=>setTimeout(()=>' + send + '.catch(()=>{}),350)'
+                  : mode === 'replay'
+                    ? 'send.onclick=()=>' +
+                      send +
+                      '.then(r=>r.text()).then(t=>{result.textContent=t;return ' +
+                      send +
+                      '}).catch(()=>{})'
+                    : 'send.onclick=()=>' + send + '.then(r=>r.text()).then(t=>result.textContent=t).catch(()=>{})'
+      res.setHeader('Content-Type', 'text/html')
+      res.end(
+        '<!doctype html><h1 id="result">Changed</h1><button id="send">Send</button><script>' + script + '</script>',
+      )
+    })
+    server.on('upgrade', (_req, socket) => {
+      upgrades++
+      socket.destroy()
+    })
+    const origin = await listen(server)
+    const broker = createSocketServer(socket => {
+      socket.setEncoding('utf8')
+      let line = ''
+      socket.on('error', () => {})
+      socket.on('data', chunk => {
+        line += chunk
+        if (!line.endsWith('\n')) return
+        try {
+          const q = JSON.parse(line)
+          const valid =
+            Object.keys(q).sort().join(',') === 'caseId,method,origin,path,requestId,stepId,token,version' &&
+            q.token === token &&
+            q.version === 1 &&
+            q.stepId === 'click' &&
+            q.origin === origin &&
+            q.method === 'POST' &&
+            q.path === '/write?mode=' + q.caseId
+          requests.push({ caseId: q.caseId, requestId: q.requestId, valid })
+          if (q.caseId === 'cancel') return
+          socket.end(
+            JSON.stringify({
+              version: 1,
+              requestId: q.requestId,
+              answer: q.caseId === 'refuse' ? 'REFUSED' : 'ALLOWED',
+            }) + '\n',
+          )
+        } catch {
+          socket.destroy()
+        }
+      })
+    })
+    const life = createSocketServer(socket => {
+      socket.setEncoding('utf8')
+      let line = ''
+      socket.on('error', () => {})
+      socket.on('data', chunk => {
+        line += chunk
+        if (line.endsWith('\n')) {
+          const m = JSON.parse(line)
+          lifecycle.push(m)
+          socket.end(JSON.stringify({ type: 'ack', id: m.id }) + '\n')
+        }
+      })
+    })
+    try {
+      await Promise.all([
+        new Promise<void>(r => broker.listen(permissionSocket, r)),
+        new Promise<void>(r => life.listen(lifeSocket, r)),
+      ])
+      const artifact = prepareSeleniumArtifact({ cases, changesData: true })
+      const managed = path.join(root, 'managed'),
+        exported = path.join(root, 'exported')
+      for (const cwd of [managed, exported]) {
+        for (const file of artifact.files) {
+          const filename = path.join(cwd, file.path)
+          await mkdir(path.dirname(filename), { recursive: true })
+          await writeFile(filename, file.source)
+        }
+        await exec('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd, timeout: 120000 })
+      }
+      for (const file of artifact.files) {
+        const bytes = await readFile(path.join(managed, file.path))
+        expect(bytes).toEqual(await readFile(path.join(exported, file.path)))
+        expect(bytes.includes(tlsOptions.key) || bytes.includes(Buffer.from(leafDirectory))).toBe(false)
+      }
+      const run = async (
+        id: string,
+        options: {
+          permission?: boolean
+          cancel?: boolean
+          copy?: boolean
+          ca?: string
+          trustHash?: string
+          builtin?: boolean
+        } = {},
+      ) => {
+        const file = 'tests/' + createHash('sha256').update(id).digest('hex') + '.test.cjs'
+        const args = artifact.entrypoint.slice(1).filter(arg => !arg.startsWith('tests/') || arg === file)
+        const expectedDirectHttpsTrustHash = options.trustHash ?? admittedTrustHash
+        // Deliberately do not inherit fixture-key directory, private key, ambient
+        // CA override, provider secrets, cookies, proxy credentials or NODE_OPTIONS.
+        const env: NodeJS.ProcessEnv = Object.fromEntries(
+          ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'CHROME_BIN', 'CHROMEDRIVER_PATH'].flatMap(k =>
+            process.env[k] ? [[k, process.env[k]]] : [],
+          ),
+        )
+        Object.assign(env, {
+          APPRAISE_BASE_URL: origin,
+          APPRAISE_ALLOW_CHANGES: 'true',
+          APPRAISE_NATIVE_POLICY: '1',
+          APPRAISE_NATIVE_DIRECT_HTTPS_POLICY: 'authorized-request-v1',
+          APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH: expectedDirectHttpsTrustHash,
+          APPRAISE_NATIVE_LIFECYCLE_SOCKET: lifeSocket,
+        })
+        if (!options.builtin) env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE = options.ca ?? caFile
+        if (options.permission)
+          Object.assign(env, {
+            APPRAISE_NATIVE_PERMISSION_MODE: 'per-request-v1',
+            APPRAISE_NATIVE_PERMISSION_SOCKET: permissionSocket,
+            APPRAISE_NATIVE_PERMISSION_TOKEN: token,
+            APPRAISE_NATIVE_PERMISSION_WAIT_MS: '3000',
+          })
+        if (options.cancel) {
+          await rm(cancelFile, { force: true })
+          env.APPRAISE_NATIVE_CANCEL_FILE = cancelFile
+        }
+        const before = hits.length,
+          beforePermission = requests.length,
+          beforeLife = lifecycle.length
+        const pending = exec(process.execPath, args, {
+          cwd: options.copy ? exported : managed,
+          env,
+          timeout: 60000,
+          maxBuffer: 2 * 1024 * 1024,
+        }).then(
+          x => ({ code: 0, ...x }),
+          x => ({ code: Number(x.code) || 1, stdout: String(x.stdout ?? ''), stderr: String(x.stderr ?? '') }),
+        )
+        if (options.cancel) {
+          const deadline = Date.now() + 15000
+          while (requests.length === beforePermission && Date.now() < deadline)
+            await new Promise(r => setTimeout(r, 25))
+          expect(requests.length).toBe(beforePermission + 1)
+          await writeFile(cancelFile, 'stop')
+        }
+        const result = await pending
+        const expectedCases = [{ caseId: id, stepIds: cases.find(c => c.caseId === id)!.steps.map(s => s.stepId) }]
+        const input = { reportText: result.stdout, exitCode: result.code, expectedCases, expectedDirectHttpsTrustHash }
+        return {
+          result,
+          projected: parseSeleniumNativeResult(input).cases[0],
+          policy: parseSeleniumNativePolicyEvidence(input)[0]?.policy,
+          life: parseSeleniumBrowserLifecycle(input)[0]?.events,
+          hits: hits.slice(before),
+          requests: requests.slice(beforePermission),
+          events: lifecycle.slice(beforeLife),
+        }
+      }
+      const read = await run('read')
+      expect(
+        read.projected.status,
+        read.result.stdout +
+          '\n' +
+          read.result.stderr +
+          '\nOwned fixture upstream evidence: ' +
+          JSON.stringify(read.hits.map(({ method, url, tls }) => ({ method, url, tls }))),
+      ).toBe('passed')
+      expect(read.hits).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ method: 'GET', url: '/get', tls: true }),
+          expect.objectContaining({ method: 'HEAD', url: '/head', tls: true }),
+        ]),
+      )
+      expect(read.policy).toMatchObject({
+        scope: 'https-direct-authorized-read-v1',
+        directTrustHash: admittedTrustHash,
+        directTrustMode: 'custom-public-ca',
+        continuedReadRequests: 0,
+        proxiedReadAttempts: 0,
+        tlsRejectedRequests: 0,
+        directAuthorizedReadRequests: expect.any(Number),
+        directFulfilledResponses: expect.any(Number),
+      })
+      expect(read.events.map(e => e.type)).toEqual(['launch', 'closed'])
+      const copy = await run('read', { copy: true })
+      expect(copy.projected.status, copy.result.stdout).toBe('passed')
+      const wrong = await run('wrong')
+      expect(wrong.projected.status, wrong.result.stdout).toBe('failed')
+      expect(wrong.policy?.scope).toBe('https-direct-authorized-read-v1')
+      const missingPage = await run('client-error')
+      expect(missingPage.projected.status, missingPage.result.stdout).toBe('passed')
+      expect(missingPage.policy?.scope).toBe('https-direct-authorized-read-v1')
+      const unhealthy = await run('server-error')
+      expect(unhealthy.projected.status, unhealthy.result.stdout).toBe('failed')
+      expect(unhealthy.policy?.scope).toBe('https-direct-authorized-read-v1')
+      const approved = await run('allow', { permission: true })
+      expect(approved.projected.status, approved.result.stdout + '\n' + approved.result.stderr).toBe('passed')
+      expect(approved.requests).toHaveLength(1)
+      expect(approved.requests[0].valid).toBe(true)
+      expect(approved.hits.filter(x => x.method === 'POST')).toEqual([
+        { method: 'POST', url: '/write?mode=allow', body: 'direct owned body', tls: true, reserved: false },
+      ])
+      expect(approved.policy).toMatchObject({
+        scope: 'https-direct-authorized-per-request-v1',
+        directTrustHash: admittedTrustHash,
+        directAuthorizedMutationRequests: 1,
+        directUpstreamMutationAttempts: 1,
+        permissionRequests: 1,
+        permissionApprovals: 1,
+        permissionConsumes: 1,
+        permissionViolations: 0,
+        permissionRequestIds: [approved.requests[0].requestId],
+        permissionConsumedIds: [approved.requests[0].requestId],
+      })
+      const rejectedWrite = await run('post-error', { permission: true })
+      expect(rejectedWrite.projected.status, rejectedWrite.result.stdout).toBe('failed')
+      expect(rejectedWrite.policy).toMatchObject({
+        scope: 'https-direct-authorized-per-request-v1',
+        directUpstreamMutationAttempts: 1,
+        permissionConsumes: 1,
+      })
+      expect(rejectedWrite.hits.filter(x => x.method === 'POST')).toHaveLength(1)
+      for (const id of [
+        'refuse',
+        'cancel',
+        'replay',
+        'late',
+        'no-permission',
+        'write-redirect',
+        'wrong-method',
+        'external',
+        'redirect',
+        'oversize',
+        'cookie',
+        'encoded',
+        'socket',
+        'worker',
+      ]) {
+        const result = await run(id, {
+          permission: ['refuse', 'cancel', 'replay', 'late', 'write-redirect', 'wrong-method'].includes(id),
+          cancel: id === 'cancel',
+        })
+        expect(result.projected.status, id + ' ' + result.result.stdout).not.toBe('passed')
+        expect(result.policy, id).toBeNull()
+        expect(
+          result.hits.filter(x => ['POST', 'PUT'].includes(x.method)),
+          id,
+        ).toHaveLength(['replay', 'write-redirect'].includes(id) ? 1 : 0)
+        expect(
+          result.requests.every(x => x.valid),
+          id,
+        ).toBe(true)
+        expect(
+          result.events.map(e => e.type),
+          id,
+        ).toEqual(['launch', 'closed'])
+        if (id === 'late') expect(result.requests).toHaveLength(0)
+      }
+      expect(outsideHits).toBe(0)
+      expect(successorHits).toBe(0)
+      expect(upgrades).toBe(0)
+      const invalid = await run('wrong-trust', { trustHash: 'sha256:' + '0'.repeat(64) })
+      expect(invalid.projected.status, invalid.result.stdout).toBe('error')
+      expect(invalid.hits).toHaveLength(0)
+      expect(invalid.events).toHaveLength(0)
+      const mismatch = await run('untrusted-ca', { ca: wrongCaFile, trustHash: wrongCaHash })
+      expect(mismatch.projected.status, mismatch.result.stdout).toBe('error')
+      expect(mismatch.hits).toHaveLength(0)
+      expect(mismatch.policy).toBeNull()
+      const builtin = await run('builtin-ca', { builtin: true, trustHash: trustHash(rootCertificates) })
+      expect(builtin.projected.status, builtin.result.stdout).toBe('error')
+      expect(builtin.hits).toHaveLength(0)
+      expect(builtin.policy).toBeNull()
+      expect(hits.every(x => x.tls && !x.reserved)).toBe(true)
+    } finally {
+      for (const s of [server, external]) {
+        s.closeAllConnections()
+        await new Promise<void>(r => s.close(() => r()))
+      }
+      await new Promise<void>(r => broker.close(() => r()))
+      await new Promise<void>(r => life.close(() => r()))
+      await rm(root, { recursive: true, force: true })
+    }
+  },
+  360000,
+)

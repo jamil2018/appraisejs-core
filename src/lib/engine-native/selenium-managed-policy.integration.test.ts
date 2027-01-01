@@ -10,6 +10,7 @@ import { prepareSeleniumArtifact } from './selenium'
 import { seleniumManagedPolicySource } from './selenium-managed-policy'
 import { seleniumMutationActivationSource } from './selenium-mutation-activation'
 import { seleniumOwnedHttpsSource } from './selenium-owned-https'
+import { seleniumDirectHttpsSource } from './selenium-direct-https'
 import { parseSeleniumNativeResult, parseSeleniumNativePolicyEvidence } from './selenium-result'
 const exec = promisify(execFile)
 const action = { id: 'action', version: '1', definitionHash: 'sha256:' + '1'.repeat(64) }
@@ -376,6 +377,7 @@ it('survives actual denied CONNECT peer resets without an unhandled worker excep
     await writeFile(path.join(root, 'managed-policy.cjs'), seleniumManagedPolicySource)
     await writeFile(path.join(root, 'mutation-activation.cjs'), seleniumMutationActivationSource)
     await writeFile(path.join(root, 'owned-https.cjs'), seleniumOwnedHttpsSource)
+    await writeFile(path.join(root, 'direct-https.cjs'), seleniumDirectHttpsSource)
     const { stdout, stderr } = await exec(
       process.execPath,
       [
