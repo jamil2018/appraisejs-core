@@ -73,7 +73,7 @@ async function advancedReadArtifact(state,name,screenshot){
   try{
     const before=await handle.stat();
     if(!before.isFile()||before.nlink!==1||before.size!==receipt.size)throw Error('Owned artifact changed.');
-    const bytes=await handle.readFile();
+    const buffer=Buffer.alloc(receipt.size+1);let offset=0;while(offset<buffer.length){const result=await handle.read(buffer,offset,buffer.length-offset,offset);if(!result.bytesRead)break;offset+=result.bytesRead;} const bytes=buffer.subarray(0,offset);
     const after=await handle.stat(),current=await statOwnedArtifact(path);
     if(bytes.length!==receipt.size||after.size!==before.size||after.mtimeMs!==before.mtimeMs||current.isSymbolicLink()||current.dev!==before.dev||current.ino!==before.ino||'sha256:'+artifactHash('sha256').update(bytes).digest('hex')!==receipt.sha256)throw Error('Owned artifact changed.');
     return bytes;

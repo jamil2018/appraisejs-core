@@ -1,4 +1,12 @@
 import { createHash } from 'node:crypto'
+import {
+  advancedArtifactDependencyVersions,
+  assertAdvancedArtifactPairs,
+  validateAdvancedArtifactInputs,
+  type AdvancedArtifactOperation,
+} from './advanced-artifact-contracts'
+import { advancedArtifactFiles, mergeAdvancedArtifactLock } from './advanced-artifact-bundle'
+import { playwrightAdvancedArtifactFunctions, playwrightAdvancedArtifactSource } from './playwright-advanced-artifacts'
 import playwrightPackageLock from './playwright-package-lock.json'
 import playwrightFakerPackageLock from './playwright-faker-package-lock.json'
 import {
@@ -90,6 +98,7 @@ const functions: Record<string, PlaywrightNativeFunction> = {
   ...simpleParityFunctions,
   ...statefulParityFunctions,
   ...artifactStagingFunctions,
+  ...playwrightAdvancedArtifactFunctions,
   [credentialOperationId]: credentialFunction,
   [native.navigate]: { name: 'openEnvironment', body: 'await page.goto(baseURL)' },
   [native.reload]: { name: 'reloadPage', body: 'await page.reload()' },
@@ -132,10 +141,13 @@ const functions: Record<string, PlaywrightNativeFunction> = {
   },
 }
 
+const isAdvancedArtifact = (id: string): id is AdvancedArtifactOperation =>
+  Object.hasOwn(playwrightAdvancedArtifactFunctions, id)
+const usesArtifactStaging = (id: string) => Object.hasOwn(artifactStagingFunctions, id) || isAdvancedArtifact(id)
 const isStateful = (id: string) =>
   Object.hasOwn(statefulPlaywrightFunctions, id) ||
   Object.hasOwn(statefulParityFunctions, id) ||
-  Object.hasOwn(artifactStagingFunctions, id)
+  usesArtifactStaging(id)
 
 export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
   if (!input.cases.length || input.cases.length > 256) throw Error('Expected one to 256 cases.')
@@ -149,15 +161,13 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     input.cases.some(c =>
       c.steps.some(
         s =>
-          s.reviewedExtension ||
-          isStructuredPlaywrightOperation(s.operationId) ||
-          Object.hasOwn(artifactStagingFunctions, s.operationId),
+          s.reviewedExtension || isStructuredPlaywrightOperation(s.operationId) || usesArtifactStaging(s.operationId),
       ),
     )
   )
     throw Error('Generated password artifacts do not admit custom, structured, or file/media Actions.')
   const containsStaging = input.cases.some(c =>
-    c.steps.some(s => !s.reviewedExtension && Object.hasOwn(artifactStagingFunctions, s.operationId)),
+    c.steps.some(s => !s.reviewedExtension && usesArtifactStaging(s.operationId)),
   )
   if (containsStaging && input.cases.some(c => c.steps.some(s => s.reviewedExtension)))
     throw Error('Native staged artifacts do not admit reviewed custom code in the same artifact.')
@@ -166,9 +176,7 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
   )
   if (
     credentialProtected &&
-    input.cases.some(c =>
-      c.steps.some(s => s.reviewedExtension || Object.hasOwn(artifactStagingFunctions, s.operationId)),
-    )
+    input.cases.some(c => c.steps.some(s => s.reviewedExtension || usesArtifactStaging(s.operationId)))
   )
     throw Error('Credential-protected artifacts do not admit reviewed custom code or file/media capture.')
   const sensitiveProtected = credentialProtected || generatedPasswordProtected
@@ -194,6 +202,7 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
       testCase.steps.length > 128
     )
       throw Error('Invalid or duplicate case, or unsupported step count.')
+    assertAdvancedArtifactPairs(testCase.steps)
     caseIds.add(testCase.caseId)
     if (![native.navigate, op.goto].includes(testCase.steps[0].operationId as typeof native.navigate | typeof op.goto))
       throw Error('The first native step must open the environment.')
@@ -248,6 +257,8 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
           (specialized.stateful ? ', state, ' + stringify(step.stepId) : '') +
           ')'
       } else {
+        if (isAdvancedArtifact(step.operationId) && step.locatorMode)
+          throw Error('Advanced native artifacts require an independent ordinary scenario.')
         const implementation = functions[step.operationId]
         // The previous strict native projection has a different locator semantic.
         const contract =
@@ -262,13 +273,19 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
         const stateful = isStateful(step.operationId) && step.locatorMode !== 'strict'
         if (!implementation || (!contract && !expanded && !stateful))
           throw Error('Unsupported native Playwright step: ' + step.stepId + ' (' + step.operationId + ').')
-        const validated = stateful
-          ? validateStatefulPlaywrightInputs(step.operationId, step.inputs)
-          : expanded
-            ? validateNativeCatalogInputs(step.operationId, step.inputs)
-            : contract!.inputs.parse(step.inputs)
+        const validated = isAdvancedArtifact(step.operationId)
+          ? validateAdvancedArtifactInputs(step.operationId, step.inputs)
+          : stateful
+            ? validateStatefulPlaywrightInputs(step.operationId, step.inputs)
+            : expanded
+              ? validateNativeCatalogInputs(step.operationId, step.inputs)
+              : contract!.inputs.parse(step.inputs)
+        if (step.operationId === 'browser.visual.compare.baseline') {
+          const fixture = resolveFixtureReference((validated as Record<string, unknown>).baselineRef, fixtures)
+          usedFixtures.set(fixture.name, fixture)
+        }
         if (step.operationId === 'browser.forms.upload.file') {
-          const fixture = resolveFixtureReference(validated.filePath, fixtures)
+          const fixture = resolveFixtureReference((validated as Record<string, unknown>).filePath, fixtures)
           usedFixtures.set(fixture.name, fixture)
         }
         used.add(step.operationId)
@@ -313,9 +330,7 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     const observesDiagnostics = testCase.steps.some(
       step => !step.reviewedExtension && diagnosticOperationIds.has(step.operationId),
     )
-    const usesArtifacts = testCase.steps.some(
-      step => !step.reviewedExtension && Object.hasOwn(artifactStagingFunctions, step.operationId),
-    )
+    const usesArtifacts = testCase.steps.some(step => !step.reviewedExtension && usesArtifactStaging(step.operationId))
     const usesState =
       usesStructuredState || testCase.steps.some(step => !step.reviewedExtension && isStateful(step.operationId))
     specs.push({
@@ -362,7 +377,8 @@ ${credentialProtected ? '  } finally { actions.clearCredentialRuntime(page) }\n'
     .concat([...reviewedFunctions.values()].map(item => ({ ...item, reviewed: true, stateful: false })))
   const includesState = definitions.some(item => item.stateful)
   const includesDiagnostics = [...used].some(id => diagnosticOperationIds.has(id))
-  const includesArtifacts = usedFixtures.size > 0 || [...used].some(id => Object.hasOwn(artifactStagingFunctions, id))
+  const includesArtifacts = usedFixtures.size > 0 || [...used].some(id => usesArtifactStaging(id))
+  const includesAdvanced = [...used].some(isAdvancedArtifact)
   const includesFaker = [...used].some(id => Object.hasOwn(randomParityFunctions, id))
   const actionsSource = `const { expect } = require('@playwright/test')
 
@@ -376,6 +392,7 @@ function environmentURL() {
 ${includesState ? playwrightStatefulSource : ''}
 ${includesDiagnostics ? diagnosticSource : ''}
 ${includesArtifacts ? artifactStagingSource : ''}
+${includesAdvanced ? playwrightAdvancedArtifactSource : ''}
 ${credentialProtected ? credentialGuardSource : ''}
 ${
   generatedPasswordProtected
@@ -392,6 +409,7 @@ module.exports = { environmentURL, ${generatedPasswordProtected ? 'assertGenerat
 `
   const files = [
     { path: 'actions.cjs', source: actionsSource },
+    ...(includesAdvanced ? advancedArtifactFiles : []),
     { path: 'lifecycle.cjs', source: playwrightLifecycleSource },
     { path: 'managed-policy.cjs', source: playwrightOriginPolicySource },
     { path: 'direct-session.cjs', source: directSessionSource },
@@ -440,6 +458,7 @@ module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, time
             type: 'commonjs',
             scripts: { test: 'playwright test' },
             dependencies: { '@playwright/test': '1.61.1', ...(includesFaker ? { '@faker-js/faker': '10.5.0' } : {}) },
+            ...(includesAdvanced ? { devDependencies: advancedArtifactDependencyVersions } : {}),
           },
           null,
           2,
@@ -447,7 +466,16 @@ module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, time
     },
     {
       path: 'package-lock.json',
-      source: JSON.stringify(includesFaker ? playwrightFakerPackageLock : playwrightPackageLock, null, 2) + '\n',
+      source:
+        JSON.stringify(
+          includesAdvanced
+            ? mergeAdvancedArtifactLock(includesFaker ? playwrightFakerPackageLock : playwrightPackageLock)
+            : includesFaker
+              ? playwrightFakerPackageLock
+              : playwrightPackageLock,
+          null,
+          2,
+        ) + '\n',
     },
     ...reviewedFiles.values(),
     ...specs,
@@ -456,8 +484,11 @@ module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, time
   return { engine: 'playwright' as const, files, stepMappings, entrypoint: ['playwright', 'test'], sourceHash }
 }
 
-export const nativePlaywrightOperationIds = Object.freeze(
+export const nativePlaywrightAllOperationIds = Object.freeze(
   [...Object.keys(functions), structuredLocatorId, structuredPageId].sort(),
+)
+export const nativePlaywrightOperationIds = Object.freeze(
+  nativePlaywrightAllOperationIds.filter(id => !isAdvancedArtifact(id)),
 )
 export const isNativePlaywrightMutating = (id: string) =>
   mutating.has(id) || functions[id]?.mutates === true || id === structuredLocatorId || id === structuredPageId

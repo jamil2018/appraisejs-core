@@ -55,3 +55,43 @@ export const advancedMetricSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('visual'), metrics: visual }).strict(),
   z.object({ kind: z.literal('accessibility'), metrics: accessibility }).strict(),
 ])
+
+type Metric = z.infer<typeof advancedMetricSchema>
+type ExpectedMetric = { caseId: string; stepId: string; kind: 'visual' | 'accessibility' }
+export function validateAdvancedMetricReceiptSet(
+  caseId: string,
+  stepIds: string[],
+  passedSteps: string[],
+  raw: unknown[],
+  expected?: ExpectedMetric[],
+) {
+  if (raw.length > 128) throw Error('Advanced metrics exceed receipt limit.')
+  const reviewed = expected?.filter(s => s.caseId === caseId)
+  if (reviewed && new Set(reviewed.map(s => s.stepId)).size !== reviewed.length)
+    throw Error('Duplicate reviewed metric Action.')
+  const map = new Map<string, Metric>()
+  for (const receipt of raw) {
+    const {
+      caseId: receiptCase,
+      stepId,
+      ...metric
+    } = z
+      .object({ caseId: z.string(), stepId: z.string(), kind: z.string(), metrics: z.unknown() })
+      .strict()
+      .parse(receipt)
+    const value = advancedMetricSchema.parse(metric)
+    if (
+      receiptCase !== caseId ||
+      !stepIds.includes(stepId) ||
+      !passedSteps.includes(stepId) ||
+      map.has(stepId) ||
+      (reviewed && !reviewed.some(s => s.stepId === stepId && s.kind === value.kind))
+    )
+      throw Error('Advanced metric does not match reviewed successful Action.')
+    map.set(stepId, value)
+  }
+  for (const item of reviewed ?? [])
+    if (!stepIds.includes(item.stepId) || passedSteps.includes(item.stepId) !== map.has(item.stepId))
+      throw Error('Reviewed advanced metric evidence missing.')
+  return map
+}

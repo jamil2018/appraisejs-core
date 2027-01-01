@@ -1,5 +1,12 @@
 import { isPassiveNativeJourneyOperation, isSingleClickPermissionJourney } from './journey-passive-operations'
 import { createHash } from 'node:crypto'
+import {
+  advancedArtifactDependencyVersions,
+  assertAdvancedArtifactPairs,
+  advancedArtifactOperations,
+} from './advanced-artifact-contracts'
+import { advancedArtifactFiles, mergeAdvancedArtifactLock } from './advanced-artifact-bundle'
+import { seleniumAdvancedArtifactOperations, seleniumAdvancedArtifactSource } from './selenium-advanced-artifacts'
 import { z } from 'zod'
 import {
   seleniumArtifactOperations,
@@ -165,11 +172,15 @@ const byId = new Map<string, readonly [string, z.ZodType, string, boolean]>(
     ...statefulSeleniumOperations,
     ...diagnosticSeleniumOperations,
     ...seleniumArtifactOperations,
+    ...seleniumAdvancedArtifactOperations,
     ...seleniumCredentialOperations,
     ...seleniumStructuredOperations,
   ].map(entry => [entry[0], entry]),
 )
-export const seleniumSupportedOperationIds = [...byId.keys()].sort()
+export const seleniumAllOperationIds = [...byId.keys()].sort()
+export const seleniumSupportedOperationIds = seleniumAllOperationIds.filter(
+  id => !Object.hasOwn(advancedArtifactOperations, id),
+)
 export const isNativeSeleniumMutating = (id: string) => byId.get(id)?.[3] === true
 const actions = `// Reviewed reusable Selenium WebDriver functions. No Cucumber or Playwright.
 const { By } = require('selenium-webdriver')
@@ -313,6 +324,21 @@ export function prepareSeleniumArtifact(value: {
   }
   if (fixtureBytes > 4 * 1024 * 1024) throw Error('Reviewed fixture byte limit exceeded')
   const fixtureReferences = new Map(fixtures.map(f => ['fixture:' + f.name + ':' + f.sha256, f]))
+  const includesAdvanced = cases.some(c => c.steps.some(s => Object.hasOwn(advancedArtifactOperations, s.operationId)))
+  for (const c of cases) assertAdvancedArtifactPairs(c.steps)
+  if (
+    includesAdvanced &&
+    (reviewedExtensions.length ||
+      cases.some(c =>
+        c.steps.some(
+          s =>
+            s.operationId === seleniumGeneratedPasswordId ||
+            s.operationId === seleniumCredentialOperationId ||
+            s.reviewedExtension,
+        ),
+      ))
+  )
+    throw Error('Advanced artifact audit cannot mix sensitive or reviewed custom code.')
   const generatedSecretProtected = cases.some(c =>
     c.steps.some(s => !s.reviewedExtension && s.operationId === seleniumGeneratedPasswordId),
   )
@@ -396,6 +422,7 @@ export function prepareSeleniumArtifact(value: {
         statefulSeleniumActionSource +
         diagnosticSeleniumActionSource +
         seleniumArtifactSource +
+        (includesAdvanced ? seleniumAdvancedArtifactSource : '') +
         seleniumStructuredActionSource +
         seleniumNetworkIdleSource +
         (generatedSecretProtected ? generatedSecretProtectionSource : '') +
@@ -432,10 +459,15 @@ export function prepareSeleniumArtifact(value: {
           'selenium-webdriver': '4.55.0',
           ...(extensions.length && { '@types/selenium-webdriver': '4.35.7' }),
           ...(usesFaker && { '@faker-js/faker': '10.5.0' }),
+          ...(includesAdvanced ? advancedArtifactDependencyVersions : {}),
         },
       }),
     },
-    { path: 'package-lock.json', source: format(selectedLock) },
+    {
+      path: 'package-lock.json',
+      source: format(includesAdvanced ? mergeAdvancedArtifactLock(selectedLock) : selectedLock),
+    },
+    ...(includesAdvanced ? advancedArtifactFiles : []),
     ...Array.from(extensionFiles, ([path, source]) => ({ path, source })),
   ]
   let mutates = false
@@ -492,6 +524,13 @@ export function prepareSeleniumArtifact(value: {
         if (!ref) throw Error('Exact reviewed fixture binding required')
         usedFixtureNames.add(ref.name)
       }
+      if (s.operationId === 'browser.visual.compare.baseline') {
+        const ref = fixtureReferences.get(String((inputs as Record<string, unknown>).baselineRef))
+        if (!ref) throw Error('Exact visual baseline binding required')
+        usedFixtureNames.add(ref.name)
+      }
+      if (Object.hasOwn(advancedArtifactOperations, s.operationId) && s.locatorMode)
+        throw Error('Advanced native artifacts require an independent ordinary scenario.')
       if (s.operationId === seleniumFixtureUploadId) {
         const ref = fixtureReferences.get(String((inputs as Record<string, unknown>).filePath))
         if (!ref) throw Error('Exact reviewed fixture binding required')
@@ -521,7 +560,7 @@ export function prepareSeleniumArtifact(value: {
     const calls = lines
       .map(
         (line, i) =>
-          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n        actions.beginArtifactStep(context,identity.stepId)\n        context.stepDiagnostic=undefined\n        await cancellation.step(async () => {\n          await policy.check()\n          await actions.flushDialog(context)\n          const hadPendingDialog = context.pendingDialog !== null\n          await policy.beginStep(identity,${c.steps[i].operationId === 'browser.mouse.click' && !c.steps[i].reviewedExtension},driver,${literal(c.steps[i].operationId)})\n          try {\n${line}            await actions.flushDialog(context,false,hadPendingDialog)\n          } catch(error) { await policy.check(); throw error } finally { await policy.endStep() }\n          await policy.check()\n        })\n        const artifactReceipts=await cancellation.step(()=>actions.verifyArtifactStep(context,identity.stepId))\n        cancellation.check()\n        record({...identity, status:'passed', durationMs:performance.now()-started,...(context.stepDiagnostic&&{diagnostic:context.stepDiagnostic})})\n        for(const receipt of artifactReceipts)recordArtifact(receipt)\n      } catch (error) {\n        if(error?.code === 'ERR_ASSERTION') {\n          try { policyReceipt=await cancellation.step(() => policy.finish()) } catch(policyError) { error=policyError }\n        }\n        const message = ${redacted ? (generatedSecretProtected ? "cancellation.signal.aborted?'Secret-protected native execution cancelled.':actions.generatedSecretSafeMessage" : "cancellation.signal.aborted?'Credential-protected native execution cancelled.':actions.credentialSafeMessage") : 'String(error?.message ?? error).slice(0,4000)'}\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        ${redacted ? (generatedSecretProtected ? 'throw actions.generatedSecretStepError(identity.stepId,cancellation.signal.aborted)' : 'throw actions.credentialStepError(identity.stepId,cancellation.signal.aborted)') : `throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})`}\n      } finally { actions.endArtifactStep(context) }\n    }\n`,
+          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n        actions.beginArtifactStep(context,identity.stepId)\n        context.stepDiagnostic=undefined\n        context.advancedMetrics=undefined\n        await cancellation.step(async () => {\n          await policy.check()\n          await actions.flushDialog(context)\n          const hadPendingDialog = context.pendingDialog !== null\n          await policy.beginStep(identity,${c.steps[i].operationId === 'browser.mouse.click' && !c.steps[i].reviewedExtension},driver,${literal(c.steps[i].operationId)})\n          try {\n${line}            await actions.flushDialog(context,false,hadPendingDialog)\n          } catch(error) { await policy.check(); throw error } finally { await policy.endStep() }\n          await policy.check()\n        })\n        const artifactReceipts=await cancellation.step(()=>actions.verifyArtifactStep(context,identity.stepId))\n        cancellation.check()\n        record({...identity, status:'passed', durationMs:performance.now()-started,...(context.stepDiagnostic&&{diagnostic:context.stepDiagnostic}),...(context.advancedMetrics&&{advancedMetric:context.advancedMetrics})})\n        for(const receipt of artifactReceipts)recordArtifact(receipt)\n      } catch (error) {\n        if(error?.code === 'ERR_ASSERTION') {\n          try { policyReceipt=await cancellation.step(() => policy.finish()) } catch(policyError) { error=policyError }\n        }\n        const message = ${redacted ? (generatedSecretProtected ? "cancellation.signal.aborted?'Secret-protected native execution cancelled.':actions.generatedSecretSafeMessage" : "cancellation.signal.aborted?'Credential-protected native execution cancelled.':actions.credentialSafeMessage") : 'String(error?.message ?? error).slice(0,4000)'}\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        ${redacted ? (generatedSecretProtected ? 'throw actions.generatedSecretStepError(identity.stepId,cancellation.signal.aborted)' : 'throw actions.credentialStepError(identity.stepId,cancellation.signal.aborted)') : `throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})`}\n      } finally { actions.endArtifactStep(context) }\n    }\n`,
       )
       .join('')
     return { c, calls }
@@ -551,6 +590,7 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   const recordLifecycle = event => t.diagnostic('APPRAISE_SELENIUM_LIFECYCLE ' + JSON.stringify({caseId:${literal(c.caseId)},event}))
   ${credentialProtected ? `try { actions.credentialPreflight(${!!credentialSubmissionPath})` : generatedSecretProtected ? 'try { actions.generatedSecretPreflight()' : ''}
   ${credentialProtected ? '' : "if(process.env.APPRAISE_NATIVE_CREDENTIAL_MODE||process.env.APPRAISE_ENV_PASSWORD||process.env.APPRAISE_ENV_USERNAME)throw Error('Runtime credentials require a protected native artifact')"}
+  ${includesAdvanced ? "if(process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY)throw Error('Managed direct HTTPS does not admit advanced staged artifact Actions.');" : ''}
   const target = new URL(process.env.APPRAISE_BASE_URL)
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.hash)
     throw new Error('Invalid deployment target')

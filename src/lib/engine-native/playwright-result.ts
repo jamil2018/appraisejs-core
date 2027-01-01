@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { advancedMetricSchema, validateAdvancedMetricReceiptSet } from './advanced-artifact-bundle'
 
 type Status = 'passed' | 'failed' | 'skipped' | 'error'
 const variableDiagnostic = z.discriminatedUnion('type', [
@@ -19,6 +20,7 @@ type StepResult = {
   durationMs?: number
   error?: string
   diagnostic?: z.infer<typeof variableDiagnostic>
+  advancedMetric?: z.infer<typeof advancedMetricSchema>
 }
 type CaseResult = { caseId: string; status: Status; steps: StepResult[] }
 const policyCount = z.number().int().min(0).max(1_000_000)
@@ -117,6 +119,7 @@ type PlaywrightNativeReportInput = {
   expectedCredentialEnvironmentId?: string
   expectedCredentialSteps?: Array<{ caseId: string; stepId: string }>
   expectedDiagnosticSteps?: Array<{ caseId: string; stepId: string }>
+  expectedAdvancedMetricSteps?: Array<{ caseId: string; stepId: string; kind: 'visual' | 'accessibility' }>
 }
 
 const annotation = z.object({ type: z.string(), description: z.string().optional() })
@@ -660,6 +663,21 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
           observed.some(s => s.title === id && !s.error && s.duration >= 0) === diagnostics.has(id),
           'missing reviewed diagnostic receipt',
         )
+      const metricsDescriptors = dialogIDs(attempt.annotations, 'appraise.advancedMetrics')
+      requireEvidence(
+        JSON.stringify(dialogIDs(test.annotations, 'appraise.advancedMetrics')) ===
+          JSON.stringify(metricsDescriptors) &&
+          metricsDescriptors.length <= 128 &&
+          metricsDescriptors.every(s => typeof s === 'string' && s.length <= 130000),
+        'contradictory advanced metric receipt',
+      )
+      const metrics = validateAdvancedMetricReceiptSet(
+        caseId,
+        expectedSteps,
+        observed.filter(s => !s.error && s.duration >= 0).map(s => s.title),
+        metricsDescriptors.map(s => JSON.parse(s!)),
+        input.expectedAdvancedMetricSteps,
+      )
       const steps: StepResult[] = expectedSteps.map((stepId, index) => {
         const action = observed[index]
         if (!action) return { stepId, status: 'skipped' }
@@ -676,6 +694,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
           status,
           ...(durationMs === undefined ? {} : { durationMs }),
           ...(status === 'passed' && diagnostics.has(stepId) ? { diagnostic: diagnostics.get(stepId)! } : {}),
+          ...(status === 'passed' && metrics.has(stepId) ? { advancedMetric: metrics.get(stepId)! } : {}),
           ...(action.error
             ? {
                 error: policyDenied

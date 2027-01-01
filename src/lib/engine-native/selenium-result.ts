@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { advancedMetricSchema, validateAdvancedMetricReceiptSet } from './advanced-artifact-bundle'
 
 /** A normal Node.js test reporter; it consumes the native runner's event stream, not browser state. */
 export const seleniumNativeReporter = `// Native node:test reporter for AppraiseJS. No execution or replay.
@@ -74,6 +75,7 @@ const stepSchema = z
     status: stepStatus,
     durationMs: z.number().finite().nonnegative(),
     error: z.string().max(4000).optional(),
+    advancedMetric: advancedMetricSchema.optional(),
     diagnostic: z
       .union([
         z.object({ type: z.literal('synthetic'), value: z.string().max(1024) }).strict(),
@@ -354,6 +356,7 @@ export type SeleniumNativeResult = {
       durationMs?: number
       error?: string
       diagnostic?: z.infer<typeof stepSchema>['diagnostic']
+      advancedMetric?: z.infer<typeof advancedMetricSchema>
     }>
   }>
 }
@@ -367,11 +370,13 @@ export function parseSeleniumNativeResult({
   expectedDirectHttpsTrustHash,
   expectedDirectHttpsSessionPolicy,
   expectedDiagnosticSteps,
+  expectedAdvancedMetricSteps,
 }: {
   reportText: string
   exitCode: number | null
   expectedCases: Array<{ caseId: string; stepIds: string[] }>
   expectedDiagnosticSteps?: Array<{ caseId: string; stepId: string }>
+  expectedAdvancedMetricSteps?: Array<{ caseId: string; stepId: string; kind: 'visual' | 'accessibility' }>
   expectedHttpsTrustHash?: string
   expectedDirectHttpsTrustHash?: string
   expectedDirectHttpsSessionPolicy?: 'ephemeral-exact-origin-cookie-v1' | null
@@ -519,6 +524,13 @@ export function parseSeleniumNativeResult({
             expectedDirectHttpsSessionPolicy)
       )
         throw Error('Managed Selenium HTTPS session policy differs from admitted mode.')
+      const metrics = validateAdvancedMetricReceiptSet(
+        caseId,
+        stepIds,
+        seen.filter(s => s.status === 'passed').map(s => s.stepId),
+        seen.filter(s => s.advancedMetric).map(s => ({ caseId, stepId: s.stepId, ...s.advancedMetric! })),
+        expectedAdvancedMetricSteps,
+      )
       return {
         caseId,
         status,
@@ -531,6 +543,7 @@ export function parseSeleniumNativeResult({
                 durationMs: item.durationMs,
                 ...(item.error !== undefined && { error: item.error }),
                 ...(item.diagnostic !== undefined && { diagnostic: item.diagnostic }),
+                ...(metrics.has(stepId) && { advancedMetric: metrics.get(stepId)! }),
               }
             : { stepId, status: 'skipped' as const }
         }),
