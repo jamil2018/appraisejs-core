@@ -86,7 +86,13 @@ export async function startReservedNativeJourneyFixture(input: {
         )
           throw Error('Native Journey prepared source differs from the consumed grant.')
         const engine = identity.nativeTarget
-        const policyScope = ownedNativeJourneyPolicyScope(engine, permissionMode, ownedTarget.https, ownedTarget.direct)
+        const policyScope = ownedNativeJourneyPolicyScope(
+          engine,
+          permissionMode,
+          ownedTarget.https,
+          ownedTarget.direct,
+          ownedTarget.https && ownedTarget.session,
+        )
         const tlsTrustHash = ownedTarget.https ? ownedTarget.trustHash : undefined
         if (frozen.policyScope !== policyScope || frozen.tlsTrustHash !== tlsTrustHash)
           throw Error('The reviewed native HTTPS trust or policy changed before reservation.')

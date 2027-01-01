@@ -1,3 +1,4 @@
+import { DIRECT_SESSION_POLICY } from './direct-session'
 import { nativeHttpsOwnedPolicy, nativeDirectHttpsPolicy } from './managed-policy-scope'
 import { ownedNativeTargetScope } from '@/services/engine-native/managed-https-admission'
 import { createHash } from 'node:crypto'
@@ -70,6 +71,7 @@ export async function launchMaterializedNativeQualification(input: {
   approvedFixtureOrigin: string
   tlsTrustHash?: string
   directHttps?: boolean
+  directSession?: boolean
   approvedIndependentTarget?: string
   allowIndependentChanges?: boolean
   timeoutMs?: number
@@ -99,6 +101,7 @@ export async function launchMaterializedNativeQualification(input: {
       !owned.https ||
       owned.trustHash !== input.tlsTrustHash ||
       Boolean(owned.direct) !== Boolean(input.directHttps) ||
+      Boolean(owned.https && owned.session) !== Boolean(input.directSession) ||
       owned.origin !== input.approvedFixtureOrigin ||
       !input.enforceManagedPolicy ||
       input.approvedIndependentTarget ||
@@ -107,6 +110,7 @@ export async function launchMaterializedNativeQualification(input: {
       throw Error('Native managed HTTPS exact trust changed before browser launch.')
   }
 
+  if (input.directSession && !input.directHttps) throw Error('Direct session requires reviewed direct HTTPS admission.')
   if (input.directHttps && !input.tlsTrustHash) throw Error('Direct HTTPS requires reviewed trust.')
   if (input.allowIndependentChanges && !input.approvedIndependentTarget)
     throw Error('Independent data changes require exact reviewed target admission.')
@@ -201,6 +205,7 @@ export async function launchMaterializedNativeQualification(input: {
   if (input.enforceManagedPolicy) env.APPRAISE_NATIVE_POLICY = '1'
   if (input.directHttps) {
     env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY = nativeDirectHttpsPolicy
+    if (input.directSession) env.APPRAISE_NATIVE_DIRECT_HTTPS_SESSION_POLICY = DIRECT_SESSION_POLICY
     env.APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH = input.tlsTrustHash!
     if (process.env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE)
       env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE = process.env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE

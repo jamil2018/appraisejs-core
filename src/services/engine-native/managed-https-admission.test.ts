@@ -37,6 +37,8 @@ it.skipIf(process.platform === 'win32')(
         ])
         await chmod(path.join(dir, name + '.pem'), 0o600)
       }
+      vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_POLICY', undefined)
+      vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_SESSION_POLICY', undefined)
       vi.stubEnv('APPRAISE_NATIVE_FIXTURE_ORIGIN', 'https://127.0.0.1:44317')
       vi.stubEnv('APPRAISE_ENGINE_NATIVE_MANAGED_HTTPS_QUALIFICATION', '1')
       vi.stubEnv('APPRAISE_NATIVE_HTTPS_POLICY', 'owned-loopback-ca-v1')
@@ -50,6 +52,9 @@ it.skipIf(process.platform === 'win32')(
         https: true,
         trustHash: expected,
       })
+      vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_SESSION_POLICY', 'ephemeral-exact-origin-cookie-v1')
+      await expect(ownedNativeTargetScope('https://127.0.0.1:44317/checkout')).rejects.toThrow()
+      vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_SESSION_POLICY', undefined)
       await expect(ownedNativeTargetScope('https://127.0.0.1:44318/checkout')).rejects.toThrow()
       await expect(ownedNativeTargetScope('https://127.0.0.1:44317/?token=x')).rejects.toThrow()
       await writeFile(path.join(dir, 'certificate.pem'), await readFile(path.join(dir, 'rotated.pem')), { mode: 0o600 })
@@ -116,6 +121,19 @@ it('requires exact per-source HTTPS public trust digest in fresh consent without
   expect(
     qualityJourneyExecutionConsentScopeSchema.safeParse({
       ...base,
+      nativePolicyScopes: { [id]: 'https-direct-session-authorized-per-request-v1' },
+      nativeTlsTrustHashes: { [id]: h },
+    }).success,
+  ).toBe(true)
+  expect(
+    qualityJourneyExecutionConsentScopeSchema.safeParse({
+      ...base,
+      nativePolicyScopes: { [id]: 'https-direct-session-authorized-read-v1' },
+    }).success,
+  ).toBe(false)
+  expect(
+    qualityJourneyExecutionConsentScopeSchema.safeParse({
+      ...base,
       nativePolicyScopes: { [id]: 'https-loopback-get-head-v1' },
       nativeTlsTrustHashes: { wrong: h },
     }).success,
@@ -146,6 +164,9 @@ it.skipIf(process.platform !== 'linux')(
       ])
       await chmod(ca, 0o600)
       await rm(path.join(dir, 'discarded.key'))
+      vi.stubEnv('APPRAISE_NATIVE_HTTPS_POLICY', undefined)
+      vi.stubEnv('APPRAISE_NATIVE_HTTPS_DIRECTORY', undefined)
+      vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_SESSION_POLICY', undefined)
       vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_POLICY', 'authorized-request-v1')
       vi.stubEnv('APPRAISE_ENGINE_NATIVE_MANAGED_DIRECT_HTTPS_QUALIFICATION', '1')
       vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_ORIGIN', 'https://127.0.0.1:44317')
@@ -158,6 +179,20 @@ it.skipIf(process.platform !== 'linux')(
         direct: true,
         trustHash,
       })
+      vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_SESSION_POLICY', 'ephemeral-exact-origin-cookie-v1')
+      await expect(ownedNativeTargetScope('https://127.0.0.1:44317/checkout')).rejects.toThrow()
+      vi.stubEnv('APPRAISE_ENGINE_NATIVE_DIRECT_HTTPS_SESSION_QUALIFICATION', '1')
+      expect(await ownedNativeTargetScope('https://127.0.0.1:44317/checkout')).toEqual({
+        origin: 'https://127.0.0.1:44317',
+        https: true,
+        direct: true,
+        session: true,
+        trustHash,
+      })
+      vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_SESSION_POLICY', 'wrong-policy')
+      await expect(ownedNativeTargetScope('https://127.0.0.1:44317/checkout')).rejects.toThrow()
+      vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_SESSION_POLICY', undefined)
+      vi.stubEnv('APPRAISE_ENGINE_NATIVE_DIRECT_HTTPS_SESSION_QUALIFICATION', undefined)
       await expect(ownedNativeTargetScope('https://127.0.0.1:44318/checkout')).rejects.toThrow()
       await expect(ownedNativeTargetScope('https://127.0.0.1:44317/?token=x')).rejects.toThrow()
       vi.stubEnv('APPRAISE_NATIVE_HTTPS_POLICY', 'owned-loopback-ca-v1')

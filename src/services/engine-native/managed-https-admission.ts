@@ -3,6 +3,7 @@ import { constants } from 'node:fs'
 import { lstat, open, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { rootCertificates } from 'node:tls'
+import { DIRECT_SESSION_POLICY } from '@/lib/engine-native/direct-session'
 import { playwrightDirectHttpsTrustHash } from '@/lib/engine-native/playwright-direct-https'
 import { nativeHttpsOwnedPolicy, nativeDirectHttpsPolicy } from '@/lib/engine-native/managed-policy-scope'
 
@@ -95,7 +96,7 @@ export async function readDirectNativeHttpsTrust(file = process.env.APPRAISE_NAT
 }
 type ManagedTarget =
   | { origin: string; https: false; direct?: false }
-  | { origin: string; https: true; trustHash: string; direct?: boolean }
+  | { origin: string; https: true; trustHash: string; direct?: boolean; session?: boolean }
 
 /** Explicit admin-configured origin; the Journey separately freezes the reviewed
  * environment, exact source and trust digest. No fallback to the owned relay. */
@@ -136,6 +137,14 @@ export async function ownedNativeTargetScope(
   baseUrl: string,
   configured = process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN,
 ): Promise<ManagedTarget> {
+  const sessionPolicy = process.env.APPRAISE_NATIVE_DIRECT_HTTPS_SESSION_POLICY
+  if (
+    sessionPolicy &&
+    (sessionPolicy !== DIRECT_SESSION_POLICY ||
+      process.env.APPRAISE_ENGINE_NATIVE_DIRECT_HTTPS_SESSION_QUALIFICATION !== '1' ||
+      process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY !== nativeDirectHttpsPolicy)
+  )
+    throw Error('Distinct native direct session qualification is unavailable.')
   if (process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY) {
     if (
       process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY !== nativeDirectHttpsPolicy ||
@@ -148,6 +157,7 @@ export async function ownedNativeTargetScope(
       origin: nativeDirectTargetOrigin(baseUrl),
       https: true,
       direct: true,
+      ...(sessionPolicy ? { session: true } : {}),
       trustHash: await readDirectNativeHttpsTrust(),
     }
   }

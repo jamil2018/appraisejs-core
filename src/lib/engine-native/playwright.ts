@@ -25,6 +25,7 @@ import {
 } from './playwright-parity'
 import { playwrightFixtureSource, playwrightLifecycleSource } from './playwright-lifecycle'
 import { playwrightOriginPolicySource } from './playwright-origin-policy'
+import { directSessionSource } from './direct-session'
 import {
   expandedPlaywrightFunctions,
   validateNativeCatalogInputs,
@@ -339,6 +340,7 @@ module.exports = { environmentURL, ${credentialProtected ? 'assertCredentialRunt
     { path: 'actions.cjs', source: actionsSource },
     { path: 'lifecycle.cjs', source: playwrightLifecycleSource },
     { path: 'managed-policy.cjs', source: playwrightOriginPolicySource },
+    { path: 'direct-session.cjs', source: directSessionSource },
     { path: 'direct-https-reporter.cjs', source: directHttpsReporterSource },
     ...(credentialProtected ? [{ path: 'credential-reporter.cjs', source: credentialReporterSource }] : []),
     {

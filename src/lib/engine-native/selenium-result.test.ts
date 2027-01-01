@@ -268,6 +268,47 @@ describe('native Selenium report', () => {
       permissionConsumedIds: [id],
     }
     expect(evidence(write)[0].policy).toEqual(write)
+    const session = {
+      ...read,
+      scope: 'https-direct-session-authorized-read-v1',
+      directSessionPolicy: 'ephemeral-exact-origin-cookie-v1',
+      directSessionAcceptedCookies: 1,
+      directSessionCookieRequests: 1,
+      directSessionStrippedCookieResponses: 1,
+      directSessionRejectedCookies: 0,
+    }
+    const admittedSession = (policy: unknown, expected: 'ephemeral-exact-origin-cookie-v1' | null) =>
+      parseSeleniumNativePolicyEvidence({
+        reportText: JSON.stringify(report([{ ...validCase, policy }], 'passed')),
+        exitCode: 0,
+        expectedCases,
+        expectedDirectHttpsTrustHash,
+        expectedDirectHttpsSessionPolicy: expected,
+      })
+    expect(admittedSession(session, 'ephemeral-exact-origin-cookie-v1')[0].policy).toEqual(session)
+    expect(admittedSession(read, null)[0].policy).toEqual(read)
+    expect(() => admittedSession(session, null)).toThrow()
+    expect(() => admittedSession(read, 'ephemeral-exact-origin-cookie-v1')).toThrow()
+    const sessionWrite = {
+      ...write,
+      scope: 'https-direct-session-authorized-per-request-v1',
+      directSessionPolicy: session.directSessionPolicy,
+      directSessionAcceptedCookies: 1,
+      directSessionCookieRequests: 2,
+      directSessionStrippedCookieResponses: 1,
+      directSessionRejectedCookies: 0,
+    }
+    expect(admittedSession(sessionWrite, 'ephemeral-exact-origin-cookie-v1')[0].policy).toEqual(sessionWrite)
+    for (const altered of [
+      { ...session, directSessionCookieRequests: 2 },
+      { ...session, directSessionAcceptedCookies: 0 },
+      { ...session, directSessionStrippedCookieResponses: 0 },
+      { ...session, directSessionRejectedCookies: 1 },
+      { ...session, scope: read.scope },
+      { ...sessionWrite, permissionConsumedIds: [] },
+      { ...session, rawCookie: 'no credential bytes in receipt' },
+    ])
+      expect(() => admittedSession(altered, 'ephemeral-exact-origin-cookie-v1')).toThrow()
     for (const altered of [
       undefined,
       { ...read, directTrustHash: 'sha256:' + 'f'.repeat(64) },

@@ -19,6 +19,7 @@ import { seleniumManagedPolicySource } from './selenium-managed-policy'
 import { seleniumMutationActivationSource } from './selenium-mutation-activation'
 import { seleniumOwnedHttpsSource } from './selenium-owned-https'
 import { seleniumDirectHttpsSource } from './selenium-direct-https'
+import { directSessionSource } from './direct-session'
 import { seleniumStockSelector, seleniumSelectorSource, parseSeleniumNativeLocator } from './selenium-selector'
 import seleniumPackageLock from './selenium-lock.json'
 import playwrightFakerPackageLock from './playwright-faker-package-lock.json'
@@ -315,6 +316,7 @@ export function prepareSeleniumArtifact(value: {
     { path: 'mutation-activation.cjs', source: seleniumMutationActivationSource },
     { path: 'owned-https.cjs', source: seleniumOwnedHttpsSource },
     { path: 'direct-https.cjs', source: seleniumDirectHttpsSource },
+    { path: 'direct-session.cjs', source: directSessionSource },
     {
       path: 'package.json',
       source: format({

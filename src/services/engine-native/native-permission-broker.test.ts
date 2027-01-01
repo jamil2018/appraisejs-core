@@ -88,6 +88,9 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PERMISSION_BROKER_SOCKET_PROOF !== '
       async () => {
         // Only the local Unix broker is exercised; no request is sent to this reserved example origin.
         const target = 'https://example.com'
+        vi.stubEnv('APPRAISE_NATIVE_HTTPS_POLICY', undefined)
+        vi.stubEnv('APPRAISE_NATIVE_HTTPS_DIRECTORY', undefined)
+        vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_SESSION_POLICY', undefined)
         vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_POLICY', 'authorized-request-v1')
         vi.stubEnv('APPRAISE_ENGINE_NATIVE_MANAGED_DIRECT_HTTPS_QUALIFICATION', '1')
         vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_ORIGIN', target)

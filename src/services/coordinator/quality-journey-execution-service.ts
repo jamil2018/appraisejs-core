@@ -583,7 +583,13 @@ async function reserveExecution(
         target: engine,
       })
       const perRequest = retained.plan.permissionMode === 'per-request-v1'
-      const policyScope = ownedNativeJourneyPolicyScope(engine, perRequest, ownedTarget.https, ownedTarget.direct)
+      const policyScope = ownedNativeJourneyPolicyScope(
+        engine,
+        perRequest,
+        ownedTarget.https,
+        ownedTarget.direct,
+        ownedTarget.https && ownedTarget.session,
+      )
       const tlsTrustHash = ownedTarget.https ? ownedTarget.trustHash : undefined
       if (
         rerun &&
@@ -620,6 +626,14 @@ async function reserveExecution(
         )
       )
         throw conflict('Prepare explicitly direct-HTTPS-capable native source for this exact approved check.')
+      if (
+        ownedTarget.https &&
+        ownedTarget.session &&
+        !retained.artifact.artifact.files.some(
+          f => f.path === 'direct-session.cjs' && f.source.includes('ephemeral-exact-origin-cookie-v1'),
+        )
+      )
+        throw conflict('Prepare separately reviewed native session-custody source.')
       if (perRequest) {
         if (
           process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_PERMISSION_QUALIFICATION !== '1' ||

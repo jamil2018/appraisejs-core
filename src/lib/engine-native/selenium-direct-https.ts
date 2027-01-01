@@ -77,16 +77,15 @@ const requestHeaders=(request,origin,method)=>{
   return {...headers,'accept-encoding':'identity'}
 }
 const hopHeaders=new Set(['connection','proxy-connection','proxy-authenticate','proxy-authorization','keep-alive','te','trailer','transfer-encoding','upgrade','content-length'])
-function boundedResponseHeaders(response,method,body){
+function boundedResponseHeaders(response,method,body,raw=response.rawHeaders){
   const result=[]
   let total=0
-  const raw=response.rawHeaders
   if(!Array.isArray(raw)||raw.length%2||raw.length>256)throw failure()
   const connection=String(response.headers.connection??'').toLowerCase().split(',').map(x=>x.trim())
   for(let i=0;i<raw.length;i+=2){
     const name=raw[i].toLowerCase(),value=raw[i+1]
     total+=name.length+value.length
-    if(total>16384||name==='set-cookie'||name==='location'||name==='refresh'||name==='content-encoding'&&value.toLowerCase()!=='identity')throw failure()
+    if(total>16384||name==='set-cookie'||name==='set-cookie2'||name==='location'||name==='refresh'||name==='content-encoding'&&value.toLowerCase()!=='identity')throw failure()
     if(hopHeaders.has(name)||connection.includes(name))continue
     result.push({name,value:{type:'string',value}})
   }
@@ -103,6 +102,11 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
     throw failure()
   const trust=trustConfiguration(),deployment=await pinnedTarget(target,trust)
   const origin=target.origin,signal=configuration.signal,permission=guard.permission
+  const sessionMode=process.env.APPRAISE_NATIVE_DIRECT_HTTPS_SESSION_POLICY
+  if(sessionMode!==undefined&&sessionMode!=='ephemeral-exact-origin-cookie-v1')throw failure()
+  const session=sessionMode?require('./direct-session.cjs').createDirectSession({origin}):null
+  let serial=Promise.resolve()
+  const checkSessionExposure=(...values)=>{if(session)for(const value of values)session.assertNoExposedCookie(value)}
   const pending=new Set(),sockets=new Set(),upstreams=new Set()
   const seen=new Set(),violations=[]
   let domain,contextApi,topContext,intercept,collector,currentStep,cdpSocket,cdpListener,cdpClosed
@@ -189,24 +193,32 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
     callback(null,deployment.address,4)
   }
   async function forward(url,method,headers,body,activeStep){
+    if(!session)return forwardNow(url,method,headers,body,activeStep)
+    const work=serial.then(()=>forwardNow(url,method,headers,body,activeStep))
+    serial=work.catch(()=>{session.close()})
+    return work
+  }
+  async function forwardNow(url,method,headers,body,activeStep){
+    if(session&&violations.length)throw failure()
     signal?.throwIfAborted()
     if(activeStep&&(activeStep.invalid||currentStep!==activeStep))throw failure()
     if(directUpstreamReadAttempts+directUpstreamMutationAttempts>=MAX_REQUESTS)throw failure()
     if(method==='POST')directUpstreamMutationAttempts++;else directUpstreamReadAttempts++
+    const cookie=session?.prepareRequest(url.href,{headers,body})
     const agent=new https.Agent({keepAlive:false,maxSockets:1,ca:trust.ca,rejectUnauthorized:true})
     try{return await new Promise((resolve,reject)=>{
       let request
       const fail=()=>reject(failure())
       try{
         request=https.request({hostname:deployment.host,port:deployment.port,family:4,lookup,agent,ca:trust.ca,rejectUnauthorized:true,
-          minVersion:'TLSv1.2',method,path:url.pathname+url.search,headers:{...headers,host:target.host,...(method==='POST'?{'content-length':String(body.length)}:{})},maxHeaderSize:16384,signal},response=>{
+          minVersion:'TLSv1.2',method,path:url.pathname+url.search,headers:{...headers,...(cookie?{cookie}:{}),host:target.host,...(method==='POST'?{'content-length':String(body.length)}:{})},maxHeaderSize:16384,signal},response=>{
           const socket=response.socket
           if(!socket?.encrypted||!socket.authorized||socket.remoteAddress!==deployment.address||socket.remotePort!==deployment.port){
             tlsRejectedRequests++;response.destroy();fail();return
           }
           tlsVerifiedRequests++
           if(!Number.isInteger(response.statusCode)||response.statusCode<200||response.statusCode>599||response.statusCode>=300&&response.statusCode<400||
-            response.headers['set-cookie']||response.headers.location||response.headers.refresh||
+            (!session&&response.headers['set-cookie'])||response.headers['set-cookie2']||response.headers.location||response.headers.refresh||
             response.headers['content-encoding']&&String(response.headers['content-encoding']).toLowerCase()!=='identity'){
             response.destroy();fail();return
           }
@@ -217,7 +229,9 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
             try{
               if(signal?.aborted||activeStep&&(activeStep.invalid||currentStep!==activeStep)||total>MAX_RESPONSE||directResponseBytes+total>MAX_TOTAL||!response.complete)throw failure()
               const bytes=Buffer.concat(pieces)
-              const responseHeaders=boundedResponseHeaders(response,method,bytes)
+              const prepared=session?.prepareResponse({url:url.href,statusCode:response.statusCode,rawHeaders:response.rawHeaders,body:bytes})
+              const responseHeaders=boundedResponseHeaders(response,method,bytes,prepared?.rawHeaders)
+              prepared?.commit()
               directResponseBytes+=bytes.length
               resolve({statusCode:response.statusCode,headers:responseHeaders,body:{type:'base64',value:bytes.toString('base64')}})
             }catch{fail()}
@@ -264,6 +278,7 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
       else throw failure()
     }
     if(body.length!==request.bodySize||step.invalid||currentStep!==step||signal?.aborted)throw failure()
+    checkSessionExposure(url.href,JSON.stringify(headers),body)
     permissionRequests++
     const requestId=randomUUID();permissionRequestIds.push(requestId)
     if(!await guard.askPermission(permission,{requestId,caseId:configuration.caseId,stepId:step.id,origin,method:'POST',path:exactPath},signal)||
@@ -331,6 +346,7 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
           seen.add(request.request)
           phase='request header admission'
           const headers=requestHeaders(request,origin,request.method)
+          checkSessionExposure(url.href,JSON.stringify(headers))
           let result
           if(request.method==='GET'||request.method==='HEAD'){
             if(request.bodySize!==0&&request.bodySize!==null)throw failure()
@@ -343,6 +359,7 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
           await domain.provideResponse({request:request.request,...result})
           directFulfilledResponses++;navigationFulfilled(event,url);activity()
         }).catch(async()=>{
+          session?.close()
           if(request.method==='POST'&&permission)denyPermission(phase);else violate(phase)
           try{await domain.failRequest({request:request.request})}catch{}
         })
@@ -399,8 +416,11 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
       if(directAuthorizedReadRequests!==directUpstreamReadAttempts||directAuthorizedMutationRequests!==directUpstreamMutationAttempts||
         directFulfilledResponses!==attempts||tlsVerifiedRequests!==attempts||tlsRejectedRequests||
         permission&&(permissionRequests!==permissionApprovals||permissionApprovals!==permissionConsumes||permissionConsumes!==directUpstreamMutationAttempts||permissionViolations))throw failure()
+      const sessionReceipt=session?.receipt()
+      if(sessionReceipt&&(sessionReceipt.directSessionAcceptedCookies!==1||sessionReceipt.directSessionStrippedCookieResponses!==1||sessionReceipt.directSessionCookieRequests<1||sessionReceipt.directSessionCookieRequests>attempts-1||sessionReceipt.directSessionRejectedCookies!==0))throw failure()
       finishing=true
-      return {scope:permission?'https-direct-authorized-per-request-v1':'https-direct-authorized-read-v1',
+      return {scope:session?(permission?'https-direct-session-authorized-per-request-v1':'https-direct-session-authorized-read-v1'):(permission?'https-direct-authorized-per-request-v1':'https-direct-authorized-read-v1'),
+        ...(sessionReceipt??{}),
         mutationAllowed:!!permission,continuedReadRequests:0,continuedMutationRequests:0,proxiedReadAttempts:0,proxiedMutationAttempts:0,
         deniedRequests:0,unscopedWireDenials:wireDenials,directTrustHash:trust.directTrustHash,directTrustMode:trust.directTrustMode,
         directAuthorizedReadRequests,directAuthorizedMutationRequests,directUpstreamReadAttempts,directUpstreamMutationAttempts,
@@ -408,6 +428,7 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
         ...(permission?{permissionMode:'per-request-v1',permissionRequests,permissionApprovals,permissionConsumes,permissionViolations,permissionRequestIds,permissionConsumedIds}:{})}
     },
     async close(){
+      session?.close()
       if(cdpSocket){if(cdpListener)cdpSocket.off('message',cdpListener);if(cdpClosed)cdpSocket.off('close',cdpClosed)}
       for(const request of upstreams)request.destroy()
       for(const socket of sockets)socket.destroy()

@@ -33,6 +33,7 @@ type BrokerInput = {
   // Present only for an explicitly frozen owned HTTPS scope. The native worker independently proves TLS.
   httpsTrustHash?: string
   directHttps?: boolean
+  directSession?: boolean
   approvedSteps: readonly ApprovedStep[]
   timeoutMs?: number
   allowedMethods?: readonly Request['method'][]
@@ -101,11 +102,13 @@ function socketAnswer(socket: Socket, requestId: string, answer: NativePermissio
 export async function startNativePermissionBroker(input: BrokerInput) {
   if (process.platform === 'win32') throw invalid()
   const origin = new URL(input.origin)
+  if (input.directSession && !input.directHttps) throw invalid()
   if (input.directHttps) {
     const admitted = await ownedNativeTargetScope(input.origin).catch(() => null)
     if (
       !admitted?.https ||
       !admitted.direct ||
+      Boolean(admitted.https && admitted.session) !== Boolean(input.directSession) ||
       admitted.origin !== input.origin ||
       admitted.trustHash !== input.httpsTrustHash
     )

@@ -207,5 +207,29 @@ it.each(['playwright', 'selenium'] as const)(
     expect(() =>
       verifyHistoricalNativeResult(sealed, withProof(proof), { ...policy, scope: 'https-loopback-get-head-v1' }),
     ).toThrow()
+    const sessionPolicy = { ...policy, scope: 'https-direct-session-authorized-read-v1' }
+    const sessionProof = {
+      ...proof,
+      scope: sessionPolicy.scope,
+      directAuthorizedReadRequests: 2,
+      directUpstreamReadAttempts: 2,
+      directFulfilledResponses: 2,
+      tlsVerifiedRequests: 2,
+      directSessionPolicy: 'ephemeral-exact-origin-cookie-v1',
+      directSessionAcceptedCookies: 1,
+      directSessionStrippedCookieResponses: 1,
+      directSessionCookieRequests: 1,
+      directSessionRejectedCookies: 0,
+    }
+    expect(verifyHistoricalNativeResult(sealed, withProof(sessionProof), sessionPolicy).cases[0].status).toBe('passed')
+    expect(() => verifyHistoricalNativeResult(sealed, withProof(sessionProof), policy)).toThrow()
+    expect(() => verifyHistoricalNativeResult(sealed, withProof(proof), sessionPolicy)).toThrow()
+    for (const altered of [
+      { ...sessionProof, directSessionAcceptedCookies: 0 },
+      { ...sessionProof, directSessionStrippedCookieResponses: 0 },
+      { ...sessionProof, directSessionCookieRequests: 2 },
+      { ...sessionProof, directSessionRejectedCookies: 1 },
+    ])
+      expect(() => verifyHistoricalNativeResult(sealed, withProof(altered), sessionPolicy)).toThrow()
   },
 )
