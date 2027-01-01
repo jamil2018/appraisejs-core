@@ -8,13 +8,13 @@ import {
   Position,
   ReactFlow,
   useReactFlow,
-  useStore,
   type Edge,
   type Node,
+  type NodeChange,
   type NodeProps,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { useEffect, useRef, useState, type FocusEvent } from 'react'
+import { useRef, useState, type FocusEvent } from 'react'
 
 import { cn } from '@/lib/utils'
 
@@ -103,14 +103,13 @@ function ScenarioNode({ id, data, positionAbsoluteX, positionAbsoluteY }: NodePr
 const nodeTypes = { scenario: ScenarioNode }
 const edgeColor = 'rgb(var(--muted-foreground-rgb) / 0.6)'
 
-function MeasureScenarioNodes({ onMeasure }: { onMeasure: (height: number) => void }) {
-  const height = useStore(state => {
-    let tallest = nodeMinHeight
-    for (const node of state.nodeLookup.values()) tallest = Math.max(tallest, node.measured.height ?? 0)
-    return tallest
-  })
-  useEffect(() => onMeasure(height), [height, onMeasure])
-  return null
+// Controlled nodes must retain React Flow's measurements across selection and layout updates.
+function updateMeasurements(previous: Map<string, FlowNode['measured']>, changes: NodeChange<FlowNode>[]) {
+  const next = new Map(previous)
+  for (const change of changes) {
+    if (change.type === 'dimensions' && change.dimensions) next.set(change.id, change.dimensions)
+  }
+  return next
 }
 
 type CanvasProps = {
@@ -123,14 +122,16 @@ type CanvasProps = {
 export function ScenarioFlowCanvas({ items, label, selectedIndex, onSelect }: CanvasProps) {
   const canvas = useRef<HTMLDivElement>(null)
   const [initialIndex] = useState(selectedIndex)
-  const [nodeHeight, setNodeHeight] = useState(nodeMinHeight)
+  const [measurements, setMeasurements] = useState(new Map<string, FlowNode['measured']>())
   const nodes: FlowNode[] = items.map((item, index) => ({
     id: `node-${index}`,
     type: 'scenario',
+    measured: measurements.get(`node-${index}`),
     position: { x: index * nodeSpacing, y: 0 },
     width: nodeWidth,
     data: { ...item, index, active: index === selectedIndex, last: index === items.length - 1, onSelect },
   }))
+  const nodeHeight = nodes.reduce((height, node) => Math.max(height, node.measured?.height ?? 0), nodeMinHeight)
   const edges: Edge[] = nodes.slice(1).map((target, index) => ({
     id: `sequence-${index}`,
     source: nodes[index].id,
@@ -165,6 +166,7 @@ export function ScenarioFlowCanvas({ items, label, selectedIndex, onSelect }: Ca
           nodesDraggable={false}
           nodesFocusable={false}
           nodeTypes={nodeTypes}
+          onNodesChange={changes => setMeasurements(previous => updateMeasurements(previous, changes))}
           onInit={({ setViewport }) => {
             const width = canvas.current?.clientWidth ?? nodeWidth + 2 * canvasInset
             const zoom = Math.max(0.2, Math.min(initialZoom, (width - 2 * canvasInset) / nodeWidth))
@@ -178,7 +180,6 @@ export function ScenarioFlowCanvas({ items, label, selectedIndex, onSelect }: Ca
           zoomOnDoubleClick={false}
           zoomOnScroll={false}
         >
-          <MeasureScenarioNodes onMeasure={setNodeHeight} />
           <Background color="rgb(var(--muted-foreground-rgb) / 0.35)" gap={20} size={1.25} />
           <Controls orientation="horizontal" position="bottom-right" showInteractive={false} />
         </ReactFlow>
