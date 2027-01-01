@@ -307,6 +307,7 @@ model TestCase {
   archivedAt           DateTime?
   collaborationManaged Boolean             @default(false)
   archiveVersion       Int                 @default(0)
+  nativeApiClientResourceJson String?
 
   @@index([targetProjectId])
 }
@@ -641,6 +642,7 @@ model EngineNativeQualificationReceipt {
   credentialMode String?
   credentialScopeVersion Int?
   credentialIssueHash String?
+  apiClientIdentityApprovalHash String?
   exitCode          Int?
   errorMessage      String?
   artifact          EngineNativeArtifact @relation(fields: [targetProjectId, artifactHash], references: [targetProjectId, artifactHash], onDelete: Cascade)
