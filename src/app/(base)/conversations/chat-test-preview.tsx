@@ -11,7 +11,10 @@ export async function ChatTestPreview({ projectId, testCaseId }: { projectId: st
   if (!test) return <p className="mt-2 text-sm text-muted-foreground">This test was deleted.</p>
   const first = test.placements[0]
   const workspace = authoringHref(projectId, { module: first?.moduleId, suite: first?.suiteId, preview: testCaseId })
-  const detail = withAuthoringReturn(withProjectScope('/test-cases/' + encodeURIComponent(testCaseId), projectId), workspace)
+  const detail = withAuthoringReturn(
+    withProjectScope('/test-cases/' + encodeURIComponent(testCaseId), projectId),
+    workspace,
+  )
   return (
     <section
       aria-label="Test preview"
@@ -19,14 +22,22 @@ export async function ChatTestPreview({ projectId, testCaseId }: { projectId: st
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-muted-foreground">
-          {test.placements.length ? `Saved in ${test.placements.map(item => item.moduleName + ' / ' + item.suiteName).join(', ')}` : 'Not in a suite'}
+          {test.placements.length
+            ? `Saved in ${test.placements.map(item => item.moduleName + ' / ' + item.suiteName).join(', ')}`
+            : 'Not in a suite'}
         </p>
         {!test.reviewed && <Badge variant="outline">Not reviewed</Badge>}
       </div>
       <nav aria-label="Saved scenario actions" className="flex flex-wrap gap-3 text-info">
-        <Link className="app-focus underline" href={detail}>Open scenario</Link>
-        <Link className="app-focus underline" href={detail + '&view=flow'}>View flow</Link>
-        <Link className="app-focus underline" href={workspace}>Open in workspace</Link>
+        <Link className="app-focus underline" href={detail}>
+          Open scenario
+        </Link>
+        <Link className="app-focus underline" href={detail + '&view=flow'}>
+          View flow
+        </Link>
+        <Link className="app-focus underline" href={workspace}>
+          Open in workspace
+        </Link>
       </nav>
       <ol aria-label="Steps" className="list-decimal space-y-1 pl-5 marker:text-muted-foreground">
         {test.steps.map(step => (

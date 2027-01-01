@@ -3,6 +3,8 @@
 import { ArrowUpRight, Braces, Layers3 } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 
+import { ActionInvocationSummary } from '@/components/diagram/action-invocation-summary'
+import type { DisplayedInvocation } from '@/lib/action-invocation-display'
 import { Button } from '@/components/ui/button'
 
 import dynamic from 'next/dynamic'
@@ -21,6 +23,7 @@ const ScenarioFlowCanvas = dynamic(() => import('./scenario-flow-canvas').then(m
 export type ScenarioFlowStep = { id: string; action: string; expected?: string; missingIntent?: boolean }
 export type ScenarioOperation = {
   stepId: string
+  action?: DisplayedInvocation | null
   operationId: string
   version?: string
   title: string
@@ -68,6 +71,7 @@ function OperationInspector({
           <span className="min-w-0 break-words">{sourceStep.action}</span>
         </Button>
       )}
+      <ActionInvocationSummary action={operation.action ?? null} />
       {operation.description && <p className="mt-2 text-sm text-muted-foreground">{operation.description}</p>}
       <div className="mt-4 rounded-lg border border-border/35 bg-muted/30 p-3">
         <p className="mb-1 text-xs font-medium text-muted-foreground">Operation signature</p>
@@ -132,7 +136,8 @@ function StepInspector({
           className="mt-3 divide-y divide-border/35 rounded-lg border border-border/35 bg-muted/25"
         >
           {operations.map(({ operation, index }) => (
-            <li key={index}>
+            <li key={index} className="p-2">
+              <ActionInvocationSummary action={operation.action ?? null} />
               <button
                 className="app-focus flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/70"
                 onClick={() => onInspect(index)}
@@ -237,15 +242,20 @@ function scenarioFlowNodes(
 ): ScenarioFlowNode[] {
   return detailed
     ? operations.map(item => ({
-        title: item.title,
+        title: item.action?.id ?? item.title,
         subtitle: operationTarget(item) ?? steps.find(step => step.id === item.stepId)?.action,
         kind: scenarioOperationIcon(item.operationId),
       }))
     : steps.map(item => {
-        const count = operations.filter(operation => operation.stepId === item.id).length
+        const matches = operations.filter(operation => operation.stepId === item.id)
+        const count = matches.length
         return {
           title: item.action,
-          subtitle: count === 0 ? undefined : `${count} ${count === 1 ? 'operation' : 'operations'}`,
+          subtitle:
+            matches
+              .map(op => op.action?.id)
+              .filter(Boolean)
+              .join(' → ') || (count === 0 ? undefined : `${count} ${count === 1 ? 'operation' : 'operations'}`),
           kind: scenarioStepIcon(item.action),
         }
       })

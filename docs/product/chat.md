@@ -125,6 +125,16 @@ The reply follows the run and explains each failure. An assistant can offer a ru
 Ask “Export my tests” to see what is ready and what is left out, then choose **Download tests**. The download
 always covers the whole project. See [running exported tests](running-tests.md#run-journey-tests-outside-appraisejs).
 
+## Review tests suggested in Chat
+
+Ask for scenarios and name the feature module and suite for each group. Check the proposed steps,
+Action functions and destinations. **Save tests** saves the reviewed set together. Leaving it in Chat
+keeps it as a proposal. If a name is ambiguous, give the full module path and ask for a revised proposal.
+A locked Journey suite stays unchanged. Check the proposed separate suite before saving.
+
+Choose **Open scenario** or **View flow** to inspect a saved test. Saving a test leaves run permission
+and Journey approval separate. See [Creating tests](creating-tests.md).
+
 ## Set autonomy for new Journeys
 
 **Autonomy** in the composer applies to Journeys you start from this chat. It starts at **Ask at each step**.

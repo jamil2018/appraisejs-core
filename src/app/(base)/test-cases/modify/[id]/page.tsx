@@ -11,7 +11,7 @@ import PageHeader from '@/components/typography/page-header'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { journeyRecordBriefHref } from '@/lib/quality-journey/record-context'
-import { authoringReturnTo } from '@/lib/authoring-location'
+import { authoringReturnTo, withAuthoringReturn } from '@/lib/authoring-location'
 import { withProjectScope } from '@/lib/project-scope'
 import { createTagAction } from '@/actions/tags/tag-actions'
 import { createTestSuiteAction } from '@/actions/test-suite/test-suite-actions'
@@ -97,6 +97,8 @@ const ModifyTestCase = async ({
 
   const back = authoringReturnTo(query?.back, testCase.targetProjectId)
   if (!(await hasTestCaseEditCoverage(prisma, testCase.targetProjectId, testCase.id))) {
+    const detail = withProjectScope('/test-cases/' + encodeURIComponent(id), testCase.targetProjectId)
+    const href = back ? withAuthoringReturn(detail, back) : detail
     return (
       <div className="space-y-4">
         <PageHeader>Modify Test Scenario</PageHeader>
@@ -107,10 +109,10 @@ const ModifyTestCase = async ({
             scenario.
           </AlertDescription>
         </Alert>
-        <BackLink href={withProjectScope(`/test-cases/${encodeURIComponent(id)}`, testCase.targetProjectId)}>
-          View saved test scenario
-        </BackLink>
-        <Button nativeButton={false} variant="outline" render={<Link href={withProjectScope(`/test-cases/${encodeURIComponent(id)}?view=flow`, testCase.targetProjectId)} />}>View flow</Button>
+        <BackLink href={href}>Open scenario</BackLink>
+        <Button nativeButton={false} variant="outline" render={<Link href={href + '&view=flow'} />}>
+          View flow
+        </Button>
       </div>
     )
   }

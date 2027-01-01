@@ -108,7 +108,7 @@ function FlowStepNode({ id, data, selected }: NodeProps<Node<DiagramNodeData>>) 
               {data.gherkinStep}
             </p>
           ) : null}
-          <ActionInvocationSummary action={data.action} />
+          <ActionInvocationSummary action={data.action} proposed />
         </CardContent>
       </Card>
       {data.hasOutgoingConnector ? (

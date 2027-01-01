@@ -1,8 +1,8 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PrismaClient } from '@prisma/client'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 
 import { copyMigratedTestDatabase, createTargetProjectFixture } from '@/test/migrated-test-database'
 
@@ -11,6 +11,7 @@ vi.mock('@/config/db-config', () => ({
   default: new Proxy({}, { get: (_target, key) => Reflect.get(holder.client, key) }),
 }))
 
+import { confirmDraftedTests } from '@/services/conversation/drafted-tests'
 import { bindProjectChatTools } from '@/services/conversation/project-chat-tools'
 import { deleteLocatorGroups } from '@/services/locator-group/locator-group-service'
 import { deleteLocators } from '@/services/locator/locator-service'
@@ -27,10 +28,28 @@ let testCase: string
 let suite: string
 let locator: { id: string; name: string; locatorGroup: { id: string; moduleId: string } | null }
 
+// Build the immutable Action catalogue once. Each test still drafts, confirms and deletes in its own database.
+let template: string
+beforeAll(async () => {
+  template = await mkdtemp(join(tmpdir(), 'appraise-delete-template-'))
+  const database = join(template, 'ready.db')
+  await copyMigratedTestDatabase(database)
+  const seed = new PrismaClient({ datasources: { db: { url: 'file:' + database } } })
+  try {
+    await ensureBuiltInStepDefinitionReadiness(seed)
+  } finally {
+    await seed.$disconnect()
+  }
+}, 60_000)
+
+afterAll(async () => {
+  await rm(template, { recursive: true, force: true })
+})
+
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'appraise-delete-'))
   const database = join(directory, 'test.db')
-  await copyMigratedTestDatabase(database)
+  await copyFile(join(template, 'ready.db'), database)
   client = holder.client = new PrismaClient({ datasources: { db: { url: 'file:' + database } } })
   await createTargetProjectFixture(client, {
     id: project,
@@ -43,7 +62,6 @@ beforeEach(async () => {
   await client.environment.create({
     data: { id: 'env', name: 'Local', baseUrl: 'http://shop.test', targetProjectId: project },
   })
-  await ensureBuiltInStepDefinitionReadiness(client)
   const saved = await bindProjectChatTools(project).execute(
     'save_drafted_tests',
     JSON.stringify({
@@ -61,6 +79,21 @@ beforeEach(async () => {
     }),
   )
   expect(saved.status).toBe('ok')
+  if (saved.status !== 'ok') throw new Error('Chat proposal unavailable')
+  const message = await client.projectConversationMessage.create({
+    data: {
+      conversation: { create: { targetProjectId: project, title: 'Draft checkout' } },
+      ordinal: 1,
+      turnId: 'turn',
+      role: 'APPRAISE',
+      content: saved.result.text,
+      recordsJson: JSON.stringify(saved.result.records),
+    },
+  })
+  await confirmDraftedTests(
+    { targetProjectId: project, conversationId: message.conversationId, messageId: message.id },
+    saved.result.records[0]!.testDraft!.reviewHash,
+  )
   testCase = (await client.testCase.findFirstOrThrow()).id
   suite = (await client.testSuite.findFirstOrThrow()).id
   locator = await client.locator.findFirstOrThrow({ include: { locatorGroup: true } })

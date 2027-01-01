@@ -1,55 +1,100 @@
+import { reviewableText } from '@/lib/repository-collaboration/review-text'
 import type { StepInvocation } from '../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
 import type { StepDefinitionOption } from '@/types/step-definition-option'
 
-export type DisplayedInvocation = {
-  id: string
-  version: string
-  definitionHash: string
+export type DisplayedInvocation = StepInvocation['step'] & {
   title: string
   signature: string
   parameters: Array<{ name: string; type: string; value: string }>
+  resolved: boolean
+  withheld: boolean
+  handler?: string
+  expansion?: StepInvocation['step'][]
 }
 
-const sensitive = /pass(?:word|code)|secret|credential|authorization|authentication|bearer|token|cookie|storage.?state|api.?key|private.?key|one.?time.?code/i
+const sensitive =
+  /pass(?:word|code|phrase|wd)|\bpwd\b|secret|credential|authorization|authentication|bearer|token|cookie|storage|api.?key|private.?key|one.?time.?code|\b(?:otp|pin|cvv|cvc)\b|card.?number|session.?id/i
 
-/** Display only a bounded projection of the exact saved invocation, never compile or reconstruct it. */
+export function exactActionDefinition<T extends StepDefinitionOption>(
+  reference: StepInvocation['step'],
+  definitions: readonly T[],
+) {
+  return definitions.find(
+    ({ reference: candidate }) =>
+      candidate.id === reference.id &&
+      candidate.version === reference.version &&
+      candidate.definitionHash === reference.definitionHash,
+  )
+}
+
+function privateText(value: string) {
+  return (
+    !reviewableText(value, 2000) ||
+    sensitive.test(value) ||
+    /\/\/[^\s/]*@|(?:\/|https?:)[^\s]*[?#]|^\s*[?]|\$\{(?:env|vault)\b|^(?:env|vault):/i.test(value)
+  )
+}
+
+/** Never echo a protected argument through its human sentence or label. */
+export function safeActionText(text: string, action: DisplayedInvocation | null) {
+  if (!text) return text
+  if (!action || !action.resolved) return 'Step text unavailable'
+  if (text === action.title) return text
+  return action.withheld || privateText(text) ? 'Step text hidden' : text
+}
+
+function privateArgument(name: string, type: string, value: unknown) {
+  if (sensitive.test(name) || /(?:variable|json)/i.test(name)) return true
+  if (!['string', 'number', 'boolean', 'locator'].includes(type)) return true
+  if (typeof value === 'string') return privateText(value)
+  return typeof value === 'object' && value !== null
+}
+
+function displayedValue(value: unknown, hidden: boolean) {
+  if (hidden) return 'Hidden value'
+  return value === '' ? 'Not set' : String(value)
+}
+
+/** Only display projections of the exact invocation. Never infer a definition from presentation text. */
 export function displayInvocation(
   invocation: StepInvocation,
   definitions: readonly StepDefinitionOption[] = [],
   locatorNames: ReadonlyMap<string, string> = new Map(),
+  protectedLocators: ReadonlySet<string> = new Set(),
 ): DisplayedInvocation {
   const { step, inputs } = invocation
-  const definition = definitions.find(item =>
-    item.reference.id === step.id && item.reference.version === step.version &&
-    item.reference.definitionHash === step.definitionHash)
-  const protectedAction = sensitive.test(step.id) || Object.entries(inputs).some(([name, value]) =>
-    /locator|target|selector|element/i.test(name) && typeof value === 'string' &&
-    sensitive.test(locatorNames.get(value) ?? value))
+  const definition = exactActionDefinition(step, definitions)
+  if (!definition)
+    return { ...step, title: step.id, signature: step.id, parameters: [], resolved: false, withheld: true }
+
+  const protectedAction =
+    sensitive.test(step.id) ||
+    sensitive.test(definition.title) ||
+    definition.inputs.some(input => {
+      const value = inputs[input.name]
+      if (typeof value !== 'string') return false
+      if (input.type === 'locator')
+        return protectedLocators.has(value) || sensitive.test(locatorNames.get(value) ?? value)
+      return ['key', 'name', 'attribute'].includes(input.name) && sensitive.test(value)
+    })
+  let withheld = false
   const parameters = Object.entries(inputs).map(([name, value]) => {
-    const type = definition?.inputs.find(input => input.name === name)?.type ??
-      (value === null ? 'null' : typeof value === 'object' ? 'structured' : typeof value)
-    const hidden = sensitive.test(name) || sensitive.test(type) ||
-      ['environment-ref', 'stored-value-ref', 'artifact-ref', 'reviewed-extension-ref'].includes(type) ||
-      (protectedAction && type !== 'locator' && !/locator|target|selector|element/i.test(name))
-    let text: string
-    if (hidden) text = 'Hidden value'
-    else if (value === undefined || value === '') text = 'Not set'
-    else if (typeof value === 'string') {
-      const resolved = locatorNames.get(value) ?? value
-      // URLs can contain credentials, private query values or fragments.
-      try {
-        const url = new URL(resolved, 'https://relative.invalid')
-        text = url.username || url.password || url.search || url.hash ? 'URL with private components' : resolved
-      } catch { text = resolved }
-      if (text.length > 500) text = text.slice(0, 500) + '…'
-    } else if (value === null || typeof value === 'number' || typeof value === 'boolean') text = String(value)
-    else text = 'Structured input'
-    return { name, type, value: text }
+    const type = definition.inputs.find(input => input.name === name)?.type ?? 'unknown'
+    const resolved = type === 'locator' && typeof value === 'string' ? (locatorNames.get(value) ?? value) : value
+    const hidden = protectedAction || privateArgument(name, type, resolved)
+    withheld ||= hidden && value !== ''
+    return { name, type, value: displayedValue(resolved, hidden) }
   })
   return {
-    id: step.id, version: step.version, definitionHash: step.definitionHash,
-    title: definition?.title ?? step.id,
-    signature: step.id + '(' + (definition?.inputs ?? parameters).map(input => input.name + ': ' + input.type).join(', ') + ')',
+    ...step,
+    title: definition.title,
+    signature: step.id + '(' + definition.inputs.map(input => input.name + ': ' + input.type).join(', ') + ')',
     parameters,
+    resolved: true,
+    withheld,
   }
+}
+
+export function protectedLocatorIds(locators: ReadonlyArray<{ id: string; name: string; value?: string }>) {
+  return new Set(locators.filter(row => sensitive.test(row.name) || sensitive.test(row.value ?? '')).map(row => row.id))
 }

@@ -1,31 +1,121 @@
-import { builtInStepDefinitions } from '../../../packages/cucumber-runtime/src/step-definitions/index.ts'
-import { stepInvocationSchema } from '../../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
-import { displayInvocation } from '@/lib/action-invocation-display'
+import { builtInStepDefinitions } from '../../../packages/cucumber-runtime/src/step-definitions/builtins.ts'
+import {
+  stepDefinitionSchema,
+  stepInvocationSchema,
+  type StepDefinition,
+  type StepInvocation,
+} from '../../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
+import {
+  displayInvocation,
+  exactActionDefinition,
+  protectedLocatorIds,
+  type DisplayedInvocation,
+} from '@/lib/action-invocation-display'
 import { toStepDefinitionOption } from '@/services/step-definition/step-definition-option'
 import prisma from '@/config/db-config'
 import { locatorStepNames } from '@/lib/locator-step-text'
-import { stepDefinitionSchema } from '../../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
 
-/** Resolve exact references and only active project-owned locator names. Old/corrupt bindings are explicit, never guessed. */
-export async function readSavedActionDisplays(steps: ReadonlyArray<{ id: string; invocationJson: string }>, targetProjectId: string) {
-  const parsed = steps.map(step => {
-    try { return { id: step.id, invocation: stepInvocationSchema.safeParse(JSON.parse(step.invocationJson)).data } }
-    catch { return { id: step.id, invocation: undefined } }
-  })
-  const references = parsed.flatMap(row => row.invocation ? [row.invocation.step] : [])
-  const raw = await prisma.stepDefinition.findMany({ where: { id: { in: [...new Set(references.map(ref => ref.id))] } }, select: { definitionJson: true } })
-  const definitions = [...builtInStepDefinitions.map(toStepDefinitionOption)]
-  for (const item of raw) {
-    // Actions are immutable global catalogue definitions. Only exact references resolve.
-    try {
-      const parsedDefinition = stepDefinitionSchema.safeParse(JSON.parse(item.definitionJson)).data
-      if (parsedDefinition) definitions.push(toStepDefinitionOption(parsedDefinition))
-    } catch {}
+function option(definition: StepDefinition) {
+  return { ...toStepDefinitionOption(definition), execution: definition.execution }
+}
+
+const builtIns = builtInStepDefinitions.map(option)
+function parseJson(value: string): unknown {
+  try {
+    return JSON.parse(value)
+  } catch {
+    return null
   }
-  const ids = [...new Set(parsed.flatMap(row => row.invocation ? Object.values(row.invocation.inputs).filter(
-    (value): value is string => typeof value === 'string' && value.length <= 200) : []))]
-  const locators = await prisma.locator.findMany({ where: { targetProjectId, archivedAt: null, id: { in: ids } },
-    select: { id: true, name: true, locatorGroup: { select: { name: true } } } })
+}
+
+type Parsed = { id: string; invocation: StepInvocation | undefined }
+
+function persistedDefinition(item: { id: string; version: string; definitionJson: string }) {
+  const definition = stepDefinitionSchema.safeParse(parseJson(item.definitionJson)).data
+  if (
+    !definition ||
+    definition.identity.id !== item.id ||
+    definition.identity.version !== item.version ||
+    definition.identity.status === 'draft'
+  )
+    return null
+  return option(definition)
+}
+
+async function resolveDefinitions(parsed: Parsed[]) {
+  const unknownIds = new Set(
+    parsed.flatMap(({ invocation }) =>
+      invocation && !exactActionDefinition(invocation.step, builtIns) ? [invocation.step.id] : [],
+    ),
+  )
+  const definitions = [...builtIns]
+  if (unknownIds.size) {
+    const raw = await prisma.stepDefinition.findMany({
+      where: { id: { in: [...unknownIds] } },
+      select: { id: true, version: true, definitionJson: true },
+    })
+    for (const item of raw) {
+      const definition = persistedDefinition(item)
+      if (definition) definitions.push(definition)
+    }
+  }
+  return definitions
+}
+
+function referencedLocatorIds(parsed: Parsed[], definitions: typeof builtIns) {
+  const ids = new Set<string>()
+  for (const { invocation } of parsed) {
+    if (!invocation) continue
+    for (const input of exactActionDefinition(invocation.step, definitions)?.inputs ?? []) {
+      const value = invocation.inputs[input.name]
+      if (input.type === 'locator' && typeof value === 'string' && value.length <= 200) ids.add(value)
+    }
+  }
+  return ids
+}
+
+async function locatorDisplay(targetProjectId: string, ids: Set<string>) {
+  const locators = ids.size
+    ? await prisma.locator.findMany({
+        where: {
+          targetProjectId,
+          archivedAt: null,
+          OR: [{ locatorGroupId: null }, { locatorGroup: { targetProjectId, archivedAt: null } }],
+          id: { in: [...ids] },
+        },
+        select: { id: true, name: true, value: true, locatorGroup: { select: { name: true } } },
+      })
+    : []
   const names = locatorStepNames(locators.map(row => ({ ...row, groupName: row.locatorGroup?.name })))
-  return Object.fromEntries(parsed.map(row => [row.id, row.invocation ? displayInvocation(row.invocation, definitions, names) : null]))
+  const protectedIds = protectedLocatorIds(locators)
+  const activeIds = new Set(locators.map(locator => locator.id))
+  for (const id of ids) if (!activeIds.has(id) && !/^operator-locator:[a-f0-9]{64}$/.test(id)) protectedIds.add(id)
+  return { names, protectedIds }
+}
+
+/** Resolve only exact immutable references and active project-owned locators. Never compile or repair on read. */
+export async function readSavedActionDisplays(
+  steps: ReadonlyArray<{ id: string; invocationJson: string }>,
+  targetProjectId: string,
+  locatorValues: 'saved-ids' | 'proposed-names' = 'saved-ids',
+): Promise<Record<string, DisplayedInvocation | null>> {
+  const parsed = steps.map(step => ({
+    id: step.id,
+    invocation: stepInvocationSchema.safeParse(parseJson(step.invocationJson)).data,
+  }))
+  const definitions = await resolveDefinitions(parsed)
+  const ids = locatorValues === 'proposed-names' ? new Set<string>() : referencedLocatorIds(parsed, definitions)
+  const { names, protectedIds } = await locatorDisplay(targetProjectId, ids)
+  return Object.fromEntries(
+    parsed.map(({ id, invocation }) => {
+      if (!invocation) return [id, null]
+      const display = displayInvocation(invocation, definitions, names, protectedIds)
+      const binding = exactActionDefinition(invocation.step, definitions)?.execution
+      if (binding?.kind === 'operation') display.handler = binding.handlerId + '@' + binding.handlerVersion
+      if (binding?.kind === 'reviewed-extension')
+        display.handler = binding.extensionId + '@' + binding.extensionVersion + ' · ' + binding.exportName
+      if (binding?.kind === 'composition') display.expansion = binding.steps.map(row => row.step)
+      return [id, display]
+    }),
+  )
 }

@@ -3,18 +3,15 @@
 import { applyNodeChanges, type Connection, type Edge, type Node, type NodeChange } from '@xyflow/react'
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react'
 
-import { displayInvocation } from '@/lib/action-invocation-display'
-import type { StepDefinitionOption } from '@/types/step-definition-option'
 import type { FlowBlock } from '@/types/diagram/diagram'
 
-import type { AuthoredFlow } from './authored-flow-model'
+import type { AuthoredFlow, DisplayFlow } from './authored-flow-model'
 import { groupedNodeIds, updatedFlowBlockMembership } from './authored-flow-blocks'
 import type { DiagramNodeData } from './flow-diagram-surface'
 import type { FlowInvocationController } from './flow-invocation-controller'
 
 type FlowGraphOptions = {
-  flow: AuthoredFlow
-  definitions?: StepDefinitionOption[]
+  flow: DisplayFlow
   controller: Pick<FlowInvocationController, 'flowBlocks' | 'removeNode' | 'moveNode' | 'reorderNodes'>
   onEdit: (nodeId: string) => void
   onInsert: (nodeId: string) => void
@@ -35,8 +32,7 @@ export function isValidFlowConnection(
 }
 
 function flowNodes(
-  flow: AuthoredFlow,
-  definitions: StepDefinitionOption[] | undefined,
+  flow: DisplayFlow,
   onEdit: (nodeId: string) => void,
   onInsert: (nodeId: string) => void,
   onRemove: (nodeId: string) => void,
@@ -58,7 +54,7 @@ function flowNodes(
     data: {
       label: item.node.label,
       gherkinStep: item.node.gherkinStep,
-      action: displayInvocation(item.node.invocation, definitions),
+      action: item.action,
       onEdit,
       onInsert,
       onRemove,
@@ -160,7 +156,7 @@ function useFlowConnections(
   return { isValidConnection, onConnect, onReconnect }
 }
 
-export function useFlowGraph({ flow, definitions, controller, onEdit, onInsert }: FlowGraphOptions) {
+export function useFlowGraph({ flow, controller, onEdit, onInsert }: FlowGraphOptions) {
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([])
   const membership = useMemo(() => distinctBlockMembership(controller.flowBlocks), [controller.flowBlocks])
   const blockNames = useMemo(
@@ -180,7 +176,6 @@ export function useFlowGraph({ flow, definitions, controller, onEdit, onInsert }
     () =>
       flowNodes(
         flow,
-        definitions,
         onEdit,
         onInsert,
         controller.removeNode,
@@ -193,7 +188,6 @@ export function useFlowGraph({ flow, definitions, controller, onEdit, onInsert }
     [
       blockNames,
       controller.removeNode,
-      definitions,
       flow,
       membership,
       nodeMeasurements,
@@ -278,7 +272,9 @@ export function useFlowNodeSearch(flow: AuthoredFlow) {
     const normalizedQuery = query.trim().toLowerCase()
     if (!normalizedQuery) return []
     return flow.filter(item =>
-      `${item.node.label} ${item.node.gherkinStep ?? ''}`.toLowerCase().includes(normalizedQuery),
+      `${item.node.label} ${item.node.gherkinStep ?? ''} ${item.node.invocation.step.id}`
+        .toLowerCase()
+        .includes(normalizedQuery),
     )
   }, [flow, query])
   const close = useCallback(() => setIsOpen(false), [])

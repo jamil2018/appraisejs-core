@@ -1,15 +1,24 @@
+import { createHash } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 
 import prisma from '@/config/db-config'
+import { canonicalContractJson } from '@/lib/catalog-contracts'
+import { safeActionText } from '@/lib/action-invocation-display'
+import { ServiceError } from '@/services/shared/errors'
+import { stepInvocationSchema } from '../../../packages/cucumber-runtime/src/step-definitions/invocation-contracts.ts'
+import {
+  readChatModulePaths,
+  resolveChatPlacement,
+  resolveChatControls,
+  UnfinishedDraft,
+  type ChatPlacement,
+} from './drafted-test-placement'
 import { ROOT_MODULE_UUID } from '@/constants/form-opts/module-form-opts'
 import type { ConversationRecord } from '@/lib/conversation/workspace-records'
 import { nameLocatorsInText } from '@/lib/locator-step-text'
 import { builtInStep } from '@/services/authoring/built-in-step'
-import {
-  isOutsideJourneys,
-  readResourcesOutsideJourneys,
-} from '@/services/coordinator/quality-journey-shared-resource-guard-service'
+import { isOutsideJourneys } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { createLocatorGroupInTransaction } from '@/services/locator-group/locator-group-service'
 import { createLocatorInTransaction } from '@/services/locator/locator-service'
 import { createModuleInTransaction } from '@/services/module/module-service'
@@ -20,8 +29,6 @@ import { createTestSuiteInTransaction } from '@/services/test-suite/test-suite-s
 
 type Tx = Prisma.TransactionClient
 type Answer = { content: string; records: ConversationRecord[] }
-
-const controlsName = 'Controls in Chat tests'
 
 const line = (max: number) =>
   z
@@ -64,7 +71,7 @@ const draftedStep = z
   .object({ do: z.enum(stepKinds), element: z.enum(elements), name: line(160), value: line(500) })
   .strict()
 type DraftedStep = z.infer<typeof draftedStep>
-export const draftedTestsSchema = z
+const groupSchema = z
   .object({
     module: line(160).min(1).optional(),
     suite: line(160).min(3),
@@ -74,7 +81,56 @@ export const draftedTestsSchema = z
       .max(5),
   })
   .strict()
-type DraftedTests = z.infer<typeof draftedTestsSchema>
+type DraftedTests = z.infer<typeof groupSchema>
+const groupsSchema = z
+  .array(groupSchema)
+  .min(1)
+  .max(5)
+  .refine(groups => groups.flatMap(group => group.tests).length <= 5)
+// Also accept single-group calls from previous tool sessions.
+export const draftedTestsSchema = z.union([
+  z.object({ groups: groupsSchema }).strict(),
+  groupSchema.transform(group => ({ groups: [group] })),
+])
+const previewGroup = z
+  .object({
+    modulePath: z.string(),
+    suiteName: z.string(),
+    newModule: z.boolean(),
+    newSuite: z.boolean(),
+    locked: z.boolean(),
+    controls: z.object({ name: z.string(), create: z.boolean() }).strict().nullable(),
+    tests: z
+      .array(
+        z
+          .object({
+            title: z.string(),
+            steps: z
+              .array(
+                z
+                  .object({
+                    words: z.string(),
+                    invocation: stepInvocationSchema,
+                  })
+                  .strict(),
+              )
+              .min(1)
+              .max(20),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(5),
+  })
+  .strict()
+export const chatDraftSchema = z
+  .object({
+    groups: groupsSchema,
+    preview: z.array(previewGroup).min(1).max(5),
+    reviewHash: z.string().regex(/^[a-f0-9]{64}$/),
+  })
+  .strict()
+export type ChatDraft = z.infer<typeof chatDraftSchema>
 
 const strict = (properties: object) => ({
   type: 'object',
@@ -82,12 +138,16 @@ const strict = (properties: object) => ({
   required: Object.keys(properties),
   additionalProperties: false,
 })
-export const draftedTestsParameters = strict({
+const groupParameters = strict({
   module: {
     type: 'string',
-    description: 'Exact existing feature module name or full module path (Parent / Child), or a meaningful new feature module name. Never use a generic Chat tests module. Use separate calls for different module/suite groups.',
+    description:
+      'Exact existing feature module name or full module path (Parent / Child), or a meaningful new feature module name. Never use a generic Chat tests module.',
   },
-  suite: { type: 'string', description: 'Exact suite within the selected module, otherwise a short coherent test group name.' },
+  suite: {
+    type: 'string',
+    description: 'Exact suite within the selected module, otherwise a short coherent test group name.',
+  },
   tests: {
     type: 'array',
     description: 'One to five tests.',
@@ -116,25 +176,38 @@ export const draftedTestsParameters = strict({
   },
 })
 
+export const draftedTestsParameters = strict({
+  groups: {
+    type: 'array',
+    description: 'Group by module and suite. Up to five tests total across all groups.',
+    items: groupParameters,
+  },
+})
+
 type Control = { name: string; selector: string }
 /** A step in the words a person reads, and the built-in step that performs it. */
 type PlannedStep = {
   id: string
   words: string
   control?: Control & { input: 'target' | 'elementName' }
-  inputs?: Record<string, unknown>
+  inputs?: Record<string, string>
 }
 const checks = new Set<DraftedStep['do']>(['see_text', 'not_see_text', 'see', 'not_see', 'path_is', 'title_is'])
 
-/** The reason goes to the person, so it says what to add. */
-class UnfinishedDraft extends Error {}
-
 function pagePath(value: string, baseUrls: string[]) {
+  const parsed = URL.parse(value, 'https://relative.invalid')
+  if (
+    !parsed ||
+    parsed.username ||
+    parsed.password ||
+    [...parsed.searchParams.keys()].some(key => /pass(word)?|secret|credential|token|auth|api.?key/i.test(key))
+  )
+    throw new UnfinishedDraft('Use a page path without credentials or private parameters.')
   if (/^\/(?![/\\])/.test(value)) return value
   const url = URL.parse(value)
   if (url && baseUrls.some(baseUrl => URL.parse(baseUrl)?.origin === url.origin)) return url.pathname + url.search
   throw new UnfinishedDraft(
-    `“${value}” isn’t a page of this project’s site. Give a page path such as /login, or add an environment for that site.`,
+    `That address isn’t a page of this project’s site. Give a page path such as /login, or add an environment for that site.`,
   )
 }
 
@@ -243,6 +316,8 @@ function planStep(step: DraftedStep, baseUrls: string[]): PlannedStep {
       control: { ...target, input: 'target' },
     }
   }
+  if (kind === 'fill' && /password|passcode|secret|credential|token|api.?key/i.test(step.name))
+    throw new UnfinishedDraft('Use the configured password field instead of typing a credential.')
   if (kind in valueNames && !value)
     throw new UnfinishedDraft(`A step is missing ${valueNames[kind as keyof typeof valueNames]}.`)
   return isPageStep(kind) ? pageSteps[kind](value, baseUrls) : controlSteps[kind](control(step), value)
@@ -259,141 +334,7 @@ function planTests({ tests }: DraftedTests, baseUrls: string[]) {
 
 const active = (targetProjectId: string) => ({ targetProjectId, archivedAt: null })
 
-type ScopedModule = { id: string; name: string; parentId: string | null }
-const sameName = (left: string, right: string) => left.trim().toLowerCase() === right.trim().toLowerCase()
-
-function modulePath(module: ScopedModule, modules: ReadonlyMap<string, ScopedModule>): string | null {
-  const path = [module.name]
-  const visited = new Set([module.id])
-  for (let id = module.parentId; id; ) {
-    const parent = modules.get(id)
-    if (!parent || visited.has(id)) return null
-    visited.add(id)
-    path.unshift(parent.name)
-    id = parent.parentId
-  }
-  return path.join(' / ')
-}
-
-async function resolveChatModule(tx: Tx, targetProjectId: string, name: string | undefined, suite: string) {
-  const modules = await tx.module.findMany({
-    where: active(targetProjectId), select: { id: true, name: true, parentId: true },
-    orderBy: { id: 'asc' },
-  })
-  const byId = new Map(modules.map(module => [module.id, module]))
-  // Old saved tool calls without a module are still readable. Reuse the exact
-  // unique suite's active module if possible, not an unrelated catch-all.
-  if (!name) {
-    const suites = await tx.testSuite.findMany({
-      where: { ...active(targetProjectId), module: active(targetProjectId) },
-      select: { name: true, moduleId: true },
-    })
-    const owners = [...new Set(suites.filter(row => sameName(row.name, suite)).map(row => row.moduleId))]
-    if (owners.length > 1) throw new UnfinishedDraft('That suite exists in multiple modules. Say which module to use.')
-    if (owners.length === 1) {
-      const found = byId.get(owners[0]!)
-      if (!found || !modulePath(found, byId)) throw new UnfinishedDraft('The suite’s module is no longer available.')
-      return found
-    }
-  }
-  const requested = (name ?? suite).split('/').map(part => part.trim()).filter(Boolean).join(' / ')
-  if (!requested) throw new UnfinishedDraft('Choose a feature module.')
-  const pathMatches = modules.filter(row => {
-    const path = modulePath(row, byId)
-    return path !== null && (sameName(path, requested) || (!requested.includes('/') && sameName(row.name, requested)))
-  })
-  if (pathMatches.length > 1) throw new UnfinishedDraft('That module name is ambiguous. Say its full module path.')
-  if (pathMatches.length === 1) return pathMatches[0]!
-  const parts = requested.split(' / ')
-  const leaf = parts.pop()!
-  const ancestors = parts.join(' / ')
-  const parents = ancestors ? modules.filter(row => {
-    const path = modulePath(row, byId)
-    return path !== null && sameName(path, ancestors)
-  }) : []
-  if (ancestors && parents.length !== 1) throw new UnfinishedDraft('The selected parent module is missing or ambiguous.')
-  return await createModuleInTransaction(tx, { name: leaf, parentId: parents[0]?.id ?? ROOT_MODULE_UUID }, targetProjectId, 'chat')
-}
-
-async function resolveChatSuite(tx: Tx, targetProjectId: string, moduleId: string, name: string) {
-  const suites = await tx.testSuite.findMany({
-    where: { ...active(targetProjectId), moduleId, module: active(targetProjectId) },
-    orderBy: { id: 'asc' }, select: { id: true, name: true },
-  })
-  const open = (await tx.qualityJourney.findFirst({ where: { targetProjectId }, select: { id: true } }))
-    ? await readResourcesOutsideJourneys(tx, targetProjectId, 'TEST_SUITE')
-    : undefined
-  const exact = suites.filter(suite => sameName(suite.name, name))
-  if (exact.length > 1) throw new UnfinishedDraft('That suite name is ambiguous within the selected module.')
-  if (exact[0] && (!open || open.has(exact[0].id))) return exact[0]
-  // A reviewed/locked suite may not be modified by ordinary Chat. Give new
-  // editable tests a clearly separate suite instead of a duplicate name.
-  const candidate = exact[0] ? name + ' (Chat draft)' : name
-  const matching = suites.filter(suite => sameName(suite.name, candidate))
-  if (matching.length > 1 || (matching.length && open && !open.has(matching[0]!.id)))
-    throw new UnfinishedDraft('The selected suite has a locked or ambiguous draft group. Choose a different suite name.')
-  return matching[0] ?? await createTestSuiteInTransaction(tx, { name: candidate, moduleId }, targetProjectId, 'chat')
-}
-
-/** Control reuse is limited to the same module and an editable Chat-owned locator group. */
-async function locatorFor(tx: Tx, targetProjectId: string, moduleId: string, { name, selector }: Control) {
-  const groups = await tx.locatorGroup.findMany({
-    where: { ...active(targetProjectId), name: controlsName, moduleId },
-    select: { id: true, name: true }, orderBy: { id: 'asc' },
-  })
-  const open = (await tx.qualityJourney.findFirst({ where: { targetProjectId }, select: { id: true } }))
-    ? await readResourcesOutsideJourneys(tx, targetProjectId, 'LOCATOR_GROUP') : undefined
-  const editable = groups.filter(row => !open || open.has(row.id))
-  if (editable.length > 1) throw new UnfinishedDraft('The module’s Chat locator group is ambiguous.')
-  const group = editable[0] ?? await createLocatorGroupInTransaction(
-    tx,
-    { name: groups.length ? controlsName + ' (editable)' : controlsName, moduleId, route: '/' },
-    targetProjectId,
-    'chat',
-  )
-  return (
-    (await tx.locator.findFirst({
-      where: { ...active(targetProjectId), locatorGroupId: group.id, name },
-      select: { id: true },
-    })) ??
-    (await createLocatorInTransaction(tx, { name, value: selector, locatorGroupId: group.id }, targetProjectId, 'chat'))
-  )
-}
-
-async function unusedTitle(tx: Tx, suiteId: string, title: string) {
-  const saved = await tx.testCase.findMany({
-    where: { TestSuite: { some: { id: suiteId } }, archivedAt: null, title: { startsWith: title } },
-    select: { title: true },
-  })
-  const titles = new Set(saved.map(row => row.title))
-  let candidate = title
-  for (let next = 2; titles.has(candidate); next += 1) candidate = `${title} (${next})`
-  return candidate
-}
-
-async function saveTests(tx: Tx, targetProjectId: string, moduleName: string | undefined, suiteName: string, planned: ReturnType<typeof planTests>) {
-  const module = await resolveChatModule(tx, targetProjectId, moduleName, suiteName)
-  const suite = await resolveChatSuite(tx, targetProjectId, module.id, suiteName)
-  const tests = []
-  for (const test of planned) {
-    const title = await unusedTitle(tx, suite.id, test.title)
-    const steps = []
-    for (const [index, { id, words, control, inputs }] of test.steps.entries()) {
-      const target = control && { [control.input]: (await locatorFor(tx, targetProjectId, module.id, control)).id }
-      steps.push(builtInStep(id, words, { ...target, ...inputs }, index + 1))
-    }
-    const { id } = await createTestCaseFromInputInTransaction(
-      tx,
-      { title, description: 'Drafted in Chat.', testSuiteIds: [suite.id], steps, flowBlocks: [] },
-      targetProjectId,
-      'chat',
-    )
-    tests.push({ id, title })
-  }
-  return { suite: { id: suite.id, name: suite.name }, tests }
-}
-
-type Saved = Awaited<ReturnType<typeof saveTests>>
+type Saved = { suite: { id: string; name: string }; tests: Array<{ id: string; title: string }> }
 
 /** With one environment the reply has a Run button, so it needs no words about running. */
 function howToRun(tests: string, them: string, environments: { name: string }[]) {
@@ -422,36 +363,288 @@ function describeSaved({ suite, tests }: Saved, environments: { id: string; name
 
 const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
 
-/** Save the tests Chat wrote. They are ordinary editable tests, and none of them runs until the person starts it. */
-export async function saveDraftedTests(
-  targetProjectId: string,
-  draft: DraftedTests,
-  signal?: AbortSignal,
-): Promise<Answer> {
-  const environments = await prisma.environment.findMany({
+type Preview = ChatDraft['preview'][number]
+type DraftPlan = ChatPlacement & {
+  tests: ReturnType<typeof planTests>
+  controls: Awaited<ReturnType<typeof resolveChatControls>>
+}
+
+function proposedGroup({ module, suite, tests, controls }: DraftPlan): Preview {
+  return {
+    modulePath: module.path,
+    suiteName: suite.name,
+    newModule: !module.id,
+    newSuite: !suite.id,
+    locked: suite.locked,
+    controls: controls ? { name: controls.name, create: !controls.id } : null,
+    tests: tests.map(test => ({
+      title: test.title,
+      steps: test.steps.map(({ id, words, control, inputs }, index) => {
+        const target = control && { [control.input]: control.name }
+        const { invocation } = builtInStep(id, words, { ...target, ...inputs }, index + 1)
+        return { words: sentence(words), invocation: stepInvocationSchema.parse(invocation) }
+      }),
+    })),
+  }
+}
+
+async function refuseDuplicates(tx: Tx, targetProjectId: string, plan: DraftPlan, proposed: Preview) {
+  const saved = plan.suite.id
+    ? await tx.testCase.findMany({
+        where: { ...active(targetProjectId), TestSuite: { some: { ...active(targetProjectId), id: plan.suite.id } } },
+        select: { title: true, steps: { orderBy: { order: 'asc' }, select: { invocationJson: true } } },
+      })
+    : []
+  const titles = new Set(saved.map(test => test.title.trim().toLowerCase()))
+  const names = new Map(plan.controls?.controls.map(control => [control.id, control.name]))
+  const signatures = new Set(
+    saved.map(test =>
+      canonicalContractJson(
+        test.steps.map(row => {
+          const invocation = stepInvocationSchema.parse(JSON.parse(row.invocationJson))
+          const { step, inputs } = invocation
+          return {
+            step,
+            inputs: Object.fromEntries(
+              Object.entries(inputs).map(([key, value]) => [
+                key,
+                typeof value === 'string' && (key === 'target' || key === 'elementName')
+                  ? (names.get(value) ?? value)
+                  : value,
+              ]),
+            ),
+          }
+        }),
+      ),
+    ),
+  )
+  for (const test of proposed.tests) {
+    const key = test.title.toLowerCase()
+    const signature = canonicalContractJson(test.steps.map(({ invocation: { step, inputs } }) => ({ step, inputs })))
+    if (titles.has(key) || signatures.has(signature))
+      throw new UnfinishedDraft(
+        'This suite already has a test with that title or the same steps. Review the existing tests or revise the draft.',
+      )
+    titles.add(key)
+    signatures.add(signature)
+  }
+}
+
+/** Resolve all existing identities before creating any resources. A replay must match the same placement,
+ * controls, inputs and built-in definitions that were offered for review. */
+async function prepareDraft(tx: Tx, targetProjectId: string, groups: DraftedTests[]) {
+  const environments = await tx.environment.findMany({
     where: active(targetProjectId),
     orderBy: [{ name: 'asc' }, { id: 'asc' }],
     select: { id: true, name: true, baseUrl: true },
   })
-  try {
-    const planned = planTests(
-      draft,
+  const plans: DraftPlan[] = []
+  const preview: Preview[] = []
+  const destinations = new Set<string>()
+  for (const group of groups) {
+    const tests = planTests(
+      group,
       environments.map(row => row.baseUrl),
     )
-    const saved = await prisma.$transaction(
-      async tx => {
-        const result = await saveTests(tx, targetProjectId, draft.module, draft.suite, planned)
-        // A reply the person stopped must not leave tests behind.
-        signal?.throwIfAborted()
-        return result
-      },
-      { timeout: 20_000 },
-    )
-    return describeSaved(saved, environments)
+    const { module: destination, suite } = await resolveChatPlacement(tx, targetProjectId, group)
+    const canonical =
+      plans.find(plan => plan.module.path.toLowerCase() === destination.path.toLowerCase())?.module ?? destination
+    if (canonical.id !== destination.id)
+      throw new UnfinishedDraft('The module path is ambiguous. Choose another module.')
+    const key = JSON.stringify([canonical.path.toLowerCase(), suite.name.toLowerCase()])
+    if (destinations.has(key)) throw new UnfinishedDraft('Combine tests for the same module and suite into one group.')
+    destinations.add(key)
+    const names = tests.flatMap(test => test.steps.flatMap(step => (step.control ? [step.control.name] : [])))
+    const controls = await resolveChatControls(tx, targetProjectId, canonical, names)
+    const plan = { module: canonical, suite, tests, controls }
+    const groupView = proposedGroup(plan)
+    await refuseDuplicates(tx, targetProjectId, plan, groupView)
+    plans.push(plan)
+    preview.push(groupView)
+  }
+  const reviewHash = createHash('sha256')
+    .update(canonicalContractJson({ targetProjectId, groups, plans, preview }))
+    .digest('hex')
+  return { draft: { groups, preview, reviewHash }, plans, environments }
+}
+
+type PreparedDraft = Awaited<ReturnType<typeof prepareDraft>>
+
+type DraftResources = { modules: Map<string, string>; groups: Map<string, string>; locators: Map<string, string> }
+
+async function persistPlacement(
+  tx: Tx,
+  targetProjectId: string,
+  { module, suite, controls }: Omit<DraftPlan, 'tests'>,
+  { modules, groups, locators }: DraftResources,
+) {
+  const moduleKey = module.path.toLowerCase()
+  const moduleId =
+    module.id ??
+    modules.get(moduleKey) ??
+    (
+      await createModuleInTransaction(
+        tx,
+        { name: module.name, parentId: module.parentId ?? ROOT_MODULE_UUID },
+        targetProjectId,
+        'chat',
+      )
+    ).id
+  modules.set(moduleKey, moduleId)
+  const suiteId =
+    suite.id ?? (await createTestSuiteInTransaction(tx, { name: suite.name, moduleId }, targetProjectId, 'chat')).id
+  if (controls) {
+    const groupId =
+      controls.id ??
+      groups.get(moduleId) ??
+      (
+        await createLocatorGroupInTransaction(
+          tx,
+          { name: controls.name, moduleId, route: '/' },
+          targetProjectId,
+          'chat',
+        )
+      ).id
+    groups.set(moduleId, groupId)
+    for (const locator of controls.controls) locators.set(JSON.stringify([moduleId, locator.name]), locator.id)
+  }
+
+  return { moduleId, suiteId }
+}
+
+async function persistControls(
+  tx: Tx,
+  targetProjectId: string,
+  moduleId: string,
+  planned: PlannedStep[],
+  { locators, groups }: DraftResources,
+) {
+  const steps = []
+  for (const [index, { id, words, control, inputs }] of planned.entries()) {
+    const args: Record<string, string> = { ...inputs }
+    if (control) {
+      const key = JSON.stringify([moduleId, control.name])
+      const locatorId =
+        locators.get(key) ??
+        (
+          await createLocatorInTransaction(
+            tx,
+            {
+              name: control.name,
+              value: control.selector,
+              locatorGroupId: groups.get(moduleId)!,
+            },
+            targetProjectId,
+            'chat',
+          )
+        ).id
+      locators.set(key, locatorId)
+      args[control.input] = locatorId
+    }
+    steps.push(builtInStep(id, words, args, index + 1))
+  }
+
+  return steps
+}
+
+async function persistDraft(tx: Tx, targetProjectId: string, { plans, environments }: PreparedDraft): Promise<Answer> {
+  const cache: DraftResources = { modules: new Map(), groups: new Map(), locators: new Map() }
+  const saved: Saved[] = []
+  for (const { module, suite, tests, controls } of plans) {
+    const { moduleId, suiteId } = await persistPlacement(tx, targetProjectId, { module, suite, controls }, cache)
+    const result: Saved = { suite: { id: suiteId, name: suite.name }, tests: [] }
+    for (const { title, steps: planned } of tests) {
+      const steps = await persistControls(tx, targetProjectId, moduleId, planned, cache)
+      const { id } = await createTestCaseFromInputInTransaction(
+        tx,
+        { title, description: 'Drafted in Chat.', testSuiteIds: [suiteId], steps, flowBlocks: [] },
+        targetProjectId,
+        'chat',
+      )
+      result.tests.push({ id, title })
+    }
+    saved.push(result)
+  }
+  if (saved.length === 1) return describeSaved(saved[0]!, environments)
+  const records = saved.flatMap(group =>
+    group.tests.map(({ id, title }) => ({ kind: 'TEST_CASE' as const, id, title, testPreview: true as const })),
+  )
+  return { content: `Saved ${records.length} tests in ${saved.length} suites. Nothing has run.`, records }
+}
+
+/** The provider can only attach a proposed group to a reply. Never keep a typed password in a draft. */
+export async function offerDraftedTests(
+  targetProjectId: string,
+  request: z.infer<typeof draftedTestsSchema>,
+  signal?: AbortSignal,
+): Promise<Answer> {
+  signal?.throwIfAborted()
+  const groups = structuredClone(request.groups)
+  for (const group of groups)
+    for (const test of group.tests)
+      for (const step of test.steps)
+        if (step.element === 'password field' && step.do === 'fill') {
+          step.value = ''
+          step.name = ''
+        }
+  try {
+    const { draft } = await prisma.$transaction(tx => prepareDraft(tx, targetProjectId, groups))
+    signal?.throwIfAborted()
+    return {
+      content: 'Review the proposed tests and their placement before saving.',
+      records: [
+        {
+          kind: 'TEST_CASE',
+          destination: 'create',
+          id: targetProjectId,
+          title: 'Review drafted tests',
+          testDraft: draft,
+        },
+      ],
+    }
   } catch (error) {
     if (error instanceof UnfinishedDraft) return { content: `Nothing was saved. ${error.message}`, records: [] }
     throw error
   }
+}
+
+type Scope = { targetProjectId: string; conversationId: string; messageId: string }
+export async function confirmDraftedTests({ targetProjectId, conversationId, messageId }: Scope, reviewHash: string) {
+  const stale = () =>
+    new ServiceError('This draft or its placement changed. Reload the chat and request a fresh draft.', 'CONFLICT')
+  return prisma.$transaction(
+    async tx => {
+      const where = { id: messageId, conversationId, role: 'APPRAISE' as const, conversation: { targetProjectId } }
+      const message = await tx.projectConversationMessage.findFirst({ where, select: { recordsJson: true } })
+      if (!message?.recordsJson) throw stale()
+      const records: ConversationRecord[] = JSON.parse(message.recordsJson)
+      const matches = records.filter(
+        row =>
+          row.kind === 'TEST_CASE' &&
+          row.destination === 'create' &&
+          row.id === targetProjectId &&
+          row.testDraft?.reviewHash === reviewHash,
+      )
+      const parsed = chatDraftSchema.safeParse(matches[0]?.testDraft)
+      if (matches.length !== 1 || !parsed.success) throw stale()
+      const prepared = await prepareDraft(tx, targetProjectId, parsed.data.groups).catch(error => {
+        if (error instanceof UnfinishedDraft) throw stale()
+        throw error
+      })
+      if (canonicalContractJson(prepared.draft) !== canonicalContractJson(parsed.data)) throw stale()
+      const result = await persistDraft(tx, targetProjectId, prepared)
+      const updated = await tx.projectConversationMessage.updateMany({
+        where: { ...where, recordsJson: message.recordsJson },
+        data: {
+          ...(records.length === 1 && { content: result.content }),
+          recordsJson: JSON.stringify(records.flatMap(row => (row === matches[0] ? result.records : [row]))),
+        },
+      })
+      if (updated.count !== 1) throw stale()
+      return result
+    },
+    { timeout: 20_000 },
+  )
 }
 
 /** The test as it is saved now, so the preview follows later edits. */
@@ -460,23 +653,36 @@ export async function readTestPreview(targetProjectId: string, testCaseId: strin
     where: { ...active(targetProjectId), id: testCaseId },
     select: {
       steps: { orderBy: { order: 'asc' }, select: { id: true, gherkinStep: true, invocationJson: true } },
-      TestSuite: { where: { ...active(targetProjectId), module: active(targetProjectId) }, select: { id: true, name: true, module: { select: { id: true, name: true } } }, orderBy: [{ name: 'asc' }, { id: 'asc' }] },
+      TestSuite: {
+        where: { ...active(targetProjectId), module: active(targetProjectId) },
+        select: { id: true, name: true, module: { select: { id: true, name: true } } },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      },
     },
   })
   if (!test) return test
-  const [outside, names, actions] = await Promise.all([
+  const [outside, names, actions, paths] = await Promise.all([
     isOutsideJourneys(prisma, targetProjectId, { kind: 'TEST_CASE', resourceId: testCaseId }),
     readLocatorNames(test.steps, targetProjectId),
     readSavedActionDisplays(test.steps, targetProjectId),
+    readChatModulePaths(prisma, targetProjectId),
   ])
   return {
     reviewed: !outside,
     suites: test.TestSuite.map(suite => suite.name),
-    placements: test.TestSuite.map(suite => ({ moduleId: suite.module.id, moduleName: suite.module.name, suiteId: suite.id, suiteName: suite.name })),
+    placements: test.TestSuite.map(suite => ({
+      moduleId: suite.module.id,
+      moduleName: paths.get(suite.module.id) ?? suite.module.name,
+      suiteId: suite.id,
+      suiteName: suite.name,
+    })),
     steps: test.steps.map(step => ({
       id: step.id,
       action: actions[step.id] ?? null,
-      words: sentence(nameLocatorsInText(step.gherkinStep.replace(/^(?:Given|When|Then|And|But)\s+/, ''), names)),
+      words: safeActionText(
+        sentence(nameLocatorsInText(step.gherkinStep.replace(/^(?:Given|When|Then|And|But)\s+/, ''), names)),
+        actions[step.id] ?? null,
+      ),
     })),
   }
 }

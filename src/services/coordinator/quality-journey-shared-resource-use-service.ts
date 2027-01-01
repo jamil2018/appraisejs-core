@@ -1,3 +1,4 @@
+import { currentReviewedGroup } from './journey-suite-custody'
 import { groupedRunId, preparedRunMembers, matchesRunCases } from '@/lib/quality-journey/execution-groups'
 import { assertDesignMappings } from './journey-design-gates-service'
 import { exactReviewedScenarioRevision } from './prepared-scenario-approval'
@@ -689,7 +690,9 @@ async function readMaterializationSource(
       targetHashes(packet).semanticHash !== targetBinding.semanticHash
     )
       return refuse('MATERIALIZATION_BINDING_CANONICAL_HASH_OR_SCOPE')
-    if (!retainedExecution) {
+    if (!retainedExecution && packet.suite.membership) {
+      if (!(await currentReviewedGroup(tx, packet))) return refuse('MATERIALIZATION_CURRENT_BINDING_CONTENT_CHANGED')
+    } else if (!retainedExecution) {
       const [suite, testCase, steps] = await Promise.all([
         tx.testSuite.findUnique({
           where: { id: packet.suite.id },
@@ -699,9 +702,7 @@ async function readMaterializationSource(
             moduleId: true,
             name: true,
             description: true,
-            testCases: packet.suite.membership
-              ? { select: { id: true }, take: packet.suite.membership.caseIds.length + 1 }
-              : { where: { id: packet.testCase.id }, select: { id: true }, take: 2 },
+            testCases: { select: { id: true }, take: 2 },
           },
         }),
         tx.testCase.findUnique({
@@ -721,7 +722,10 @@ async function readMaterializationSource(
         suite.moduleId !== packet.moduleId ||
         suite.name !== packet.suite.name ||
         suite.description !== packet.suite.description ||
-        !exactGroupedSuiteMembership(packet, suite.testCases.map(test => test.id)) ||
+        !exactGroupedSuiteMembership(
+          packet,
+          suite.testCases.map(test => test.id),
+        ) ||
         !testCase ||
         testCase.targetProjectId !== scope.targetProjectId ||
         testCase.title !== packet.testCase.title ||

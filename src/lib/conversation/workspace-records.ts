@@ -50,6 +50,7 @@ export type ConversationRecord = Omit<WorkspaceRecord, 'kind'> & {
   suitePrefill?: { name?: string }
   /** A test this reply saved. The chat shows its steps. */
   testPreview?: true
+  testDraft?: import('@/services/conversation/drafted-tests').ChatDraft
   /** Saved tests offered or started from this reply. */
   savedRun?: SavedRun
   /** The project export this reply described. Another export needs a new reply. */

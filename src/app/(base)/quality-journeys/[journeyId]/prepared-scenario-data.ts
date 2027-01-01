@@ -1,3 +1,8 @@
+import { preparedIntentRelations, verifiedMappings } from '@/services/coordinator/prepared-approved-intent'
+import { automationTargetBindingSchema } from '@/lib/quality-journey/automation-contracts'
+import { readSavedActionDisplays } from '@/services/test-case/saved-action-display'
+import { safeActionText } from '@/lib/action-invocation-display'
+import { withProjectScope } from '@/lib/project-scope'
 import { z } from 'zod'
 
 import type { getQualityJourneyAutomationContext } from '@/services/coordinator/quality-journey-automation-service'
@@ -83,6 +88,7 @@ type SourceScenario = {
   decisions?: Array<{ id: string; actor: string; decision: string; carriedFromDecisionId: string | null }>
 }
 type DisplayMaterialization = Pick<Materialization, 'status' | 'scenarioRevisionId'> & {
+  preparationVerified?: boolean
   decisionId?: string
   preparedCapsule:
     (Pick<NonNullable<Materialization['preparedCapsule']>, 'id' | 'manifestJson'> & { capsuleHash?: string }) | null
@@ -210,5 +216,80 @@ export async function readPreparedScenarioData(
       decisions: { select: { id: true, actor: true, decision: true, carriedFromDecisionId: true } },
     },
   })
-  return preparedScenarioData(materializations, sourceScenarios)
+  const scenarios = preparedScenarioData(materializations, sourceScenarios)
+  if (!scenarios.length) return scenarios
+  const ids = materializations.flatMap(row =>
+    row.preparationVerified && row.preparedCapsule ? [row.preparedCapsule.id] : [],
+  )
+  if (!ids.length) return scenarios
+  const rows = await prisma.qualityJourneyAutomationMaterialization.findMany({
+    where: { targetProjectId: scope.projectId, journeyId: scope.journeyId, preparedCapsule: { id: { in: ids } } },
+    include: preparedIntentRelations,
+  })
+  const packets = rows.flatMap(row => {
+    if (!row.preparedCapsule || !verifiedMappings(row)) return []
+    const packet = automationTargetBindingSchema.parse(
+      JSON.parse(row.targetBindingAssociations[0]!.targetBinding.bindingJson),
+    )
+    return [{ capsuleId: row.preparedCapsule.id, packet }]
+  })
+  const actions = await readSavedActionDisplays(
+    packets.flatMap(({ capsuleId, packet }) =>
+      packet.testCase.steps.map(step => ({ id: capsuleId + ':' + step.order, invocationJson: step.invocationJson })),
+    ),
+    scope.projectId,
+  )
+  const suites = await prisma.testSuite.findMany({
+    where: {
+      targetProjectId: scope.projectId,
+      archivedAt: null,
+      module: { targetProjectId: scope.projectId, archivedAt: null },
+      id: { in: packets.map(row => row.packet.suite.id) },
+    },
+    select: {
+      id: true,
+      name: true,
+      module: { select: { id: true, name: true } },
+      testCases: { where: { targetProjectId: scope.projectId, archivedAt: null }, select: { id: true } },
+    },
+  })
+  for (const { capsuleId, packet } of packets) {
+    const scenario = scenarios.find(item => item.capsuleId === capsuleId)
+    if (!scenario) continue
+    const suite = suites.find(
+      item =>
+        item.id === packet.suite.id &&
+        item.module.id === packet.moduleId &&
+        item.name === packet.suite.name &&
+        item.testCases.some(test => test.id === packet.testCase.id),
+    )
+    if (suite)
+      scenario.workspace = {
+        path: suite.module.name + ' / ' + suite.name,
+        href: withProjectScope('/test-cases/' + encodeURIComponent(packet.testCase.id), scope.projectId),
+      }
+    attachSavedActions(scenario, actions)
+  }
+  return scenarios
+}
+
+function attachSavedActions(scenario: PreparedScenario, actions: Awaited<ReturnType<typeof readSavedActionDisplays>>) {
+  for (const [index, operation] of scenario.operations.entries()) {
+    const action = actions[scenario.capsuleId + ':' + index] ?? null
+    operation.action = action
+    const step = scenario.steps.find(item => item.id === operation.stepId)
+    protectArguments(operation, step)
+    if (step) {
+      step.action = safeActionText(step.action, action)
+      if (step.expected) step.expected = safeActionText(step.expected, action)
+    }
+  }
+}
+
+function protectArguments(operation: ScenarioOperation, step?: ScenarioFlowStep) {
+  const { action } = operation
+  if (!action?.resolved || action.withheld || confidential.test(step?.action ?? '')) {
+    operation.inputs = operation.inputs.map(input => ({ ...input, value: 'Hidden value' }))
+    if (action) action.parameters = action.parameters.map(input => ({ ...input, value: 'Hidden value' }))
+  }
 }

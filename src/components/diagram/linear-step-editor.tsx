@@ -3,7 +3,7 @@
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useMemo } from 'react'
 
-import { displayInvocation } from '@/lib/action-invocation-display'
+import { protectedLocatorIds } from '@/lib/action-invocation-display'
 import { ActionInvocationSummary } from './action-invocation-summary'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -13,12 +13,7 @@ import type { StepDefinitionOption } from '@/types/step-definition-option'
 import type { Environment, Locator, LocatorGroup, Module } from '@prisma/client'
 import type { InlineLocatorSaveResult } from '@/app/(base)/locators/create/create-locator-workspace-helpers'
 
-import {
-  flowFromNodeOrder,
-  flowWithLocatorNames,
-  type AuthoredFlow,
-  type AuthoredFlowItem,
-} from './authored-flow-model'
+import { flowFromNodeOrder, flowWithLocatorNames, type DisplayFlow } from './authored-flow-model'
 import { FlowInvocationEditor, type FlowInvocationController } from './flow-invocation-controller'
 import { StepDefinitionPicker } from './step-definition-picker'
 
@@ -40,8 +35,7 @@ export type LinearStepEditorProps = {
 }
 
 type LinearStepListProps = {
-  flow: AuthoredFlow
-  definitions: StepDefinitionOption[]
+  flow: DisplayFlow
   onEdit: (nodeId: string) => void
   onInsert: (nodeId: string) => void
   onMove: (nodeId: string, afterNodeId: string | null) => void
@@ -50,7 +44,6 @@ type LinearStepListProps = {
 
 function LinearStepRow({
   item,
-  definitions,
   index,
   canMoveUp,
   precedingNodeId,
@@ -60,8 +53,7 @@ function LinearStepRow({
   onMove,
   onRemove,
 }: {
-  item: AuthoredFlowItem
-  definitions: StepDefinitionOption[]
+  item: DisplayFlow[number]
   index: number
   canMoveUp: boolean
   precedingNodeId: string | null
@@ -78,7 +70,7 @@ function LinearStepRow({
       <div className="min-w-48 flex-1">
         <p className="font-medium">{node.label}</p>
         <p className="text-sm text-muted-foreground">{node.gherkinStep}</p>
-        <ActionInvocationSummary action={displayInvocation(node.invocation, definitions)} />
+        <ActionInvocationSummary action={item.action} proposed />
       </div>
       <Button type="button" size="sm" variant="outline" data-invocation-edit={nodeId} onClick={() => onEdit(nodeId)}>
         <Pencil className="size-3" aria-hidden /> Edit
@@ -126,14 +118,13 @@ function LinearStepRow({
   )
 }
 
-function LinearStepList({ flow, definitions, onEdit, onInsert, onMove, onRemove }: LinearStepListProps) {
+function LinearStepList({ flow, onEdit, onInsert, onMove, onRemove }: LinearStepListProps) {
   if (flow.length === 0) return <p className="text-sm text-muted-foreground">Add an action to begin.</p>
 
   return flow.map((item, index) => (
     <LinearStepRow
       key={item.nodeId}
       item={item}
-      definitions={definitions}
       index={index}
       canMoveUp={index > 0}
       precedingNodeId={flow[index - 2]?.nodeId ?? null}
@@ -158,8 +149,14 @@ export function LinearStepEditor({
   showReusableSteps,
 }: LinearStepEditorProps) {
   const flow = useMemo(
-    () => flowWithLocatorNames(flowFromNodeOrder(nodeOrder), locatorStepNames(locators, locatorGroups)),
-    [locatorGroups, locators, nodeOrder],
+    () =>
+      flowWithLocatorNames(
+        flowFromNodeOrder(nodeOrder),
+        locatorStepNames(locators, locatorGroups),
+        stepDefinitions,
+        protectedLocatorIds(locators),
+      ),
+    [locatorGroups, locators, nodeOrder, stepDefinitions],
   )
   const editor = invocationController
   const addStep = useCallback(() => editor.startInserting(flow.at(-1)?.nodeId ?? null), [editor, flow])
@@ -180,7 +177,6 @@ export function LinearStepEditor({
       <div className="min-h-0 flex-1 space-y-3 overflow-auto">
         <LinearStepList
           flow={flow}
-          definitions={stepDefinitions}
           onEdit={editor.startEditing}
           onInsert={editor.startInserting}
           onMove={editor.moveNode}
