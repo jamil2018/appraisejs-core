@@ -60,6 +60,7 @@ async function OfferedRun({ projectId, conversationId, messageId, record, savedR
     return <p className="mt-2 text-sm text-muted-foreground">These tests are no longer available to run.</p>
   const { tests, environment, leftOut, hash } = review
   const changing = tests.filter(test => test.mayChangeData).length
+  const nativeReview = process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1'
   return (
     <section aria-label="Run saved tests" className={card}>
       {savedRun.failure && (
@@ -79,14 +80,20 @@ async function OfferedRun({ projectId, conversationId, messageId, record, savedR
           </li>
         ))}
       </ul>
-      <OfferNotes leftOut={leftOut} changing={changing} />
-      <ChatSavedRunButton
-        label={tests.length === 1 ? 'Run test' : `Run ${tests.length} tests`}
-        projectId={projectId}
-        conversationId={conversationId}
-        messageId={messageId}
-        reviewHash={hash}
-      />
+      <OfferNotes leftOut={leftOut} changing={nativeReview ? 0 : changing} />
+      {nativeReview && changing > 0 && (
+        <p className="text-muted-foreground">Changing tests are not eligible for this native preview.</p>
+      )}
+      {(!nativeReview || changing === 0) && (
+        <ChatSavedRunButton
+          nativeReview={nativeReview}
+          label={tests.length === 1 ? 'Run test' : `Run ${tests.length} tests`}
+          projectId={projectId}
+          conversationId={conversationId}
+          messageId={messageId}
+          reviewHash={hash}
+        />
+      )}
     </section>
   )
 }

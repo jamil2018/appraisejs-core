@@ -11,9 +11,10 @@ import { ensureBuiltInStepDefinitionReadiness } from '../src/services/step-defin
 import { createTestCaseFromInputInTransaction } from '../src/services/test-case/test-case-service'
 import { builtInStepDefinitions, computeStepReferenceHash } from '../packages/cucumber-runtime/src/step-definitions'
 
+const throughChat = process.env.APPRAISE_E2E_NATIVE_CHAT_RUN === '1'
 for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
   test(
-    'review and run retained native ' + engine + ' source from ordinary Create Run UI',
+    'review and run retained native ' + engine + ' source from ' + (throughChat ? 'Chat' : 'ordinary Create Run UI'),
     async ({ page, context, baseURL }) => {
       test.setTimeout(240000)
       if (
@@ -89,27 +90,56 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           data: { testCases: { connect: { id: authored.id } } },
         })
         await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
-        await page.goto('/test-runs/create?project=' + targetProjectId)
-        await page.getByLabel('Name', { exact: true }).fill('Native reviewed run')
-        await page.getByRole('radio', { name: 'By Test Suites' }).click()
-        await page.getByRole('button', { name: 'Select test suite(s)' }).click()
-        const dialog = page.getByRole('dialog', { name: 'Select Test Suites' })
-        const box = dialog.getByRole('checkbox', { name: 'Select suite Native checkout suite', exact: true })
-        await expect(() => box.check({ timeout: 2000 })).toPass({ timeout: 15000 })
-        await dialog.getByRole('button', { name: 'Save', exact: true }).click()
-        await page.getByLabel('Environment', { exact: true }).click()
-        await page.getByRole('option', { name: 'Owned checkout', exact: true }).click()
-        await page.getByRole('button', { name: 'Review native source', exact: true }).click()
-        await expect(page.getByRole('button', { name: 'Start reviewed native run', exact: true })).toBeVisible({
-          timeout: 60000,
-        })
-        await expect(page.getByText(new RegExp(engine.toLowerCase() + ' · 1 scenarios'))).toBeVisible()
-        await expect(page.getByText('Download exact source', { exact: true })).toBeVisible()
-        expect(await prisma.testRun.count({ where: { targetProjectId } })).toBe(0)
+        let runName = 'Native reviewed run'
+        if (throughChat) {
+          await page.goto('/conversations/new?project=' + targetProjectId)
+          const composer = page.getByRole('textbox', { name: 'Message the assistant' })
+          await composer.fill('Run suite "Native checkout suite" on "Owned checkout"')
+          await composer.press('Enter')
+          const offer = page.getByRole('region', { name: 'Run saved tests' })
+          await expect(offer.getByText('Checkout native title', { exact: true })).toBeVisible({ timeout: 60000 })
+          expect(await prisma.testRun.count({ where: { targetProjectId } })).toBe(0)
+          await offer.getByRole('button', { name: 'Review native source', exact: true }).click()
+          const source = offer.getByRole('region', { name: 'Reviewed native source' })
+          await expect(source.getByText('Native ' + engine.toLowerCase() + ' source')).toBeVisible()
+          await expect(source.getByText('actions.cjs', { exact: true })).toBeVisible()
+          expect(await prisma.testRun.count({ where: { targetProjectId } })).toBe(0)
+          const retained = await prisma.engineNativeArtifact.findFirstOrThrow({ where: { targetProjectId } })
+          expect(retained.engine).toBe(engine.toLowerCase())
+          await source.getByText('actions.cjs', { exact: true }).click()
+          const actionSource = JSON.parse(retained.artifactJson).files.find(
+            (file: { path: string }) => file.path === 'actions.cjs',
+          )
+          expect(
+            await source.getByText('actions.cjs', { exact: true }).locator('..').locator('pre').textContent(),
+          ).toBe(actionSource.source)
+          await offer.getByRole('button', { name: 'Start reviewed native run', exact: true }).click()
+          await expect(page.getByRole('region', { name: 'Saved test run' })).toBeVisible({ timeout: 60000 })
+          runName = 'Native checkout suite'
+        } else {
+          await page.goto('/test-runs/create?project=' + targetProjectId)
+          await page.getByLabel('Name', { exact: true }).fill('Native reviewed run')
+          await page.getByRole('radio', { name: 'By Test Suites' }).click()
+          await page.getByRole('button', { name: 'Select test suite(s)' }).click()
+          const dialog = page.getByRole('dialog', { name: 'Select Test Suites' })
+          const box = dialog.getByRole('checkbox', { name: 'Select suite Native checkout suite', exact: true })
+          await expect(() => box.check({ timeout: 2000 })).toPass({ timeout: 15000 })
+          await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+          await page.getByLabel('Environment', { exact: true }).click()
+          await page.getByRole('option', { name: 'Owned checkout', exact: true }).click()
+          await page.getByRole('button', { name: 'Review native source', exact: true }).click()
+          await expect(page.getByRole('button', { name: 'Start reviewed native run', exact: true })).toBeVisible({
+            timeout: 60000,
+          })
+          await expect(page.getByText(new RegExp(engine.toLowerCase() + ' · 1 scenarios'))).toBeVisible()
+          await expect(page.getByText('Download exact source', { exact: true })).toBeVisible()
+          expect(await prisma.testRun.count({ where: { targetProjectId } })).toBe(0)
+          const retained = await prisma.engineNativeArtifact.findFirstOrThrow({ where: { targetProjectId } })
+          expect(retained.engine).toBe(engine.toLowerCase())
+          await page.getByRole('button', { name: 'Start reviewed native run', exact: true }).click()
+          await expect(page).toHaveURL(/\/test-runs\/(?!create)[^/]+/)
+        }
         const retained = await prisma.engineNativeArtifact.findFirstOrThrow({ where: { targetProjectId } })
-        expect(retained.engine).toBe(engine.toLowerCase())
-        await page.getByRole('button', { name: 'Start reviewed native run', exact: true }).click()
-        await expect(page).toHaveURL(/\/test-runs\/(?!create)[^/]+/)
         await expect
           .poll(async () => (await prisma.testRun.findFirst({ where: { targetProjectId } }))?.result, {
             timeout: 180000,
@@ -128,8 +158,17 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
         }
         expect(await prisma.engineNativeArtifact.count({ where: { targetProjectId } })).toBe(1)
         expect(await prisma.runtimeCapsule.count({ where: { testRunId: run.id } })).toBe(0)
-        await page.reload()
-        await expect(page.getByText('Native reviewed run', { exact: true })).toBeVisible()
+        if (throughChat) {
+          const card = page.getByRole('region', { name: 'Saved test run' })
+          await expect(card.getByText('Passed', { exact: true })).toBeVisible({ timeout: 60000 })
+          await page.reload()
+          await expect(
+            page.getByRole('region', { name: 'Saved test run' }).getByText('Passed', { exact: true }),
+          ).toBeVisible()
+          expect(await prisma.testRun.count({ where: { targetProjectId } })).toBe(1)
+          await page.goto('/test-runs/' + run.id + '?project=' + targetProjectId)
+        } else await page.reload()
+        await expect(page.getByText(runName, { exact: true })).toBeVisible()
         await expect(page.getByText(new RegExp('Native ' + engine.toLowerCase() + ' ·'))).toBeVisible()
         if (process.env.APPRAISE_E2E_NATIVE_RETAINED_RUN_UI === '1') {
           const section = page.getByRole('region', { name: 'Native source' })
