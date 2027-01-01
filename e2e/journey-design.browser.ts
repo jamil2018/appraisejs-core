@@ -1205,11 +1205,13 @@ if (process.env.APPRAISE_E2E_NATIVE_MUTATION_PERMISSION === '1') {
           const binding = await prisma.engineNativeJourneyBinding.findFirstOrThrow({ where })
           expect(site.changes).toEqual([])
           await page.getByRole('button', { name: 'Review run permission' }).click()
+          const allowRun = page.getByRole('button', { name: 'Allow and run these tests' })
+          await expect(allowRun).toBeEnabled()
           const consent = await prisma.qualityJourneyExecutionConsent.findFirstOrThrow({ where })
           expect(JSON.parse(consent.scopeJson).nativePolicyScopes).toEqual({
             [binding.preparedCapsuleId]: 'http-loopback-per-request-v1',
           })
-          await page.getByRole('button', { name: 'Allow and run these tests' }).click()
+          await allowRun.click()
           const permission = page.getByRole('group', { name: /Allow this test to change data on 127\.0\.0\.1/ })
           await expect(permission).toContainText('POST /api/items', { timeout: 120000 })
           expect(site.changes).toEqual([])
@@ -1264,6 +1266,7 @@ if (process.env.APPRAISE_E2E_NATIVE_MUTATION_PERMISSION === '1') {
               logs,
               runs,
               changes: site.changes,
+              alerts: await page.getByRole('alert').allTextContents(),
               view: (
                 await page
                   .locator('body')
