@@ -180,15 +180,18 @@ function annotations(items,completedSteps) {
       let safe
       if(a.type==='appraise.policyReceipt'){
         const httpsScope=value.scope==='https-loopback-origin-method-v1'||value.scope==='https-loopback-per-request-v1'
-        const directScope=value.scope==='https-direct-authorized-read-v1'||value.scope==='https-direct-authorized-per-request-v1'
+        const sessionScope=value.scope==='https-direct-session-authorized-read-v1'||value.scope==='https-direct-session-authorized-per-request-v1'
+        const directScope=sessionScope||value.scope==='https-direct-authorized-read-v1'||value.scope==='https-direct-authorized-per-request-v1'
+        const sessionCounts=['directSessionAcceptedCookies','directSessionCookieRequests','directSessionStrippedCookieResponses','directSessionRejectedCookies']
         const directCounts=['directAuthorizedReadRequests','directAuthorizedMutationRequests','directUpstreamReadAttempts','directUpstreamMutationAttempts','directFulfilledResponses','directDroppedCookieResponses']
-        const counts=['continuedReadRequests','continuedMutationRequests','proxiedReadAttempts','proxiedMutationAttempts','deniedRequests','unscopedWireDenials',...((httpsScope||directScope)?['tlsVerifiedRequests','tlsRejectedRequests']:[]),...(directScope?directCounts:[])]
+        const counts=['continuedReadRequests','continuedMutationRequests','proxiedReadAttempts','proxiedMutationAttempts','deniedRequests','unscopedWireDenials',...((httpsScope||directScope)?['tlsVerifiedRequests','tlsRejectedRequests']:[]),...(directScope?directCounts:[]),...(sessionScope?sessionCounts:[])]
         const permission=value.permissionMode==='per-request-v1'
         const extra=['permissionRequests','permissionApprovals','permissionConsumes','permissionViolations']
         const idKeys=['permissionRequestIds','permissionConsumedIds']
-        const keys=['version','scope','caseId','mutationAllowed',...counts,...(httpsScope?['tlsTrustHash']:[]),...(directScope?['directTrustHash','directTrustMode','directResponseBytes']:[]),...(permission?['permissionMode',...extra,...idKeys]:[])]
-        if(value.version!=='1'||value.scope!==(directScope?(permission?'https-direct-authorized-per-request-v1':'https-direct-authorized-read-v1'):httpsScope?(permission?'https-loopback-per-request-v1':'https-loopback-origin-method-v1'):(permission?'http-loopback-per-request-v1':'http-loopback-origin-method-v1'))||!safeId(value.caseId)||typeof value.mutationAllowed!=='boolean'||
+        const keys=['version','scope','caseId','mutationAllowed',...counts,...(httpsScope?['tlsTrustHash']:[]),...(directScope?['directTrustHash','directTrustMode','directResponseBytes']:[]),...(sessionScope?['directSessionPolicy']:[]),...(permission?['permissionMode',...extra,...idKeys]:[])]
+        if(value.version!=='1'||value.scope!==(sessionScope?(permission?'https-direct-session-authorized-per-request-v1':'https-direct-session-authorized-read-v1'):directScope?(permission?'https-direct-authorized-per-request-v1':'https-direct-authorized-read-v1'):httpsScope?(permission?'https-loopback-per-request-v1':'https-loopback-origin-method-v1'):(permission?'http-loopback-per-request-v1':'http-loopback-origin-method-v1'))||!safeId(value.caseId)||typeof value.mutationAllowed!=='boolean'||
            Object.keys(value).length!==keys.length||!keys.every(key=>Object.hasOwn(value,key))||!counts.every(key=>safeCount(value[key]))||(httpsScope&&!/^sha256:[a-f0-9]{64}$/.test(value.tlsTrustHash))||(directScope&&(!/^sha256:[a-f0-9]{64}$/.test(value.directTrustHash)||!['custom-public-ca','node-builtin-ca'].includes(value.directTrustMode)||!Number.isSafeInteger(value.directResponseBytes)||value.directResponseBytes<0||value.directResponseBytes>16*1024*1024)))continue
+        if(sessionScope&&(value.directSessionPolicy!=='ephemeral-exact-origin-cookie-v1'||value.directSessionAcceptedCookies>1||value.directSessionStrippedCookieResponses>1))continue
         if(permission&&(!extra.every(key=>safeCount(value[key]))||!idKeys.every(key=>Array.isArray(value[key])&&value[key].length<=128&&value[key].every(id=>typeof id==='string'&&uuid.test(id)))))continue
         safe=Object.fromEntries(keys.map(key=>[key,value[key]]))
       }else if(a.type==='appraise.credentialReceipt'){

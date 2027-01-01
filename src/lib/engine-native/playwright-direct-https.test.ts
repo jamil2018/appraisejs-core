@@ -170,7 +170,8 @@ it('prepares a distinct direct HTTPS capability with no browser target certifica
   const artifact = preparePlaywrightArtifact({ cases: [scenario('direct', [open('/'), assert('ok')])] })
   const policy = artifact.files.find(f => f.path === 'managed-policy.cjs')!.source
   expect(policy).toContain(playwrightDirectHttpsMarker)
-  expect(policy).toContain('route.fulfill(response)')
+  expect(policy).toContain('route.fulfill(result.response)')
+  expect(artifact.files.find(f=>f.path==='direct-session.cjs')?.source).toContain('appraise-native-direct-session: ephemeral-exact-origin-cookie-v1')
   expect(policy).toContain('tls.rootCertificates')
   expect(policy).toContain('rejectUnauthorized:true')
   // The legacy owned relay is deliberately still present in this artifact.
@@ -906,6 +907,8 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
         expect(sessionReads.filter(r=>r.path==='/session-check').length).toBe(2)
         expect(sessionReads.filter(r=>r.path==='/session-check').every(r=>r.cookie===sessionCookie)).toBe(true)
         expect(()=>parsePlaywrightNativeResult({...stateful.payload,requireManagedDirectHttpsSessionPolicy:false})).toThrow()
+        expect(parsePlaywrightNativeResult({...stateful.payload,requireManagedDirectHttpsSessionPolicy:undefined,expectedDirectHttpsSessionPolicy:'ephemeral-exact-origin-cookie-v1'}).cases.map(c=>c.status)).toEqual(['passed','passed'])
+        expect(()=>parsePlaywrightNativeResult({...stateful.payload,requireManagedDirectHttpsSessionPolicy:undefined,expectedDirectHttpsSessionPolicy:null})).toThrow()
         const beforeSessionWrite=writes().length, beforeSessionGrant=permissions.length
         const sessionPost=await run('session-post',[write('session-post','/session-form')],{session:true,permission:true})
         expect(sessionPost.result.cases[0].status).toBe('passed')

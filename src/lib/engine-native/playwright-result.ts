@@ -93,6 +93,7 @@ type PlaywrightNativeReportInput = {
   expectedHttpsTrustHash?: string
   requireManagedDirectHttpsPolicy?: boolean
   requireManagedDirectHttpsSessionPolicy?: boolean
+  expectedDirectHttpsSessionPolicy?: 'ephemeral-exact-origin-cookie-v1' | null
   expectedDirectHttpsTrustHash?: string
   requireManagedCredentials?: boolean
   expectedCredentialEnvironmentId?: string
@@ -170,8 +171,12 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
       typeof input.expectedHttpsTrustHash === 'string' && /^sha256:[a-f0-9]{64}$/.test(input.expectedHttpsTrustHash),
       'expected HTTPS public trust identity is required',
     )
-  const requireDirectSession = Boolean(input.requireManagedDirectHttpsSessionPolicy)
-  const requireDirectHttps = Boolean(input.requireManagedDirectHttpsPolicy || input.expectedDirectHttpsTrustHash || requireDirectSession)
+  const expectedSession=input.expectedDirectHttpsSessionPolicy
+  requireEvidence(expectedSession===undefined||expectedSession===null||expectedSession==='ephemeral-exact-origin-cookie-v1','unknown expected direct HTTPS session policy')
+  if(expectedSession!==undefined&&input.requireManagedDirectHttpsSessionPolicy!==undefined)
+    requireEvidence(Boolean(expectedSession)===input.requireManagedDirectHttpsSessionPolicy,'contradictory expected direct HTTPS session policy')
+  const requireDirectSession=expectedSession!==undefined?Boolean(expectedSession):Boolean(input.requireManagedDirectHttpsSessionPolicy)
+  const requireDirectHttps=Boolean(input.requireManagedDirectHttpsPolicy || input.expectedDirectHttpsTrustHash || requireDirectSession || expectedSession!==undefined)
   if (requireDirectHttps)
     requireEvidence(
       !requireHttps &&
