@@ -60,6 +60,21 @@ const cases = [
   make('wrong-trust', [open('/page?mode=wrong'), assertText('Original')]),
   make('untrusted-ca', [open('/page?mode=wrong'), assertText('Original')]),
   make('builtin-ca', [open('/page?mode=wrong'), assertText('Original')]),
+  make('session-missing-cookie', [open('/page?mode=wrong')]),
+  ...[
+    'session-read',
+    'session-echo-body',
+    'session-echo-header',
+    'session-reissue',
+    'session-domain',
+    'session-expired',
+    'session-insecure',
+    'session-external',
+    'session-redirect',
+  ].map(id => make(id, [open('/session?mode=' + id), wait(250), assertText('Session read')])),
+  ...['session-allow', 'session-refuse', 'session-cancel', 'session-replay'].map(id =>
+    make(id, [open('/session?mode=' + id), click, wait(250), assertText('Cart ready')]),
+  ),
 ]
 const digest = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest()
 const trustHash = (certificates: readonly (Buffer | string)[]) =>
@@ -104,6 +119,9 @@ it.runIf(enabled)(
       permissionSocket = path.join(root, 'permission.sock'),
       lifeSocket = path.join(root, 'life.sock'),
       cancelFile = path.join(root, 'cancel')
+    const sessionSecret = randomBytes(24).toString('hex')
+    const sessionCookie = 'fixture-session=' + sessionSecret
+    const sessionHits: { method: string; url: string; cookie: boolean; unexpectedCookie: boolean }[] = []
     let outsideHits = 0,
       successorHits = 0,
       upgrades = 0
@@ -136,6 +154,85 @@ it.runIf(enabled)(
         tls: 'encrypted' in req.socket && req.socket.encrypted === true,
         reserved: Object.keys(req.headers).some(k => k.startsWith('x-appraise-native-permission-')),
       })
+      if (url.searchParams.get('mode')?.startsWith('session-')) {
+        const mode = url.searchParams.get('mode')!
+        const received = req.headers.cookie
+        const cookie = received === sessionCookie
+        sessionHits.push({
+          method: req.method ?? '',
+          url: req.url ?? '',
+          cookie,
+          unexpectedCookie: Boolean(received) && !cookie,
+        })
+        const goodCookie = sessionCookie + '; Secure; HttpOnly; Path=/; SameSite=Strict'
+        if (url.pathname === '/session') {
+          if (received) {
+            res.writeHead(400).end('Unexpected cookie on initial request')
+            return
+          }
+          res.setHeader(
+            'Set-Cookie',
+            mode === 'session-domain'
+              ? goodCookie + '; Domain=127.0.0.1'
+              : mode === 'session-expired'
+                ? goodCookie + '; Max-Age=0'
+                : mode === 'session-insecure'
+                  ? sessionCookie + '; HttpOnly; Path=/'
+                  : goodCookie,
+          )
+          const read = 'fetch("/session-read?mode=' + mode + '").then(r=>r.text())'
+          const write =
+            'fetch("/write?mode=' +
+            mode +
+            '",{method:"POST",headers:{"Content-Type":"text/plain"},body:"direct owned body"})'
+          const check = 't=>{result.textContent=document.cookie===""?t:"Unexpected browser cookie"}'
+          const script =
+            mode === 'session-external'
+              ? 'fetch(' + JSON.stringify(externalOrigin + '/outside') + ').catch(()=>{})'
+              : ['session-allow', 'session-refuse', 'session-cancel', 'session-replay'].includes(mode)
+                ? 'send.onclick=()=>' +
+                  write +
+                  '.then(r=>r.text()).then(t=>{if(t!=="Accepted")throw Error("Unexpected result");return ' +
+                  read +
+                  '}).then(' +
+                  check +
+                  ')' +
+                  (mode === 'session-replay' ? '.then(()=>' + write + ')' : '') +
+                  '.catch(()=>{})'
+                : read + '.then(' + check + ').catch(()=>{})'
+          res.setHeader('Content-Type', 'text/html')
+          res.end(
+            '<!doctype html><h1 id="result">Changed</h1><button id="send">Send</button><script>' + script + '</script>',
+          )
+          return
+        }
+        if (url.pathname === '/write') {
+          res.writeHead(cookie ? 200 : 403).end(cookie ? 'Accepted' : 'Missing private session')
+          return
+        }
+        if (url.pathname === '/session-read') {
+          if (!cookie) {
+            res.writeHead(403).end('Missing private session')
+            return
+          }
+          if (mode === 'session-echo-body') {
+            res.end(sessionSecret)
+            return
+          }
+          if (mode === 'session-echo-header') {
+            res.setHeader('X-Fixture-Token', sessionSecret)
+            res.end('Session read')
+            return
+          }
+          if (mode === 'session-reissue') res.setHeader('Set-Cookie', goodCookie)
+          if (mode === 'session-redirect') {
+            res.writeHead(302, { Location: '/successor' }).end()
+            return
+          }
+          res.end(mode === 'session-allow' || mode === 'session-replay' ? 'Cart ready' : 'Session read')
+          return
+        }
+      }
       if (url.pathname === '/successor') {
         successorHits++
         res.end('denied')
@@ -249,12 +346,12 @@ it.runIf(enabled)(
             q.method === 'POST' &&
             q.path === '/write?mode=' + q.caseId
           requests.push({ caseId: q.caseId, requestId: q.requestId, valid })
-          if (q.caseId === 'cancel') return
+          if (q.caseId === 'cancel' || q.caseId === 'session-cancel') return
           socket.end(
             JSON.stringify({
               version: 1,
               requestId: q.requestId,
-              answer: q.caseId === 'refuse' ? 'REFUSED' : 'ALLOWED',
+              answer: q.caseId === 'refuse' || q.caseId === 'session-refuse' ? 'REFUSED' : 'ALLOWED',
             }) + '\n',
           )
         } catch {
@@ -295,6 +392,7 @@ it.runIf(enabled)(
         const bytes = await readFile(path.join(managed, file.path))
         expect(bytes).toEqual(await readFile(path.join(exported, file.path)))
         expect(bytes.includes(tlsOptions.key) || bytes.includes(Buffer.from(leafDirectory))).toBe(false)
+        expect(bytes.includes(Buffer.from(sessionSecret))).toBe(false)
       }
       const run = async (
         id: string,
@@ -307,6 +405,7 @@ it.runIf(enabled)(
           builtin?: boolean
           ownedLoopback?: boolean
           target?: string
+          session?: boolean
         } = {},
       ) => {
         const file = 'tests/' + createHash('sha256').update(id).digest('hex') + '.test.cjs'
@@ -327,6 +426,7 @@ it.runIf(enabled)(
           APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH: expectedDirectHttpsTrustHash,
           APPRAISE_NATIVE_LIFECYCLE_SOCKET: lifeSocket,
         })
+        if (options.session) env.APPRAISE_NATIVE_DIRECT_HTTPS_SESSION_POLICY = 'ephemeral-exact-origin-cookie-v1'
         if (options.ownedLoopback !== false) env.APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK = '1'
         if (!options.builtin) env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE = options.ca ?? caFile
         if (options.permission)
@@ -342,7 +442,8 @@ it.runIf(enabled)(
         }
         const before = hits.length,
           beforePermission = requests.length,
-          beforeLife = lifecycle.length
+          beforeLife = lifecycle.length,
+          beforeSession = sessionHits.length
         const pending = exec(process.execPath, args, {
           cwd: options.copy ? exported : managed,
           env,
@@ -360,8 +461,18 @@ it.runIf(enabled)(
           await writeFile(cancelFile, 'stop')
         }
         const result = await pending
+        expect(
+          (result.stdout + result.stderr).includes(sessionSecret),
+          'Runtime receipt contains protected token',
+        ).toBe(false)
         const expectedCases = [{ caseId: id, stepIds: cases.find(c => c.caseId === id)!.steps.map(s => s.stepId) }]
-        const input = { reportText: result.stdout, exitCode: result.code, expectedCases, expectedDirectHttpsTrustHash }
+        const input = {
+          reportText: result.stdout,
+          exitCode: result.code,
+          expectedCases,
+          expectedDirectHttpsTrustHash,
+          expectedDirectHttpsSessionPolicy: options.session ? ('ephemeral-exact-origin-cookie-v1' as const) : null,
+        }
         return {
           result,
           projected: parseSeleniumNativeResult(input).cases[0],
@@ -370,6 +481,7 @@ it.runIf(enabled)(
           hits: hits.slice(before),
           requests: requests.slice(beforePermission),
           events: lifecycle.slice(beforeLife),
+          sessionHits: sessionHits.slice(beforeSession),
         }
       }
       const read = await run('read')
@@ -472,6 +584,78 @@ it.runIf(enabled)(
         ).toEqual(['launch', 'closed'])
         if (id === 'late') expect(result.requests).toHaveLength(0)
       }
+      for (const copy of [false, true]) {
+        const readSession = await run('session-read', { session: true, copy })
+        expect(readSession.projected.status, readSession.result.stdout).toBe('passed')
+        expect(readSession.policy).toMatchObject({
+          scope: 'https-direct-session-authorized-read-v1',
+          directSessionPolicy: 'ephemeral-exact-origin-cookie-v1',
+          directSessionAcceptedCookies: 1,
+          directSessionStrippedCookieResponses: 1,
+          directSessionRejectedCookies: 0,
+        })
+        expect(readSession.sessionHits).toEqual([
+          { method: 'GET', url: '/session?mode=session-read', cookie: false, unexpectedCookie: false },
+          { method: 'GET', url: '/session-read?mode=session-read', cookie: true, unexpectedCookie: false },
+        ])
+        const cart = await run('session-allow', { session: true, permission: true, copy })
+        expect(cart.projected.status, cart.result.stdout).toBe('passed')
+        expect(cart.policy).toMatchObject({
+          scope: 'https-direct-session-authorized-per-request-v1',
+          directSessionAcceptedCookies: 1,
+          directSessionStrippedCookieResponses: 1,
+          directSessionRejectedCookies: 0,
+          permissionRequests: 1,
+          permissionApprovals: 1,
+          permissionConsumes: 1,
+        })
+        expect(cart.sessionHits).toEqual([
+          { method: 'GET', url: '/session?mode=session-allow', cookie: false, unexpectedCookie: false },
+          { method: 'POST', url: '/write?mode=session-allow', cookie: true, unexpectedCookie: false },
+          { method: 'GET', url: '/session-read?mode=session-allow', cookie: true, unexpectedCookie: false },
+        ])
+        expect(cart.requests).toHaveLength(1)
+        expect(cart.events.map(e => e.type)).toEqual(['launch', 'closed'])
+      }
+      for (const id of [
+        'session-refuse',
+        'session-cancel',
+        'session-replay',
+        'session-domain',
+        'session-expired',
+        'session-insecure',
+        'session-echo-body',
+        'session-echo-header',
+        'session-reissue',
+        'session-external',
+        'session-redirect',
+      ]) {
+        const denied = await run(id, {
+          session: true,
+          permission: ['session-refuse', 'session-cancel', 'session-replay'].includes(id),
+          cancel: id === 'session-cancel',
+        })
+        expect(denied.projected.status, id + ' ' + denied.result.stdout).toBe('error')
+        expect(denied.policy, id).toBeNull()
+        expect(
+          denied.sessionHits.filter(h => h.method === 'POST'),
+          id,
+        ).toHaveLength(id === 'session-replay' ? 1 : 0)
+        expect(
+          denied.sessionHits.every(h => !h.unexpectedCookie),
+          id,
+        ).toBe(true)
+        expect(
+          denied.events.map(e => e.type),
+          id,
+        ).toEqual(['launch', 'closed'])
+        if (['session-domain', 'session-expired', 'session-insecure'].includes(id))
+          expect(denied.sessionHits, id).toHaveLength(1)
+      }
+      const missing = await run('session-missing-cookie', { session: true })
+      expect(missing.projected.status).toBe('error')
+      expect(missing.policy).toBeNull()
+      expect(missing.events.map(e => e.type)).toEqual(['launch', 'closed'])
       expect(outsideHits).toBe(0)
       expect(successorHits).toBe(0)
       expect(upgrades).toBe(0)
