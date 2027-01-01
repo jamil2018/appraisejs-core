@@ -30,6 +30,7 @@ export const seleniumDownloadOperationIds = new Set<string>(seleniumArtifactOper
 export const seleniumArtifactOperationIds = new Set<string>(seleniumArtifactOperations.map(op => op[0]))
 
 export const seleniumArtifactSource = `
+// appraise-native-artifact-custody: v1
 // Private runtime output, never source code or arbitrary reviewed local paths.
 const { randomUUID: artifactUUID, createHash: artifactHash } = require('node:crypto')
 const { mkdtemp: artifactDir, mkdir: artifactMkdir, writeFile: artifactWrite, rm: artifactRemove, lstat: artifactStat, readdir: artifactList, open: artifactOpen }=require('node:fs/promises')
@@ -51,8 +52,8 @@ function assertScreenshotPixels(pixels){
   if(!Number.isFinite(pixels)||pixels<=0||pixels>16*1024*1024)throw Error('Native screenshot pixel limit exceeded')
 }
 async function saveArtifact(context,name,filename,bytes,type){
-  const state=context.artifacts
-  if(!state)throw Error('Native artifact staging unavailable')
+  const state=context.artifacts,active=state?.activeStep
+  if(!active||context.signal.aborted)throw Error('Native artifact staging requires an active uncancelled Action')
   if(!portableArtifactName(filename))throw Error('Invalid native artifact basename')
   if(!Buffer.isBuffer(bytes)||bytes.length>MAX_ARTIFACT_BYTES||state.bytes+bytes.length>MAX_CASE_BYTES||state.items.size>=MAX_CASE_FILES)throw Error('Native artifact byte or file limit exceeded')
   state.root??=await artifactDir(artifactPath.join(process.cwd(),'native-artifacts-'))
@@ -60,16 +61,43 @@ async function saveArtifact(context,name,filename,bytes,type){
   await artifactMkdir(folder,{mode:0o700})
   try{
     await artifactWrite(file,bytes,{flag:'wx',mode:0o600})
-    const item={id,filename,bytes:bytes.length,sha256:artifactHash('sha256').update(bytes).digest('hex'),file,type}
+    if(state.activeStep!==active||context.signal.aborted)throw Error('Native artifact Action is no longer active')
+    const item={id,filename,bytes:bytes.length,sha256:artifactHash('sha256').update(bytes).digest('hex'),file,type,stepId:active.stepId,committed:false}
     state.items.set(id,item);state.bytes+=bytes.length
     context.variables.set(name,{type,id})
     return item
   }catch(error){await artifactRemove(folder,{recursive:true,force:true});throw Error('Native artifact staging failed',{cause:error})}
 }
+function beginArtifactStep(context,stepId){
+  if(context.artifacts.activeStep||context.signal.aborted)throw Error('Native artifact Action overlap or cancellation')
+  context.artifacts.activeStep={stepId}
+}
+function endArtifactStep(context){context.artifacts.activeStep=null}
+async function verifyArtifactStep(context,stepId){
+  const state=context.artifacts
+  if(state.activeStep?.stepId!==stepId||context.signal.aborted)throw Error('Native artifact receipt Action is not active')
+  const entries=[...state.items.values()].filter(item=>item.stepId===stepId&&!item.committed)
+  if(!entries.length)return []
+  if(typeof artifactFsFlags.O_NOFOLLOW!=='number')throw Error('Native artifact no-follow verification unavailable')
+  const receipts=[]
+  for(const item of entries){
+    const relativePath=artifactPath.relative(process.cwd(),item.file).split(artifactPath.sep).join('/')
+    const expectedPath=artifactPath.basename(state.root)+'/'+item.id+'/'+item.filename
+    if(relativePath!==expectedPath||!/^native-artifacts-[A-Za-z0-9]{6}$/.test(artifactPath.basename(state.root)))
+      throw Error('Native artifact receipt path is outside owned output')
+    const bytes=await readOwnedDownload(item.file,MAX_ARTIFACT_BYTES)
+    const sha256=artifactHash('sha256').update(bytes).digest('hex')
+    if(bytes.length!==item.bytes||sha256!==item.sha256||context.signal.aborted||state.activeStep?.stepId!==stepId)
+      throw Error('Native staged artifact bytes changed or Action cancelled')
+    receipts.push({caseId:state.caseId,stepId,artifactId:item.id,kind:item.type==='screenshot'?'screenshot':'download',relativePath,fileName:item.filename,size:bytes.length,sha256:'sha256:'+sha256})
+  }
+  for(const item of entries)item.committed=true
+  return receipts
+}
 async function writeArtifactManifest(context){
   const state=context.artifacts
   if(!state?.root)return
-  const items=[...state.items.values()].map(({id,filename,bytes,sha256,type})=>({id,filename,bytes,sha256,type}))
+  const items=[...state.items.values()].filter(item=>item.committed).map(({id,filename,bytes,sha256,type})=>({id,filename,bytes,sha256,type}))
   await artifactWrite(artifactPath.join(state.root,'manifest.json'),JSON.stringify({version:1,caseId:state.caseId,items})+'\\n',{flag:'wx',mode:0o600})
 }
 function decodeScreenshot(data){
@@ -131,11 +159,11 @@ async function setupDownloadStaging(context){
 }
 async function readOwnedDownload(file,limit){
   const info=await artifactStat(file)
-  if(!info.isFile()||info.isSymbolicLink()||info.size>limit)throw Error('Native download byte limit or file type exceeded')
+  if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||info.size>limit)throw Error('Native download byte limit or file type exceeded')
   const handle=await artifactOpen(file,artifactFsFlags.O_RDONLY|artifactFsFlags.O_NOFOLLOW)
   try{
     const current=await handle.stat()
-    if(!current.isFile()||current.ino!==info.ino||current.dev!==info.dev||current.size!==info.size)throw Error('Native download identity changed')
+    if(!current.isFile()||current.nlink!==1||current.ino!==info.ino||current.dev!==info.dev||current.size!==info.size)throw Error('Native download identity changed')
     const bytes=Buffer.alloc(info.size)
     let offset=0
     while(offset<bytes.length){
@@ -147,10 +175,10 @@ async function readOwnedDownload(file,limit){
     return bytes
   }finally{await handle.close()}
 }
-async function clickDownloadTarget(context,elementName,window){
+async function nativeBidiClickTarget(context,elementName,window){
   const {driver}=context
   const element=await one(driver,elementName)
-  if(!await element.isDisplayed()||!await element.isEnabled())throw Error('Native download target is not interactable')
+  if(!await element.isDisplayed()||!await element.isEnabled())throw Error('Native pointer target is not interactable')
   // Classic element.click blocks ChromeDriver's command queue while a
   // native interception awaits a decision. Use native BiDi pointer action,
   // preserving visible, enabled, unobstructed in-view center semantics.
@@ -161,7 +189,7 @@ async function clickDownloadTarget(context,elementName,window){
     const x=Math.floor((left+right)/2),y=Math.floor((top+bottom)/2),hit=document.elementFromPoint(x,y)
     return hit&&(hit===e||e.contains(hit))?{x,y}:null
   },element)
-  if(!point)throw Error('Native download target center is obstructed or outside viewport')
+  if(!point)throw Error('Native pointer target center is obstructed or outside viewport')
   const {Input}=require('selenium-webdriver/bidi/generated/input')
   const domain=await Input.create(driver)
   await domain.performActions({context:window,actions:[{type:'pointer',id:'appraise-native-download-pointer',parameters:{pointerType:'mouse'},actions:[{type:'pointerMove',x:point.x,y:point.y,origin:'viewport'},{type:'pointerDown',button:0},{type:'pointerUp',button:0}]}]})
@@ -175,7 +203,7 @@ async function getDownload(context,elementName){
   const limit=Math.min(MAX_ARTIFACT_BYTES,MAX_CASE_BYTES-state.bytes)
   try{
     await state.browser.setDownloadBehavior({downloadBehavior:{type:'allowed',destinationFolder:active.folder}})
-    if(elementName!==undefined)await clickDownloadTarget(context,elementName,active.context)
+    if(elementName!==undefined)await nativeBidiClickTarget(context,elementName,active.context)
     const until=Date.now()+10000
     while(!active.end){
       await context.policy.check()
@@ -219,7 +247,7 @@ function ownedArtifact(context,name,type){
   const value=context.variables.get(name)
   if(!value||value.type!==type)return undefined
   const item=context.artifacts.items.get(value.id)
-  return item&&item.type===type?item:undefined
+  return item&&item.type===type&&item.committed?item:undefined
 }
 async function assertDownloadedFilename(context,{variableName,expected}){assert.equal(stored(context,variableName),expected)}
 async function assertStoredDownloadFilename(context,{variableName,expected}){
@@ -247,5 +275,5 @@ async function uploadOwnedDownload(context,{elementName,variableName}){
 async function cleanupArtifactQuarantine(context){
   if(context.artifacts.quarantine)await artifactRemove(context.artifacts.quarantine,{recursive:true,force:true})
 }
-Object.assign(module.exports,{capturePageScreenshot,captureElementScreenshot,writeArtifactManifest,setupDownloadStaging,cleanupArtifactQuarantine,clickAndStoreDownload,clickAndWaitForDownload,waitAndStoreDownload,assertDownloadedFilename,assertStoredDownloadFilename,assertOwnedDownloadPath,uploadOwnedDownload})
+Object.assign(module.exports,{beginArtifactStep,endArtifactStep,verifyArtifactStep,capturePageScreenshot,captureElementScreenshot,writeArtifactManifest,setupDownloadStaging,cleanupArtifactQuarantine,clickAndStoreDownload,clickAndWaitForDownload,waitAndStoreDownload,assertDownloadedFilename,assertStoredDownloadFilename,assertOwnedDownloadPath,uploadOwnedDownload})
 `

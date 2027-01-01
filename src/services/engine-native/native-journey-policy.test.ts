@@ -1,6 +1,9 @@
 import { prepareSeleniumArtifact } from '@/lib/engine-native/selenium'
 import { describe, expect, it } from 'vitest'
-import { assertOwnedPassiveNativeJourneyPolicy } from './native-journey-policy'
+import {
+  assertOwnedPassiveNativeJourneyPolicy,
+  assertOwnedSingleClickNativePermissionPolicy,
+} from './native-journey-policy'
 import type { VerifiedRun } from '../../../packages/cucumber-runtime/src/verified-run'
 
 const actions = [
@@ -68,5 +71,47 @@ describe('owned passive native Journey policy admission', () => {
     ])
       expect(() => check(changed)).toThrow()
     expect(() => check(policy, actions.slice().reverse())).toThrow()
+  })
+})
+
+describe('native verified one-click mutation permission admission', () => {
+  it('requires an explicit ask policy and single exact approved click', () => {
+    const clicks = [...actions.slice(0, 2), 'browser.mouse.click', ...actions.slice(2)]
+    const activated = {
+      ...policy,
+      kind: 'activate' as const,
+      bindings: { permission: 'ask', field: '#submit', result: 'h1' },
+      operations: clicks,
+    }
+    const verify = (value: VerifiedRun, ids = clicks) =>
+      assertOwnedSingleClickNativePermissionPolicy(value, policy.origin, policy.caseId, ids)
+    expect(() => verify(activated)).not.toThrow()
+    expect(() => verify({ ...activated, bindings: { ...activated.bindings, permission: undefined } })).toThrow()
+    expect(() => verify({ ...activated, operations: [...clicks, 'browser.mouse.click'] })).toThrow()
+    expect(() => verify({ ...activated, loadResources: undefined })).toThrow()
+    const inputs: Array<Record<string, string | boolean>> = [
+      { url: '/explore' },
+      { route: '/explore' },
+      { target: '#submit' },
+      { state: 'visible', elementName: 'h1' },
+      { target: 'h1' },
+      { shouldEqual: true, elementText: 'Explore', elementName: 'h1' },
+    ]
+    const steps = clicks.map((operationId, index) => ({
+      stepId: 's' + index,
+      operationId,
+      version: '1' as const,
+      locatorMode: 'journey' as const,
+      inputs: inputs[index],
+      action: { id: operationId, version: '1', definitionHash: 'sha256:' + 'a'.repeat(64) },
+    }))
+    const plan = {
+      changesData: true,
+      cases: [{ caseId: 'owned', scenarioRevisionId: 'rev', title: 'One owned click', steps }],
+    }
+    expect(() => prepareSeleniumArtifact(plan)).toThrow(/Journey Selenium operation/)
+    expect(
+      prepareSeleniumArtifact({ ...plan, permissionMode: 'per-request-v1' }).stepMappings.map(m => m.action.id),
+    ).toEqual(clicks)
   })
 })

@@ -4,17 +4,24 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { allowUnderFullAutonomy, answerRunPermission } from './run-permission-service'
 import { readTestRunProgress } from './run-progress-service'
 
-const { findRun, findProcess, findBinding, appendNote } = vi.hoisted(() => ({
+const { findRun, findProcess, findBinding, appendNote, nativePending, nativeAnswer } = vi.hoisted(() => ({
   findRun: vi.fn(),
   findProcess: vi.fn(),
   findBinding: vi.fn(),
   appendNote: vi.fn(),
+  nativePending: vi.fn(),
+  nativeAnswer: vi.fn(),
 }))
 vi.mock('@/config/db-config', () => ({
   default: { testRun: { findFirst: findRun }, qualityJourneyExecutionTestRun: { findFirst: findBinding } },
 }))
 vi.mock('@/services/conversation/journey-conversation-thread-storage', () => ({ appendJourneyNote: appendNote }))
 vi.mock('@/lib/test-run/process-manager', () => ({ processManager: { get: findProcess } }))
+vi.mock('@/services/engine-native/native-run-permission-service', () => ({
+  nativePermissionScope: 'http-loopback-per-request-v1',
+  readNativePendingRunPermission: nativePending,
+  answerNativeRunPermission: nativeAnswer,
+}))
 
 const testCase = {
   id: 'run-case',
@@ -48,6 +55,8 @@ let write: ReturnType<typeof vi.fn>
 beforeEach(() => {
   stdout = []
   write = vi.fn()
+  nativePending.mockReset()
+  nativeAnswer.mockReset()
   findRun.mockResolvedValue({ ...scope, id: 'stored', status: 'RUNNING', result: 'PENDING', testCases: [testCase] })
   findProcess.mockReturnValue({ isRunning: true, output: { stdout }, process: { stdin: { writable: true, write } } })
 })
@@ -98,4 +107,49 @@ it('answers for the person only while the Journey has full autonomy, and notes e
     { journeyId: 'journey', targetProjectId: 'project' },
     expect.objectContaining({ content: expect.stringContaining('POST /api/items, after the test used “Add to cart”') }),
   )
+})
+
+it('native run permission routes only to its qualified live broker, never to a legacy process', async () => {
+  const requestId = randomUUID()
+  stdout.push(permission(requestId, 'WAITING'))
+  findRun.mockResolvedValue({
+    ...scope,
+    id: 'stored',
+    status: 'RUNNING',
+    result: 'PENDING',
+    testCases: [testCase],
+    engineNativeQualification: { policyScope: 'http-loopback-get-head-v1' },
+  })
+  expect((await readTestRunProgress('run', 'project'))?.permission).toBeUndefined()
+  await expect(answerRunPermission({ ...scope, requestId, answer: 'ALLOWED' })).rejects.toThrow(/qualified/)
+  findRun.mockResolvedValue({
+    ...scope,
+    id: 'stored',
+    status: 'RUNNING',
+    result: 'PENDING',
+    testCases: [testCase],
+    engineNativeQualification: { policyScope: 'http-loopback-per-request-v1' },
+  })
+  nativePending.mockResolvedValue({
+    state: 'WAITING',
+    requestId,
+    caseId: 'case',
+    method: 'POST',
+    url: 'http://127.0.0.1:43218/owned',
+    body: '',
+    control: 'Owned',
+    hardToUndo: true,
+    expiresAt: new Date(Date.now() + 1000).toISOString(),
+  })
+  expect((await readTestRunProgress('run', 'project'))?.permission).toMatchObject({ requestId, body: '' })
+  await answerRunPermission({ ...scope, requestId, answer: 'REFUSED' })
+  expect(nativeAnswer).toHaveBeenCalledWith(expect.anything(), { ...scope, requestId, answer: 'REFUSED' })
+  expect(write).not.toHaveBeenCalled()
+  findBinding.mockResolvedValue({
+    executionCycle: { journey: { id: 'j', targetProjectId: 'project', autonomy: 'FULL' } },
+    testRun: { engineNativeQualification: { id: 'native' } },
+  })
+  await allowUnderFullAutonomy('run')
+  expect(nativeAnswer).toHaveBeenCalledTimes(1)
+  expect(write).not.toHaveBeenCalled()
 })

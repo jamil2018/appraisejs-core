@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { createHash } from 'node:crypto'
 import { parsePlaywrightNativePolicyEvidence, parsePlaywrightNativeResult } from './playwright-result'
 import { parseSeleniumNativePolicyEvidence, parseSeleniumNativeResult } from './selenium-result'
@@ -7,6 +8,63 @@ import type { launchMaterializedNativeQualification } from './launch'
 
 export function nativePolicyScope(engine: 'playwright' | 'selenium') {
   return engine === 'playwright' ? 'http-loopback-origin-method-v1' : 'http-loopback-get-head-v1'
+}
+
+const permissionProofSchema = z
+  .object({
+    caseId: z.string(),
+    scope: z.literal('http-loopback-per-request-v1'),
+    permissionMode: z.literal('per-request-v1'),
+    continuedReadRequests: z.number().int().nonnegative(),
+    proxiedReadAttempts: z.number().int().nonnegative(),
+    permissionRequests: z.number().int().nonnegative(),
+    permissionApprovals: z.number().int().nonnegative(),
+    permissionConsumes: z.number().int().nonnegative(),
+    permissionViolations: z.literal(0),
+    permissionRequestIds: z.array(z.string().uuid()).max(128),
+    permissionConsumedIds: z.array(z.string().uuid()).max(128),
+  })
+  .passthrough()
+  .refine(
+    p =>
+      p.permissionRequests === p.permissionApprovals &&
+      p.permissionApprovals === p.permissionConsumes &&
+      p.permissionRequestIds.length === p.permissionRequests &&
+      p.permissionConsumedIds.length === p.permissionConsumes &&
+      new Set(p.permissionRequestIds).size === p.permissionRequestIds.length &&
+      p.permissionRequestIds.every((id, index) => id === p.permissionConsumedIds[index]),
+    'Native request permission proof is inconsistent.',
+  )
+
+export function readNativePermissionProofs(
+  retained: SealedNativeArtifact,
+  result: { reportText: string; exitCode: number | null; engine: 'playwright' | 'selenium' },
+) {
+  if (retained.artifact.engine !== result.engine) throw Error('Native permission evidence engine differs.')
+  const payload = {
+    reportText: result.reportText,
+    exitCode: result.exitCode,
+    expectedCases: retained.artifact.cases.map(c => ({
+      caseId: c.caseId,
+      stepIds: retained.artifact.stepMappings.filter(s => s.caseId === c.caseId).map(s => s.stepId),
+    })),
+  }
+  const pwPayload = { ...payload, requireManagedPolicy: true, requireManagedPermission: true }
+  const projected =
+    result.engine === 'playwright' ? parsePlaywrightNativeResult(pwPayload) : parseSeleniumNativeResult(payload)
+  const rows =
+    result.engine === 'playwright'
+      ? parsePlaywrightNativePolicyEvidence(pwPayload).cases.map(c => ({ caseId: c.caseId, proof: c.policyReceipt }))
+      : parseSeleniumNativePolicyEvidence(payload).map(c => ({ caseId: c.caseId, proof: c.policy }))
+  const proofs = projected.cases
+    .filter(c => c.status === 'passed' || c.status === 'failed')
+    .map(c => {
+      const proof = permissionProofSchema.parse(rows.find(row => row.caseId === c.caseId)?.proof)
+      if (proof.caseId !== c.caseId || !proof.continuedReadRequests || !proof.proxiedReadAttempts)
+        throw Error('Native permission proof lacks the reviewed case navigation.')
+      return { caseId: c.caseId, requestIds: proof.permissionRequestIds, consumedIds: proof.permissionConsumedIds }
+    })
+  return { projected, proofs }
 }
 
 /** Native reporters are normalized by engine, not by compiling Cucumber output.
@@ -47,6 +105,7 @@ export function verifyHistoricalNativeResult(
   const payload = { reportText: result.reportText, exitCode: result.exitCode, expectedCases }
   if (!policy)
     return result.engine === 'playwright' ? parsePlaywrightNativeResult(payload) : parseSeleniumNativeResult(payload)
+  if (policy.scope === 'http-loopback-per-request-v1') return readNativePermissionProofs(retained, result).projected
   if (policy.scope !== nativePolicyScope(result.engine))
     throw Error('Native policy scope differs from the admitted engine.')
   const projected =
@@ -62,6 +121,7 @@ export function verifyHistoricalNativeResult(
       const proof = proofs.find(p => p.caseId === c.caseId)?.policyReceipt
       if (
         !proof ||
+        proof.scope !== nativePolicyScope(result.engine) ||
         proof.mutationAllowed ||
         proof.continuedMutationRequests ||
         proof.proxiedMutationAttempts ||
@@ -75,7 +135,11 @@ export function verifyHistoricalNativeResult(
     for (const c of projected.cases) {
       if (c.status !== 'passed' && c.status !== 'failed') continue
       const proof = proofs.find(p => p.caseId === c.caseId)?.policy
-      if (!proof || (policy.requireNavigation && (!proof.continuedReadRequests || !proof.proxiedReadAttempts)))
+      if (
+        !proof ||
+        proof.scope !== nativePolicyScope(result.engine) ||
+        (policy.requireNavigation && (!proof.continuedReadRequests || !proof.proxiedReadAttempts))
+      )
         throw Error('Native Selenium read-only guard did not prove the observed case verdict.')
     }
   }

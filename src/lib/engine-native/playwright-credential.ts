@@ -29,7 +29,7 @@ export const credentialFunction: PlaywrightNativeFunction = {
 }
 
 const credentialPreflightSource = `function credentialPreflight() {
-  if(process.env.APPRAISE_NATIVE_POLICY==='1'||process.env.APPRAISE_NATIVE_LIFECYCLE_SOCKET)
+  if(process.env.APPRAISE_NATIVE_POLICY==='1'||process.env.APPRAISE_NATIVE_LIFECYCLE_SOCKET||process.env.APPRAISE_NATIVE_PERMISSION_MODE)
     throw Error('Configured credentials are only qualified for explicit standalone execution.')
   if(!process.env.APPRAISE_ENV_PASSWORD||process.env.APPRAISE_ENV_PASSWORD.length>4096||
     (process.env.APPRAISE_ENV_USERNAME&&process.env.APPRAISE_ENV_USERNAME.length>4096))

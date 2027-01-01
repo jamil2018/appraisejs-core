@@ -634,12 +634,61 @@ model EngineNativeQualificationReceipt {
   reportHash        String?
   closureJson       String?
   receiptHash       String?
+  artifactManifestHash String?
   exitCode          Int?
   errorMessage      String?
   artifact          EngineNativeArtifact @relation(fields: [targetProjectId, artifactHash], references: [targetProjectId, artifactHash], onDelete: Cascade)
+  permissions       EngineNativeRunPermission[]
+
+  runArtifacts EngineNativeRunArtifact[]
 
   @@index([targetProjectId, caseId, startedAt])
   @@unique([targetProjectId, requestId])
+}
+
+/// Native permission decisions are not proof a request was actually forwarded.
+model EngineNativeRunPermission {
+  requestId               String @id
+  qualificationReceiptId  String
+  targetProjectId          String
+  testRunId                String
+  caseId                   String
+  stepId                   String
+  origin                   String
+  method                   String
+  path                     String
+  scopeHash                String
+  status                   String
+  requestedAt              DateTime @default(now())
+  expiresAt                DateTime
+  decidedAt                DateTime?
+  decisionSource           String?
+  decisionHash             String?
+  qualificationReceipt     EngineNativeQualificationReceipt @relation(fields: [qualificationReceiptId], references: [id], onDelete: Cascade)
+  @@index([qualificationReceiptId, status])
+  @@index([targetProjectId, testRunId, status])
+}
+
+model EngineNativeRunArtifact {
+  id                       String @id @default(uuid())
+  qualificationReceiptId   String
+  targetProjectId          String
+  artifactId               String
+  caseId                   String
+  stepId                   String
+  kind                     String
+  relativePath             String
+  fileName                 String
+  size                     Int
+  sha256                   String
+  bytes                    Bytes
+  reportStepId             String?
+  createdAt                 DateTime @default(now())
+  qualificationReceipt     EngineNativeQualificationReceipt @relation(fields:[qualificationReceiptId], references:[id], onDelete:Cascade)
+  reportStep               ReportStep? @relation(fields:[reportStepId], references:[id], onDelete:SetNull)
+  @@unique([qualificationReceiptId, artifactId])
+  @@index([targetProjectId, qualificationReceiptId])
+  @@index([reportStepId])
 }
 
 model TargetProject {
@@ -2860,6 +2909,7 @@ model ReportStep {
   updatedAt        DateTime       @updatedAt
   reportScenario   ReportScenario @relation(fields: [reportScenarioId], references: [id], onDelete: Cascade)
   failureExplanations ReportFailureExplanation[]
+  nativeArtifacts EngineNativeRunArtifact[]
 
   @@index([reportScenarioId])
 }

@@ -53,7 +53,7 @@ export async function readNativeJourneyEvidence(client: PrismaClient, testRunId:
       receipt.targetProjectId !== cycle.targetProjectId ||
       receipt.artifactHash !== retainedHash ||
       receipt.engine !== engine ||
-      receipt.policyScope !== nativePolicyScope(engine))
+      receipt.policyScope !== (selected.retainedNativeSource.policyScope ?? nativePolicyScope(engine)))
   )
     throw Error('Native Journey receipt belongs to a different execution.')
   let result: ReturnType<typeof verifyNativeQualificationReceipt> | null = null

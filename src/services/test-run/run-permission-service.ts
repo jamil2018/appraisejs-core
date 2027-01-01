@@ -4,6 +4,10 @@ import { readRunPermission } from '@/lib/test-run/run-progress'
 import { readJourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import { appendJourneyNote } from '@/services/conversation/journey-conversation-thread-storage'
 import { ServiceError } from '@/services/shared/errors'
+import {
+  answerNativeRunPermission,
+  nativePermissionScope,
+} from '@/services/engine-native/native-run-permission-service'
 
 export type RunPermissionAnswer = 'ALLOWED' | 'REFUSED'
 
@@ -26,9 +30,14 @@ export async function answerRunPermission(input: {
 }) {
   const run = await prisma.testRun.findFirst({
     where: { targetProjectId: input.targetProjectId, OR: [{ runId: input.runId }, { id: input.runId }] },
-    select: { runId: true, status: true },
+    select: { runId: true, status: true, engineNativeQualification: { select: { policyScope: true } } },
   })
   if (!run) throw new ServiceError('Test run not found.', 'NOT_FOUND', 404)
+  if (run.engineNativeQualification) {
+    if (run.status !== 'RUNNING' || run.engineNativeQualification.policyScope !== nativePermissionScope)
+      throw new ServiceError('This native test is not waiting on a qualified request.', 'CONFLICT', 409)
+    return answerNativeRunPermission(prisma, { ...input, runId: run.runId })
+  }
   const running = processManager.get(run.runId)
   const given = answeredRunPermission(run.runId, input.requestId)
   if (given === input.answer) return
@@ -51,8 +60,11 @@ export async function allowUnderFullAutonomy(runId: string) {
     where: { runId },
     select: {
       executionCycle: { select: { journey: { select: { id: true, targetProjectId: true, autonomy: true } } } },
+      testRun: { select: { engineNativeQualification: { select: { id: true } } } },
     },
   })
+  // First native mutation qualification requires each explicit UI answer.
+  if (binding?.testRun?.engineNativeQualification) return
   const journey = binding?.executionCycle.journey
   const request = readRunPermission(processManager.get(runId)?.output.stdout ?? [])
   if (!journey || !request || readJourneyAutonomy(journey.autonomy) !== 'FULL') return

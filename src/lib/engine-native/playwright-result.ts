@@ -7,7 +7,7 @@ const policyCount = z.number().int().min(0).max(1_000_000)
 const policyReceiptSchema = z
   .object({
     version: z.literal('1'),
-    scope: z.literal('http-loopback-origin-method-v1'),
+    scope: z.enum(['http-loopback-origin-method-v1', 'http-loopback-per-request-v1']),
     caseId: z.string().min(1).max(1000),
     mutationAllowed: z.boolean(),
     continuedReadRequests: policyCount,
@@ -16,6 +16,13 @@ const policyReceiptSchema = z
     proxiedMutationAttempts: policyCount,
     deniedRequests: policyCount,
     unscopedWireDenials: policyCount,
+    permissionMode: z.literal('per-request-v1').optional(),
+    permissionRequests: policyCount.optional(),
+    permissionApprovals: policyCount.optional(),
+    permissionConsumes: policyCount.optional(),
+    permissionViolations: policyCount.optional(),
+    permissionRequestIds: z.array(z.string().uuid()).max(128).optional(),
+    permissionConsumedIds: z.array(z.string().uuid()).max(128).optional(),
   })
   .strict()
 export type PlaywrightNativePolicyReceipt = z.infer<typeof policyReceiptSchema>
@@ -24,6 +31,7 @@ type PlaywrightNativeReportInput = {
   exitCode: number | null
   expectedCases: Array<{ caseId: string; stepIds: string[] }>
   requireManagedPolicy?: boolean
+  requireManagedPermission?: boolean
 }
 
 const annotation = z.object({ type: z.string(), description: z.string().optional() })
@@ -157,7 +165,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
       requireEvidence(
         JSON.stringify(dialogIDs(test.annotations, 'appraise.policyReceipt')) === JSON.stringify(receiptAnnotations) &&
           receiptAnnotations.length <= 1 &&
-          receiptAnnotations.every(value => typeof value === 'string' && value.length <= 3000),
+          receiptAnnotations.every(value => typeof value === 'string' && value.length <= 16384),
         'contradictory managed policy execution receipt',
       )
       let policyReceipt: PlaywrightNativePolicyReceipt | null = null
@@ -174,6 +182,48 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
               (policyReceipt.continuedMutationRequests === 0 && policyReceipt.proxiedMutationAttempts === 0)),
           'contradictory managed policy execution counts',
         )
+        const p = policyReceipt
+        if (p.permissionMode) {
+          requireEvidence(
+            p.scope === 'http-loopback-per-request-v1' &&
+              p.mutationAllowed &&
+              p.permissionRequests !== undefined &&
+              p.permissionApprovals !== undefined &&
+              p.permissionConsumes !== undefined &&
+              p.permissionViolations !== undefined &&
+              p.permissionRequestIds !== undefined &&
+              p.permissionConsumedIds !== undefined &&
+              p.permissionRequestIds.length === p.permissionRequests &&
+              p.permissionConsumedIds.length === p.permissionConsumes &&
+              new Set(p.permissionRequestIds).size === p.permissionRequestIds.length &&
+              new Set(p.permissionConsumedIds).size === p.permissionConsumedIds.length &&
+              p.permissionConsumedIds.every(
+                (id, index) =>
+                  p.permissionRequestIds!.includes(id) &&
+                  (index === 0 ||
+                    p.permissionRequestIds!.indexOf(id) >
+                      p.permissionRequestIds!.indexOf(p.permissionConsumedIds![index - 1])),
+              ) &&
+              p.permissionApprovals <= p.permissionRequests &&
+              p.permissionConsumes <= p.permissionApprovals &&
+              p.permissionConsumes === p.proxiedMutationAttempts &&
+              p.continuedMutationRequests === p.permissionApprovals &&
+              (p.permissionViolations === 0 || p.deniedRequests > 0),
+            'contradictory one-use mutation permission receipt',
+          )
+        } else
+          requireEvidence(
+            p.scope === 'http-loopback-origin-method-v1' &&
+              [
+                p.permissionRequests,
+                p.permissionApprovals,
+                p.permissionConsumes,
+                p.permissionViolations,
+                p.permissionRequestIds,
+                p.permissionConsumedIds,
+              ].every(v => v === undefined),
+            'unexpected permission count without scope',
+          )
       }
       policyByCase.set(caseId, policyReceipt)
 
@@ -192,6 +242,13 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
             !unhandledDialogs.length &&
             !policyDenied &&
             (!input.requireManagedPolicy || !!policyReceipt) &&
+            (!input.requireManagedPermission || policyReceipt?.permissionMode === 'per-request-v1') &&
+            (!policyReceipt?.permissionMode ||
+              (policyReceipt.permissionViolations === 0 &&
+                policyReceipt.permissionRequests === policyReceipt.permissionApprovals &&
+                policyReceipt.permissionApprovals === policyReceipt.permissionConsumes &&
+                JSON.stringify(policyReceipt.permissionRequestIds) ===
+                  JSON.stringify(policyReceipt.permissionConsumedIds))) &&
             observed.length === expectedSteps.length &&
             stoppedAt === -1,
           'incomplete or contradictory passing case',
@@ -297,4 +354,139 @@ export function parsePlaywrightNativePolicyEvidence(input: PlaywrightNativeRepor
   cases: Array<{ caseId: string; policyReceipt: PlaywrightNativePolicyReceipt | null }>
 } {
   return { cases: projectPlaywrightNativeReport(input).policyEvidence }
+}
+
+const MAX_NATIVE_ARTIFACT_FILE = 16 * 1024 * 1024
+const MAX_NATIVE_ARTIFACT_CASE = 32 * 1024 * 1024
+const MAX_NATIVE_ARTIFACT_RUN = 64 * 1024 * 1024
+const artifactReceiptSchema = z
+  .object({
+    caseId: z.string().min(1).max(1000),
+    stepId: z.string().min(1).max(1000),
+    artifactId: z.string().regex(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/),
+    kind: z.enum(['screenshot', 'download']),
+    relativePath: z.string().min(1).max(500),
+    fileName: z.string().min(1).max(128),
+    size: z.number().int().min(0).max(MAX_NATIVE_ARTIFACT_FILE),
+    sha256: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+  })
+  .strict()
+export type PlaywrightNativeArtifactReceipt = z.infer<typeof artifactReceiptSchema>
+
+function portableArtifactName(name: string) {
+  return (
+    /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name) &&
+    !name.endsWith('.') &&
+    !/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(name)
+  )
+}
+type ArtifactEvidenceInput = PlaywrightNativeReportInput & {
+  expectedArtifactSteps?: Array<{ caseId: string; stepId: string; kind: 'screenshot' | 'download' }>
+}
+
+/** Native result receipt validation is independent of file ingestion. The
+ * owner must open only these paths without following symlinks/hardlinks and
+ * verify their size and SHA-256 again before persisting any bytes.
+ */
+export function parsePlaywrightNativeArtifactEvidence(input: ArtifactEvidenceInput): {
+  cases: Array<{ caseId: string; artifacts: PlaywrightNativeArtifactReceipt[] }>
+} {
+  const projected = projectPlaywrightNativeReport(input).cases
+  const raw = report.parse(JSON.parse(input.reportText))
+  const expected = new Map(input.expectedCases.map(c => [c.caseId, new Set(c.stepIds)]))
+  const expectedKinds = new Map<string, Map<string, 'screenshot' | 'download'>>()
+  if (input.expectedArtifactSteps) {
+    requireEvidence(input.expectedArtifactSteps.length <= 256 * 128, 'too many expected artifact-producing Actions')
+    for (const item of input.expectedArtifactSteps) {
+      const kindByStep = expectedKinds.get(item.caseId) ?? new Map<string, 'screenshot' | 'download'>()
+      requireEvidence(
+        expected.get(item.caseId)?.has(item.stepId) &&
+          !kindByStep.has(item.stepId) &&
+          ['screenshot', 'download'].includes(item.kind),
+        'invalid expected artifact-producing Action',
+      )
+      kindByStep.set(item.stepId, item.kind)
+      expectedKinds.set(item.caseId, kindByStep)
+    }
+  }
+  const projectedByCase = new Map(projected.map(c => [c.caseId, c]))
+  const receiptsByCase = new Map<string, PlaywrightNativeArtifactReceipt[]>()
+  const ids = new Set<string>(),
+    paths = new Set<string>()
+  let total = 0
+  for (const suite of raw.suites)
+    for (const spec of suite.specs) {
+      const test = spec.tests[0],
+        attempt = test.results[0]
+      const caseId = test.annotations.find(a => a.type === 'appraise.caseId')!.description!
+      const pick = (items: Array<z.infer<typeof annotation>>) =>
+        items.filter(a => a.type === 'appraise.artifactReceipt').map(a => a.description)
+      const descriptors = pick(attempt.annotations)
+      requireEvidence(
+        JSON.stringify(pick(test.annotations)) === JSON.stringify(descriptors) &&
+          descriptors.length <= 16 &&
+          descriptors.every(d => typeof d === 'string' && d.length <= 3000),
+        'contradictory native artifact receipts',
+      )
+      const projectedCase = projectedByCase.get(caseId)!
+      let caseBytes = 0
+      const receipts: PlaywrightNativeArtifactReceipt[] = []
+      const steps = new Set<string>()
+      for (const descriptor of descriptors) {
+        let item: PlaywrightNativeArtifactReceipt
+        try {
+          item = artifactReceiptSchema.parse(JSON.parse(descriptor!))
+        } catch {
+          throw Error('Invalid Playwright native report: malformed staged artifact receipt')
+        }
+        const pieces = item.relativePath.split('/')
+        requireEvidence(
+          item.caseId === caseId &&
+            projectedCase.steps.some(s => s.stepId === item.stepId && s.status === 'passed') &&
+            !steps.has(item.stepId) &&
+            !ids.has(item.artifactId) &&
+            !paths.has(item.relativePath),
+          'duplicate, wrong-case or incomplete staged artifact receipt',
+        )
+        requireEvidence(
+          pieces.length === 5 &&
+            pieces[0] === 'test-results' &&
+            portableArtifactName(pieces[1]) &&
+            pieces[2] === 'native-artifacts' &&
+            pieces[3] === item.artifactId &&
+            pieces[4] === item.fileName &&
+            portableArtifactName(item.fileName),
+          'staged artifact path outside owned output',
+        )
+        requireEvidence(
+          item.kind !== 'screenshot' || (item.fileName === 'screenshot.png' && item.size > 0),
+          'invalid screenshot receipt',
+        )
+        if (input.expectedArtifactSteps)
+          requireEvidence(
+            expectedKinds.get(caseId)?.get(item.stepId) === item.kind,
+            'unexpected artifact-producing Action or kind',
+          )
+        caseBytes += item.size
+        total += item.size
+        requireEvidence(
+          caseBytes <= MAX_NATIVE_ARTIFACT_CASE && total <= MAX_NATIVE_ARTIFACT_RUN && ids.size < 64,
+          'native artifact manifest exceeds bound',
+        )
+        steps.add(item.stepId)
+        ids.add(item.artifactId)
+        paths.add(item.relativePath)
+        receipts.push(item)
+      }
+      if (input.expectedArtifactSteps)
+        for (const [stepId] of expectedKinds.get(caseId) ?? []) {
+          const passed = projectedCase.steps.some(s => s.stepId === stepId && s.status === 'passed')
+          requireEvidence(
+            passed === steps.has(stepId),
+            'missing or unexpected receipt for reviewed artifact-producing Action',
+          )
+        }
+      receiptsByCase.set(caseId, receipts)
+    }
+  return { cases: input.expectedCases.map(({ caseId }) => ({ caseId, artifacts: receiptsByCase.get(caseId) ?? [] })) }
 }

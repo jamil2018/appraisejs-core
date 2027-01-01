@@ -1,4 +1,4 @@
-import { isPassiveNativeJourneyOperation } from './journey-passive-operations'
+import { isPassiveNativeJourneyOperation, isSingleClickPermissionJourney } from './journey-passive-operations'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import {
@@ -69,6 +69,7 @@ const plan = z
   .object({
     cases: z.array(testCase).min(1).max(256),
     changesData: z.boolean().optional(),
+    permissionMode: z.literal('per-request-v1').optional(),
     reviewedExtensions: z.array(reviewedExtensionSchema).max(256).optional(),
   })
   .strict()
@@ -159,8 +160,8 @@ async function goToPath({driver, baseURL,policy}, {url}) {
 async function reload({driver}) { await driver.navigate().refresh() }
 async function assertTitle({driver}, {expected}) { assert.equal(await driver.getTitle(), expected) }
 async function assertFullUrl({driver}, {expected}) { assert.equal(await driver.getCurrentUrl(), expected) }
-async function assertUrlContains({driver}, {expected}) {
-  const observed = await driver.getCurrentUrl()
+async function assertUrlContains({driver,policy}, {expected}) {
+  const observed = await policy.currentUrl(driver)
   assert.ok(observed.includes(expected), 'URL did not include expected value')
 }
 async function assertTextContains({driver}, {target, text}) {
@@ -181,7 +182,11 @@ async function assertValue({driver}, {target, value}) {
 }
 async function waitMilliseconds({signal}, {timeout}) { await sleep(timeout,undefined,{signal}) }
 async function waitSeconds({signal}, {duration}) { await sleep(duration*1000,undefined,{signal}) }
-async function click({driver}, {target}) { await (await one(driver, target)).click() }
+async function click(context, {target}) {
+  const {driver,policy}=context
+  if(policy.permissionMode==='per-request-v1')return nativeBidiClickTarget(context,target,await driver.getWindowHandle())
+  await (await one(driver, target)).click()
+}
 async function clear({driver}, {elementName}) { await (await one(driver, elementName)).clear() }
 async function fill({driver}, {target, value}) {
   const element = await one(driver, target)
@@ -200,9 +205,18 @@ const sha = (value: string) => 'sha256:' + createHash('sha256').update(value).di
 export function prepareSeleniumArtifact(value: {
   cases: Case[]
   changesData?: boolean
+  permissionMode?: 'per-request-v1'
   reviewedExtensions?: SeleniumReviewedExtension[]
 }) {
-  const { cases, changesData = false, reviewedExtensions = [] } = plan.parse(value)
+  const { cases, changesData = false, reviewedExtensions = [], permissionMode } = plan.parse(value)
+  if (
+    permissionMode &&
+    (!changesData ||
+      reviewedExtensions.length ||
+      cases.length !== 1 ||
+      !isSingleClickPermissionJourney(cases[0].steps.map(s => s.operationId)))
+  )
+    throw Error('Native Selenium permission preparation requires one exact Journey activation.')
   const extensions = reviewedExtensions.map(prepareSeleniumReviewedExtension)
   const byAction = new Map(extensions.map(ext => [seleniumExtensionKey(ext.extension.action), ext]))
   if (byAction.size !== extensions.length) throw new Error('Duplicate reviewed Selenium Action')
@@ -286,7 +300,11 @@ export function prepareSeleniumArtifact(value: {
       // Verified passive Journey observations use only native qualified exact
       // structural CSS/rendered-text locators. Every other Journey operation
       // remains gated, rather than silently substituting strict semantics.
-      if (s.locatorMode === 'journey' && !isPassiveNativeJourneyOperation(s.operationId))
+      if (
+        s.locatorMode === 'journey' &&
+        !isPassiveNativeJourneyOperation(s.operationId) &&
+        !(permissionMode === 'per-request-v1' && s.operationId === 'browser.mouse.click')
+      )
         throw new Error('Journey Selenium operation not qualified: ' + s.operationId)
       const inputs = entry[1].parse(s.inputs)
       if (
@@ -313,7 +331,7 @@ export function prepareSeleniumArtifact(value: {
     const calls = lines
       .map(
         (line, i) =>
-          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n        await cancellation.step(async () => {\n          await policy.check()\n          await actions.flushDialog(context)\n          const hadPendingDialog = context.pendingDialog !== null\n          try {\n${line}          } catch(error) { await policy.check(); throw error }\n          await actions.flushDialog(context,false,hadPendingDialog)\n          await policy.check()\n        })\n        record({...identity, status:'passed', durationMs:performance.now()-started})\n      } catch (error) {\n        if(error?.code === 'ERR_ASSERTION') {\n          try { policyReceipt=await cancellation.step(() => policy.finish()) } catch(policyError) { error=policyError }\n        }\n        const message = String(error?.message ?? error).slice(0,4000)\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})\n      }\n    }\n`,
+          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n        actions.beginArtifactStep(context,identity.stepId)\n        await cancellation.step(async () => {\n          await policy.check()\n          await actions.flushDialog(context)\n          const hadPendingDialog = context.pendingDialog !== null\n          await policy.beginStep(identity,${c.steps[i].operationId === 'browser.mouse.click' && !c.steps[i].reviewedExtension},driver)\n          try {\n${line}            await actions.flushDialog(context,false,hadPendingDialog)\n          } catch(error) { await policy.check(); throw error } finally { await policy.endStep() }\n          await policy.check()\n        })\n        const artifactReceipts=await cancellation.step(()=>actions.verifyArtifactStep(context,identity.stepId))\n        cancellation.check()\n        record({...identity, status:'passed', durationMs:performance.now()-started})\n        for(const receipt of artifactReceipts)recordArtifact(receipt)\n      } catch (error) {\n        if(error?.code === 'ERR_ASSERTION') {\n          try { policyReceipt=await cancellation.step(() => policy.finish()) } catch(policyError) { error=policyError }\n        }\n        const message = String(error?.message ?? error).slice(0,4000)\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})\n      } finally { actions.endArtifactStep(context) }\n    }\n`,
       )
       .join('')
     return { c, calls }
@@ -331,6 +349,7 @@ const {createManagedPolicy} = require('../managed-policy.cjs')
 
 test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPRAISE_ALLOW_CHANGES !== 'true'" : 'false'}}, async t => {
   const record = event => t.diagnostic('APPRAISE_SELENIUM_STEP ' + JSON.stringify(event))
+  const recordArtifact = receipt => t.diagnostic('APPRAISE_SELENIUM_ARTIFACT '+JSON.stringify(receipt))
   const recordLifecycle = event => t.diagnostic('APPRAISE_SELENIUM_LIFECYCLE ' + JSON.stringify({caseId:${literal(c.caseId)},event}))
   const target = new URL(process.env.APPRAISE_BASE_URL)
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.hash)
@@ -362,9 +381,15 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   }
   try {
     cancellation.check()
-    policy = await createManagedPolicy(target,options,{reviewedCustom:${c.steps.some(s => s.reviewedExtension === true)}})
+    policy = await createManagedPolicy(target,options,{caseId:${literal(c.caseId)},signal:cancellation.signal,reviewedCustom:${c.steps.some(s => s.reviewedExtension === true)}})
     const builder = new Builder().forBrowser('chrome').setChromeOptions(options)
-    if (process.env.CHROMEDRIVER_PATH) builder.setChromeService(new chrome.ServiceBuilder(process.env.CHROMEDRIVER_PATH))
+    if (process.env.CHROMEDRIVER_PATH) {
+      const service=new chrome.ServiceBuilder(process.env.CHROMEDRIVER_PATH)
+      if(process.env.APPRAISE_NATIVE_PERMISSION_MODE){
+        service.setEnvironment(Object.fromEntries(Object.entries(process.env).filter(([name])=>!name.startsWith('APPRAISE_NATIVE_PERMISSION_'))))
+      }
+      builder.setChromeService(service)
+    }
     cancellation.check()
     await lifecycle.launch()
     recordLifecycle('launch-intent')

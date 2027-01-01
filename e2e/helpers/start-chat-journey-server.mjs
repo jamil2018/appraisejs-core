@@ -44,7 +44,11 @@ writeFileSync(
 )
 
 const controlled = process.argv[3] === '--controlled-design'
-if (controlled && process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
+if (
+  controlled &&
+  (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1' ||
+    process.env.APPRAISE_E2E_NATIVE_MUTATION_PERMISSION === '1')
+) {
   // Only the disposable synthetic app receives this diagnostic. Production logs
   // intentionally omit arbitrary error messages.
   const runtime = join(app, 'src/services/coordinator/quality-journey-runtime-service.ts')

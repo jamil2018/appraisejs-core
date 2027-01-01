@@ -78,6 +78,20 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
                     expected: 'Native checkout',
                   }),
                 },
+                ...(process.env.APPRAISE_E2E_NATIVE_CUSTODY === '1'
+                  ? [
+                      {
+                        order: 3,
+                        label: 'Capture owned screenshot',
+                        gherkinStep: 'When the user captures a full page screenshot in variable "evidence"',
+                        icon: 'DEBUG' as const,
+                        parameters: [],
+                        invocation: invocation('browser.data.diagnostics.capture.page.screenshot', {
+                          variableName: 'evidence',
+                        }),
+                      },
+                    ]
+                  : []),
               ],
             },
             targetProjectId,
@@ -126,11 +140,37 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
             engine === 'PLAYWRIGHT' ? 'http-loopback-origin-method-v1' : 'http-loopback-get-head-v1',
           )
         }
+        const captured =
+          process.env.APPRAISE_E2E_NATIVE_CUSTODY === '1'
+            ? await prisma.engineNativeRunArtifact.findMany({
+                where: { qualificationReceiptId: run.engineNativeQualification!.id },
+              })
+            : []
+        if (process.env.APPRAISE_E2E_NATIVE_CUSTODY === '1') {
+          expect(captured).toHaveLength(1)
+          expect(captured[0].kind).toBe('screenshot')
+          expect(captured[0].size).toBeGreaterThan(24)
+          expect(run.engineNativeQualification?.artifactManifestHash).toMatch(/^sha256:/)
+          const step = await prisma.reportStep.findUniqueOrThrow({ where: { id: captured[0].reportStepId! } })
+          expect(step.matchLocation).toBe('native:' + captured[0].stepId)
+          const png = Buffer.from(captured[0].bytes)
+          expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+        }
         expect(await prisma.engineNativeArtifact.count({ where: { targetProjectId } })).toBe(1)
         expect(await prisma.runtimeCapsule.count({ where: { testRunId: run.id } })).toBe(0)
         await page.reload()
         await expect(page.getByText('Native reviewed run', { exact: true })).toBeVisible()
         await expect(page.getByText(new RegExp('Native ' + engine.toLowerCase() + ' ·'))).toBeVisible()
+        if (captured.length) {
+          const section = page.getByRole('region', { name: 'Verified native artifacts' })
+          const link = section.getByRole('link', { name: 'View ' + captured[0].fileName })
+          await expect(link).toBeVisible()
+          const href = await link.getAttribute('href')
+          const file = await page.request.get(href!)
+          expect(file.ok()).toBe(true)
+          expect(file.headers()['content-type']).toContain('image/png')
+          expect(await file.body()).toEqual(Buffer.from(captured[0].bytes))
+        }
         if (process.env.APPRAISE_E2E_NATIVE_RETAINED_RUN_UI === '1') {
           const section = page.getByRole('region', { name: 'Native source' })
           await expect(section.getByText(/retained, not regenerated/)).toBeVisible()
@@ -155,6 +195,19 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
             expect(execFileSync('unzip', ['-p', zip, engine.toLowerCase() + '-native-report.json']).toString()).toEqual(
               run.engineNativeQualification!.reportText,
             )
+            if (captured.length) {
+              const manifest = JSON.parse(
+                execFileSync('unzip', ['-p', zip, 'native-artifacts/manifest.json']).toString(),
+              )
+              expect(manifest).toMatchObject([{ artifactId: captured[0].artifactId, sha256: captured[0].sha256 }])
+              expect(
+                execFileSync('unzip', [
+                  '-p',
+                  zip,
+                  'native-artifacts/' + captured[0].artifactId + '/' + captured[0].fileName,
+                ]),
+              ).toEqual(Buffer.from(captured[0].bytes))
+            }
           } finally {
             await rm(dir, { recursive: true, force: true })
           }

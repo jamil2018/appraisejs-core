@@ -126,7 +126,10 @@ export async function recordNativeJourneyPrelaunchRefusal(
           caseTitle: retained.artifact.cases[0].title,
           environmentId: cycle.environmentId,
           fixtureOrigin: fixture.origin,
-          policyScope: nativePolicyScope(selected.nativeTarget),
+          policyScope:
+            selected.retainedNativeSource.policyScope === 'http-loopback-per-request-v1'
+              ? 'http-loopback-per-request-v1'
+              : nativePolicyScope(selected.nativeTarget),
           engine: selected.nativeTarget,
           status: 'ERROR',
           completedAt: now,

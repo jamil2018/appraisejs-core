@@ -8,8 +8,18 @@ import { hasManagedNativePolicy, hashReviewedNativePlan, type NativeEngine } fro
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import { materializeRetainedNativeArtifact } from '@/lib/engine-native/materialize'
 import { launchMaterializedNativeQualification, NativeQualificationCancelled } from '@/lib/engine-native/launch'
-import { nativePolicyScope, readNativeQualificationResult } from '@/lib/engine-native/result'
+import {
+  nativePolicyScope,
+  readNativePermissionProofs,
+  readNativeQualificationResult,
+} from '@/lib/engine-native/result'
 import { persistNativeTestRunReport } from './native-test-run-report'
+import { captureNativeRunArtifacts, readNativeArtifactDescriptors } from './native-artifact-custody'
+import {
+  assertNativePermissionConsumption,
+  nativePermissionScope,
+  startNativeRunPermissionSession,
+} from './native-run-permission-service'
 import {
   registerNativeFixtureRunControl,
   unregisterNativeFixtureRunControl,
@@ -252,6 +262,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
   baseUrl: string
   managedRoot: string
   enforceManagedPolicy?: boolean
+  enforceNativePermission?: boolean
 }) {
   const { receipt, engine, baseUrl } = input
   const persisted = await input.client.engineNativeQualificationReceipt.findUniqueOrThrow({ where: { id: receipt.id } })
@@ -268,8 +279,17 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
   )
     throw Error('Native fixture receipt is not the current reserved execution.')
   if (
-    receipt.policyScope !== (input.enforceManagedPolicy ? nativePolicyScope(engine) : null) ||
-    (receipt.journeyExecutionCycleId && !input.enforceManagedPolicy)
+    receipt.policyScope !==
+      (input.enforceNativePermission
+        ? nativePermissionScope
+        : input.enforceManagedPolicy
+          ? nativePolicyScope(engine)
+          : null) ||
+    (receipt.journeyExecutionCycleId && !input.enforceManagedPolicy) ||
+    (input.enforceNativePermission &&
+      (!receipt.journeyExecutionCycleId ||
+        !input.enforceManagedPolicy ||
+        process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_PERMISSION_QUALIFICATION !== '1'))
   )
     throw Error('Native run policy does not match its exact admitted scope.')
   const repository = new EngineNativeArtifactRepository(input.client)
@@ -286,6 +306,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
           })
         ).cancellationRequestedAt !== null
       : false
+  let permissionSession: Awaited<ReturnType<typeof startNativeRunPermissionSession>> | undefined
   try {
     if (await requested()) throw new NativeQualificationCancelled(null)
     const scope = { repository, projectId: receipt.targetProjectId, engine, artifactHash: receipt.artifactHash }
@@ -298,12 +319,34 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
       maxBuffer: 1024 * 1024,
     })
     if (await requested()) throw new NativeQualificationCancelled(null)
+    const waitMs = 30000
+    if (input.enforceNativePermission) {
+      const retained = await repository.read(scope)
+      const clickSteps = retained.artifact.stepMappings.filter(m => m.action.id === 'browser.mouse.click')
+      if (clickSteps.length !== 1)
+        throw Error('Native managed permission qualification requires one exact reviewed click.')
+      permissionSession = await startNativeRunPermissionSession({
+        client: input.client,
+        receiptId: receipt.id,
+        timeoutMs: waitMs,
+        allowedMethods: ['POST'],
+        approvedSteps: clickSteps.map(m => ({ caseId: m.caseId, stepId: m.stepId, control: 'Reviewed click Action' })),
+      })
+    }
+    if (await requested()) throw new NativeQualificationCancelled(null)
     const launched = await launchMaterializedNativeQualification({
       ...scope,
       materialized,
       baseUrl,
       approvedFixtureOrigin: receipt.fixtureOrigin,
       ...(input.enforceManagedPolicy ? { enforceManagedPolicy: true } : {}),
+      ...(permissionSession
+        ? {
+            allowFixtureChanges: true,
+            timeoutMs: 120000 + waitMs,
+            permission: { socketPath: permissionSession.socketPath, token: permissionSession.token, waitMs },
+          }
+        : {}),
       ...(receipt.testRunId
         ? {
             onControl: async control => {
@@ -327,6 +370,23 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
         ? { policy: { scope: receipt.policyScope, requireNavigation: Boolean(receipt.journeyExecutionCycleId) } }
         : {}),
     })
+    const retained = await repository.read(scope)
+    if (input.enforceNativePermission) {
+      const nativeProof = readNativePermissionProofs(retained, launched)
+      for (const proof of nativeProof.proofs)
+        await assertNativePermissionConsumption(
+          input.client,
+          receipt,
+          retained,
+          proof.caseId,
+          proof.requestIds,
+          proof.consumedIds,
+        )
+    }
+    const descriptors = readNativeArtifactDescriptors(retained, launched)
+    const custody = descriptors
+      ? await captureNativeRunArtifacts(materialized.root, retained, result, descriptors)
+      : undefined
     const receiptHash =
       'sha256:' +
       createHash('sha256')
@@ -341,6 +401,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
             environmentId: receipt.environmentId,
             fixtureOrigin: receipt.fixtureOrigin,
             ...(receipt.policyScope ? { policyScope: receipt.policyScope } : {}),
+            ...(custody ? { artifactManifestHash: custody.manifestHash } : {}),
             exitCode: launched.exitCode,
             reportHash: launched.reportHash,
             closure: launched.closure,
@@ -356,6 +417,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
           completedAt,
           resultJson: JSON.stringify(result),
           reportText: launched.reportText,
+          ...(custody ? { artifactManifestHash: custody.manifestHash } : {}),
           reportHash: launched.reportHash,
           closureJson: JSON.stringify(launched.closure),
           exitCode: launched.exitCode,
@@ -380,6 +442,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
           result,
           completedAt,
           journeyExecutionCycleId: receipt.journeyExecutionCycleId ?? undefined,
+          ...(custody ? { artifacts: custody.artifacts } : {}),
         })
       }
     })
@@ -437,6 +500,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
     })
     throw Error(message)
   } finally {
+    if (permissionSession) await permissionSession.close().catch(() => undefined)
     if (receipt.testRunId) unregisterNativeFixtureRunControl(receipt.testRunId)
     endNativeFixtureOwnership(receipt.id)
   }

@@ -1,6 +1,8 @@
 import type { Prisma } from '@prisma/client'
 import type { SealedNativeArtifact } from '@/lib/engine-native/artifact'
 import type { verifyHistoricalNativeResult } from '@/lib/engine-native/result'
+import type { RetainedNativeRunArtifact } from './native-artifact-custody'
+import { persistNativeRunArtifacts } from './native-artifact-storage'
 
 type NativeResult = ReturnType<typeof verifyHistoricalNativeResult>
 /** Projection into the existing report graph; no Gherkin/Cucumber file is generated or parsed.
@@ -14,6 +16,7 @@ export async function persistNativeTestRunReport(
     result: NativeResult
     completedAt: Date
     journeyExecutionCycleId?: string
+    artifacts?: RetainedNativeRunArtifact[]
   },
 ) {
   const run = await tx.testRun.findFirst({
@@ -62,6 +65,7 @@ export async function persistNativeTestRunReport(
       keyword: 'Native test suite',
     },
   })
+  const reportSteps = new Map<string, string>()
   let blocked = false
   let failed = false
   for (const c of input.result.cases) {
@@ -104,7 +108,13 @@ export async function persistNativeTestRunReport(
           })),
         },
       },
+      include: { steps: true },
     })
+    for (const step of scenario.steps) {
+      const id = step.matchLocation?.slice('native:'.length)
+      if (!id) throw Error('Native report step mapping unavailable.')
+      reportSteps.set(JSON.stringify([c.caseId, id]), step.id)
+    }
     const duration = c.steps.reduce((sum, s) => sum + (s.durationMs ?? 0), 0)
     await tx.reportTestCase.create({
       data: {
@@ -125,6 +135,14 @@ export async function persistNativeTestRunReport(
     failed ||= c.status === 'failed'
     blocked ||= c.status === 'error' || c.status === 'skipped'
   }
+  if (input.artifacts)
+    await persistNativeRunArtifacts(tx, {
+      receipt: run.engineNativeQualification!,
+      retained: input.artifact,
+      result: input.result,
+      artifacts: input.artifacts,
+      reportSteps,
+    })
   const terminal = await tx.testRun.updateMany({
     where: { id: run.id, status: 'RUNNING', result: 'PENDING' },
     data: {

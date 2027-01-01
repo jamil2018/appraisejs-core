@@ -67,6 +67,7 @@ export const qualityJourneyExecutionConsentScopeSchema = z
     nativeTarget: z.enum(['playwright', 'selenium']).optional(),
     automationFramework: z.enum(['PLAYWRIGHT', 'SELENIUM']).optional(),
     nativeSourceHashes: z.record(z.string(), digest).optional(),
+    nativePolicyScopes: z.record(z.string(), z.literal('http-loopback-per-request-v1')).optional(),
     nativePreflight: z.literal('typed-v1').optional(),
     targetProjectId: id,
     targetFingerprint: z.string().min(1).max(512),
@@ -87,6 +88,14 @@ export const qualityJourneyExecutionConsentScopeSchema = z
         Object.keys(scope.nativeSourceHashes).length === scope.preparedRuntimeCapsuleIds.length &&
         scope.preparedRuntimeCapsuleIds.every(id => !!scope.nativeSourceHashes?.[id])),
     'Native consent must bind every exact retained source.',
+  )
+  .refine(
+    scope =>
+      !scope.nativePolicyScopes ||
+      (!!scope.nativeSourceHashes &&
+        Object.keys(scope.nativePolicyScopes).length === scope.preparedRuntimeCapsuleIds.length &&
+        scope.preparedRuntimeCapsuleIds.every(id => !!scope.nativePolicyScopes?.[id])),
+    'Native mutation consent must bind the exact per-request policies and retained source.',
   )
   .refine(
     scope =>

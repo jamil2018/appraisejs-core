@@ -7,7 +7,11 @@ import { restoreJourneyExecutionEnvironment } from '@/lib/quality-journey/execut
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import { hasManagedNativePolicy } from '@/lib/engine-native/artifact'
 import { executeAdmittedNativeFixtureReceipt } from './run-qualification'
-import { assertOwnedPassiveNativeJourneyPolicy } from './native-journey-policy'
+import {
+  assertOwnedPassiveNativeJourneyPolicy,
+  assertOwnedSingleClickNativePermissionPolicy,
+} from './native-journey-policy'
+import { nativePermissionScope } from './native-run-permission-service'
 import { recordNativeJourneyPrelaunchRefusal } from './native-journey-admission-refusal'
 
 /** Start only a durably claimed, consent-bound native Journey fixture run. The legacy
@@ -53,6 +57,9 @@ export async function startReservedNativeJourneyFixture(input: {
         )
           throw Error('Native Journey source is not the frozen retained single-scenario scope.')
         const frozen = identity.retainedNativeSource
+        const permissionMode = frozen.policyScope === nativePermissionScope
+        if (permissionMode && process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_PERMISSION_QUALIFICATION !== '1')
+          throw Error('Native per-request permission qualification is disabled.')
         const env = restoreJourneyExecutionEnvironment(run)
         const origin = new URL(env.baseUrl)
         const configured = process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN
@@ -106,7 +113,10 @@ export async function startReservedNativeJourneyFixture(input: {
         if (source.verifiedRun) {
           if (Array.isArray(source.verifiedRun))
             throw Error('Native Journey fixture qualification requires a single verified read-only check.')
-          assertOwnedPassiveNativeJourneyPolicy(
+          const verifyPolicy = permissionMode
+            ? assertOwnedSingleClickNativePermissionPolicy
+            : assertOwnedPassiveNativeJourneyPolicy
+          verifyPolicy(
             source.verifiedRun,
             origin.origin,
             selected.id,
@@ -148,12 +158,12 @@ export async function startReservedNativeJourneyFixture(input: {
             caseTitle: selected.title,
             environmentId: env.id,
             fixtureOrigin: origin.origin,
-            policyScope: nativePolicyScope(engine),
+            policyScope: permissionMode ? nativePermissionScope : nativePolicyScope(engine),
             engine,
             status: 'RUNNING',
           },
         })
-        return { receipt, engine, baseUrl: env.baseUrl }
+        return { receipt, engine, baseUrl: env.baseUrl, permissionMode }
       },
       { timeout: 30000 },
     )
@@ -176,6 +186,7 @@ export async function startReservedNativeJourneyFixture(input: {
     ...admitted,
     managedRoot: input.managedRoot,
     enforceManagedPolicy: true,
+    enforceNativePermission: admitted.permissionMode,
   })
     .catch(() => {
       /* Native receipt records blocked/cancelled result or retained unconfirmed ownership. */

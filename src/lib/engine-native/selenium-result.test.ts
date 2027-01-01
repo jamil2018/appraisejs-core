@@ -3,6 +3,7 @@ import {
   parseSeleniumNativeResult,
   parseSeleniumBrowserLifecycle,
   parseSeleniumNativePolicyEvidence,
+  parseSeleniumNativeArtifactEvidence,
   seleniumNativeReporter,
 } from './selenium-result'
 import { execFile } from 'node:child_process'
@@ -60,6 +61,116 @@ describe('native Selenium report', () => {
     expect(() => evidence(report([{ ...validCase, outcome: 'skipped', steps: [], policy }], 'skipped'))).toThrow(
       /contradictory policy/,
     )
+  })
+
+  it('requires exact opaque one-use native permission IDs and counters', () => {
+    const validCase = { caseId: 'a', outcome: 'passed', steps: [passed, { ...passed, stepId: 'two' }] }
+    const id = '2b71c42c-bbd4-4e7c-9fe1-f04ce29a38c2'
+    const policy = {
+      caseId: 'a',
+      scope: 'http-loopback-per-request-v1',
+      continuedReadRequests: 1,
+      proxiedReadAttempts: 1,
+      unscopedWireDenials: 0,
+      permissionMode: 'per-request-v1',
+      permissionRequests: 1,
+      permissionApprovals: 1,
+      permissionConsumes: 1,
+      permissionViolations: 0,
+      permissionRequestIds: [id],
+      permissionConsumedIds: [id],
+    }
+    const evidence = (candidate: unknown) =>
+      parseSeleniumNativePolicyEvidence({
+        reportText: JSON.stringify(report([{ ...validCase, policy: candidate }], 'passed')),
+        exitCode: 0,
+        expectedCases,
+      })
+    expect(evidence(policy)[0].policy).toEqual(policy)
+    for (const changes of [
+      { permissionConsumedIds: [] },
+      { permissionConsumedIds: ['ca12b83f-431a-4b90-ada3-bd0995ae8703'] },
+      { permissionRequests: 2 },
+      { permissionViolations: 1 },
+      { permissionRequestIds: ['secret'], permissionConsumedIds: ['secret'] },
+      {
+        permissionRequests: 2,
+        permissionApprovals: 2,
+        permissionConsumes: 2,
+        permissionRequestIds: [id, id],
+        permissionConsumedIds: [id, id],
+      },
+    ])
+      expect(() => evidence({ ...policy, ...changes })).toThrow()
+  })
+
+  it('validates exact owned artifact metadata, producer membership and partial failed-case receipts', () => {
+    const id = '2b71c42c-bbd4-4e7c-9fe1-f04ce29a38c2'
+    const receipt = {
+      caseId: 'a',
+      stepId: 'one',
+      artifactId: id,
+      kind: 'download',
+      relativePath: 'native-artifacts-Abc123/' + id + '/fixture.txt',
+      fileName: 'fixture.txt',
+      size: 3,
+      sha256: 'sha256:' + 'a'.repeat(64),
+    }
+    const validCase = {
+      caseId: 'a',
+      outcome: 'passed',
+      steps: [passed, { ...passed, stepId: 'two' }],
+      artifacts: [receipt],
+    }
+    const expectedArtifactSteps = [{ caseId: 'a', stepId: 'one', kind: 'download' as const }]
+    const evidence = (
+      cases: unknown[],
+      expected: Array<{ caseId: string; stepId: string; kind: 'screenshot' | 'download' }> = expectedArtifactSteps,
+    ) =>
+      parseSeleniumNativeArtifactEvidence({
+        reportText: JSON.stringify(report(cases, 'passed')),
+        exitCode: 0,
+        expectedCases,
+        expectedArtifactSteps: expected,
+      })
+    expect(evidence([validCase])).toEqual([{ caseId: 'a', artifacts: [receipt] }])
+    expect(() => evidence([{ ...validCase, artifacts: [] }])).toThrow(/Missing/)
+    expect(() => evidence([validCase], [])).toThrow(/Unexpected/)
+    expect(() => evidence([validCase], [{ caseId: 'a', stepId: 'one', kind: 'screenshot' }])).toThrow()
+    expect(() => evidence([{ ...validCase, artifacts: [receipt, receipt] }])).toThrow()
+    for (const changed of [
+      { caseId: 'foreign' },
+      { stepId: 'foreign' },
+      { stepId: 'two' },
+      { artifactId: 'not-uuid' },
+      { relativePath: '/tmp/fixture.txt' },
+      { relativePath: 'native-artifacts-Abc123/' + id + '/../fixture.txt' },
+      { fileName: 'CON', relativePath: 'native-artifacts-Abc123/' + id + '/CON' },
+      { sha256: 'a'.repeat(64) },
+      { size: 16 * 1024 * 1024 + 1 },
+      { rawContents: 'secret' },
+    ])
+      expect(() => evidence([{ ...validCase, artifacts: [{ ...receipt, ...changed }] }])).toThrow()
+    const failedCase = {
+      ...validCase,
+      outcome: 'failed',
+      error: 'Step two failed: mismatch',
+      steps: [passed, { ...passed, stepId: 'two', status: 'failed', error: 'mismatch' }],
+    }
+    const failedInput = {
+      reportText: JSON.stringify(report([failedCase], 'failed')),
+      exitCode: 1,
+      expectedCases,
+      expectedArtifactSteps: [...expectedArtifactSteps, { caseId: 'a', stepId: 'two', kind: 'screenshot' as const }],
+    }
+    expect(parseSeleniumNativeArtifactEvidence(failedInput)).toEqual([{ caseId: 'a', artifacts: [receipt] }])
+    const forged = { ...receipt, stepId: 'two' }
+    expect(() =>
+      parseSeleniumNativeArtifactEvidence({
+        ...failedInput,
+        reportText: JSON.stringify(report([{ ...failedCase, artifacts: [forged] }], 'failed')),
+      }),
+    ).toThrow()
   })
 
   it('preserves exact pass and assertion failure with skipped successors', () => {

@@ -106,6 +106,7 @@ const test = base.extend({
   browser: [async ({ playwright, browserName, connectOptions }, use) => {
     if (browserName !== 'chromium' || connectOptions)
       throw Error('This artifact requires a locally launched Chromium browser.')
+    if(process.env.APPRAISE_NATIVE_PERMISSION_MODE && process.env.APPRAISE_NATIVE_POLICY !== '1') throw Error('Native per-request permission requires managed origin policy.')
     const policy = process.env.APPRAISE_NATIVE_POLICY === '1'
       ? await startOriginProxy(process.env.APPRAISE_BASE_URL, process.env.APPRAISE_ALLOW_CHANGES === 'true')
       : undefined
@@ -114,6 +115,7 @@ const test = base.extend({
         const browser = await playwright.chromium.launch({
           ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : {}),
           ...(policy ? { args: policy.args } : {}),
+          ...(policy?.permission ? {env:Object.fromEntries(Object.entries(process.env).filter(([name])=>!['APPRAISE_NATIVE_PERMISSION_TOKEN','APPRAISE_NATIVE_PERMISSION_SOCKET'].includes(name)))} : {}),
         })
         if(policy) managedPolicies.set(browser,policy)
         return browser
@@ -126,5 +128,12 @@ const test = base.extend({
     else await use(context)
   },
 })
-module.exports = { test }
+function beginPermissionAction(page,caseId,stepId,action) {
+  const policy=managedPolicies.get(page.context().browser())
+  return policy?.permission?.begin(caseId,stepId,action)
+}
+async function finishPermissionAction(handle) {
+  if(handle)await handle.finish()
+}
+module.exports = { test,beginPermissionAction,finishPermissionAction }
 `

@@ -129,6 +129,11 @@ const isStateful = (id: string) =>
 
 export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
   if (!input.cases.length || input.cases.length > 256) throw Error('Expected one to 256 cases.')
+  const containsStaging = input.cases.some(c =>
+    c.steps.some(s => !s.reviewedExtension && Object.hasOwn(artifactStagingFunctions, s.operationId)),
+  )
+  if (containsStaging && input.cases.some(c => c.steps.some(s => s.reviewedExtension)))
+    throw Error('Native staged artifacts do not admit reviewed custom code in the same artifact.')
   const credentialProtected = input.cases.some(c =>
     c.steps.some(s => !s.reviewedExtension && s.operationId === credentialOperationId),
   )
@@ -238,11 +243,12 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
         action: { ...step.action },
       })
       return `  await test.step(${stringify(step.stepId)}, async () => {
+    const permission = beginPermissionAction(activePage,${stringify(testCase.caseId)},${stringify(step.stepId)},${stringify(step.action)})
     try { ${call} }
     catch (error) {
       if (error?.constructor?.name === 'ExpectError' && typeof error.matcherResult?.pass === 'boolean') test.info().annotations.push({ type: 'appraise.assertionFailure', description: ${stringify(step.stepId)} })
       ${credentialProtected ? "throw Error('Credential-protected native action or runner error.')" : 'throw error'}
-    }
+    } finally { await finishPermissionAction(permission) }
   })`
     })
     const requiresChanges =
@@ -263,7 +269,7 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     const usesState = testCase.steps.some(step => !step.reviewedExtension && isStateful(step.operationId))
     specs.push({
       path: `tests/case-${index + 1}.spec.cjs`,
-      source: `const { test } = require('../playwright-fixtures.cjs')
+      source: `const { test, beginPermissionAction, finishPermissionAction } = require('../playwright-fixtures.cjs')
 const actions = require('../actions.cjs')
 
 test(${stringify(testCase.caseId + ': ' + testCase.title)}, { annotation: { type: 'appraise.caseId', description: ${stringify(testCase.caseId)} } }, async ({ page }) => {
@@ -335,7 +341,10 @@ module.exports = { environmentURL, ${credentialProtected ? 'assertCredentialRunt
     {
       path: 'playwright.config.cjs',
       source: `const { defineConfig } = require('@playwright/test')
-${credentialProtected ? "process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1'\n" : ''}module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, timeout: 60000,
+${credentialProtected ? "process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1'\n" : ''}const nativePermissionWait=process.env.APPRAISE_NATIVE_PERMISSION_MODE==='per-request-v1'?Number(process.env.APPRAISE_NATIVE_PERMISSION_WAIT_MS||2000):0
+if(nativePermissionWait!==0&&(!Number.isSafeInteger(nativePermissionWait)||nativePermissionWait<200||nativePermissionWait>600000))
+  throw Error('Native permission wait is outside its bounded interval.')
+module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, timeout: 60000+nativePermissionWait,
   use: { browserName: 'chromium', headless: true, ...(process.env.APPRAISE_NATIVE_POLICY === '1' ? {serviceWorkers:'block'} : {}) ${credentialProtected ? ", trace:'off', screenshot:'off', video:'off'" : ''} },
   reporter: ${credentialProtected ? "[['./credential-reporter.cjs']]" : "[['list'], ['json', { outputFile: 'test-results/report.json' }]]"} })
 `,

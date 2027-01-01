@@ -12,7 +12,12 @@ export async function prepareReviewedEngineSource(input: {
   plan: EngineNativePlan
 }) {
   const plan = engineNativePlanSchema.parse(input.plan)
-  const nativePlan = { cases: plan.cases, changesData: plan.changesData, reviewedExtensions: plan.reviewedExtensions }
+  const nativePlan = {
+    cases: plan.cases,
+    changesData: plan.changesData,
+    reviewedExtensions: plan.reviewedExtensions,
+    ...(plan.permissionMode ? { permissionMode: plan.permissionMode } : {}),
+  }
   const generated =
     input.engine === 'playwright'
       ? preparePlaywrightArtifact(nativePlan)

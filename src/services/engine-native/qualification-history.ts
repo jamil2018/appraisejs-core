@@ -4,7 +4,9 @@ import { z } from 'zod'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import type { SealedNativeArtifact } from '@/lib/engine-native/artifact'
-import { verifyHistoricalNativeResult } from '@/lib/engine-native/result'
+import { readNativePermissionProofs, verifyHistoricalNativeResult } from '@/lib/engine-native/result'
+import { readNativeArtifactDescriptors } from './native-artifact-custody'
+import { verifyStoredNativeRunArtifacts } from './native-artifact-storage'
 
 const closureSchema = z
   .object({
@@ -36,6 +38,8 @@ export async function readLatestNativeQualification(client: PrismaClient, projec
     const engine = z.enum(['playwright', 'selenium']).parse(row.engine)
     const retained = await repository.readHistorical({ projectId, engine, artifactHash: row.artifactHash })
     const result = verifyNativeQualificationReceipt(row, retained)
+    await verifyNativeQualificationPermissionLedger(client, row, retained)
+    await verifyNativeQualificationArtifactLedger(client, row, retained, result)
     return { id: row.id, status: 'COMPLETED', result, message: null, testRunRunId: row.testRun?.runId ?? null }
   } catch {
     return {
@@ -78,6 +82,7 @@ export function verifyNativeQualificationReceipt(
           environmentId: row.environmentId,
           fixtureOrigin: row.fixtureOrigin,
           ...(row.policyScope ? { policyScope: row.policyScope } : {}),
+          ...(row.artifactManifestHash ? { artifactManifestHash: row.artifactManifestHash } : {}),
           exitCode: row.exitCode,
           reportHash: row.reportHash,
           closure,
@@ -102,4 +107,40 @@ export function verifyNativeQualificationReceipt(
     throw Error('Native qualification result changed.')
 
   return result
+}
+
+/** For native mutation mode, a historical passing or failed assertion must
+ * still match the durable UI decisions and exact opaque wire-consumption IDs. */
+export async function verifyNativeQualificationPermissionLedger(
+  client: Pick<PrismaClient, 'engineNativeRunPermission'>,
+  row: EngineNativeQualificationReceipt,
+  retained: SealedNativeArtifact,
+) {
+  if (row.policyScope !== 'http-loopback-per-request-v1') return
+  if (!row.reportText || (row.engine !== 'playwright' && row.engine !== 'selenium'))
+    throw Error('Native permission evidence is incomplete.')
+  const { assertNativePermissionConsumption } = await import('./native-run-permission-service')
+  const { proofs } = readNativePermissionProofs(retained, {
+    engine: row.engine,
+    reportText: row.reportText,
+    exitCode: row.exitCode,
+  })
+  for (const proof of proofs)
+    await assertNativePermissionConsumption(client, row, retained, proof.caseId, proof.requestIds, proof.consumedIds)
+}
+
+export async function verifyNativeQualificationArtifactLedger(
+  client: Pick<PrismaClient, 'engineNativeRunArtifact' | '$queryRaw'>,
+  row: EngineNativeQualificationReceipt,
+  retained: SealedNativeArtifact,
+  result: ReturnType<typeof verifyNativeQualificationReceipt>,
+) {
+  if (!row.reportText || (row.engine !== 'playwright' && row.engine !== 'selenium'))
+    throw Error('Native raw artifact evidence unavailable.')
+  const descriptors = readNativeArtifactDescriptors(retained, {
+    engine: row.engine,
+    reportText: row.reportText,
+    exitCode: row.exitCode,
+  })
+  return verifyStoredNativeRunArtifacts(client, row, retained, result, descriptors)
 }

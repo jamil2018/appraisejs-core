@@ -49,6 +49,7 @@ const sourceSchema = z
         artifactHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
         environmentHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
         approvalHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+        policyScope: z.literal('http-loopback-per-request-v1').optional(),
       })
       .strict()
       .optional(),
@@ -106,13 +107,15 @@ async function verifyTypedExecutionConsent(
     scope.preparedRuntimeCapsuleIds.length !== sources.length ||
     (source.retainedNativeSource &&
       (!scope.nativeSourceHashes ||
-        scope.nativeSourceHashes[source.preparedCapsuleId] !== source.retainedNativeSource.artifactHash)) ||
+        scope.nativeSourceHashes[source.preparedCapsuleId] !== source.retainedNativeSource.artifactHash ||
+        scope.nativePolicyScopes?.[source.preparedCapsuleId] !== source.retainedNativeSource.policyScope)) ||
     sources.some(
       item =>
         item.nativePreflight !== source.nativePreflight ||
         (!!source.retainedNativeSource &&
           (!item.retainedNativeSource ||
-            scope.nativeSourceHashes?.[item.preparedCapsuleId] !== item.retainedNativeSource.artifactHash)) ||
+            scope.nativeSourceHashes?.[item.preparedCapsuleId] !== item.retainedNativeSource.artifactHash ||
+            scope.nativePolicyScopes?.[item.preparedCapsuleId] !== item.retainedNativeSource.policyScope)) ||
         item.nativeTarget !== source.nativeTarget ||
         !scope.preparedRuntimeCapsuleIds.includes(item.preparedCapsuleId) ||
         scope.resourceHashes[item.preparedCapsuleId] !== hashRuntimeCapsuleValue(item.resourceHashes),

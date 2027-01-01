@@ -44,6 +44,11 @@ export function ChatRunPermissionCard({
         </dd>
       </dl>
       <RunEffects actions={permission.scope.actions} />
+      {permission.scope.nativePolicyScopes && (
+        <p className="text-sm">
+          This native run will ask you before each qualified POST request. Starting the run does not allow the request.
+        </p>
+      )}
       <ul aria-label="Approved tests" className="list-disc space-y-2 ps-5 text-sm [overflow-wrap:anywhere]">
         {permission.scenarios.map(scenario => (
           <li key={scenario.preparedRuntimeCapsuleId}>
@@ -66,6 +71,18 @@ export function ChatRunPermissionCard({
             {permission.scope.nativeTarget ? `Native ${label(permission.scope.nativeTarget)}` : 'Cucumber'}
             {permission.scope.nativePreflight && ' · Typed preflight v1'}
           </dd>
+          {permission.scope.nativePolicyScopes && (
+            <>
+              <dt>Native request permission</dt>
+              <dd className="break-all">
+                {Object.entries(permission.scope.nativePolicyScopes).map(([id, policy]) => (
+                  <div key={id}>
+                    {id}: {policy}
+                  </div>
+                ))}
+              </dd>
+            </>
+          )}
           <dt>Permitted operations</dt>
           <dd className="break-all">{permission.scope.actions.join(', ')}</dd>
           <dt>Prepared test IDs</dt>

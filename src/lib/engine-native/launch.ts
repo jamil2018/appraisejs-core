@@ -69,6 +69,7 @@ export async function launchMaterializedNativeQualification(input: {
   /** Explicitly allowed only on the approved owned synthetic fixture. */
   allowFixtureChanges?: boolean
   enforceManagedPolicy?: boolean
+  permission?: { socketPath: string; token: string; waitMs: number }
   onControl?: (control: NativeCancellationControl) => Promise<void>
 }) {
   if (process.platform === 'win32') throw Error('Native browser ownership still requires Windows qualification.')
@@ -83,6 +84,17 @@ export async function launchMaterializedNativeQualification(input: {
     target.origin !== input.approvedFixtureOrigin
   )
     throw Error('Native qualification runs only on their exact anonymous owned loopback fixture.')
+  if (
+    input.permission &&
+    (!input.enforceManagedPolicy ||
+      !input.allowFixtureChanges ||
+      !/^\/[a-zA-Z0-9._/ -]{1,200}$/.test(input.permission.socketPath) ||
+      !/^[a-f0-9]{64}$/.test(input.permission.token) ||
+      !Number.isInteger(input.permission.waitMs) ||
+      input.permission.waitMs < 200 ||
+      input.permission.waitMs > 600000)
+  )
+    throw Error('Native request permission requires exact owned fixture admission.')
   const retained = await input.repository.read(input)
   const { artifact } = retained
   if (
@@ -125,6 +137,13 @@ export async function launchMaterializedNativeQualification(input: {
   const env: Record<string, string> = { APPRAISE_BASE_URL: target.href }
   if (input.allowFixtureChanges === true) env.APPRAISE_ALLOW_CHANGES = 'true'
   if (input.enforceManagedPolicy) env.APPRAISE_NATIVE_POLICY = '1'
+  if (input.permission) {
+    env.APPRAISE_NATIVE_PERMISSION_MODE = 'per-request-v1'
+    env.APPRAISE_NATIVE_PERMISSION_SOCKET = input.permission.socketPath
+    env.APPRAISE_NATIVE_PERMISSION_TOKEN = input.permission.token
+    env.APPRAISE_NATIVE_PERMISSION_WAIT_MS = String(input.permission.waitMs)
+  }
+
   for (const key of runtimeFields) if (process.env[key]) env[key] = process.env[key]!
   // This bounded fixture qualification does not auto-grant data-changing operations.
   const bridge = path.resolve('scripts/engine-native-browser-bridge.mjs')

@@ -2,12 +2,73 @@
  * artifacts, but no policy is installed without the explicit supervisor flag. */
 export const seleniumManagedPolicySource = `// APPRAISE_NATIVE_SELENIUM_POLICY_V1
 const http=require('node:http')
+const net=require('node:net')
+const fs=require('node:fs')
+const path=require('node:path')
+const {randomUUID,createHash}=require('node:crypto')
+const GRANT_HEADER='x-appraise-native-permission-grant'
+const MAX_WRITE_BYTES=2048
+const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
+const reserved=name=>name.toLowerCase().startsWith('x-appraise-native-permission-')
+const requestPath=url=>{
+  if(!/^[/][A-Za-z0-9._/-]{0,160}$/.test(url.pathname)||url.pathname.includes('//')||url.search.length>301)return
+  const pairs=[...url.searchParams]
+  if(pairs.length>12)return
+  for(const [key,value] of pairs){
+    if(!/^[A-Za-z][A-Za-z0-9_.-]{0,40}$/.test(key)||!/^[-A-Za-z0-9_. ]{0,64}$/.test(value)||/(?:auth|token|secret|pass|key|session|credential|cookie|email)/i.test(key))return
+  }
+  return url.pathname+url.search
+}
+const sameOrigin=(origin,raw)=>{
+  try{const url=new URL(raw);return url.protocol==='http:'&&url.origin===origin&&!url.username&&!url.password&&!url.hash}catch{return false}
+}
+function permissionConfiguration(mode,configuration){
+  const permissionMode=process.env.APPRAISE_NATIVE_PERMISSION_MODE
+  if(!permissionMode)return null
+  const socketPath=process.env.APPRAISE_NATIVE_PERMISSION_SOCKET,token=process.env.APPRAISE_NATIVE_PERMISSION_TOKEN
+  if(mode!=='1'||permissionMode!=='per-request-v1'||process.env.APPRAISE_ALLOW_CHANGES!=='true'||!configuration.caseId||
+    typeof socketPath!=='string'||!path.isAbsolute(socketPath)||socketPath.length>107||[...socketPath].some(c=>c.charCodeAt(0)<32)||
+    typeof token!=='string'||! /^[a-f0-9]{64}$/.test(token)||
+    process.env.SELENIUM_REMOTE_URL||!process.env.CHROMEDRIVER_PATH)
+    throw Error('Invalid managed Selenium per-request permission configuration')
+  const waitMs=Number(process.env.APPRAISE_NATIVE_PERMISSION_WAIT_MS??2000)
+  if(!Number.isInteger(waitMs)||waitMs<200||waitMs>600000)throw Error('Invalid managed native permission wait bound')
+  try{if(!fs.lstatSync(socketPath).isSocket())throw Error()}catch{throw Error('Invalid private native permission socket')}
+  return {socketPath,token,waitMs}
+}
+function askPermission(configuration,request,signal){
+  return new Promise(resolve=>{
+    let finished=false,received=''
+    const socket=net.createConnection({path:configuration.socketPath})
+    const done=answer=>{
+      if(finished)return;finished=true;clearTimeout(timer)
+      signal?.removeEventListener('abort',abort)
+      socket.destroy();resolve(answer)
+    }
+    const abort=()=>done(false)
+    const timer=setTimeout(()=>done(false),configuration.waitMs)
+    if(signal?.aborted)return done(false)
+    signal?.addEventListener('abort',abort,{once:true})
+    socket.setEncoding('utf8')
+    socket.on('connect',()=>socket.write(JSON.stringify({version:1,token:configuration.token,...request})+'\\n'))
+    socket.on('data',chunk=>{received+=chunk;if(Buffer.byteLength(received)>1024)done(false)})
+    socket.on('error',()=>done(false))
+    socket.on('end',()=>{
+      try{
+        if(!received.endsWith('\\n')||received.slice(0,-1).includes('\\n'))return done(false)
+        const reply=JSON.parse(received)
+        done(reply&&Object.keys(reply).length===3&&reply.version===1&&reply.requestId===request.requestId&&reply.answer==='ALLOWED')
+      }catch{done(false)}
+    })
+    socket.on('close',()=>done(false))
+  })
+}
 const {setTimeout:sleep}=require('node:timers/promises')
 const safeMethods=new Set(['GET','HEAD'])
 const hopHeaders=new Set(['connection','proxy-connection','proxy-authenticate','proxy-authorization','keep-alive','te','trailer','transfer-encoding','upgrade'])
 function filteredHeaders(headers){
   const connection=String(headers.connection??'').toLowerCase().split(',').map(item=>item.trim())
-  return Object.fromEntries(Object.entries(headers).filter(([key])=>!hopHeaders.has(key.toLowerCase())&&!connection.includes(key.toLowerCase())))
+  return Object.fromEntries(Object.entries(headers).filter(([key])=>!hopHeaders.has(key.toLowerCase())&&!connection.includes(key.toLowerCase())&&!reserved(key)))
 }
 function allowedRequest(origin,method,raw){
   try{
@@ -22,7 +83,8 @@ function explain(origin,method,raw){
 }
 async function createManagedPolicy(target,options,configuration={}){
   const mode=process.env.APPRAISE_NATIVE_POLICY
-  if(!mode)return {attach:async()=>{},navigate:(driver,url)=>driver.get(url),check:async()=>{},finish:async()=>{},close:async()=>{}}
+  const permission=permissionConfiguration(mode,configuration)
+  if(!mode)return {attach:async()=>{},navigate:(driver,url)=>driver.get(url),currentUrl:driver=>driver.getCurrentUrl(),beginStep:async()=>{},endStep:async()=>{},check:async()=>{},finish:async()=>{},close:async()=>{}}
   if(mode!=='1')throw new Error('Invalid managed native policy selection')
   if(target.protocol!=='http:'||target.hostname!=='127.0.0.1'||!target.port||target.username||target.password||target.hash)
     throw new Error('Managed Selenium policy is qualified only for an explicitly selected HTTP IPv4 loopback origin')
@@ -31,6 +93,36 @@ async function createManagedPolicy(target,options,configuration={}){
   if(configuration.reviewedCustom)
     throw new Error('Managed Selenium policy does not admit unrestricted reviewed custom driver Actions')
   const origin=target.origin
+  const signal=configuration.signal
+  let currentStep=null,grant=null,collector=null,permissionRequests=0,permissionApprovals=0,permissionConsumes=0,permissionViolations=0
+  const permissionRequestIds=[],permissionConsumedIds=[]
+  let topContext=null,activeNavigation=null,lastCompletedNavigation=null
+  const revoke=()=>{if(grant){grant.resolve(false);grant=null}}
+  const denyPermission=reason=>{
+    permissionViolations++
+    if(currentStep)currentStep.invalid=true
+    revoke()
+    violate(reason)
+  }
+  signal?.addEventListener('abort',()=>{if(currentStep)currentStep.invalid=true;revoke()},{once:true})
+  const grantedWire=(request,url)=>{
+    const values=request.rawHeaders.filter((_,i)=>i%2===0&&request.rawHeaders[i].toLowerCase()===GRANT_HEADER)
+    const key=request.headers[GRANT_HEADER]
+    if(!permission||!grant||typeof key!=='string'||values.length!==1||key!==grant.nonce||grant.step!==currentStep||grant.step.invalid||signal?.aborted||
+       Date.now()>grant.expires||request.method!==grant.method||requestPath(url)!==grant.path||url.origin!==origin)return null
+    const result=grant;grant=null
+    return result
+  }
+  async function boundedBody(request){
+    const declared=String(request.headers['content-length']??'0')
+    if(!/^[0-9]{1,4}$/.test(declared)||Number(declared)>MAX_WRITE_BYTES||request.headers['transfer-encoding']||request.headers.expect)throw Error()
+    const pieces=[];let bytes=0
+    for await(const part of request){bytes+=part.length;if(bytes>MAX_WRITE_BYTES)throw Error();pieces.push(part)}
+    if(bytes!==Number(declared))throw Error()
+    return Buffer.concat(pieces)
+  }
+  const wireType=request=>String(request.headers['content-type']??'').split(';')[0].trim().toLowerCase()
+  const acceptedTypes=new Set(['','application/json','text/plain','application/x-www-form-urlencoded'])
   const violations=[]
   const pending=new Set()
   const upstreams=new Set()
@@ -40,28 +132,51 @@ async function createManagedPolicy(target,options,configuration={}){
   // Defense in depth: all owned browser HTTP connections, including a service
   // worker or a channel without a browsing context, must pass this loopback
   // forwarder. No TLS interception, CONNECT, upgrade or raw user paths.
-  const proxy=http.createServer((request,response)=>{
+  const proxy=http.createServer(async(request,response)=>{
     // Browser disconnects are ordinary transport events, not unhandled
     // worker exceptions. In particular the raw sockets handed to CONNECT /
     // upgrade no longer have the HTTP parser's error handler.
     request.on('error',()=>response.destroy())
     response.on('error',()=>request.destroy())
-    if(!allowedRequest(origin,request.method,request.url)||Number(request.headers['content-length']??0)!==0||request.headers['transfer-encoding']){
-      let loopback=false
-      try{loopback=new URL(request.url).hostname==='127.0.0.1'}catch{}
-      if(loopback)violate(explain(origin,request.method,request.url))
-      else unscopedDenied++
+    const refuse=()=>{
       response.writeHead(403,{'Content-Type':'text/plain','Connection':'close'}).end('Managed native policy denied this request')
-      return
+      request.resume()
     }
-    const url=new URL(request.url)
-    if(armed)proxiedAllowed++
+    let url,wireGrant,body=Buffer.alloc(0)
+    try{url=new URL(request.url)}catch{return refuse()}
+    const read=allowedRequest(origin,request.method,request.url)&&Number(request.headers['content-length']??0)===0&&!request.headers['transfer-encoding']
+    if(read){
+      if(Object.keys(request.headers).some(reserved)){denyPermission('Managed native policy denied a reserved permission header');return refuse()}
+      if(armed)proxiedAllowed++
+    }else{
+      if(permission&&sameOrigin(origin,request.url)&&request.method==='POST'&&(wireGrant=grantedWire(request,url))){
+        try{
+          body=await boundedBody(request)
+          if(wireGrant.step.invalid||wireGrant.step!==currentStep||signal?.aborted||Date.now()>wireGrant.expires||
+            !acceptedTypes.has(wireType(request))||wireType(request)!==wireGrant.contentType||digest(body)!==wireGrant.bodyHash)
+            throw Error()
+          permissionConsumes++
+          wireGrant.step.consumed=true
+          permissionConsumedIds.push(wireGrant.requestId)
+          wireGrant.resolve(true)
+        }catch{
+          wireGrant.resolve(false);denyPermission('Managed native policy rejected a mismatched or expired permission wire request');return refuse()
+        }
+      }else{
+        let loopback=false
+        try{loopback=url.hostname==='127.0.0.1'}catch{}
+        if(loopback){if(permission)denyPermission('Managed native policy denied a request without an exact one-use permission grant');else violate(explain(origin,request.method,request.url))}
+        else unscopedDenied++
+        return refuse()
+      }
+    }
     const headers={...filteredHeaders(request.headers),host:target.host}
-    const upstream=http.request({hostname:'127.0.0.1',port:Number(target.port),method:request.method,path:url.pathname+url.search,headers,agent:false},remote=>{
+    let upstream
+    try{upstream=http.request({hostname:'127.0.0.1',port:Number(target.port),method:request.method,path:url.pathname+url.search,headers,agent:false},remote=>{
       response.writeHead(remote.statusCode,remote.statusMessage,filteredHeaders(remote.headers))
       remote.on('error',()=>response.destroy());remote.on('aborted',()=>response.destroy())
       remote.pipe(response)
-    })
+    })}catch{if(wireGrant)denyPermission('Managed native approved wire dispatch failed');if(!response.headersSent)response.writeHead(502);response.end();return}
     upstreams.add(upstream)
     upstream.once('close',()=>upstreams.delete(upstream))
     upstream.on('error',()=>{if(!response.headersSent)response.writeHead(502);response.end()})
@@ -70,7 +185,7 @@ async function createManagedPolicy(target,options,configuration={}){
     response.on('error',()=>upstream.destroy())
     response.on('close',()=>{if(!response.writableFinished)upstream.destroy()})
     upstream.setTimeout(20000,()=>upstream.destroy())
-    upstream.end()
+    upstream.end(body)
   })
   const denySocket=(request,socket)=>{
     deniedSockets.add(socket)
@@ -96,7 +211,7 @@ async function createManagedPolicy(target,options,configuration={}){
     '--disable-background-networking','--disable-quic','--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
     '--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1')
   const check=async()=>{
-    const deadline=Date.now()+2000
+    const deadline=Date.now()+(permission?permission.waitMs+3500:2000)
     while(pending.size){
       const remaining=deadline-Date.now()
       if(remaining<=0)throw new Error('Managed native network decisions did not complete')
@@ -107,12 +222,131 @@ async function createManagedPolicy(target,options,configuration={}){
     }
     if(violations.length)throw new Error(violations[0])
   }
+  async function waitNativeNavigation(){
+    if(!permission)return
+    const deadline=Date.now()+15000
+    while(activeNavigation){
+      signal?.throwIfAborted()
+      await check()
+      if(Date.now()>=deadline)throw Error('Managed native navigation did not reach load')
+      await sleep(25,undefined,{signal})
+    }
+    await check()
+  }
+  async function decideMutation(event,request){
+    const step=currentStep
+    const refuse=async(reason)=>{
+      denyPermission(reason)
+      try{await domain.failRequest({request:request.request})}catch{}
+    }
+    if(!permission||!step||!step.eligible||step.invalid||step.claimed||event.context!==step.context||
+      event.redirectCount!==0||event.navigation!==null||signal?.aborted||request.method!=='POST'||!sameOrigin(origin,request.url)||
+      !Array.isArray(request.headers)||request.headers.some(header=>typeof header?.name!=='string'||reserved(header.name)))
+      return refuse('Managed native policy denied an out-of-scope or duplicate mutation')
+    const url=new URL(request.url),exactPath=requestPath(url)
+    if(exactPath===undefined||!Number.isSafeInteger(request.bodySize)||request.bodySize<0||request.bodySize>MAX_WRITE_BYTES)
+      return refuse('Managed native policy denied an unsupported mutation URL or body size')
+    step.claimed=true
+    step.nativeRequestId=request.request
+    let body=Buffer.alloc(0),contentType=''
+    try{
+      const headers=request.headers.filter(header=>header.name.toLowerCase()==='content-type')
+      if(headers.length>1)throw Error()
+      if(headers.length){if(headers[0].value?.type!=='string')throw Error();contentType=headers[0].value.value.split(';')[0].trim().toLowerCase()}
+      if(!acceptedTypes.has(contentType)||(!contentType&&request.bodySize>0))throw Error()
+      if(request.bodySize>0){
+        if(!collector)throw Error()
+        const data=await domain.getData({dataType:'request',collector,request:request.request,disown:true})
+        if(data?.bytes?.type==='string')body=Buffer.from(data.bytes.value,'utf8')
+        else if(data?.bytes?.type==='base64')body=Buffer.from(data.bytes.value,'base64')
+        else throw Error()
+        if(body.length!==request.bodySize||body.length>MAX_WRITE_BYTES)throw Error()
+      }
+    }catch{return refuse('Managed native policy could not verify exact native mutation bytes')}
+    if(step.invalid||signal?.aborted||currentStep!==step)return refuse('Managed native mutation permission expired before broker request')
+    permissionRequests++
+    const requestId=randomUUID()
+    permissionRequestIds.push(requestId)
+    const approved=await askPermission(permission,{requestId,caseId:configuration.caseId,stepId:step.id,origin,method:request.method,path:exactPath},signal)
+    if(!approved||step.invalid||signal?.aborted||currentStep!==step)return refuse('Managed native mutation permission refused, cancelled or expired')
+    permissionApprovals++
+    const nonce=randomUUID()
+    let resolve
+    const consumed=new Promise(r=>{resolve=r})
+    const item={nonce,requestId,step,method:request.method,path:exactPath,bodyHash:digest(body),contentType,expires:Date.now()+1500,resolve}
+    grant=item
+    try{
+      await domain.continueRequest({request:request.request,headers:[...request.headers,{name:GRANT_HEADER,value:{type:'string',value:nonce}}]})
+      let timer
+      try{
+        if(!await Promise.race([consumed,new Promise(r=>{timer=setTimeout(()=>r(false),1500)})]))
+          return refuse('Managed native approval was not consumed by an exact wire request')
+      }finally{clearTimeout(timer)}
+    }catch{return refuse('Managed native request continuation failed')}
+  }
   return {
+    permissionMode:permission?'per-request-v1':null,
+    async beginStep(identity,eligible,driver){
+      if(!permission)return
+      if(currentStep||identity.caseId!==configuration.caseId||typeof identity.stepId!=='string')throw Error('Managed native Action permission overlap or identity mismatch')
+      await waitNativeNavigation()
+      // Read-only successor Actions must not issue a classic script command
+      // merely to open the permission scope. ChromeDriver can serialize that
+      // command behind a navigation whose BiDi request is still intercepted.
+      if(!eligible){currentStep={id:identity.stepId,eligible:false,context:null,claimed:false,invalid:false};return}
+      const topLevel=await driver.executeScript(()=>window===window.top)
+      const handle=await driver.getWindowHandle()
+      currentStep={id:identity.stepId,eligible:topLevel&&handle===topContext,context:handle,claimed:false,invalid:false}
+    },
+    async endStep(){
+      if(!permission)return
+      try{
+        if(currentStep?.eligible)await sleep(50,undefined,{signal})
+        await check()
+        if(currentStep?.consumed){
+          // Wire consumption proves dispatch, not response observation. A
+          // fetch callback may navigate on response headers and discard its
+          // body, so require native response observation and navigation
+          // before issuing the next classic WebDriver assertion.
+          const deadline=Date.now()+15000
+          while(!currentStep.responseObserved){
+            signal?.throwIfAborted()
+            if(currentStep.responseFailed||Date.now()>=deadline)throw Error('Managed native approved mutation response was not observed')
+            await check();await sleep(25,undefined,{signal})
+          }
+          await sleep(100,undefined,{signal})
+          await waitNativeNavigation()
+        }
+      }finally{if(currentStep)currentStep.invalid=true;currentStep=null;revoke()}
+    },
     async attach(driver){
       const {Network}=require('selenium-webdriver/bidi/generated/network')
       const {BrowsingContext}=require('selenium-webdriver/bidi/generated/browsing_context')
       domain=await Network.create(driver)
       browsingContext=await BrowsingContext.create(driver)
+      if(permission){
+        topContext=await driver.getWindowHandle()
+        await browsingContext.addCallback({method:'browsingContext.navigationStarted'},event=>{
+          if(event?.context===topContext&&typeof event.navigation==='string')activeNavigation=event.navigation
+        })
+        await browsingContext.addCallback({method:'browsingContext.load'},event=>{
+          if(event?.context===topContext&&typeof event.navigation==='string'){lastCompletedNavigation=event.navigation;if(event.navigation===activeNavigation)activeNavigation=null}
+        })
+        const navigationFailed=event=>{
+          if(event?.context===topContext&&event.navigation===activeNavigation){activeNavigation=null;violate('Managed native browser navigation failed')}
+        }
+        await browsingContext.addCallback({method:'browsingContext.navigationAborted'},navigationFailed)
+        await browsingContext.addCallback({method:'browsingContext.navigationFailed'},navigationFailed)
+        const responseObserved=event=>{
+          if(currentStep?.nativeRequestId&&event?.request?.request===currentStep.nativeRequestId)currentStep.responseObserved=true
+        }
+        await domain.addCallback({method:'network.responseStarted'},responseObserved)
+        await domain.addCallback({method:'network.responseCompleted'},responseObserved)
+        await domain.addCallback({method:'network.fetchError'},event=>{
+          if(currentStep?.nativeRequestId&&event?.request?.request===currentStep.nativeRequestId)currentStep.responseFailed=true
+        })
+        try{const result=await domain.addDataCollector({dataTypes:['request'],maxEncodedDataSize:MAX_WRITE_BYTES,collectorType:'blob'});collector=result?.collector}catch{}
+      }
       // Native protocol revisions may add optional metadata. Validate only the
       // actual guard-critical wire fields rather than trusting a broader generated record.
       subscription=await domain.addCallback({method:'network.beforeRequestSent'},event=>{
@@ -122,6 +356,7 @@ async function createManagedPolicy(target,options,configuration={}){
           if(event?.isBlocked===true&&typeof request?.request==='string')void domain.failRequest({request:request.request}).catch(()=>undefined)
           return
         }
+        if(permission&&event.context===topContext&&typeof event.navigation==='string'&&event.navigation!==lastCompletedNavigation)activeNavigation=event.navigation
         const allowed=allowedRequest(origin,request.method,request.url)
         if(!event.isBlocked){
           if(!allowed)violate(explain(origin,request.method,request.url))
@@ -133,6 +368,7 @@ async function createManagedPolicy(target,options,configuration={}){
             await domain.failRequest({request:request.request});return
           }
           if(!allowed){
+            if(permission)return decideMutation(event,request)
             violate(explain(origin,request.method,request.url))
             await domain.failRequest({request:request.request});return
           }
@@ -164,17 +400,26 @@ async function createManagedPolicy(target,options,configuration={}){
       }finally{clearTimeout(timer)}
       await check()
     },
+    async currentUrl(driver){
+      if(!permission)return driver.getCurrentUrl()
+      await waitNativeNavigation()
+      const tree=await browsingContext.getTree({root:topContext,maxDepth:0})
+      const current=tree?.contexts?.find(item=>item.context===topContext)
+      if(!current||typeof current.url!=='string')throw Error('Managed native URL context unavailable')
+      return current.url
+    },
     check,
     async finish(){
       // Delay only the managed policy's terminal check so immediate asynchronous
       // requests caused by the last action have a decision before test success.
       await sleep(300)
       await check()
-      return {scope:'http-loopback-get-head-v1',continuedReadRequests:nativeAllowed,proxiedReadAttempts:proxiedAllowed,unscopedWireDenials:unscopedDenied}
+      return {scope:permission?'http-loopback-per-request-v1':'http-loopback-get-head-v1',continuedReadRequests:nativeAllowed,proxiedReadAttempts:proxiedAllowed,unscopedWireDenials:unscopedDenied,...(permission?{permissionMode:'per-request-v1',permissionRequests,permissionApprovals,permissionConsumes,permissionViolations,permissionRequestIds,permissionConsumedIds}:{})}
     },
     async close(){
       // The native driver is already being quit or failed to start. Destroy only
       // this case's owned forwarding sockets; never touch another process.
+      revoke()
       for(const request of upstreams)request.destroy()
       for(const socket of deniedSockets)socket.destroy()
       proxy.closeAllConnections()
