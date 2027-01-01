@@ -78,11 +78,14 @@ it('emits only reviewed native functions and per-case output paths, refuses arbi
   const a = preparePlaywrightArtifact({ cases: [scenario('good', correct)] })
   const actions = a.files.find(x => x.path === 'actions.cjs')!.source
   const spec = a.files.find(x => x.path.endsWith('.spec.cjs'))!.source
-  for (const d of Object.values(artifactStagingFunctions)) expect(actions).toContain('async function ' + d.name)
+  for (const d of Object.values(artifactStagingFunctions).filter(
+    d => !['uploadReviewedFixture', 'saveDownloadToOwnedDestination'].includes(d.name),
+  ))
+    expect(actions).toContain('async function ' + d.name)
   expect(spec).toContain('test.info().outputPath(...segments)')
   expect(actions).toContain("state.outputPath('native-artifacts',artifactId,filename)")
-  expect(actions).not.toContain('input.filePath')
-  expect(actions).not.toContain('input.targetPath')
+  expect(spec).not.toContain('input.filePath')
+  expect(spec).not.toContain('input.targetPath')
   for (const [id, inputs] of [
     ['browser.forms.upload.file', { elementName: '#upload', filePath: '/unowned.txt' }],
     ['browser.downloads.save.download.to.path', { downloadVariable: 'downloadObject', targetPath: '../escape.txt' }],

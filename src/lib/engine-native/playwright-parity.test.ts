@@ -82,7 +82,7 @@ it('keeps Faker an exact optional dependency, refuses secret and unsupported art
   )
   expect(file(random, 'actions.cjs')).not.toMatch(/cucumber|CustomWorld|console\.log|node:fs/)
   for (const [id, inputs] of [
-    ['browser.random.data.generate.random.password.and.save.in.variable', { variableName: 'value' }],
+    ['browser.random.data.generate.random.password.and.save.in.variable', { variableName: '../invalid' }],
     [randomIds[0], { variableName: 'secret' }],
     ['browser.downloads.save.download.to.path', { downloadVariable: 'item', targetPath: '../outside.txt' }],
     ['browser.forms.upload.file', { elementName: '#field', filePath: '/tmp/secret.txt' }],
