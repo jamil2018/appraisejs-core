@@ -24,9 +24,9 @@ import {
 import { createManagedQualityJourneyRoleDelivery } from './quality-journey-managed-role-delivery'
 import {
   readExternalQualityJourneySubmissionOutcome,
-  requestQualityJourneyRejectedDesignerReplacement,
   type ExternalQualityJourneySubmissionBinding,
 } from './quality-journey-service'
+import { requestQualityJourneyRejectedDesignerReplacement } from './quality-journey-designer-replacement'
 
 function deny(message: string): never {
   throw new ServiceError(message, 'CONFLICT')
