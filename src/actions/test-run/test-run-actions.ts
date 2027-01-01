@@ -149,7 +149,7 @@ export async function createNativeTestRunAction(
   value: unknown,
   artifactHash: string,
   requestId: string,
-  scope: { projectId: string; moduleId?: string; independentTargetHash?: string },
+  scope: { projectId: string; moduleId?: string; independentTargetHash?: string; approveDataChanges?: boolean },
 ): Promise<ActionResponse> {
   return runProjectAction(async () => {
     const parsed = testRunSchema.parse(value)
@@ -164,7 +164,15 @@ export async function createNativeTestRunAction(
       .regex(/^sha256:[a-f0-9]{64}$/)
       .optional()
       .parse(scope.independentTargetHash)
-    const run = await startNativeFixtureRunFromValue(parsed, project.id, hash, request, scope.moduleId, targetHash)
+    const run = await startNativeFixtureRunFromValue(
+      parsed,
+      project.id,
+      hash,
+      request,
+      scope.moduleId,
+      targetHash,
+      scope.approveDataChanges === true,
+    )
     revalidatePath('/test-runs')
     return { data: { testRunId: run.runId, id: run.id } }
   }, unknownErrorToActionResponse)

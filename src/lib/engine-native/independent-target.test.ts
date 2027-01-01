@@ -54,3 +54,11 @@ it('historical target review is canonical and not reinterpreted with current coo
     vi.unstubAllEnvs()
   }
 })
+
+it('binds data-changing approval explicitly without altering retained executable identity', () => {
+  const readOnly = makeIndependentNativeTargetReview(input)
+  const changing = makeIndependentNativeTargetReview({ ...input, allowDataChanges: true })
+  expect(changing.hash).not.toBe(readOnly.hash)
+  expect(changing.value.artifactHash).toBe(readOnly.value.artifactHash)
+  expect(() => readIndependentNativeTargetReview(changing.json, readOnly.hash)).toThrow()
+})

@@ -977,7 +977,7 @@ export async function prepareNativeFixtureRunSource(
     tx => prepareSavedNativeSelectionInTransaction(tx, { projectId: targetProjectId, cases: selection.cases }),
     { timeout: 30000 },
   )
-  let targetReview: { hash: string; baseUrl: string } | undefined
+  let targetReview: { hash: string; baseUrl: string; changesData: boolean } | undefined
   if (independentTarget) {
     if (process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS !== '1')
       throw new ServiceError('Independent native target review is not enabled.', 'CONFLICT', 409)
@@ -1004,8 +1004,9 @@ export async function prepareNativeFixtureRunSource(
       baseUrl,
       engine: prepared.artifact.engine,
       artifactHash: prepared.artifactHash,
+      ...(prepared.changesData ? { allowDataChanges: true as const } : {}),
     })
-    targetReview = { hash: sealed.hash, baseUrl }
+    targetReview = { hash: sealed.hash, baseUrl, changesData: prepared.changesData }
   }
   return {
     artifactHash: prepared.artifactHash,
@@ -1023,6 +1024,7 @@ export async function startNativeFixtureRunFromValue(
   requestId: string,
   moduleId?: string,
   independentTargetHash?: string,
+  approveDataChanges?: boolean,
 ) {
   const selection = await resolveNativeFixtureSelection(value, targetProjectId, moduleId)
   const { startSavedNativeQualification, defaultNativeQualificationRoot } =
@@ -1035,6 +1037,7 @@ export async function startNativeFixtureRunFromValue(
     artifactHash,
     requestId,
     independentTargetHash,
+    approveDataChanges,
     managedRoot: defaultNativeQualificationRoot(),
     createQualificationTestRun: true,
     runSelection: {

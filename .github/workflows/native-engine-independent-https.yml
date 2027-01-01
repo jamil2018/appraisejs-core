@@ -1,7 +1,7 @@
 name: Native independent HTTPS target review
 on:
   push:
-    branches: [codex/engine-native-independent-target-review]
+    branches: [codex/engine-native-independent-mutation]
 permissions:
   contents: read
 jobs:
@@ -12,6 +12,7 @@ jobs:
       E2E_PORT: '3225'
       APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS: '1'
       APPRAISE_E2E_NATIVE_HTTPS_TARGET: '1'
+      APPRAISE_E2E_NATIVE_INDEPENDENT_MUTATION: '1'
       APPRAISE_E2E_NATIVE_RETAINED_RUN_UI: '1'
       NEXT_TELEMETRY_DISABLED: '1'
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.native-playwright-browsers

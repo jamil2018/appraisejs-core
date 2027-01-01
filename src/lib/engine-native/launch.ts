@@ -67,6 +67,7 @@ export async function launchMaterializedNativeQualification(input: {
   baseUrl: string
   approvedFixtureOrigin: string
   approvedIndependentTarget?: string
+  allowIndependentChanges?: boolean
   timeoutMs?: number
   /** Explicitly allowed only on the approved owned synthetic fixture. */
   allowFixtureChanges?: boolean
@@ -76,6 +77,8 @@ export async function launchMaterializedNativeQualification(input: {
 }) {
   if (process.platform === 'win32') throw Error('Native browser ownership still requires Windows qualification.')
   const target = new URL(input.baseUrl)
+  if (input.allowIndependentChanges && !input.approvedIndependentTarget)
+    throw Error('Independent data changes require exact reviewed target admission.')
   if (input.approvedIndependentTarget) {
     if (
       input.allowFixtureChanges ||
@@ -146,7 +149,7 @@ export async function launchMaterializedNativeQualification(input: {
   const cli = input.engine === 'playwright' ? path.join(path.dirname(packagePath), 'cli.js') : undefined
   const argv = cli ? [cli, ...artifact.entrypoint.slice(1)] : artifact.entrypoint.slice(1)
   const env: Record<string, string> = { APPRAISE_BASE_URL: target.href }
-  if (input.allowFixtureChanges === true) env.APPRAISE_ALLOW_CHANGES = 'true'
+  if (input.allowFixtureChanges === true || input.allowIndependentChanges === true) env.APPRAISE_ALLOW_CHANGES = 'true'
   if (input.enforceManagedPolicy) env.APPRAISE_NATIVE_POLICY = '1'
   if (input.permission) {
     env.APPRAISE_NATIVE_PERMISSION_MODE = 'per-request-v1'

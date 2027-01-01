@@ -12,6 +12,7 @@ const review = z
     baseUrl: z.string().max(2048),
     engine: z.enum(['playwright', 'selenium']),
     artifactHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+    allowDataChanges: z.literal(true).optional(),
   })
   .strict()
 export type IndependentNativeTargetReview = z.infer<typeof review>

@@ -46,6 +46,7 @@ export async function runSavedNativeQualification(input: {
   artifactHash: string
   requestId: string
   independentTargetHash?: string
+  approveDataChanges?: boolean
   managedRoot: string
   /** Internal fixture TestRun binding, not admitted from the ordinary UI until lifecycle parity. */
   qualificationTestRunId?: string
@@ -92,8 +93,15 @@ export async function runSavedNativeQualification(input: {
         projectId: input.projectId,
         cases: [{ caseId: input.caseId, expectedUpdatedAt: input.expectedUpdatedAt }, ...(input.additionalCases ?? [])],
       })
-      if (plan.changesData)
-        throw Error('The first native qualification preview only admits non-modifying independent tests.')
+      if (
+        plan.changesData &&
+        (!independentTarget ||
+          input.approveDataChanges !== true ||
+          plan.cases.some(c => c.steps.some(s => s.operationId === 'browser.forms.fill.configured.credential')))
+      )
+        throw Error(
+          'Changing independent native tests require explicit approval of this exact anonymous target; protected credential tests use a separate managed path.',
+        )
       const retained = await new EngineNativeArtifactRepository(tx).read({
         projectId: input.projectId,
         engine,
@@ -147,6 +155,7 @@ export async function runSavedNativeQualification(input: {
             baseUrl: independentNativeTargetUrl(env.baseUrl, true),
             engine,
             artifactHash: input.artifactHash,
+            ...(plan.changesData ? { allowDataChanges: true as const } : {}),
           })
         : undefined
       if (targetReview && targetReview.hash !== input.independentTargetHash)
@@ -327,6 +336,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
   )
     throw Error('Native fixture receipt is not the current reserved execution.')
   const portableTarget = receipt.policyScope === independentNativeTargetScope
+  let approvedIndependentChanges = false
   if (portableTarget) {
     if (
       process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS !== '1' ||
@@ -348,6 +358,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
       new URL(baseUrl).origin !== receipt.fixtureOrigin
     )
       throw Error('Reviewed independent native target changed before execution.')
+    approvedIndependentChanges = reviewed.allowDataChanges === true
   } else if (
     receipt.policyScope !==
       (input.enforceNativePermission
@@ -409,7 +420,9 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
       materialized,
       baseUrl,
       approvedFixtureOrigin: receipt.fixtureOrigin,
-      ...(portableTarget ? { approvedIndependentTarget: baseUrl } : {}),
+      ...(portableTarget
+        ? { approvedIndependentTarget: baseUrl, allowIndependentChanges: approvedIndependentChanges }
+        : {}),
       ...(input.enforceManagedPolicy ? { enforceManagedPolicy: true } : {}),
       ...(permissionSession
         ? {
