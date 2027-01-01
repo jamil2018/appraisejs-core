@@ -142,11 +142,11 @@ async function one(driver, selector) {
     return items[0] || false
   }, 5000, 'Reviewed selector did not resolve to one element')
 }
-async function navigate({driver, baseURL}) { await driver.get(baseURL) }
-async function goToPath({driver, baseURL}, {url}) {
+async function navigate({driver, baseURL,policy}) { await policy.navigate(driver,baseURL) }
+async function goToPath({driver, baseURL,policy}, {url}) {
   const target = new URL(url, baseURL)
   if (target.origin !== new URL(baseURL).origin) throw new Error('Path must remain on the selected deployment')
-  await driver.get(target.href)
+  await policy.navigate(driver,target.href)
 }
 async function reload({driver}) { await driver.navigate().refresh() }
 async function assertTitle({driver}, {expected}) { assert.equal(await driver.getTitle(), expected) }
@@ -362,7 +362,7 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
     cancellation.check()
     await cancellation.step(() => driver.manage().setTimeouts({pageLoad: 15000, script: 15000, implicit: 0}))
     await cancellation.step(() => policy.attach(driver))
-    const context = {driver, baseURL: target.href, signal:cancellation.signal, variables:new Map(),heldKeys:new Set(),pendingDialog:null}
+    const context = {driver, baseURL: target.href, signal:cancellation.signal, variables:new Map(),heldKeys:new Set(),pendingDialog:null,policy}
     await cancellation.step(()=>actions.startBrowserDiagnostics(context,${literal({ console: c.steps.some(s => s.operationId === 'browser.assertions.no-console-errors'), network: c.steps.some(s => s.operationId === 'browser.assertions.no-failed-network-requests') })}))
 ${calls}    await cancellation.step(() => actions.flushDialog(context,true))
     await cancellation.step(() => policy.finish())
