@@ -1,3 +1,4 @@
+import { readReviewPlacement } from '@/services/coordinator/reviewed-placement'
 import { seedPreDesignerHistory } from '@/test/migrated-test-database'
 /** Disposable M08/M09 preparation for M10; all authority comes from canonical services.
  * The provider fixture is positively legacy/no-invalidation. This does not admit E2 dispatch.
@@ -790,12 +791,21 @@ async function prepareM10AutomationFixtureInternal(
       credentials,
     )
     const reviewed = await getQualityJourneyScenarioPortfolio(scope, client)
+    const placement = await readReviewPlacement(
+      client,
+      reviewed.portfolio,
+      scope.targetProjectId,
+      scope.journeyId,
+      'SCENARIO_REVIEW',
+      'APP_SERVER_LOCAL_V1',
+    )
     const decision = { approvedScenarioRevisionIds: [scenarioRevisionId], rejectedScenarioRevisionIds: [] }
     if (existing?.reviewScenario) await existing.reviewScenario()
     else
       await decideQualityJourneyScenarios(
         {
           ...decision,
+          placementHash: placement!.hash,
           expectedReviewHash: reviewed.portfolio.reviewHash,
           command: {
             ...(await command('m10-human-review', 'USER')),

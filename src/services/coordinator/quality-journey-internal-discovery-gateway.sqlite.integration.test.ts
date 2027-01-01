@@ -1,3 +1,4 @@
+import { readAutonomousStep } from './journey-autonomy-service'
 import { readReviewPlacement } from './reviewed-placement'
 import { assertVerifiedPreparedIntent } from './prepared-approved-intent'
 import { verifiedTargetPacket } from './journey-suite-custody'
@@ -767,9 +768,23 @@ describe('M09 internal Scenario Designer and Automator gateway', () => {
         trustedHumanCoordinatorSession,
       ),
     ).rejects.toMatchObject({ code: 'CONFLICT' })
+    const approvedPlacement = await readReviewPlacement(
+      client,
+      {
+        ...reviewed.portfolio,
+        scenarios: reviewed.portfolio.scenarios.filter(row =>
+          approval.approvedScenarioRevisionIds.includes(row.scenarioRevisionId),
+        ),
+      },
+      scope.targetProjectId,
+      scope.journeyId,
+      'SCENARIO_REVIEW',
+      'APP_SERVER_LOCAL_V1',
+    )
     await decideQualityJourneyScenarios(
       {
         ...approval,
+        placementHash: approvedPlacement!.hash,
         command: reviewCommand,
         expectedReviewHash: reviewed.portfolio.reviewHash,
       },
@@ -1395,6 +1410,12 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
     expect(transport).toHaveBeenCalledOnce()
   }, 30_000)
 
+  async function checkPlacementPolicy(f: Awaited<ReturnType<typeof localFixture>>, multiModule: boolean) {
+    const journey = await f.client.qualityJourney.findUniqueOrThrow({ where: { id: f.scope.journeyId } })
+    const ready = await readAutonomousStep({ ...journey, autonomy: 'FULL' }, f.client)
+    expect(ready).toBe(multiModule ? null : 'APPROVE_SCENARIOS')
+    expect(await readAutonomousStep({ ...journey, autonomy: 'ASK' }, f.client)).toBeNull()
+  }
   async function verifySingletonMembership(
     reopened: import('@prisma/client').PrismaClient,
     scope: { targetProjectId: string; journeyId: string },
@@ -1483,6 +1504,7 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
         'APP_SERVER_LOCAL_V1',
       )
       expect(placement!.groups).toHaveLength(multiModule ? 2 : 1)
+      await checkPlacementPolicy(f, multiModule)
       const approval = {
         approvedScenarioRevisionIds: portfolio.scenarios.map(row => row.scenarioRevisionId),
         rejectedScenarioRevisionIds: [],
@@ -1514,6 +1536,13 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
           },
         },
       }
+      await expect(
+        decideQualityJourneyScenarios(
+          { ...reviewedDecision, placementHash: undefined },
+          f.client,
+          trustedHumanCoordinatorSession,
+        ),
+      ).rejects.toThrow('Confirm the exact placement')
       const [reject, ...keep] = approval.approvedScenarioRevisionIds
       const changed = {
         approvedScenarioRevisionIds: keep,
@@ -1552,6 +1581,17 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
       })
       expect(suites).toHaveLength(multiModule ? 2 : 1)
       expect(suites.map(s => s.name).sort()).toEqual(placement!.groups.map(s => s.suite).sort())
+      const repeatedPlan = await readReviewPlacement(
+        reopened,
+        portfolio,
+        f.scope.targetProjectId,
+        f.scope.journeyId,
+        'SCENARIO_REVIEW',
+        'APP_SERVER_LOCAL_V1',
+      )
+      expect(
+        repeatedPlan!.conflict!.links.map(link => new URL(link.href, 'http://local').searchParams.get('suite')).sort(),
+      ).toEqual(suites.map(s => s.id).sort())
       const [group, single] = suites
       expect(group!.moduleId).toBe('module-analysis-1')
       expect(group!.testCases).toHaveLength(2)

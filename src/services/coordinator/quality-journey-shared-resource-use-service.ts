@@ -18,7 +18,6 @@ import {
   automationTargetBindingSchema,
   hashAutomationMaterialization,
   hashAutomationTargetBinding,
-  exactGroupedSuiteMembership,
   targetHashes,
   preparedRuntimeCapsuleSchema,
 } from '@/lib/quality-journey/automation-contracts'
@@ -702,7 +701,9 @@ async function readMaterializationSource(
             moduleId: true,
             name: true,
             description: true,
-            testCases: { select: { id: true }, take: 2 },
+            // Historical shared owners can overlap one root. Validate this individual
+            // association here. Fresh Run authority checks the entire live suite.
+            testCases: { where: { id: packet.testCase.id }, select: { id: true }, take: 2 },
           },
         }),
         tx.testCase.findUnique({
@@ -722,10 +723,8 @@ async function readMaterializationSource(
         suite.moduleId !== packet.moduleId ||
         suite.name !== packet.suite.name ||
         suite.description !== packet.suite.description ||
-        !exactGroupedSuiteMembership(
-          packet,
-          suite.testCases.map(test => test.id),
-        ) ||
+        suite.testCases.length !== 1 ||
+        suite.testCases[0]?.id !== packet.testCase.id ||
         !testCase ||
         testCase.targetProjectId !== scope.targetProjectId ||
         testCase.title !== packet.testCase.title ||
