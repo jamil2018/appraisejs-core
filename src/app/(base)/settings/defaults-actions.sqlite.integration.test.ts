@@ -43,7 +43,7 @@ beforeEach(async () => {
   await copyMigratedTestDatabase(join(directory, 'settings.db'))
   openDatabase()
   fixture.cookie = 'alpha'
-  fixture.target = '/settings'
+  fixture.target = '/settings/project'
   for (const id of ['alpha', 'beta']) {
     await createTargetProjectFixture(db, {
       id,
@@ -99,9 +99,9 @@ it('uses the Settings URL over a switched cookie and never trusts a caller ID al
   fixture.cookie = ''
   await expect(updateProjectDefaults('alpha', change)).resolves.toMatchObject({ success: false })
   fixture.cookie = 'beta'
-  fixture.target = '/settings?project=unknown'
+  fixture.target = '/settings/project?project=unknown'
   await expect(updateProjectDefaults('beta', change)).resolves.toMatchObject({ success: false })
-  fixture.target = '/settings?project=alpha'
+  fixture.target = '/settings/project?project=alpha'
   await expect(updateProjectDefaults('beta', change)).resolves.toMatchObject({ success: false })
   expect(revalidatePath).not.toHaveBeenCalled()
   expect(await updateProjectDefaults('alpha', change)).toMatchObject({ success: true })

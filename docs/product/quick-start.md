@@ -34,7 +34,7 @@ This test shows that the page opens and still has its heading. It doesn't check 
 Choose a disposable site you control with a public home page
 and a stable heading, for example “Welcome”. Keep credentials out of this first test.
 
-1. In the selected project's **Environments**, add an active environment called `Local` with the target's base URL.
+1. In **Workspace → Environments** for the selected project, add an active environment called `Local` with the target's base URL.
    Check the URL opens the site under test in a signed-out browser.
 2. [Create one scenario](creating-tests.md) that opens the home page and checks the heading.
 3. [Run its suite](running-tests.md) once in Chromium with one worker.

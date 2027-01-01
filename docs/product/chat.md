@@ -139,7 +139,7 @@ Action functions and destinations. **Save tests** saves the reviewed set togethe
 keeps it as a proposal. If a name is ambiguous, give the full module path and ask for a revised proposal.
 A locked Journey suite stays unchanged. Check the proposed separate suite before saving.
 
-In native projects, choose the project engine in **Settings** before asking for a draft. If the engine
+In native projects, choose the project engine in **Settings → Project defaults** before asking for a draft. If the engine
 changes, ask for a fresh draft. Selenium can reuse compatible saved CSS controls. For a new button,
 check that its exact `aria-label` matches the proposed name. A visible-text check looks for the exact
 text. If a control needs a different selector, save its CSS locator first.

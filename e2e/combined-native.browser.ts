@@ -68,6 +68,7 @@ async function register(page: Page, engine: Engine, origin: string) {
   await page.goto('/settings?project=' + project.id)
   await openGroup(personal, 'Workspace & authoring')
   await expect(personal.getByLabel('New project engine')).toHaveValue(inherited)
+  await page.goto('/settings/project?project=' + project.id)
   const projectEngine = page.getByRole('heading', { name: 'Automation engine for ' + displayName })
   await expect(projectEngine.locator('..')).toContainText(engine === 'SELENIUM' ? 'Selenium WebDriver' : 'Playwright')
   const defaults = page.getByRole('form', { name: 'Defaults for ' + displayName })

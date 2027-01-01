@@ -225,7 +225,7 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
           })
           if (typedNative) {
             await page.context().addCookies([{ name: 'appraise-active-project', value: id, url: baseURL! }])
-            await page.goto('/settings?project=' + id)
+            await page.goto('/settings/project?project=' + id)
             await page.getByRole('button', { name: 'Choose native engine' }).click()
             const dialog = page.getByRole('dialog')
             await dialog.getByLabel('Automation engine').selectOption(engine)

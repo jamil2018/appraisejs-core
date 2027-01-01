@@ -6,7 +6,7 @@ import AuthoringNavigation from './authoring-navigation'
 import type { NavigationSection } from './nav-command-helpers'
 import { isNavigationItemActive, projectScopedHref, type AuthoringNavigationSeed } from './project-navigation-helpers'
 
-const workspaceViews = ['/dashboard', '/knowledge']
+const workspaceViews = ['/dashboard', '/knowledge', '/environments']
 const linkClass =
   'app-nav-item app-focus flex min-h-9 items-center gap-2 rounded-lg px-2.5 py-1 text-sm hover:bg-muted lg:min-h-8'
 

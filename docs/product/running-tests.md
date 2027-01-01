@@ -5,7 +5,7 @@
 Check the [saved scenario](creating-tests.md), target base URL and installed browser.
 Use a test environment where you have permission to perform every selected action.
 
-When deleting environments in **Settings → Environments**, refresh the page if a selected environment
+When deleting environments in **Workspace → Environments**, refresh the page if a selected environment
 is no longer available. Appraise leaves the other environments in that selection intact. Review the updated
 list before deleting again.
 

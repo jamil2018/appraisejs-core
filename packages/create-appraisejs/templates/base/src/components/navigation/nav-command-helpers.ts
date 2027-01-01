@@ -1,5 +1,9 @@
 import {
   CircleHelp,
+  Palette,
+  FolderCog,
+  Link2,
+  Server,
   Download,
   GitBranch,
   Cpu,
@@ -138,21 +142,35 @@ function getLibrarySection(): NavigationSection {
         icon: LibraryBig,
         keywords: ['requirements', 'documentation', 'intelligence'],
       },
+      { href: '/environments', label: 'Environments', icon: Server },
       { href: '/locators', label: 'Locators', icon: Code },
       { href: '/modules', label: 'Modules', icon: Puzzle },
     ],
   }
 }
 
+export const settingsNavigationItems: NavigationCommandItem[] = [
+  {
+    href: '/settings',
+    label: 'Personal defaults',
+    icon: Settings2,
+    keywords: ['settings', 'preferences', 'execution', 'agents'],
+  },
+  { href: '/settings/appearance', label: 'Appearance', icon: Palette, keywords: ['theme', 'dark', 'light'] },
+  {
+    href: '/settings/project',
+    label: 'Project defaults',
+    icon: FolderCog,
+    keywords: ['automation engine', 'overrides'],
+  },
+  { href: '/settings/workspace', label: 'Workspace links', icon: Link2 },
+  { href: '/help', label: 'Help', icon: CircleHelp, keywords: ['setup', 'glossary', 'approvals', 'recovery'] },
+]
+
 function getSystemSection(): NavigationSection {
   return {
     label: 'System',
-    items: [
-      { href: '/projects', label: 'Projects', icon: FolderKanban },
-      { href: '/settings', label: 'Settings', icon: Settings2 },
-      { href: '/settings/environments', label: 'Environments', icon: Settings2 },
-      { href: '/help', label: 'Help', icon: CircleHelp, keywords: ['setup', 'glossary', 'approvals', 'recovery'] },
-    ],
+    items: [{ href: '/projects', label: 'Projects', icon: FolderKanban }, ...settingsNavigationItems],
   }
 }
 

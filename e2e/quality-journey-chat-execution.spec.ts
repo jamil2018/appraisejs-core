@@ -483,7 +483,7 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
 async function saveExecutionDefault(context: BrowserContext, projectId: string, environmentId: string) {
   const settings = await context.newPage()
   try {
-    await settings.goto('/settings?project=' + projectId)
+    await settings.goto('/settings/project?project=' + projectId)
     const project = settings.getByRole('form', { name: /^Defaults for / })
     await project.locator('summary').filter({ hasText: 'Project environments' }).click()
     await project.getByLabel('Journey execution', { exact: true }).selectOption(environmentId)

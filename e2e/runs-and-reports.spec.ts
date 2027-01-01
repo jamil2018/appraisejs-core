@@ -151,7 +151,7 @@ test.describe('Runs and reports @runs', () => {
 
   test('a stale bulk selection leaves the other environment intact after reload', async ({ page, context }) => {
     const targetProjectId = seededIds.targetProject
-    const destination = '/settings/environments?project=' + targetProjectId
+    const destination = '/environments?project=' + targetProjectId
     for (const name of ['Alpine', 'Coast']) {
       await prisma.environment.create({ data: { targetProjectId, name, baseUrl: 'http://127.0.0.1:44670' } })
     }

@@ -15,16 +15,18 @@ import {
 } from '@/lib/workspace-defaults/defaults'
 import { updatePersonalDefaults, updateProjectDefaults } from './defaults-actions'
 
-type SettingsProps = {
-  nativeReview?: boolean
-  personal: PersonalDefaults
-  project?: {
-    id: string
-    name: string
-    defaults: ProjectDefaults
-    environments: { id: string; name: string; explorable: boolean }[]
-  }
-}
+type SettingsProps = { nativeReview?: boolean } & (
+  | { personal: PersonalDefaults; project?: never }
+  | {
+      personal?: never
+      project: {
+        id: string
+        name: string
+        defaults: ProjectDefaults
+        environments: { id: string; name: string; explorable: boolean }[]
+      }
+    }
+)
 type Option = [string, string]
 const inherit: Option = ['', 'Use existing default']
 const browsers: Option[] = [
@@ -150,7 +152,7 @@ function readForm(form: HTMLFormElement, isProject: boolean): unknown {
   return Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined))
 }
 
-function PreferenceForm({ personal, project, nativeReview }: SettingsProps) {
+export function DefaultsSettings({ personal = {}, project, nativeReview }: SettingsProps) {
   const value = project?.defaults ?? personal
   const [notice, setNotice] = useState('')
   const [pending, startTransition] = useTransition()
@@ -184,14 +186,14 @@ function PreferenceForm({ personal, project, nativeReview }: SettingsProps) {
       aria-label={project ? `Defaults for ${project.name}` : 'Personal defaults'}
       onSubmit={submit}
       onChange={() => setNotice('')}
-      className="app-surface min-w-0 space-y-5 rounded-xl p-4"
+      className="app-surface min-w-0 max-w-4xl space-y-5 rounded-xl p-4"
     >
       <div>
-        <h2 className="font-semibold">{project ? `Defaults for ${project.name}` : 'Personal defaults'}</h2>
-        <p className="text-xs text-muted-foreground">
+        {project && <h2 className="font-semibold">Defaults for {project.name}</h2>}
+        <p className="text-sm text-muted-foreground">
           {project
             ? 'Project defaults override personal values. Leave a group of provider choices blank to inherit it. You can change defaults for one operation.'
-            : 'Applies to new work unless overridden by the selected project or operation.'}
+            : 'These defaults apply to new work across your projects. Each project can override them.'}
         </p>
       </div>
       <fieldset disabled={pending} className="min-w-0 space-y-2">
@@ -296,14 +298,5 @@ function PreferenceForm({ personal, project, nativeReview }: SettingsProps) {
         </p>
       </div>
     </form>
-  )
-}
-
-export function DefaultsSettings({ personal, project, nativeReview }: SettingsProps) {
-  return (
-    <div className="space-y-4">
-      <PreferenceForm nativeReview={nativeReview} personal={personal} />
-      {project && <PreferenceForm nativeReview={nativeReview} key={project.id} personal={personal} project={project} />}
-    </div>
   )
 }

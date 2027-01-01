@@ -7,6 +7,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Input } from '@/components/ui/input'
 import { AiDefaults, readAiDefaults } from './ai-defaults'
 import {
+  nativePersonalDefaultsSchema,
   personalDefaultsSchema,
   projectDefaultsSchema,
   type PersonalDefaults,
@@ -14,15 +15,18 @@ import {
 } from '@/lib/workspace-defaults/defaults'
 import { updatePersonalDefaults, updateProjectDefaults } from './defaults-actions'
 
-type SettingsProps = {
-  personal: PersonalDefaults
-  project?: {
-    id: string
-    name: string
-    defaults: ProjectDefaults
-    environments: { id: string; name: string; explorable: boolean }[]
-  }
-}
+type SettingsProps = { nativeReview?: boolean } & (
+  | { personal: PersonalDefaults; project?: never }
+  | {
+      personal?: never
+      project: {
+        id: string
+        name: string
+        defaults: ProjectDefaults
+        environments: { id: string; name: string; explorable: boolean }[]
+      }
+    }
+)
 type Option = [string, string]
 const inherit: Option = ['', 'Use existing default']
 const browsers: Option[] = [
@@ -69,7 +73,15 @@ function Group({ title, hint, children }: { title: string; hint?: string; childr
   )
 }
 
-function SharedFields({ value, project }: { value: PersonalDefaults; project: boolean }) {
+function SharedFields({
+  value,
+  project,
+  nativeReview,
+}: {
+  value: PersonalDefaults
+  project: boolean
+  nativeReview?: boolean
+}) {
   const fallback: Option = ['', project ? 'Inherit personal default' : 'Use existing default']
   return (
     <>
@@ -77,13 +89,20 @@ function SharedFields({ value, project }: { value: PersonalDefaults; project: bo
         title="AI & agents"
         hint="Models are selected only for new work. Their availability is checked by the composer. Saving preferences does not connect to a provider, start a request, or approve an action."
       >
-        <AiDefaults value={value} project={project} />
+        <AiDefaults value={value} project={project} nativeReview={nativeReview} />
       </Group>
       <Group
         title="Execution"
         hint="Choose defaults for new runs. This runner uses one test worker. Existing runs keep their recorded settings."
       >
-        <SelectField label="Browser" name="browser" value={value.browser} options={browsers} fallback={fallback} />
+        {nativeReview ? (
+          <p className="text-sm">
+            Native runs use Chromium.
+            <input type="hidden" name="browser" value={value.browser ?? ''} />
+          </p>
+        ) : (
+          <SelectField label="Browser" name="browser" value={value.browser} options={browsers} fallback={fallback} />
+        )}
         <SelectField
           label="Test selection"
           name="selection"
@@ -133,7 +152,7 @@ function readForm(form: HTMLFormElement, isProject: boolean): unknown {
   return Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined))
 }
 
-function PreferenceForm({ personal, project }: SettingsProps) {
+export function DefaultsSettings({ personal = {}, project, nativeReview }: SettingsProps) {
   const value = project?.defaults ?? personal
   const [notice, setNotice] = useState('')
   const [pending, startTransition] = useTransition()
@@ -147,7 +166,9 @@ function PreferenceForm({ personal, project }: SettingsProps) {
       setNotice(error instanceof Error ? error.message : 'Review your choices.')
       return
     }
-    const parsed = (project ? projectDefaultsSchema : personalDefaultsSchema).safeParse(input)
+    const parsed = (
+      project ? projectDefaultsSchema : nativeReview ? nativePersonalDefaultsSchema : personalDefaultsSchema
+    ).safeParse(input)
     if (!parsed.success) {
       setNotice('Review provider/model, reasoning effort and naming convention. Settings were not changed.')
       return
@@ -165,18 +186,18 @@ function PreferenceForm({ personal, project }: SettingsProps) {
       aria-label={project ? `Defaults for ${project.name}` : 'Personal defaults'}
       onSubmit={submit}
       onChange={() => setNotice('')}
-      className="app-surface min-w-0 space-y-5 rounded-xl p-4"
+      className="app-surface min-w-0 max-w-4xl space-y-5 rounded-xl p-4"
     >
       <div>
-        <h2 className="font-semibold">{project ? `Defaults for ${project.name}` : 'Personal defaults'}</h2>
-        <p className="text-xs text-muted-foreground">
+        {project && <h2 className="font-semibold">Defaults for {project.name}</h2>}
+        <p className="text-sm text-muted-foreground">
           {project
             ? 'Project defaults override personal values. Leave a group of provider choices blank to inherit it. You can change defaults for one operation.'
-            : 'Applies to new work unless overridden by the selected project or operation.'}
+            : 'These defaults apply to new work across your projects. Each project can override them.'}
         </p>
       </div>
       <fieldset disabled={pending} className="min-w-0 space-y-2">
-        <SharedFields value={value} project={!!project} />
+        <SharedFields nativeReview={nativeReview} value={value} project={!!project} />
         {project ? (
           <Group
             title="Project environments"
@@ -210,8 +231,15 @@ function PreferenceForm({ personal, project }: SettingsProps) {
             <SelectField
               label="New project engine"
               name="newProjectEngine"
-              value={personal.newProjectEngine}
-              options={[['PLAYWRIGHT', 'Playwright']]}
+              value={nativeReview || personal.newProjectEngine === 'PLAYWRIGHT' ? personal.newProjectEngine : undefined}
+              options={
+                nativeReview
+                  ? [
+                      ['PLAYWRIGHT', 'Playwright'],
+                      ['SELENIUM', 'Selenium WebDriver'],
+                    ]
+                  : [['PLAYWRIGHT', 'Playwright']]
+              }
             />
             <SelectField
               label="Workspace landing"
@@ -270,14 +298,5 @@ function PreferenceForm({ personal, project }: SettingsProps) {
         </p>
       </div>
     </form>
-  )
-}
-
-export function DefaultsSettings({ personal, project }: SettingsProps) {
-  return (
-    <div className="space-y-4">
-      <PreferenceForm personal={personal} />
-      {project && <PreferenceForm key={project.id} personal={personal} project={project} />}
-    </div>
   )
 }

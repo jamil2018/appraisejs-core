@@ -17,11 +17,11 @@ export async function updatePersonalDefaults(input: unknown) {
 
 export async function updateProjectDefaults(projectId: string, input: unknown) {
   try {
-    // Settings is a global page. Mirror its optional project query, then fall back to the
+    // Use the project defaults page’s explicit selection before falling back to the
     // active cookie. The form's ID can detect a tab switch but must never establish scope.
     const target = (await headers()).get(APPRAISE_REQUEST_TARGET_HEADER)
     const url = new URL(target ?? '/', 'http://appraise.local')
-    const selection = url.pathname === '/settings' ? url.searchParams.getAll('project') : []
+    const selection = url.pathname === '/settings/project' ? url.searchParams.getAll('project') : []
     const project = await requireActiveProject(selection.length === 1 ? selection[0] : undefined)
     if (project.id !== projectId)
       return { success: false as const, error: 'Select this project before saving its defaults.' }

@@ -18,7 +18,7 @@ const CreateEnvironment = async ({ searchParams }: { searchParams?: Promise<{ pr
         title="Create Environment"
         context={project.displayName}
         description="Configure a target for test runs."
-        back={{ href: withProjectScope('/settings/environments', project.id), label: 'Back to environments' }}
+        back={{ href: withProjectScope('/environments', project.id), label: 'Back to environments' }}
       />
       <EnvironmentForm
         projectId={project.id}
