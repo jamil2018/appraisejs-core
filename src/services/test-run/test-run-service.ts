@@ -186,6 +186,7 @@ export async function getTestRunByIdOrThrow(id: string, targetProjectId: string)
       },
       tags: true,
       environment: true,
+      runtimeCapsule: { select: { id: true } },
       runtimeCapsuleExecutionAttempt: runAttemptSelection,
       engineNativeQualification: nativeRunReceiptSelection,
       qualityJourneyExecutionBinding: journeyRunBindingSelection,
@@ -197,8 +198,10 @@ export async function getTestRunByIdOrThrow(id: string, targetProjectId: string)
     throw new ServiceError('Test run not found', 'NOT_FOUND', 404)
   }
 
+  const { runtimeCapsule, ...details } = testRun
   return withRunSummary({
-    ...testRun,
+    ...details,
+    hasRuntimeCapsule: runtimeCapsule !== null,
     testCases: testRun.testCases.map(({ reportTestCases, ...item }) => ({
       ...item,
       recordedTitle: reportTestCases[0]?.reportScenario?.name ?? null,

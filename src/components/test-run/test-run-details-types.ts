@@ -26,6 +26,7 @@ export type RunSummary = {
 }
 
 export type TestRunDetailsData = TestRun & {
+  hasRuntimeCapsule?: boolean
   runSummary?: RunSummary
   evidenceHealth: TestRunEvidenceHealth
   testCases: TestRunDetailsTestCase[]

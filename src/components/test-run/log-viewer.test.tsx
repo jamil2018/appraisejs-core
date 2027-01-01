@@ -106,6 +106,33 @@ describe('LogViewer', () => {
     expect(sources).toHaveLength(0)
   })
 
+  it('waits for Journey launch and preserves archived logs on cancelled runs with a capsule', async () => {
+    const sources = captureEventSources()
+    const run = {
+      runId: 'waiting',
+      targetProjectId: 'scope',
+      intent: 'QUALITY_JOURNEY',
+      status: TestRunStatus.QUEUED,
+      hasRuntimeCapsule: false,
+      runSummary: { attempt: null },
+    } as TestRunDetailsData
+    const view = render(<TestRunLogPanel testRun={run} />)
+    fireEvent.click(screen.getByText('Technical logs'))
+    expect(await screen.findByText('Waiting for the run to start.')).toBeVisible()
+    const cancelled = { ...run, status: TestRunStatus.CANCELLED }
+    view.rerender(<TestRunLogPanel testRun={cancelled} />)
+    expect(screen.getByText('This cancelled Journey has no recorded execution logs.')).toBeVisible()
+    expect(sources).toHaveLength(0)
+    expect(getTestRunLogsAction).not.toHaveBeenCalled()
+    getTestRunLogsAction.mockResolvedValue({
+      status: 200,
+      data: [{ type: 'status', message: 'Original saved log', timestamp: new Date() }],
+    })
+    view.rerender(<TestRunLogPanel testRun={{ ...cancelled, hasRuntimeCapsule: true }} />)
+    expect(await screen.findByText('Original saved log')).toBeVisible()
+    expect(getTestRunLogsAction).toHaveBeenCalledWith('waiting', 'scope')
+  })
+
   it('switches to saved logs if the run finishes before the stream opens', async () => {
     const source = new MockEventSource('test')
     vi.stubGlobal(
