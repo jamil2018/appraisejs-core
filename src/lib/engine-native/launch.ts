@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { readFile, realpath, stat, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { createRequire } from 'node:module'
 import path from 'node:path'
 import { spawnOwnedProcessGroup, stopOwnedProcessGroup } from '@/lib/process/owned-process-stop'
 import type { SpawnedProcess } from '@/lib/process/task-spawner'
@@ -72,7 +71,15 @@ export async function launchMaterializedNativeQualification(input: {
   permission?: { socketPath: string; token: string; waitMs: number }
   onControl?: (control: NativeCancellationControl) => Promise<void>
 }) {
-  if (process.platform === 'win32') throw Error('Native browser ownership still requires Windows qualification.')
+  const windows = process.platform === 'win32'
+  if (
+    windows &&
+    (process.env.APPRAISE_NATIVE_WINDOWS_QUALIFICATION !== '1' ||
+      !input.enforceManagedPolicy ||
+      input.allowFixtureChanges ||
+      input.permission)
+  )
+    throw Error('Native Windows qualification admits only the exact managed read-only fixture.')
   const target = new URL(input.baseUrl)
   if (
     target.protocol !== 'http:' ||
@@ -125,8 +132,7 @@ export async function launchMaterializedNativeQualification(input: {
   const pkg = JSON.parse(artifact.files.find(f => f.path === 'package.json')!.source)
   const wanted = input.engine === 'playwright' ? '@playwright/test' : 'selenium-webdriver'
   const version = { ...pkg.dependencies, ...pkg.devDependencies }[wanted]
-  const runtime = createRequire(path.join(root, 'package.json'))
-  const packagePath = await realpath(runtime.resolve(wanted + '/package.json'))
+  const packagePath = await realpath(path.join(root, 'node_modules', wanted, 'package.json'))
   if (
     !packagePath.startsWith(path.join(root, 'node_modules') + path.sep) ||
     JSON.parse(await readFile(packagePath, 'utf8')).version !== version
@@ -145,10 +151,25 @@ export async function launchMaterializedNativeQualification(input: {
   }
 
   for (const key of runtimeFields) if (process.env[key]) env[key] = process.env[key]!
+  if (windows) {
+    env.APPRAISE_NATIVE_WINDOWS_QUALIFICATION = '1'
+    for (const key of [
+      'SystemRoot',
+      'ComSpec',
+      'USERPROFILE',
+      'LOCALAPPDATA',
+      'APPDATA',
+      'ProgramFiles',
+      'ProgramData',
+      'WINDIR',
+    ])
+      if (process.env[key]) env[key] = process.env[key]!
+  }
   // This bounded fixture qualification does not auto-grant data-changing operations.
   const bridge = path.resolve('scripts/engine-native-browser-bridge.mjs')
   const supervisorPath = path.resolve('scripts/owned-process-supervisor.mjs')
-  const cancelDirectory = input.onControl ? await mkdtemp(path.join(tmpdir(), 'appraise-native-cancel-')) : null
+  const cancelDirectory =
+    input.onControl || windows ? await mkdtemp(path.join(tmpdir(), 'appraise-native-cancel-')) : null
   let cancelled = false
   let controlClosed = false
   let notifyCancel: (() => void) | undefined

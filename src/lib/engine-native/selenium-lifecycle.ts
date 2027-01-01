@@ -4,7 +4,7 @@ const {randomUUID} = require('node:crypto')
 const net = require('node:net')
 const fs = require('node:fs')
 
-function signal(socketPath, type, id) {
+function signal(socketPath, type, id, token) {
   return new Promise((resolve, reject) => {
     let settled = false
     let received = ''
@@ -17,7 +17,7 @@ function signal(socketPath, type, id) {
       else resolve()
     }
     socket.setTimeout(5000)
-    socket.on('connect', () => socket.write(JSON.stringify({type,id}) + '\\n'))
+    socket.on('connect', () => socket.write(JSON.stringify({type,id,...(token?{token}:{})}) + '\\n'))
     socket.on('error', error => done(error))
     socket.on('timeout', () => done(new Error('Managed lifecycle acknowledgement timed out')))
     socket.on('close', () => done(new Error('Managed lifecycle acknowledgement missing')))
@@ -43,17 +43,19 @@ function signal(socketPath, type, id) {
 function createBrowserLifecycle() {
   const socketPath = process.env.APPRAISE_NATIVE_LIFECYCLE_SOCKET
   const id = randomUUID()
+  const token=process.platform==='win32'&&process.env.APPRAISE_NATIVE_LIFECYCLE_TOKEN
+  if(socketPath&&process.platform==='win32'&&(!token||process.env.APPRAISE_NATIVE_WINDOWS_QUALIFICATION!=='1'))throw Error('Managed Windows lifecycle capability missing.')
   let launched = false
   let closed = false
   return {
     async launch() {
       if (launched) throw new Error('Duplicate lifecycle launch')
-      if (socketPath) await signal(socketPath,'launch',id)
+      if (socketPath) await signal(socketPath,'launch',id,token)
       launched = true
     },
     async closed() {
       if (!launched || closed) throw new Error('Unmatched lifecycle close')
-      if (socketPath) await signal(socketPath,'closed',id)
+      if (socketPath) await signal(socketPath,'closed',id,token)
       closed = true
     },
   }

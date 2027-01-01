@@ -55,7 +55,7 @@ export async function runSavedNativeQualification(input: {
 }) {
   if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW !== '1') throw Error('Native source review is not enabled.')
   const configured = process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN
-  if (!configured || process.platform === 'win32')
+  if (!configured || (process.platform === 'win32' && process.env.APPRAISE_NATIVE_WINDOWS_QUALIFICATION !== '1'))
     throw Error('Configure the owned POSIX native qualification fixture first.')
   const origin = new URL(configured)
   const disallowed = new Set([process.env.PORT ?? '3000', process.env.APPRAISE_MCP_PORT ?? '3010'])
@@ -316,11 +316,16 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
     const materialized = await materializeRetainedNativeArtifact({ ...scope, managedRoot: input.managedRoot })
     // Exact engine dependency installation, with package lifecycle scripts disabled.
     // No generation/transpilation and no need to install or invoke Cucumber.
-    await exec('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], {
-      cwd: materialized.root,
-      timeout: 120000,
-      maxBuffer: 1024 * 1024,
-    })
+    await exec(
+      process.platform === 'win32' ? 'npm.cmd' : 'npm',
+      ['ci', '--ignore-scripts', '--no-audit', '--no-fund'],
+      {
+        shell: process.platform === 'win32',
+        cwd: materialized.root,
+        timeout: 120000,
+        maxBuffer: 1024 * 1024,
+      },
+    )
     if (await requested()) throw new NativeQualificationCancelled(null)
     const waitMs = 30000
     if (input.enforceNativePermission) {

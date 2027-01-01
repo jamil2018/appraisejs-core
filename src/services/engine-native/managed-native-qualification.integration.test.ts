@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -27,7 +27,10 @@ import { summarizeRunEvidence } from '@/services/test-run/run-evidence-summary-s
 
 const exec = promisify(execFile)
 const ioEngine = process.env.APPRAISE_NATIVE_MANAGED_ENGINE
-it.runIf(process.platform !== 'win32' && (ioEngine === 'playwright' || ioEngine === 'selenium'))(
+it.runIf(
+  (process.platform !== 'win32' || process.env.APPRAISE_NATIVE_WINDOWS_QUALIFICATION === '1') &&
+    (ioEngine === 'playwright' || ioEngine === 'selenium'),
+)(
   'prepares actual saved Actions then runs and exports the identical native artifact through Appraise owned supervision',
   async () => {
     const engine = ioEngine as 'playwright' | 'selenium'
@@ -133,10 +136,19 @@ it.runIf(process.platform !== 'win32' && (ioEngine === 'playwright' || ioEngine 
       const zip = await exportRetainedNativeArtifact(scope)
       const zipPath = path.join(root, 'export.zip')
       await writeFile(zipPath, zip)
-      // Verify the actual exported archive contains exactly the reviewed source.
-      for (const file of await repository.files(scope)) {
-        const extracted = await exec('unzip', ['-p', zipPath, file.path], { encoding: 'buffer' })
-        expect(extracted.stdout).toEqual(file.bytes)
+      // Verify the actual exported archive contains exactly the reviewed source,
+      // using the normal platform archive reader (Windows bsdtar reads ZIP).
+      if (process.platform === 'win32') {
+        const extracted = path.join(root, 'extracted')
+        await mkdir(extracted)
+        await exec('tar.exe', ['-xf', zipPath, '-C', extracted])
+        for (const file of await repository.files(scope))
+          expect(await readFile(path.join(extracted, file.path))).toEqual(file.bytes)
+      } else {
+        for (const file of await repository.files(scope)) {
+          const extracted = await exec('unzip', ['-p', zipPath, file.path], { encoding: 'buffer' })
+          expect(extracted.stdout).toEqual(file.bytes)
+        }
       }
       for (const correct of [true, false]) {
         title = correct ? 'Checkout' : 'Wrong title'
