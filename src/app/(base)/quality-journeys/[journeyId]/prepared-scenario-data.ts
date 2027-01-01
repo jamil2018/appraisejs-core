@@ -231,7 +231,7 @@ export async function readPreparedScenarioData(
     if (!row.preparedCapsule || !verifiedMappings(row)) return []
     const packet = verifiedTargetPacket(row.targetBindingAssociations[0]!.targetBinding)
     if (!packet || packet.targetProjectId !== scope.projectId) return []
-    return [{ capsuleId: row.preparedCapsule.id, packet }]
+    return [{ capsuleId: row.preparedCapsule.id, revisionId: row.scenarioRevisionId, packet }]
   })
   const actions = await readSavedActionDisplays(
     packets.flatMap(({ capsuleId, packet }) =>
@@ -241,7 +241,7 @@ export async function readPreparedScenarioData(
   )
   const paths = await readModulePaths(prisma, scope.projectId)
   const activeSuites = new Map<string, boolean>()
-  for (const { capsuleId, packet } of packets) {
+  for (const { capsuleId, revisionId, packet } of packets) {
     const scenario = scenarios.find(item => item.capsuleId === capsuleId)
     if (!scenario) continue
     const current = activeSuites.get(packet.suite.id) ?? (await currentReviewedGroup(prisma, packet))
@@ -249,7 +249,11 @@ export async function readPreparedScenarioData(
     if (current)
       scenario.workspace = {
         path: (paths.get(packet.moduleId) ?? 'Module unavailable') + ' / ' + packet.suite.name,
-        href: withProjectScope('/test-cases/' + encodeURIComponent(packet.testCase.id), scope.projectId),
+        href:
+          withProjectScope('/test-cases/' + encodeURIComponent(packet.testCase.id), scope.projectId) +
+          '&capsule=' +
+          encodeURIComponent(capsuleId),
+        revisionId,
       }
     attachSavedActions(scenario, actions)
   }

@@ -67,10 +67,9 @@ type Materialization = Prisma.QualityJourneyAutomationMaterializationGetPayload<
 type Db = Prisma.TransactionClient
 type Scope = { journeyId: string; targetProjectId: string }
 type Frozen = { preparedCapsuleId: string; capsuleHash: string; manifestHash: string; manifestJson?: string }
-type Selection = { predecessorExecutionCycleId?: string | null } & (
-  | { ids: readonly string[]; frozen?: readonly Frozen[] }
-  | { preparedCapsulesJson: string; preparedCapsulesHash: string }
-)
+type Selection =
+  | { ids: readonly string[]; frozen?: readonly Frozen[]; predecessorExecutionCycleId?: string | null }
+  | { preparedCapsulesJson: string; preparedCapsulesHash: string; predecessorExecutionCycleId: string | null }
 
 const stepSchema = automationScenarioMaterializationSchema.shape.steps.element
 const intentManifest = z

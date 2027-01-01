@@ -13,7 +13,7 @@ import type { assessNativeJourneyCompatibility } from '@/lib/runtime-capsule/jou
 import { ScenarioFlow, type ScenarioFlowStep, type ScenarioOperation } from './scenario-flow'
 
 export type PreparedScenario = {
-  workspace?: { href: string; path: string }
+  workspace?: { href: string; path: string; revisionId: string }
   directApproval?: boolean
   capsuleHash?: string
   capsuleId: string
@@ -196,6 +196,7 @@ export function PreparedScenarioLinks({ scenarios }: { scenarios: PreparedScenar
               <div className="min-w-0 flex-1 break-words">
                 <p className="text-xs text-muted-foreground">{workspace.path}</p>
                 {title}
+                <p className="break-all text-xs text-muted-foreground">Revision {workspace.revisionId}</p>
               </div>
               <a className="app-focus underline" href={workspace.href}>
                 Open scenario

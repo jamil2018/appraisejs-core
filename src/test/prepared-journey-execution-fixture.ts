@@ -276,7 +276,7 @@ async function seedFixtureTarget(
       id: fixtureId('suite-execution'),
       targetProjectId: fixtureId('target-execution'),
       moduleId: fixtureId('module-execution'),
-      name: 'suite',
+      name: fixtureId('suite'),
     },
   })
   await client.testCase.create({
@@ -583,7 +583,7 @@ async function seedFixtureBinding(
     schemaVersion: 'appraise.quality-journey/v1',
     targetProjectId: fixtureId('target-execution'),
     moduleId: fixtureId('module-execution'),
-    suite: { id: fixtureId('suite-execution'), name: 'suite', description: null },
+    suite: { id: fixtureId('suite-execution'), name: fixtureId('suite'), description: null },
     testCase: {
       id: fixtureId('case-execution'),
       title: label === 'execution' ? 'case' : label,

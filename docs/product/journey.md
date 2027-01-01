@@ -60,6 +60,7 @@ model. They are the agent's notes, so check the saved criteria, scenarios and re
    without pressing Enter. For an empty result, ask for a term absent from current records. If you name
    a specific search term, Appraise may ask you to confirm public examples before it checks the page.
 4. After preparation, use **Open scenario** or **View flow** to inspect the saved case.
+   When several approvals share one test, choose the revision you want. Both views keep its approved steps and source history.
    Journey locks allow inspection. **Inspect prepared actions** shows the ordered Action functions
    for each planned step. A step may expand into multiple operations.
    To run the checks, choose **Review run permission**, or type it in the Journey's chat. Verify the environment, the tests

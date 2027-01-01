@@ -58,6 +58,7 @@ function TestCaseDetails({
   steps,
   placements,
   lineage,
+  capsuleId,
   flow,
   projectId,
   embedded,
@@ -69,6 +70,7 @@ function TestCaseDetails({
   steps: SavedScenarioStep[]
   placements: Array<{ module: string; suite: string; href: string }>
   lineage: Awaited<ReturnType<typeof readSavedScenarioLineage>>
+  capsuleId?: string
   flow: boolean
   projectId: string
   embedded: boolean
@@ -85,7 +87,9 @@ function TestCaseDetails({
     scope?.get('module') ?? undefined,
     testCase.id,
   )
-  const detail = withProjectScope('/test-cases/' + encodeURIComponent(id), projectId)
+  const detail =
+    withProjectScope('/test-cases/' + encodeURIComponent(id), projectId) +
+    (capsuleId === undefined ? '' : '&capsule=' + encodeURIComponent(capsuleId))
   const detailHref = back ? withAuthoringReturn(detail, back) : detail
   const flowHref = detailHref + '&view=flow'
   const editor = withProjectScope(`/test-cases/modify/${encodeURIComponent(id)}`, projectId)
@@ -157,6 +161,9 @@ function TestCaseDetails({
           </ul>
         </section>
       )}
+      {!embedded && capsuleId !== undefined && !lineage && (
+        <p>The requested preparation could not be verified for this saved test.</p>
+      )}
       {!embedded && lineage && (
         <section aria-label="Journey preparation" className="space-y-1 text-sm">
           <p className="break-all">
@@ -206,9 +213,10 @@ export default async function TestCaseDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ project?: string; view?: string; back?: string }>
+  searchParams: Promise<{ project?: string; view?: string; back?: string; capsule?: string | string[] }>
 }) {
   const [{ id }, query] = await Promise.all([params, searchParams])
+  if (Array.isArray(query.capsule)) notFound()
   const project = await requireActiveProject(query.project)
   const testCase = await getTestCaseByIdOrThrow(id, project.id).catch(error => {
     if (error instanceof ServiceError && error.code === 'NOT_FOUND') notFound()
@@ -230,7 +238,7 @@ export default async function TestCaseDetailPage({
       select: { id: true, name: true, module: { select: { id: true, name: true } } },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
     }),
-    embedded || outsideJourneys ? null : readSavedScenarioLineage(project.id, testCase),
+    embedded || outsideJourneys ? null : readSavedScenarioLineage(project.id, testCase, query.capsule),
     readModulePaths(prisma, project.id),
   ])
   const steps = testCase.steps
@@ -261,6 +269,7 @@ export default async function TestCaseDetailPage({
       steps={steps}
       placements={placements}
       lineage={lineage}
+      capsuleId={query.capsule}
       flow={!embedded && query.view === 'flow'}
       projectId={project.id}
       embedded={embedded}

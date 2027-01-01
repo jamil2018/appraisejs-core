@@ -1,3 +1,4 @@
+import type { PrismaClient } from '@prisma/client'
 import prisma from '@/config/db-config'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import type { AutomationTargetBinding } from '@/lib/quality-journey/automation-contracts'
@@ -43,10 +44,21 @@ async function approvedPreparation(
 }
 
 /** Link only the verified preparation that still describes these exact ordered steps. */
-async function matchingPreparation(targetProjectId: string, test: SavedCase) {
-  return prisma.$transaction(async tx => {
+async function matchingPreparation(
+  targetProjectId: string,
+  test: SavedCase,
+  capsuleId: string | undefined,
+  client: PrismaClient,
+) {
+  return client.$transaction(async tx => {
     const row = await tx.qualityJourneyAutomationMaterialization.findFirst({
-      where: { targetProjectId, testCaseId: test.id, status: 'MATERIALIZED', journey: { targetProjectId } },
+      where: {
+        targetProjectId,
+        testCaseId: test.id,
+        status: 'MATERIALIZED',
+        journey: { targetProjectId },
+        ...(capsuleId !== undefined && { preparedCapsule: { id: capsuleId } }),
+      },
       include: preparedIntentRelations,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     })
@@ -76,14 +88,19 @@ async function matchingPreparation(targetProjectId: string, test: SavedCase) {
 }
 
 /** Reuse the sealed run reader. Never invoke the export compiler when inspecting a saved scenario. */
-export async function readSavedScenarioLineage(targetProjectId: string, test: SavedCase) {
-  const preparation = await matchingPreparation(targetProjectId, test)
+export async function readSavedScenarioLineage(
+  targetProjectId: string,
+  test: SavedCase,
+  capsuleId?: string,
+  client: PrismaClient = prisma,
+) {
+  const preparation = await matchingPreparation(targetProjectId, test, capsuleId, client)
   if (!preparation) return null
   const { run, revisionId, contentHash, approvedSteps } = preparation
   const lineage = { revisionId, approvedSteps }
   if (!run) return { ...lineage, source: null }
   try {
-    const artifact = await new TestRunArtifactAccessService().readNativeSource({
+    const artifact = await new TestRunArtifactAccessService(client).readNativeSource({
       expectedTargetProjectId: targetProjectId,
       expectedTestRunId: run.testRunId,
       runId: run.runId,

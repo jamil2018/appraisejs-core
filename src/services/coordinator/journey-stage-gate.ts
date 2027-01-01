@@ -148,7 +148,7 @@ type Preparation = SelectedPreparation | { journey: CurrentJourney }
 type SealedSelection = {
   preparedCapsulesJson: string
   preparedCapsulesHash: string
-  predecessorExecutionCycleId?: string | null
+  predecessorExecutionCycleId: string | null
 }
 function sealedSelection(source: SealedSelection): Preparation {
   try {
@@ -310,7 +310,7 @@ export async function readJourneyStageGateInTransaction(
       targetProjectId: scope.targetProjectId,
       ...(scope.executionCycleId ? { id: scope.executionCycleId } : { cycleId: journey.activeCycleId }),
     },
-    select: { id: true, preparedCapsulesJson: true, preparedCapsulesHash: true },
+    select: { id: true, preparedCapsulesJson: true, preparedCapsulesHash: true, predecessorExecutionCycleId: true },
     take: 2,
   })
   if (point === 'BEFORE_EXECUTION') {

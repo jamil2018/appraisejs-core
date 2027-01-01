@@ -428,12 +428,17 @@ async function inspectGeneratedWorkspace(page: Page, journeyId: string, projectI
   const links = nav.getByRole('link', { name: 'Open scenario' })
   const rows = await prisma.qualityJourneyAutomationMaterialization.findMany({
     where: { journeyId, targetProjectId: projectId, status: 'MATERIALIZED' },
+    include: { preparedCapsule: { select: { id: true } } },
   })
   expect(rows).toHaveLength(4)
   await expect(links).toHaveCount(rows.length)
   await expect(nav.getByRole('link', { name: 'View flow' })).toHaveCount(rows.length)
   const href = await links.first().getAttribute('href')
-  const matching = rows.find(row => href === '/test-cases/' + row.testCaseId + '?project=' + projectId)
+  const matching = rows.find(
+    row =>
+      row.preparedCapsule &&
+      href === '/test-cases/' + row.testCaseId + '?project=' + projectId + '&capsule=' + row.preparedCapsule.id,
+  )
   if (!href || !matching?.testCaseId) throw new Error('The saved scenario link must match a materialized test.')
   const steps = await prisma.testCaseStep.findMany({
     where: { testCaseId: matching.testCaseId },
@@ -447,6 +452,8 @@ async function inspectGeneratedWorkspace(page: Page, journeyId: string, projectI
   const detail = await page.context().newPage()
   try {
     await detail.goto(href)
+    const lineage = detail.getByRole('region', { name: 'Journey preparation' })
+    await expect(lineage).toContainText(matching.scenarioRevisionId)
     const list = detail.getByRole('list', { name: 'Saved test steps' })
     const actions = list.getByRole('region', { name: 'Action function' })
     await expect(actions).toHaveCount(steps.length)
@@ -461,6 +468,10 @@ async function inspectGeneratedWorkspace(page: Page, journeyId: string, projectI
     await expect(selected).toContainText(invocation.step.id)
     await detail.reload()
     await expect(selected).toContainText(invocation.step.definitionHash)
+    await expect(lineage).toContainText(matching.scenarioRevisionId)
+    await detail.getByRole('link', { name: 'View steps' }).click()
+    await expect(detail).toHaveURL(new URL(href, page.url()).href)
+    await expect(lineage).toContainText(matching.scenarioRevisionId)
   } finally {
     await detail.close()
   }
