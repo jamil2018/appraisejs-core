@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { nativeCredentialLoginScope } from '@/lib/engine-native/credential-login-scope'
 import type { PrismaClient, EngineNativeQualificationReceipt } from '@prisma/client'
 import { z } from 'zod'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
@@ -72,7 +73,7 @@ export function verifyNativeQualificationReceipt(
   )
     throw Error('Native qualification receipt is not bound to this artifact.')
   if (
-    row.policyScope === playwrightCredentialScope &&
+    (row.policyScope === playwrightCredentialScope || row.policyScope === nativeCredentialLoginScope) &&
     (!row.credentialIssueHash ||
       row.credentialScopeVersion === null ||
       row.credentialMode !== 'brokered-http-loopback-v1')
@@ -142,7 +143,7 @@ export async function verifyNativeQualificationPermissionLedger(
   row: EngineNativeQualificationReceipt,
   retained: SealedNativeArtifact,
 ) {
-  if (row.policyScope !== 'http-loopback-per-request-v1') return
+  if (row.policyScope !== 'http-loopback-per-request-v1' && row.policyScope !== nativeCredentialLoginScope) return
   if (!row.reportText || (row.engine !== 'playwright' && row.engine !== 'selenium'))
     throw Error('Native permission evidence is incomplete.')
   const { assertNativePermissionConsumption } = await import('./native-run-permission-service')
@@ -176,13 +177,14 @@ export async function verifyNativeQualificationCredentialLedger(
   row: EngineNativeQualificationReceipt,
   retained: SealedNativeArtifact,
 ) {
-  if (row.policyScope !== playwrightCredentialScope) return
+  if (row.policyScope !== playwrightCredentialScope && row.policyScope !== nativeCredentialLoginScope) return
   if (!row.reportText || row.engine !== 'playwright' || !row.credentialIssueHash)
     throw Error('Native credential issue evidence is incomplete.')
   const { proof } = readNativeCredentialProof(
     retained,
     { engine: row.engine, reportText: row.reportText, exitCode: row.exitCode },
     row.environmentId,
+    row.policyScope === nativeCredentialLoginScope ? 'login' : 'dom',
   )
   const { verifyNativeCredentialIssue } = await import('./native-credential-issue-service')
   const hash = await verifyNativeCredentialIssue(client, row, {

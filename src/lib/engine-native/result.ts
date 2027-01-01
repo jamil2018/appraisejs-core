@@ -1,4 +1,9 @@
 import { z } from 'zod'
+import {
+  isNativeCredentialLoginActionSequence,
+  nativeCredentialLoginScope,
+  nativeCredentialLoginMarker,
+} from './credential-login-scope'
 import { createHash } from 'node:crypto'
 import {
   parsePlaywrightNativeCredentialEvidence,
@@ -80,6 +85,7 @@ export function readNativeCredentialProof(
     exitCode: number | null
   },
   environmentId: string,
+  mode: 'dom' | 'login' = 'dom',
 ) {
   if (
     retained.artifact.engine !== 'playwright' ||
@@ -87,6 +93,14 @@ export function readNativeCredentialProof(
     retained.artifact.cases.length !== 1
   )
     throw Error('Unsupported native credential evidence.')
+  if (
+    mode === 'login' &&
+    (!isNativeCredentialLoginActionSequence(retained.artifact.stepMappings.map(s => s.action.id)) ||
+      !retained.artifact.files.some(
+        f => f.path === 'managed-policy.cjs' && f.source.includes(nativeCredentialLoginMarker),
+      ))
+  )
+    throw Error('Native credential login source scope is unavailable.')
   const expectedCases = retained.artifact.cases.map(c => ({
     caseId: c.caseId,
     stepIds: retained.artifact.stepMappings.filter(s => s.caseId === c.caseId).map(s => s.stepId),
@@ -113,21 +127,27 @@ export function readNativeCredentialProof(
     !proof?.credentialReceipt ||
     !policy ||
     policy.scope !== 'http-loopback-per-request-v1' ||
-    policy.permissionRequests ||
-    policy.permissionApprovals ||
-    policy.permissionConsumes ||
+    policy.permissionRequests !== (mode === 'login' ? 1 : 0) ||
+    policy.permissionApprovals !== (mode === 'login' ? 1 : 0) ||
+    policy.permissionConsumes !== (mode === 'login' ? 1 : 0) ||
     policy.permissionViolations ||
-    policy.permissionRequestIds?.length ||
-    policy.permissionConsumedIds?.length ||
-    policy.continuedMutationRequests ||
-    policy.proxiedMutationAttempts ||
+    policy.permissionRequestIds?.length !== (mode === 'login' ? 1 : 0) ||
+    policy.permissionConsumedIds?.length !== (mode === 'login' ? 1 : 0) ||
+    JSON.stringify(policy.permissionRequestIds) !== JSON.stringify(policy.permissionConsumedIds) ||
+    policy.continuedMutationRequests !== (mode === 'login' ? 1 : 0) ||
+    policy.proxiedMutationAttempts !== (mode === 'login' ? 1 : 0) ||
     policy.deniedRequests ||
     !policy.continuedReadRequests ||
     !policy.proxiedReadAttempts ||
     !['passed', 'failed'].includes(projected.cases[0]?.status ?? '')
   )
-    throw Error('Native DOM-only credential execution did not establish a verdict with zero writes.')
-  return { projected, proof: proof.credentialReceipt }
+    throw Error('Native credential execution did not establish a verdict in its exact reviewed request scope.')
+  return {
+    projected,
+    proof: proof.credentialReceipt,
+    requestIds: policy.permissionRequestIds!,
+    consumedIds: policy.permissionConsumedIds!,
+  }
 }
 
 /** Native reporters are normalized by engine, not by compiling Cucumber output.
@@ -168,6 +188,8 @@ export function verifyHistoricalNativeResult(
   const payload = { reportText: result.reportText, exitCode: result.exitCode, expectedCases }
   if (!policy)
     return result.engine === 'playwright' ? parsePlaywrightNativeResult(payload) : parseSeleniumNativeResult(payload)
+  if (policy.scope === nativeCredentialLoginScope && policy.credentialEnvironmentId)
+    return readNativeCredentialProof(retained, result, policy.credentialEnvironmentId, 'login').projected
   if (policy.scope === playwrightCredentialScope && policy.credentialEnvironmentId)
     return readNativeCredentialProof(retained, result, policy.credentialEnvironmentId).projected
   if (policy.scope === 'http-loopback-per-request-v1') return readNativePermissionProofs(retained, result).projected

@@ -1,4 +1,5 @@
 import { playwrightPermissionSource } from './playwright-per-request-permission'
+import { nativeCredentialLoginMarker } from './credential-login-scope'
 import { chromiumOriginGuard } from '@/lib/native-compiler/chromium-origin-guard'
 
 /** Reuse the existing owner-scoped Chromium forward proxy, but restrict the
@@ -86,6 +87,16 @@ const proxySource = [
     "    if (['GET','HEAD'].includes(request.method)) proxiedReadAttempts++; else proxiedMutationAttempts++;\n    const upstream = http.request(destination, { method: request.method, headers, timeout: timeoutMs }, received => {",
   ],
   [
+    '      response.writeHead(received.statusCode, received.headers)',
+    `      // Credential-protected writes never authorize a redirect successor,
+      // including a same-origin GET after 302/303. No Location reaches Chromium.
+      if(protectedCredential && authorizedBody!==undefined && received.statusCode>=300 && received.statusCode<400){
+        credentialViolations++; permission?.deny(); recordDenial();
+        received.resume(); response.writeHead(403).end(); return
+      }
+      response.writeHead(received.statusCode, received.headers)`,
+  ],
+  [
     "  server.on('upgrade', (_request, socket) => socket.destroy())",
     "  server.on('upgrade', (_request, socket) => { recordDenial(); socket.destroy() })",
   ],
@@ -115,6 +126,7 @@ const proxySource = [
 
 export const playwrightOriginPolicySource = `// appraise-native-policy: http-loopback-origin-method-v1
 // appraise-native-per-request-permission: v1
+${nativeCredentialLoginMarker}
 ${playwrightPermissionSource}
 ${proxySource}
 

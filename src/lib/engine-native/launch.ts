@@ -6,6 +6,7 @@ import path from 'node:path'
 import { spawnOwnedProcessGroup, stopOwnedProcessGroup } from '@/lib/process/owned-process-stop'
 import type { SpawnedProcess } from '@/lib/process/task-spawner'
 import type { EngineNativeArtifactRepository } from './repository'
+import { nativeCredentialLoginMarker } from './credential-login-scope'
 import { hasManagedNativePolicy, type NativeEngine } from './artifact'
 import type { materializeRetainedNativeArtifact } from './materialize'
 
@@ -70,7 +71,7 @@ export async function launchMaterializedNativeQualification(input: {
   allowFixtureChanges?: boolean
   enforceManagedPolicy?: boolean
   permission?: { socketPath: string; token: string; waitMs: number }
-  credential?: { socketPath: string; token: string; environmentId: string }
+  credential?: { socketPath: string; token: string; environmentId: string; login?: boolean }
   onControl?: (control: NativeCancellationControl) => Promise<void>
 }) {
   if (process.platform === 'win32') throw Error('Native browser ownership still requires Windows qualification.')
@@ -130,6 +131,11 @@ export async function launchMaterializedNativeQualification(input: {
       artifact.cases.length !== 1)
   )
     throw Error('Retained source lacks qualified managed credential protection.')
+  if (
+    input.credential?.login &&
+    !artifact.files.some(f => f.path === 'managed-policy.cjs' && f.source.includes(nativeCredentialLoginMarker))
+  )
+    throw Error('Retained source lacks qualified credential login redirect protection.')
   const root = await realpath(input.materialized.root)
   for (const file of artifact.files) {
     const resolved = await realpath(path.join(root, file.path))
