@@ -589,6 +589,18 @@ model EngineNativeArtifact {
   @@unique([targetProjectId, engine, planHash])
 }
 
+// Immutable, explicitly selected synthetic input file, bound to one project by name and digest.
+model EngineNativeFixture {
+  targetProjectId String
+  name String
+  sha256 String
+  bytes Bytes
+  createdAt DateTime @default(now())
+  targetProject TargetProject @relation(fields: [targetProjectId], references: [id], onDelete: Cascade)
+
+  @@id([targetProjectId, name, sha256])
+}
+
 // Native qualification evidence can be attached to a reserved independent fixture TestRun only.
 model EngineNativeJourneyBinding {
   id String @id @default(uuid())
@@ -718,6 +730,7 @@ model EngineNativeRunArtifact {
 
 model TargetProject {
   engineNativeArtifacts                  EngineNativeArtifact[]
+  engineNativeFixtures                   EngineNativeFixture[]
   scenarioHelperReviewDecisions ScenarioHelperReviewDecision[]
 
   savedScenarioProposals                SavedScenarioProposal[]
@@ -2927,6 +2940,7 @@ model ReportStep {
   duration         String
   errorMessage     String?
   errorTrace       String?
+  nativeDiagnosticJson String?
   screenshotPath   String?
   hidden           Boolean        @default(false)
   order            Int

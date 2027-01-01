@@ -38,6 +38,7 @@ const producerKinds = new Map<string, NativeArtifactDescriptor['kind']>([
   ['browser.downloads.click.and.store.download', 'download'],
   ['browser.downloads.click.and.wait.for.download', 'download'],
   ['browser.downloads.wait.for.download.event', 'download'],
+  ['browser.downloads.save.download.to.path', 'download'],
 ])
 const key = (caseId: string, stepId: string) => JSON.stringify([caseId, stepId])
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)

@@ -6,6 +6,8 @@ import {
   seleniumArtifactSource,
   seleniumArtifactOperationIds,
   seleniumDownloadOperationIds,
+  seleniumFixtureSchema,
+  seleniumFixtureUploadId,
 } from './selenium-artifact-staging'
 import {
   seleniumCredentialOperationId,
@@ -15,6 +17,14 @@ import {
   isSeleniumCredentialPlan,
   seleniumCredentialSubmissionPath,
 } from './selenium-credential'
+import {
+  seleniumStructuredLocatorId,
+  seleniumStructuredPageId,
+  seleniumStructuredOperations,
+  prepareSeleniumStructuredOperation,
+  seleniumStructuredActionSource,
+} from './selenium-structured'
+import { seleniumNetworkIdleSource } from './selenium-network-idle'
 import { seleniumManagedPolicySource } from './selenium-managed-policy'
 import { seleniumMutationActivationSource } from './selenium-mutation-activation'
 import { seleniumOwnedHttpsSource } from './selenium-owned-https'
@@ -40,6 +50,7 @@ import {
   statefulSeleniumActionSource,
   seleniumBidiOperationIds,
   seleniumRandomOperations,
+  seleniumGeneratedPasswordId,
 } from './selenium-stateful'
 import {
   diagnosticSeleniumOperations,
@@ -90,6 +101,7 @@ const plan = z
     permissionMode: z.literal('per-request-v1').optional(),
     credentialSubmissionPath: seleniumCredentialSubmissionPath.optional(),
     reviewedExtensions: z.array(reviewedExtensionSchema).max(256).optional(),
+    fixtures: z.array(seleniumFixtureSchema).max(16).optional(),
   })
   .strict()
 
@@ -154,6 +166,7 @@ const byId = new Map<string, readonly [string, z.ZodType, string, boolean]>(
     ...diagnosticSeleniumOperations,
     ...seleniumArtifactOperations,
     ...seleniumCredentialOperations,
+    ...seleniumStructuredOperations,
   ].map(entry => [entry[0], entry]),
 )
 export const seleniumSupportedOperationIds = [...byId.keys()].sort()
@@ -177,7 +190,19 @@ async function goToPath({driver, baseURL,policy}, {url}) {
   if (target.origin !== new URL(baseURL).origin) throw new Error('Path must remain on the selected deployment')
   await policy.navigate(driver,target.href)
 }
-async function reload({driver}) { await driver.navigate().refresh() }
+async function reload(context) {
+  const {driver,policy}=context
+  if(process.env.APPRAISE_NATIVE_POLICY!=='1')return driver.navigate().refresh()
+  // Avoid a classic ChromeDriver command holding its queue while managed
+  // request interception waits for that same session to continue a request.
+  const {BrowsingContext}=require('selenium-webdriver/bidi/generated/browsing_context')
+  const domain=await BrowsingContext.create(driver),selected=await driver.getWindowHandle()
+  let timer
+  try{await Promise.race([domain.reload({context:selected,wait:'complete'}),
+    new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Managed native reload timed out')),15000)})])}
+  finally{clearTimeout(timer)}
+  await policy.check()
+}
 async function assertTitle({driver}, {expected}) {
   // WebDriver click resolves before a form submission/navigation necessarily replaces
   // the document. Match the native test assertion's bounded eventual semantics.
@@ -227,6 +252,28 @@ module.exports = { navigate, goToPath, reload, assertTitle, assertFullUrl, asser
   assertTextContains, assertTextContainment, assertTextEquality, assertValue, waitMilliseconds, waitSeconds, click, clear, fill }
 `
 
+const generatedSecretProtectionSource = `
+const generatedSecretSafeMessage='Secret-protected native action or runner error.'
+const generatedSecretMark=Symbol('generated-secret-safe')
+function generatedSecretStepError(stepId,cancelled){
+ const error=new Error('Step '+stepId+' failed: '+(cancelled?'Secret-protected native execution cancelled.':generatedSecretSafeMessage))
+ error[generatedSecretMark]=true
+ return error
+}
+function safeGeneratedSecretTerminal(error){return new Error(error?.[generatedSecretMark]===true?error.message:generatedSecretSafeMessage)}
+function generatedSecretPreflight(){
+ if(process.env.SELENIUM_REMOTE_URL||!process.env.CHROME_BIN||!process.env.CHROMEDRIVER_PATH||
+ ['NODE_OPTIONS','DEBUG','NODE_DEBUG','SELENIUM_DEBUG','CHROMEDRIVER_VERBOSE','CHROME_LOG_FILE'].some(name=>process.env[name])||
+ process.execArgv.some(arg=>/^(?:--inspect(?:-brk)?|--cpu-prof|--heap-prof|--report-on-fatalerror|--report-uncaught-exception|--report-on-signal|--trace-events-enabled)(?:=|$)/.test(arg)))
+ throw Error(generatedSecretSafeMessage)
+ const {logging}=require('selenium-webdriver')
+ logging.getLogger('').setLevel(logging.Level.OFF)
+}
+function generatedSecretChildEnvironment(){
+ return Object.fromEntries(['PATH','HOME','TMPDIR','TMP','TEMP','LANG','LC_ALL'].flatMap(name=>process.env[name]===undefined?[]:[[name,process.env[name]]]))
+}
+Object.assign(module.exports,{generatedSecretSafeMessage,generatedSecretStepError,safeGeneratedSecretTerminal,generatedSecretPreflight,generatedSecretChildEnvironment})
+`
 const format = (value: unknown) => JSON.stringify(value, null, 2) + '\n'
 const literal = (value: unknown) => JSON.stringify(value)
 const sha = (value: string) => 'sha256:' + createHash('sha256').update(value).digest('hex')
@@ -238,6 +285,7 @@ export function prepareSeleniumArtifact(value: {
   permissionMode?: 'per-request-v1'
   credentialSubmissionPath?: string
   reviewedExtensions?: SeleniumReviewedExtension[]
+  fixtures?: Array<{ name: string; sha256: string; base64: string }>
 }) {
   const {
     cases,
@@ -245,7 +293,47 @@ export function prepareSeleniumArtifact(value: {
     reviewedExtensions = [],
     permissionMode,
     credentialSubmissionPath,
+    fixtures = [],
   } = plan.parse(value)
+  const usedFixtureNames = new Set<string>()
+  const names = new Set<string>()
+  let fixtureBytes = 0
+  for (const f of fixtures) {
+    const key = f.name.toLowerCase()
+    const bytes = Buffer.from(f.base64, 'base64')
+    if (
+      names.has(key) ||
+      bytes.toString('base64') !== f.base64 ||
+      bytes.length > 1024 * 1024 ||
+      'sha256:' + createHash('sha256').update(bytes).digest('hex') !== f.sha256
+    )
+      throw Error('Invalid or duplicate reviewed fixture binding')
+    names.add(key)
+    fixtureBytes += bytes.length
+  }
+  if (fixtureBytes > 4 * 1024 * 1024) throw Error('Reviewed fixture byte limit exceeded')
+  const fixtureReferences = new Map(fixtures.map(f => ['fixture:' + f.name + ':' + f.sha256, f]))
+  const generatedSecretProtected = cases.some(c =>
+    c.steps.some(s => !s.reviewedExtension && s.operationId === seleniumGeneratedPasswordId),
+  )
+  if (
+    generatedSecretProtected &&
+    (reviewedExtensions.length ||
+      fixtures.length ||
+      cases.some(c =>
+        c.steps.some(
+          s =>
+            seleniumArtifactOperationIds.has(s.operationId) ||
+            s.operationId === seleniumCredentialOperationId ||
+            ([seleniumStructuredLocatorId, seleniumStructuredPageId].includes(s.operationId) &&
+              ['screenshot', 'setInputFiles'].includes(String(s.inputs.operation))),
+        ),
+      ))
+  )
+    throw Error(
+      'Generated password artifacts cannot mix reviewed custom code, screenshots, stored-file Actions or configured credentials',
+    )
+
   if (
     permissionMode &&
     !credentialSubmissionPath &&
@@ -256,6 +344,7 @@ export function prepareSeleniumArtifact(value: {
   )
     throw Error('Native Selenium permission preparation requires one exact Journey activation.')
   const credentialProtected = cases.some(c => c.steps.some(s => s.operationId === seleniumCredentialOperationId))
+  const redacted = credentialProtected || generatedSecretProtected
   const usesFaker = cases.some(c => c.steps.some(s => seleniumRandomOperations.some(([id]) => id === s.operationId)))
   const baseLock = reviewedExtensions.length ? seleniumCustomPackageLock : seleniumPackageLock
   const selectedLock = usesFaker
@@ -307,10 +396,23 @@ export function prepareSeleniumArtifact(value: {
         statefulSeleniumActionSource +
         diagnosticSeleniumActionSource +
         seleniumArtifactSource +
+        seleniumStructuredActionSource +
+        seleniumNetworkIdleSource +
+        (generatedSecretProtected ? generatedSecretProtectionSource : '') +
         (credentialProtected ? seleniumCredentialSource : '') +
         (extensions.length ? seleniumCustomActionRuntime : ''),
     },
-    { path: 'reporter.cjs', source: credentialProtected ? seleniumCredentialReporter : seleniumNativeReporter },
+    {
+      path: 'reporter.cjs',
+      source: credentialProtected
+        ? seleniumCredentialReporter
+        : generatedSecretProtected
+          ? seleniumCredentialReporter.replaceAll('Credential-protected native', 'Secret-protected native')
+          : seleniumNativeReporter,
+    },
+    ...(fixtures.length
+      ? [{ path: 'native-fixtures.json', source: format([...fixtures].sort((a, b) => a.name.localeCompare(b.name))) }]
+      : []),
     { path: 'lifecycle.cjs', source: seleniumLifecycleSource },
     { path: 'managed-policy.cjs', source: seleniumManagedPolicySource },
     { path: 'mutation-activation.cjs', source: seleniumMutationActivationSource },
@@ -381,7 +483,20 @@ export function prepareSeleniumArtifact(value: {
         !(permissionMode === 'per-request-v1' && s.operationId === 'browser.mouse.click')
       )
         throw new Error('Journey Selenium operation not qualified: ' + s.operationId)
-      const inputs = entry[1].parse(s.inputs)
+      const structured = [seleniumStructuredLocatorId, seleniumStructuredPageId].includes(s.operationId)
+        ? prepareSeleniumStructuredOperation(s.operationId, s.inputs)
+        : undefined
+      const inputs = structured?.inputs ?? entry[1].parse(s.inputs)
+      for (const reference of structured?.fixtureReferences ?? []) {
+        const ref = fixtureReferences.get(reference)
+        if (!ref) throw Error('Exact reviewed fixture binding required')
+        usedFixtureNames.add(ref.name)
+      }
+      if (s.operationId === seleniumFixtureUploadId) {
+        const ref = fixtureReferences.get(String((inputs as Record<string, unknown>).filePath))
+        if (!ref) throw Error('Exact reviewed fixture binding required')
+        usedFixtureNames.add(ref.name)
+      }
       if (
         entry[3] &&
         Object.entries(inputs as Record<string, unknown>).some(
@@ -400,21 +515,29 @@ export function prepareSeleniumArtifact(value: {
         stepId: s.stepId,
         action: s.action,
       })
-      return `    // Action ${literal(s.action)}\n    await actions.${entry[2]}(context, ${literal(inputs)})\n`
+      return `    // Action ${literal(s.action)}\n    await actions.${structured?.name ?? entry[2]}(context, ${literal(inputs)})\n`
     })
     // Test names carry stable case/step IDs. Failed steps throw naturally and do not run successors.
     const calls = lines
       .map(
         (line, i) =>
-          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n        actions.beginArtifactStep(context,identity.stepId)\n        await cancellation.step(async () => {\n          await policy.check()\n          await actions.flushDialog(context)\n          const hadPendingDialog = context.pendingDialog !== null\n          await policy.beginStep(identity,${c.steps[i].operationId === 'browser.mouse.click' && !c.steps[i].reviewedExtension},driver,${literal(c.steps[i].operationId)})\n          try {\n${line}            await actions.flushDialog(context,false,hadPendingDialog)\n          } catch(error) { await policy.check(); throw error } finally { await policy.endStep() }\n          await policy.check()\n        })\n        const artifactReceipts=await cancellation.step(()=>actions.verifyArtifactStep(context,identity.stepId))\n        cancellation.check()\n        record({...identity, status:'passed', durationMs:performance.now()-started})\n        for(const receipt of artifactReceipts)recordArtifact(receipt)\n      } catch (error) {\n        if(error?.code === 'ERR_ASSERTION') {\n          try { policyReceipt=await cancellation.step(() => policy.finish()) } catch(policyError) { error=policyError }\n        }\n        const message = ${credentialProtected ? "cancellation.signal.aborted?'Credential-protected native execution cancelled.':actions.credentialSafeMessage" : 'String(error?.message ?? error).slice(0,4000)'}\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        ${credentialProtected ? 'throw actions.credentialStepError(identity.stepId,cancellation.signal.aborted)' : `throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})`}\n      } finally { actions.endArtifactStep(context) }\n    }\n`,
+          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n        actions.beginArtifactStep(context,identity.stepId)\n        context.stepDiagnostic=undefined\n        await cancellation.step(async () => {\n          await policy.check()\n          await actions.flushDialog(context)\n          const hadPendingDialog = context.pendingDialog !== null\n          await policy.beginStep(identity,${c.steps[i].operationId === 'browser.mouse.click' && !c.steps[i].reviewedExtension},driver,${literal(c.steps[i].operationId)})\n          try {\n${line}            await actions.flushDialog(context,false,hadPendingDialog)\n          } catch(error) { await policy.check(); throw error } finally { await policy.endStep() }\n          await policy.check()\n        })\n        const artifactReceipts=await cancellation.step(()=>actions.verifyArtifactStep(context,identity.stepId))\n        cancellation.check()\n        record({...identity, status:'passed', durationMs:performance.now()-started,...(context.stepDiagnostic&&{diagnostic:context.stepDiagnostic})})\n        for(const receipt of artifactReceipts)recordArtifact(receipt)\n      } catch (error) {\n        if(error?.code === 'ERR_ASSERTION') {\n          try { policyReceipt=await cancellation.step(() => policy.finish()) } catch(policyError) { error=policyError }\n        }\n        const message = ${redacted ? (generatedSecretProtected ? "cancellation.signal.aborted?'Secret-protected native execution cancelled.':actions.generatedSecretSafeMessage" : "cancellation.signal.aborted?'Credential-protected native execution cancelled.':actions.credentialSafeMessage") : 'String(error?.message ?? error).slice(0,4000)'}\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        ${redacted ? (generatedSecretProtected ? 'throw actions.generatedSecretStepError(identity.stepId,cancellation.signal.aborted)' : 'throw actions.credentialStepError(identity.stepId,cancellation.signal.aborted)') : `throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})`}\n      } finally { actions.endArtifactStep(context) }\n    }\n`,
       )
       .join('')
     return { c, calls }
   })
+  if (usedFixtureNames.size !== fixtures.length) throw Error('Unused reviewed fixture binding supplied')
   if (usedExtensions.size !== extensions.length) throw new Error('Unused reviewed Selenium Action supplied')
   if (mutates && !changesData)
     throw new Error('Selenium plan contains a modifying operation; explicit changesData classification required')
   for (const { c, calls } of specs) {
+    const observesNetworkIdle = c.steps.some(
+      step =>
+        (step.operationId === 'browser.synchronization.wait.for.load.state' && step.inputs.state === 'networkidle') ||
+        ([seleniumStructuredLocatorId, seleniumStructuredPageId].includes(step.operationId) &&
+          (String(step.inputs.argumentsJson).includes('networkidle') ||
+            String(step.inputs.optionsJson).includes('networkidle'))),
+    )
     const source = `const { test } = require('node:test')
 const { Builder } = require('selenium-webdriver')
 const chrome = require('selenium-webdriver/chrome')
@@ -426,12 +549,13 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   const record = event => t.diagnostic('APPRAISE_SELENIUM_STEP ' + JSON.stringify(event))
   const recordArtifact = receipt => t.diagnostic('APPRAISE_SELENIUM_ARTIFACT '+JSON.stringify(receipt))
   const recordLifecycle = event => t.diagnostic('APPRAISE_SELENIUM_LIFECYCLE ' + JSON.stringify({caseId:${literal(c.caseId)},event}))
-  ${credentialProtected ? `try { actions.credentialPreflight(${!!credentialSubmissionPath})` : "if(process.env.APPRAISE_NATIVE_CREDENTIAL_MODE||process.env.APPRAISE_ENV_PASSWORD||process.env.APPRAISE_ENV_USERNAME)throw Error('Runtime credentials require a protected native artifact')"}
+  ${credentialProtected ? `try { actions.credentialPreflight(${!!credentialSubmissionPath})` : generatedSecretProtected ? 'try { actions.generatedSecretPreflight()' : ''}
+  ${credentialProtected ? '' : "if(process.env.APPRAISE_NATIVE_CREDENTIAL_MODE||process.env.APPRAISE_ENV_PASSWORD||process.env.APPRAISE_ENV_USERNAME)throw Error('Runtime credentials require a protected native artifact')"}
   const target = new URL(process.env.APPRAISE_BASE_URL)
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.hash)
     throw new Error('Invalid deployment target')
   const options = new chrome.Options().addArguments('--headless=new')
-  ${c.steps.some(step => seleniumBidiOperationIds.has(step.operationId) || seleniumDiagnosticBidiIds.has(step.operationId) || seleniumArtifactOperationIds.has(step.operationId)) ? 'options.enableBidi()' : ''}
+  ${observesNetworkIdle || c.steps.some(step => seleniumBidiOperationIds.has(step.operationId) || seleniumDiagnosticBidiIds.has(step.operationId) || seleniumArtifactOperationIds.has(step.operationId) || [seleniumStructuredLocatorId, seleniumStructuredPageId].includes(step.operationId)) ? 'options.enableBidi()' : ''}
   ${c.steps.some(s => ['browser.tabs.frames.dialogs.accept.next.dialog', 'browser.tabs.frames.dialogs.dismiss.next.dialog', 'browser.tabs.frames.dialogs.answer.next.prompt.dialog', 'browser.synchronization.wait.for.dialog'].includes(s.operationId)) ? "options.set('unhandledPromptBehavior','ignore')" : ''}
   if (process.env.CHROME_BIN) options.setChromeBinaryPath(process.env.CHROME_BIN)
   const lifecycle = createBrowserLifecycle()
@@ -461,7 +585,7 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
     const builder = new Builder().forBrowser('chrome').setChromeOptions(options)
     if (process.env.CHROMEDRIVER_PATH) {
       const service=new chrome.ServiceBuilder(process.env.CHROMEDRIVER_PATH)
-      ${credentialProtected ? 'service.setEnvironment(actions.credentialChildEnvironment())' : "if(process.env.APPRAISE_NATIVE_PERMISSION_MODE||process.env.APPRAISE_NATIVE_LIFECYCLE_TOKEN||process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY){service.setEnvironment(Object.fromEntries(Object.entries(process.env).filter(([name])=>!name.startsWith('APPRAISE_NATIVE_PERMISSION_')&&!name.startsWith('APPRAISE_NATIVE_HTTPS_')&&!name.startsWith('APPRAISE_NATIVE_DIRECT_HTTPS_')&&name!=='APPRAISE_NATIVE_LIFECYCLE_TOKEN')))}"}
+      ${credentialProtected ? 'service.setEnvironment(actions.credentialChildEnvironment())' : generatedSecretProtected ? 'service.setEnvironment(actions.generatedSecretChildEnvironment())' : "if(process.env.APPRAISE_NATIVE_PERMISSION_MODE||process.env.APPRAISE_NATIVE_LIFECYCLE_TOKEN||process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY){service.setEnvironment(Object.fromEntries(Object.entries(process.env).filter(([name])=>!name.startsWith('APPRAISE_NATIVE_PERMISSION_')&&!name.startsWith('APPRAISE_NATIVE_HTTPS_')&&!name.startsWith('APPRAISE_NATIVE_DIRECT_HTTPS_')&&name!=='APPRAISE_NATIVE_LIFECYCLE_TOKEN')))}"}
       builder.setChromeService(service)
     }
     cancellation.check()
@@ -474,20 +598,21 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
     cancellation.check()
     await cancellation.step(() => driver.manage().setTimeouts({pageLoad: 15000, script: 15000, implicit: 0}))
     await cancellation.step(() => policy.attach(driver))
-    context = {artifacts:{caseId:${literal(c.caseId)},items:new Map(),bytes:0},driver, baseURL: target.href, signal:cancellation.signal, variables:new Map(),heldKeys:new Set(),pendingDialog:null,policy}
+    context = {artifacts:{caseId:${literal(c.caseId)},items:new Map(),bytes:0},driver, baseURL: target.href, signal:cancellation.signal, variables:new Map(),heldKeys:new Set(),pendingDialog:null,policy,fixtures:${fixtures.length ? "require('../native-fixtures.json')" : '[]'}}
     ${c.steps.some(step => seleniumDownloadOperationIds.has(step.operationId)) ? 'await cancellation.step(()=>actions.setupDownloadStaging(context))' : ''}
+    ${observesNetworkIdle ? 'await cancellation.step(()=>actions.startNativeNetworkIdle(context))' : ''}
     await cancellation.step(()=>actions.startBrowserDiagnostics(context,${literal({ console: c.steps.some(s => s.operationId === 'browser.assertions.no-console-errors'), network: c.steps.some(s => s.operationId === 'browser.assertions.no-failed-network-requests') })}))
 ${calls}    await cancellation.step(() => actions.flushDialog(context,true))
     policyReceipt=await cancellation.step(() => policy.finish())
   } finally {
     try {
-      ${credentialProtected ? 'if(context)context.credentialValues=null;' : ''}
+      ${credentialProtected ? 'if(context)context.credentialValues=null;' : generatedSecretProtected ? 'if(context)context.variables.clear();' : ''}
       await close(); if(context)await actions.cleanupArtifactQuarantine(context); cancellation.check(); if(policy)await policy.check()
       if(context)await actions.writeArtifactManifest(context)
       if(policyReceipt)t.diagnostic('APPRAISE_SELENIUM_POLICY '+JSON.stringify({caseId:${literal(c.caseId)},...policyReceipt}))
     } finally { try { if(policy)await policy.close() } finally { cancellation.stop() } }
   }
-  ${credentialProtected ? '} catch(error){throw actions.safeCredentialTerminal(error)}' : ''}
+  ${credentialProtected ? '} catch(error){throw actions.safeCredentialTerminal(error)}' : generatedSecretProtected ? '} catch(error){throw actions.safeGeneratedSecretTerminal(error)}' : ''}
 })
 `
     files.push({ path: 'tests/' + sha(c.caseId).slice(7) + '.test.cjs', source })

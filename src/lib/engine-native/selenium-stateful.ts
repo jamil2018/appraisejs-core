@@ -7,6 +7,9 @@ const element = z.object({ elementName: selector }).strict()
 const coordinate = z.number().int().min(0).max(10000)
 const variableName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]{0,100}$/)
 const variable = z.object({ variableName }).strict()
+export const seleniumGeneratedPasswordId = 'browser.random.data.generate.random.password.and.save.in.variable'
+export const seleniumLogVariableId = 'browser.data.diagnostics.log.stored.variable'
+export const seleniumWaitPopupId = 'browser.synchronization.wait.for.popup'
 const elementVariable = z.object({ elementName: selector, variableName }).strict()
 const inputText = text.refine(value => !/[\r\n\t\uE000-\uF8FF]/.test(value))
 const namedKeys = [
@@ -67,6 +70,10 @@ export const seleniumRandomOperations = [
 ] as const
 export const statefulSeleniumOperations = [
   ...seleniumRandomOperations,
+  op(seleniumGeneratedPasswordId, variable, 'generatePassword'),
+  op(seleniumLogVariableId, variable, 'logStoredVariable'),
+  op(seleniumWaitPopupId, variable, 'waitForPopup'),
+  op('browser.pointer.force.click.element', element, 'forceClickElement', true),
   op(
     'browser.pointer.scroll.page.by.offset',
     z.object({ x: z.number().int().min(-10000).max(10000), y: z.number().int().min(-10000).max(10000) }).strict(),
@@ -286,18 +293,84 @@ async function assertLocalStorage({driver},{key,expected}) {assert.equal(await d
 async function assertSessionStorage({driver},{key,expected}) {assert.equal(await driver.executeScript(k=>sessionStorage.getItem(k)??'',key),expected)}
 function store({variables},name,value) {
   if(typeof value!=='string'||value.length>65536)throw new Error('Stored value is not a bounded string')
+  for(const item of variables.values())if(item?.type==='sensitive'&&typeof item.value==='string'&&value.includes(item.value))
+    throw Error('Sensitive generated value cannot enter ordinary runtime storage')
   if(!variables.has(name)&&variables.size>=200)throw new Error('Too many stored variables')
+  if(variables.get(name)?.type==='sensitive')throw new Error('Sensitive runtime value cannot be overwritten')
   variables.set(name,value)
 }
-async function generateAddress(context,{variableName}) {const {faker}=await import('@faker-js/faker');store(context,variableName,faker.location.streetAddress())}
-async function generateEmail(context,{variableName}) {const {faker}=await import('@faker-js/faker');store(context,variableName,faker.internet.email())}
-async function generateFirstName(context,{variableName}) {const {faker}=await import('@faker-js/faker');store(context,variableName,faker.person.firstName())}
-async function generateFullName(context,{variableName}) {const {faker}=await import('@faker-js/faker');store(context,variableName,faker.person.fullName())}
-async function generateLastName(context,{variableName}) {const {faker}=await import('@faker-js/faker');store(context,variableName,faker.person.lastName())}
-async function generatePhone(context,{variableName}) {const {faker}=await import('@faker-js/faker');store(context,variableName,faker.phone.number())}
-async function generateUniqueText(context,{variableName}) {const {faker}=await import('@faker-js/faker');store(context,variableName,faker.string.uuid())}
+const generatedSecretMarker=Symbol('selenium-generated-password')
+const syntheticValueMarker=Symbol('selenium-generated-synthetic-value')
+function storeSynthetic(context,name,value){
+ if(typeof value!=='string'||value.length>1024)throw Error('Synthetic value outside bounded diagnostic contract')
+ store(context,name,value)
+ context.variables.set(name,{type:'synthetic',marker:syntheticValueMarker,value})
+}
+const {randomBytes:passwordRandomBytes}=require('node:crypto')
+async function generatePassword(context,{variableName}){
+  if(context.variables.has(variableName)||context.variables.size>=200)throw Error('Generated password requires a new runtime variable')
+  // A cryptographically random, bounded synthetic secret. Never emit the value.
+  const value='Aa1!'+passwordRandomBytes(24).toString('base64url')
+  context.variables.set(variableName,{type:'sensitive',marker:generatedSecretMarker,value})
+}
+function logStoredVariable(context,{variableName}){
+  if(!context.variables.has(variableName))throw Error('Stored variable unavailable')
+  const item=context.variables.get(variableName)
+  if(item?.type==='synthetic'&&item.marker===syntheticValueMarker){
+    context.stepDiagnostic={type:'synthetic',value:item.value}
+    return
+  }
+  const type=typeof item==='string'?'string':item?.type
+  if(!['string','sensitive','download','artifactPath','screenshot','popup'].includes(type))throw Error('Invalid stored runtime value')
+  context.stepDiagnostic={type,value:'[REDACTED]'}
+}
+async function forceClickElement({driver},{elementName}){
+  const element=await one(driver,elementName)
+  // Deliberately skip the hit-target check, but use a genuine WebDriver pointer.
+  // A covering element may receive the event, exactly as with a forced pointer.
+  await scrollTo(driver,element)
+  const point=await driver.executeScript(e=>{
+    const r=e.getBoundingClientRect(),left=Math.max(0,r.left),right=Math.min(innerWidth,r.right),top=Math.max(0,r.top),bottom=Math.min(innerHeight,r.bottom)
+    if(!e.isConnected||right<=left||bottom<=top)return null
+    return {x:Math.floor((left+right)/2),y:Math.floor((top+bottom)/2)}
+  },element)
+  if(!point)throw Error('Forced pointer requires a nonempty in-view element box')
+  await clickCoordinates({driver},point)
+}
+async function waitForPopup(context,{variableName}){
+  if(context.variables.has(variableName)||context.variables.size>=200)throw Error('Popup variable must be new')
+  const {driver,signal}=context
+  const before=await knownTabs(context),original=await driver.getWindowHandle()
+  const deadline=Date.now()+10000
+  while(Date.now()<deadline){
+    signal.throwIfAborted()
+    const handles=await driver.getAllWindowHandles()
+    const created=handles.filter(handle=>!before.includes(handle))
+    if(created.length>1||before.some(handle=>!handles.includes(handle)))throw Error('Ambiguous future popup')
+    if(created.length===1){
+      if(await driver.getWindowHandle()!==original)throw Error('Current tab changed during popup wait')
+      context.tabs.push(created[0])
+      context.variables.set(variableName,{type:'popup',handle:created[0]})
+      return
+    }
+    await sleep(50,undefined,{signal})
+  }
+  throw Error('Native future popup timed out')
+}
+async function generateAddress(context,{variableName}) {const {faker}=await import('@faker-js/faker');storeSynthetic(context,variableName,faker.location.streetAddress())}
+async function generateEmail(context,{variableName}) {const {faker}=await import('@faker-js/faker');storeSynthetic(context,variableName,faker.internet.email())}
+async function generateFirstName(context,{variableName}) {const {faker}=await import('@faker-js/faker');storeSynthetic(context,variableName,faker.person.firstName())}
+async function generateFullName(context,{variableName}) {const {faker}=await import('@faker-js/faker');storeSynthetic(context,variableName,faker.person.fullName())}
+async function generateLastName(context,{variableName}) {const {faker}=await import('@faker-js/faker');storeSynthetic(context,variableName,faker.person.lastName())}
+async function generatePhone(context,{variableName}) {const {faker}=await import('@faker-js/faker');storeSynthetic(context,variableName,faker.phone.number())}
+async function generateUniqueText(context,{variableName}) {const {faker}=await import('@faker-js/faker');storeSynthetic(context,variableName,faker.string.uuid())}
 async function scrollPage({driver},{x,y}) {await driver.actions({async:true}).scroll(0,0,x,y,'viewport',100).perform()}
-function stored({variables},name) {if(typeof variables.get(name)!=='string')throw new Error('Missing stored string '+name);return variables.get(name)}
+function stored({variables},name) {
+ const value=variables.get(name)
+ if(typeof value==='string')return value
+ if(value?.type==='synthetic'&&value.marker===syntheticValueMarker)return value.value
+ throw new Error('Missing stored string '+name)
+}
 async function storeElementText(context,{elementName,variableName}) {store(context,variableName,(await (await one(context.driver,elementName)).getProperty('textContent'))??'')}
 async function storeInputText(context,{elementName,variableName}) {
   const e=await one(context.driver,elementName);if((await e.getTagName())!=='input')throw new Error('Expected input element')
@@ -318,6 +391,17 @@ async function assertContainsStored(context,{elementName,variableName}) {
   assert.ok(actual.includes(stored(context,variableName)),'Expected element to contain stored string '+variableName)
 }
 async function fillStored(context,{fieldName,variableName}) {
+  const item=context.variables.get(variableName)
+  if(item?.type==='sensitive'){
+    if(item.marker!==generatedSecretMarker)throw Error('Invalid sensitive runtime value')
+    const {driver}=context, selected=new URL(context.baseURL).origin
+    const element=await one(driver,fieldName)
+    if(new URL(await driver.getCurrentUrl()).origin!==selected||
+      !await driver.executeScript((e,origin)=>e instanceof HTMLInputElement&&e.type==='password'&&window===window.top&&location.origin===origin&&e.isConnected&&!e.disabled&&!e.readOnly,element,selected)||
+      !await element.isDisplayed()||!await element.isEnabled())throw Error('Generated password requires a selected-origin editable password field')
+    await element.clear();await element.sendKeys(item.value)
+    return
+  }
   const value=stored(context,variableName)
   if(/[\\r\\n\\t\\uE000-\\uF8FF]/.test(value))throw new Error('Stored value not eligible for native text field fill')
   await fill(context,{target:fieldName,value})
@@ -421,5 +505,5 @@ async function waitForDialog(context,{variableName}) {
 }
 async function waitForRequest(context,{urlPart}) {await waitEvent(context,'request',data=>data.request.url.includes(urlPart))}
 async function waitForResponse(context,{urlPart,status}) {await waitEvent(context,'response',data=>data.response.url.includes(urlPart)&&data.response.status===status)}
-Object.assign(module.exports,{generateAddress,generateEmail,generateFirstName,generateFullName,generateLastName,generatePhone,generateUniqueText,scrollPage,pressKey,pressKeyOn,holdKey,releaseKey,typeSequentially,focusElement,blurElement,doubleClick,rightClick,hoverElement,dragElement,scrollElement,clickCoordinates,clickElementCoordinates,fillEditable,fillDate,setLocalStorage,setSessionStorage,clearWebStorage,assertLocalStorage,assertSessionStorage,storeElementText,storeInputText,storeTextAreaText,storeElementAttribute,storeCurrentUrl,storePageTitle,assertContainsStored,fillStored,setStorageFromStored,navigateStored,acceptNextDialog,dismissNextDialog,answerNextPrompt,waitForDialog,waitForRequest,waitForResponse,flushDialog})
+Object.assign(module.exports,{generatePassword,logStoredVariable,forceClickElement,waitForPopup,generateAddress,generateEmail,generateFirstName,generateFullName,generateLastName,generatePhone,generateUniqueText,scrollPage,pressKey,pressKeyOn,holdKey,releaseKey,typeSequentially,focusElement,blurElement,doubleClick,rightClick,hoverElement,dragElement,scrollElement,clickCoordinates,clickElementCoordinates,fillEditable,fillDate,setLocalStorage,setSessionStorage,clearWebStorage,assertLocalStorage,assertSessionStorage,storeElementText,storeInputText,storeTextAreaText,storeElementAttribute,storeCurrentUrl,storePageTitle,assertContainsStored,fillStored,setStorageFromStored,navigateStored,acceptNextDialog,dismissNextDialog,answerNextPrompt,waitForDialog,waitForRequest,waitForResponse,flushDialog})
 `

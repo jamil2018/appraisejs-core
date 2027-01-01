@@ -19,6 +19,9 @@ import { builtInStepDefinitions, computeStepReferenceHash } from '../packages/cu
 
 const throughChat = process.env.APPRAISE_E2E_NATIVE_CHAT_RUN === '1'
 const independentHttps = process.env.APPRAISE_E2E_NATIVE_HTTPS_TARGET === '1'
+const fullActionParity = process.env.APPRAISE_E2E_NATIVE_FULL_ACTION_PARITY === '1'
+const independentReviewed = independentHttps || fullActionParity
+const fixtureContents = 'synthetic upload receipt 42'
 const independentMutation = process.env.APPRAISE_E2E_NATIVE_INDEPENDENT_MUTATION === '1'
 const fixtureUrl = (independentHttps ? 'https' : 'http') + '://127.0.0.1:43217'
 for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
@@ -39,7 +42,10 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           writes += 1
           request.resume()
           return response.end(
-            '<!doctype html><title>Native checkout confirmed</title><h1>Native checkout confirmed</h1>',
+            '<!doctype html><title>Native checkout confirmed</title><h1>Native checkout confirmed</h1>' +
+              (fullActionParity
+                ? `<input id="test-file" type="file" onchange="this.files[0].text().then(t=>document.getElementById('file-content').textContent=t)"><p id="file-content"></p>`
+                : ''),
           )
         }
         response.end(
@@ -79,6 +85,35 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
         const locator = independentMutation
           ? await prisma.locator.create({ data: { targetProjectId, name: 'Add to cart', value: '#add' } })
           : undefined
+        const parityFile = fullActionParity
+          ? await prisma.locator.create({ data: { targetProjectId, name: 'Synthetic test file', value: '#test-file' } })
+          : undefined
+        const parityResult = fullActionParity
+          ? await prisma.locator.create({
+              data: { targetProjectId, name: 'Synthetic file result', value: '#file-content' },
+            })
+          : undefined
+        let fixtureReference: string | undefined
+        if (fullActionParity) {
+          await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
+          await page.goto('/projects?project=' + targetProjectId)
+          const registered = await page.evaluate(
+            async ({ targetProjectId, fixtureContents }) => {
+              const params = new URLSearchParams({ project: targetProjectId, name: 'owned-fixture.txt' })
+              const response = await fetch('/api/authoring/native-fixture?' + params, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/octet-stream' },
+                body: fixtureContents,
+              })
+              return { status: response.status, payload: await response.json() }
+            },
+            { targetProjectId, fixtureContents },
+          )
+          expect(registered.status, JSON.stringify(registered.payload)).toBe(200)
+          fixtureReference = registered.payload.reference
+          expect(fixtureReference).toMatch(/^fixture:owned-fixture\.txt:sha256:[a-f0-9]{64}$/)
+          expect(await prisma.engineNativeFixture.count({ where: { targetProjectId } })).toBe(1)
+        }
         const invocation = (id: string, inputs: Record<string, string>) => {
           const definition = builtInStepDefinitions.find(d => d.identity.id === id)!
           return {
@@ -124,6 +159,62 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
                     expected: locator ? 'Native checkout confirmed' : 'Native checkout',
                   }),
                 },
+                ...(fullActionParity && parityFile && parityResult && fixtureReference
+                  ? [
+                      {
+                        order: 4,
+                        label: 'Upload bound synthetic fixture',
+                        gherkinStep: 'When the user uploads an explicitly bound fixture',
+                        icon: 'MOUSE' as const,
+                        parameters: [],
+                        invocation: invocation('browser.forms.upload.file', {
+                          elementName: parityFile.id,
+                          filePath: fixtureReference,
+                        }),
+                      },
+                      {
+                        order: 5,
+                        label: 'Check exact fixture bytes',
+                        gherkinStep: 'Then the file contents are correct',
+                        icon: 'VALIDATION' as const,
+                        parameters: [],
+                        invocation: invocation('browser.assertions.text', {
+                          target: parityResult.id,
+                          text: fixtureContents,
+                        }),
+                      },
+                      {
+                        order: 6,
+                        label: 'Check exact URL',
+                        gherkinStep: 'Then the complete URL is correct',
+                        icon: 'VALIDATION' as const,
+                        parameters: [],
+                        invocation: invocation('browser.browser.assertion.assert.full.url', {
+                          expected: fixtureUrl + '/checkout',
+                        }),
+                      },
+                      {
+                        order: 7,
+                        label: 'Create synthetic variable',
+                        gherkinStep: 'When the user generates a synthetic given name',
+                        icon: 'DEBUG' as const,
+                        parameters: [],
+                        invocation: invocation('browser.random.data.generate.random.first.name.and.save.in.variable', {
+                          variableName: 'syntheticName',
+                        }),
+                      },
+                      {
+                        order: 8,
+                        label: 'Log synthetic variable',
+                        gherkinStep: 'When the user logs a synthetic variable',
+                        icon: 'DEBUG' as const,
+                        parameters: [],
+                        invocation: invocation('browser.data.diagnostics.log.stored.variable', {
+                          variableName: 'syntheticName',
+                        }),
+                      },
+                    ]
+                  : []),
                 ...(process.env.APPRAISE_E2E_NATIVE_CUSTODY === '1'
                   ? [
                       {
@@ -172,7 +263,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           expect(
             await source.getByText('actions.cjs', { exact: true }).locator('..').locator('pre').textContent(),
           ).toBe(actionSource.source)
-          if (independentHttps) {
+          if (independentReviewed) {
             await expect(source.getByText('Reviewed target:', { exact: false })).toContainText(fixtureUrl)
             const allow = source.getByRole('checkbox', { name: /Allow these reviewed tests to change data/ })
             if (independentMutation) {
@@ -221,7 +312,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           expect(await prisma.testRun.count({ where: { targetProjectId } })).toBe(0)
           const retained = await prisma.engineNativeArtifact.findFirstOrThrow({ where: { targetProjectId } })
           expect(retained.engine).toBe(engine.toLowerCase())
-          if (independentHttps) {
+          if (independentReviewed) {
             await expect(page.getByText('Reviewed target:', { exact: false })).toContainText(fixtureUrl)
             if (independentMutation) {
               await expect(page.getByRole('button', { name: 'Start reviewed native run', exact: true })).toBeDisabled()
@@ -276,7 +367,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
         })
         expect(run.reports).toHaveLength(1)
         expect(run.engineNativeQualification?.artifactHash).toBe(retained.artifactHash)
-        if (independentHttps) {
+        if (independentReviewed) {
           expect(run.engineNativeQualification?.policyScope).toBe('portable-independent-reviewed-target-v1')
           expect(JSON.parse(run.engineNativeQualification!.targetReviewJson!).baseUrl).toBe(fixtureUrl + '/')
           expect(run.engineNativeQualification?.targetReviewHash).toMatch(/^sha256:/)
@@ -469,13 +560,34 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
             expect(result.cases).toHaveLength(1)
             expect(result.cases[0].status).toBe('passed')
             expect(result.cases[0].steps.map(step => step.status)).toEqual(
-              independentMutation ? ['passed', 'passed', 'passed'] : ['passed', 'passed'],
+              Array.from({ length: fullActionParity ? 8 : independentMutation ? 3 : 2 }, () => 'passed'),
             )
             if (independentMutation) expect(writes).toBe(2)
             expect(await prisma.engineNativeArtifact.count({ where: { targetProjectId } })).toBe(1)
           } finally {
             await rm(dir, { recursive: true, force: true })
           }
+        }
+        if (fullActionParity) {
+          const artifact = JSON.parse(retained.artifactJson)
+          const manifest = JSON.parse(
+            artifact.files.find((f: { path: string }) => f.path === 'native-fixtures.json').source,
+          )
+          expect(manifest).toHaveLength(1)
+          expect(Buffer.from(manifest[0].base64, 'base64').toString()).toBe(fixtureContents)
+          const log = await prisma.reportStep.findFirstOrThrow({
+            where: {
+              name: 'browser.data.diagnostics.log.stored.variable',
+              reportScenario: { reportFeature: { reportId: run.reports[0].id } },
+            },
+          })
+          const diagnostic = JSON.parse(log.nativeDiagnosticJson!)
+          expect(diagnostic.type).toBe('synthetic')
+          expect(diagnostic.value).not.toBe('[REDACTED]')
+          await page.goto('/reports/' + run.reports[0].id + '?project=' + targetProjectId + '&step=' + log.id)
+          await expect(page.getByLabel('Native variable diagnostic')).toContainText(diagnostic.value)
+          await page.reload()
+          await expect(page.getByLabel('Native variable diagnostic')).toContainText(diagnostic.value)
         }
         await page.goto('/reports/' + run.reports[0].id + '?project=' + targetProjectId)
         await expect(page.getByText('Checkout native title', { exact: true })).toBeVisible()

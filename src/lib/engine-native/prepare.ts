@@ -18,6 +18,7 @@ export async function prepareReviewedEngineSource(input: {
     cases: plan.cases,
     changesData: plan.changesData,
     reviewedExtensions: plan.reviewedExtensions,
+    ...(plan.fixtures?.length ? { fixtures: plan.fixtures } : {}),
     ...(plan.permissionMode ? { permissionMode: plan.permissionMode } : {}),
   }
   const generated =

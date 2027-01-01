@@ -6,6 +6,7 @@ on:
         codex/engine-native-managed-https-admission,
         codex/engine-native-qualification-mode-isolation,
         codex/engine-native-runtime-review,
+        codex/native-full-action-parity-review,
       ]
 permissions:
   contents: read

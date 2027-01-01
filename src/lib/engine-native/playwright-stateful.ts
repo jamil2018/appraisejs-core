@@ -1,4 +1,4 @@
-import { artifactStagingFunctions } from './playwright-artifact-staging'
+import { artifactReference, artifactStagingFunctions, portableFixtureName } from './playwright-artifact-staging'
 import { statefulParityFunctions } from './playwright-parity'
 import { validateNativeCatalogInputs, type PlaywrightNativeFunction } from './playwright-coverage'
 
@@ -12,7 +12,16 @@ const sensitive =
   /pass(?:word|code)?|secret|token|credential|authorization|api[_-]?key|session[_-]?id|(?:^|[^a-z])(?:otp|pin)(?:$|[^a-z])/i
 const variableName = /^[a-zA-Z_][\w.-]{0,99}$/
 
+export const passwordGenerationId = 'browser.random.data.generate.random.password.and.save.in.variable'
+export const variableDiagnosticId = 'browser.data.diagnostics.log.stored.variable'
+const storedFillId = 'browser.input.fill.input.with.stored.value'
 export const statefulPlaywrightFunctions: Record<string, PlaywrightNativeFunction> = {
+  [passwordGenerationId]: action(
+    'generateRandomPassword',
+    "putVariable(state,input.variableName,require('node:crypto').randomBytes(24).toString('base64url')+'Aa1!','sensitive')",
+  ),
+  [variableDiagnosticId]: action('logStoredVariable', 'recordVariableDiagnostic(state,input.variableName,stepId)'),
+
   'browser.store.store.element.text': action(
     'storeElementText',
     `putVariable(state,input.variableName,await readSafeField(${named},'text'))`,
@@ -39,7 +48,7 @@ export const statefulPlaywrightFunctions: Record<string, PlaywrightNativeFunctio
   ),
   'browser.input.fill.input.with.stored.value': action(
     'fillWithStoredValue',
-    "const target = await page.locator(input.fieldName).elementHandle(); if (!target) throw Error('Stored-value target is unavailable.'); try { await readSafeField(target,'value'); await target.fill(readVariable(state,input.variableName)) } finally { await target.dispose() }",
+    "const target = await page.locator(input.fieldName).elementHandle(); if (!target) throw Error('Stored-value target is unavailable.'); try { const variable=state.variables.get(input.variableName); if(variable?.type==='sensitive'){ if(new URL(page.url()).origin!==new URL(baseURL).origin || !await target.evaluate(el=>el instanceof HTMLInputElement&&el.type==='password'&&window===window.top))throw Error('Generated password requires a same-origin password field.'); await target.fill(variable.value) } else { await readSafeField(target,'value'); await target.fill(readVariable(state,input.variableName)) } } finally { await target.dispose() }",
     true,
   ),
   'browser.text.assertion.assert.element.contains.stored.variable.text': action(
@@ -89,19 +98,31 @@ export function validateStatefulPlaywrightInputs(operationId: string, input: unk
     'variableName',
     'filenameVariable',
     'pathVariable',
+    'downloadVariable',
     'attribute',
     'key',
     'elementName',
     'fieldName',
   ]) {
-    if (typeof validated[key] === 'string' && sensitive.test(validated[key]))
+    if (
+      typeof validated[key] === 'string' &&
+      sensitive.test(validated[key]) &&
+      !(
+        ([passwordGenerationId, variableDiagnosticId, storedFillId].includes(operationId) && key === 'variableName') ||
+        (operationId === storedFillId && key === 'fieldName')
+      )
+    )
       throw Error('Sensitive source/variable identifiers are not supported by native variable storage.')
   }
-  for (const key of ['variableName', 'filenameVariable', 'pathVariable'])
+  for (const key of ['variableName', 'filenameVariable', 'pathVariable', 'downloadVariable'])
     if (typeof validated[key] === 'string' && !variableName.test(validated[key]))
       throw Error('Invalid native variable name.')
   if (typeof validated.filenameVariable === 'string' && validated.filenameVariable === validated.pathVariable)
     throw Error('Download filename and path variables must differ.')
+  if (operationId === 'browser.downloads.save.download.to.path') {
+    const match = typeof validated.targetPath === 'string' && artifactReference.exec(validated.targetPath)
+    if (!match || !portableFixtureName(match[1])) throw Error('Save download requires an owned artifact destination.')
+  }
   return validated
 }
 
@@ -109,7 +130,7 @@ export function validateStatefulPlaywrightInputs(operationId: string, input: unk
 // to disk or printed by the variable helpers. Runtime values cannot be used as
 // a file path, module specifier, executable code or cross-origin navigation.
 export const playwrightStatefulSource = `function createActionState(annotations,page,outputPath) {
-  const state = { variables: new Map(), dialogs: [], annotations }
+  const state = { variables: new Map(), sensitiveValues: new Set(), dialogs: [], annotations }
   if (page) attachDiagnostics(state,page)
   if (outputPath) initializeArtifactStaging(state,outputPath)
   return state
@@ -131,12 +152,26 @@ async function readSafeField(locator, kind, attribute) {
 function putVariable(state, name, value, type = 'string') {
   if (typeof value !== 'string' || value.length > 16384)
     throw Error('Stored native variable is not a bounded string.')
+  if(type==='sensitive')state.sensitiveValues.add(value)
+  else if([...state.sensitiveValues].some(secret=>value.includes(secret)))
+    throw Error('Generated sensitive runtime value cannot be derived into ordinary storage.')
   state.variables.set(name, {type,value})
+}
+
+function recordVariableDiagnostic(state,name,stepId) {
+  const item=state.variables.get(name)
+  const type=item?.type==='url'?'string':item?.type==='page'?'popup':item?.type
+  if(!['string','synthetic','sensitive','download','artifactPath','screenshot','popup'].includes(type))
+    throw Error('Required typed diagnostic variable is unavailable.')
+  if(type==='synthetic'&&(typeof item.value!=='string'||item.value.length>1000))throw Error('Synthetic diagnostic value exceeds its bound.')
+  const cases=state.annotations.filter(a=>a.type==='appraise.caseId')
+  if(cases.length!==1||typeof cases[0].description!=='string')throw Error('Missing native diagnostic case identity.')
+  state.annotations.push({type:'appraise.variableDiagnostic',description:JSON.stringify({caseId:cases[0].description,stepId,diagnostic:{type,value:type==='synthetic'?item.value:'[REDACTED]'}})})
 }
 
 function readVariable(state, name, type) {
   const variable = state.variables.get(name)
-  if (!variable || typeof variable.value !== 'string' || (type ? variable.type !== type : !['string','url'].includes(variable.type)))
+  if (!variable || typeof variable.value !== 'string' || (type ? variable.type !== type : !['string','url','synthetic'].includes(variable.type)))
     throw Error('Required typed native variable is unavailable.')
   return variable.value
 }
@@ -200,6 +235,7 @@ async function finishActionState(state) {
     for (const receipt of state.dialogs) if (receipt.listener) receipt.page.off('dialog',receipt.listener)
     state.detachDiagnostics?.()
     state.variables.clear()
+    state.sensitiveValues.clear()
   }
 }
 `

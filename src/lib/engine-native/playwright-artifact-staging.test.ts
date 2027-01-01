@@ -59,6 +59,8 @@ const correct: Action[] = [
   storedFilename,
   screenshot,
   elementShot,
+  ['browser.data.diagnostics.log.stored.variable', { variableName: 'filePath' }],
+  ['browser.data.diagnostics.log.stored.variable', { variableName: 'pageCapture' }],
 ]
 function scenario(caseId: string, actions: Action[]) {
   return {
@@ -78,11 +80,14 @@ it('emits only reviewed native functions and per-case output paths, refuses arbi
   const a = preparePlaywrightArtifact({ cases: [scenario('good', correct)] })
   const actions = a.files.find(x => x.path === 'actions.cjs')!.source
   const spec = a.files.find(x => x.path.endsWith('.spec.cjs'))!.source
-  for (const d of Object.values(artifactStagingFunctions)) expect(actions).toContain('async function ' + d.name)
+  for (const d of Object.values(artifactStagingFunctions).filter(
+    d => !['uploadReviewedFixture', 'saveDownloadToOwnedDestination'].includes(d.name),
+  ))
+    expect(actions).toContain('async function ' + d.name)
   expect(spec).toContain('test.info().outputPath(...segments)')
   expect(actions).toContain("state.outputPath('native-artifacts',artifactId,filename)")
-  expect(actions).not.toContain('input.filePath')
-  expect(actions).not.toContain('input.targetPath')
+  expect(spec).not.toContain('input.filePath')
+  expect(spec).not.toContain('input.targetPath')
   for (const [id, inputs] of [
     ['browser.forms.upload.file', { elementName: '#upload', filePath: '/unowned.txt' }],
     ['browser.downloads.save.download.to.path', { downloadVariable: 'downloadObject', targetPath: '../escape.txt' }],
@@ -311,6 +316,10 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
           const evidence = parsePlaywrightNativeArtifactEvidence(input)
           expect(projected.cases.map(c => c.status)).toEqual(['passed', 'failed', 'error', 'error', 'error'])
           expect(projected.cases[0].steps.every(s => s.status === 'passed')).toBe(true)
+          expect(projected.cases[0].steps.slice(-2).map(s => s.diagnostic)).toEqual([
+            { type: 'artifactPath', value: '[REDACTED]' },
+            { type: 'screenshot', value: '[REDACTED]' },
+          ])
           expect(projected.cases.slice(1).every(c => c.steps.slice(0, -1).every(s => s.status === 'passed'))).toBe(true)
           const files = (await walkFiles(path.join(cwd, 'test-results'))).filter(p =>
             p.includes(path.sep + 'native-artifacts' + path.sep),

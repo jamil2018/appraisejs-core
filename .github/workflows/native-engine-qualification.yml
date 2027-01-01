@@ -1,7 +1,7 @@
 name: Engine-native qualification
 on:
   push:
-    branches: [codex/engine-native-runtime-review]
+    branches: [codex/engine-native-runtime-review, codex/native-full-action-parity-review]
 permissions:
   contents: read
 jobs:

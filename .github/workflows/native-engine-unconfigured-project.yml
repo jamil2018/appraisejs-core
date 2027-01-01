@@ -1,7 +1,7 @@
 name: Native unconfigured project engine choice
 on:
   push:
-    branches: [codex/engine-native-unconfigured-project, codex/engine-native-runtime-review]
+    branches: [codex/engine-native-unconfigured-project, codex/engine-native-runtime-review, codex/native-full-action-parity-review]
 permissions:
   contents: read
 jobs:

@@ -7,6 +7,7 @@ on:
         codex/native-upgrade-qualification-lock,
         codex/native-session-report-typecheck,
         codex/engine-native-runtime-review,
+        codex/native-full-action-parity-review,
       ]
 permissions:
   contents: read

@@ -1,7 +1,7 @@
 name: Native macOS browser lifecycle
 on:
   push:
-    branches: [codex/engine-native-macos-lifecycle, codex/engine-native-runtime-review]
+    branches: [codex/engine-native-macos-lifecycle, codex/engine-native-runtime-review, codex/native-full-action-parity-review]
 permissions:
   contents: read
 jobs:

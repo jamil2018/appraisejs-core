@@ -50,6 +50,9 @@ const CreateTestCase = async () => {
         </Button>
       </div>
       <TestCaseForm
+        nativeFixtureProjectId={
+          process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1' && project.automationFramework ? project.id : undefined
+        }
         defaultNodesOrder={{}}
         {...resources}
         onSubmitAction={createTestCaseAction}
