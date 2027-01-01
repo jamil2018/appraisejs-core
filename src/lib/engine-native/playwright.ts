@@ -141,7 +141,13 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
   if (
     includesApiNetwork &&
     input.cases.some(c =>
-      c.steps.some(s => s.reviewedExtension || s.operationId === credentialOperationId || s.locatorMode === 'journey'),
+      c.steps.some(
+        s =>
+          s.reviewedExtension ||
+          s.operationId === credentialOperationId ||
+          s.operationId === 'browser.random.data.generate.random.password.and.save.in.variable' ||
+          s.locatorMode === 'journey',
+      ),
     )
   )
     throw Error(

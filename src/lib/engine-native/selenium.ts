@@ -271,7 +271,11 @@ export function prepareSeleniumArtifact(value: {
       reviewedExtensions.length ||
       cases.some(c =>
         c.steps.some(
-          s => s.reviewedExtension || s.locatorMode === 'journey' || s.operationId === seleniumCredentialOperationId,
+          s =>
+            s.reviewedExtension ||
+            s.locatorMode === 'journey' ||
+            s.operationId === seleniumCredentialOperationId ||
+            s.operationId === 'browser.random.data.generate.random.password.and.save.in.variable',
         ),
       ))
   )

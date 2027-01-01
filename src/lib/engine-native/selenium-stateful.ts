@@ -297,7 +297,14 @@ async function generateLastName(context,{variableName}) {const {faker}=await imp
 async function generatePhone(context,{variableName}) {const {faker}=await import('@faker-js/faker');store(context,variableName,faker.phone.number())}
 async function generateUniqueText(context,{variableName}) {const {faker}=await import('@faker-js/faker');store(context,variableName,faker.string.uuid())}
 async function scrollPage({driver},{x,y}) {await driver.actions({async:true}).scroll(0,0,x,y,'viewport',100).perform()}
-function stored({variables},name) {if(typeof variables.get(name)!=='string')throw new Error('Missing stored string '+name);return variables.get(name)}
+function stored({variables},name) {
+  const value=variables.get(name)
+  if(typeof value==='string')return value
+  // Typed observed API extraction is a local string value, never a secret or
+  // opaque response handle. This is an explicit typed consumption contract.
+  if(value?.type==='string'&&value.sensitivity==='observed'&&typeof value.value==='string'&&value.value.length<=4096)return value.value
+  throw new Error('Missing stored string '+name)
+}
 async function storeElementText(context,{elementName,variableName}) {store(context,variableName,(await (await one(context.driver,elementName)).getProperty('textContent'))??'')}
 async function storeInputText(context,{elementName,variableName}) {
   const e=await one(context.driver,elementName);if((await e.getTagName())!=='input')throw new Error('Expected input element')

@@ -10,6 +10,7 @@ import {
   nativeApiNetworkCatalogDescriptors,
   validateNativeApiNetworkInputs,
 } from './native-api-network-contracts'
+import { nativeApiNetworkImplementationMaterial } from './native-api-network-implementation'
 import { preparePlaywrightArtifact, type PlaywrightArtifactStep } from './playwright'
 import { prepareSeleniumArtifact } from './selenium'
 const exec = promisify(execFile)
@@ -49,6 +50,12 @@ it('maps all advanced ids to exact strict native contracts without disturbing st
     expect(action.title).toBeTruthy()
     expect(action.inputs.length).toBeGreaterThan(0)
     expect(action.engines).toEqual(['playwright', 'selenium'])
+    expect(() => validateNativeApiNetworkInputs(action.id, action.exampleInputs)).not.toThrow()
+    const material = nativeApiNetworkImplementationMaterial(action.id)
+    expect(material.playwright.body).toBeTruthy()
+    expect(material.selenium.source).toContain('function ' + material.selenium.functionName + '(')
+    expect(material.playwright.lock.packages[''].dependencies['@playwright/test']).toBe('1.61.1')
+    expect(material.selenium.lock.packages[''].devDependencies['selenium-webdriver']).toBe('4.55.0')
   }
   expect(validateNativeApiNetworkInputs(get[0], get[1])).toEqual({ ...get[1], queryJson: '{}', headersJson: '{}' })
   for (const inputs of [
