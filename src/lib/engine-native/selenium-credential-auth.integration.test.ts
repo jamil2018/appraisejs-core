@@ -129,7 +129,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
           res.write('held')
           return
         }
-        res.end(correct ? 'accepted' : 'rejected')
+        res.end(currentCase === 'echo-response' ? password : correct ? 'accepted' : 'rejected')
         return
       }
       if (url.pathname !== '/page' && url.pathname !== '/favicon.ico') {
@@ -154,7 +154,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
     if(mode==='external')route=${JSON.stringify(outside + '/auth')};
     return fetch(route,{method:'POST',headers,body:JSON.stringify(body)}).then(r=>r.text()).then(t=>status.textContent=t).catch(()=>{});
   }
-  document.querySelector('#submit').onclick=()=>{if(mode==='late')setTimeout(send,350);else if(mode==='duplicate'){send();send()}else send()};
+  document.querySelector('#submit').onclick=()=>{if(mode==='late')setTimeout(send,350);else if(mode==='duplicate'){send();setTimeout(send,500)}else if(mode==='simultaneous'){send();send()}else send()};
   </script>`)
     })
     const cred = createSocketServer(socket => {
@@ -226,7 +226,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
                     }) + '\n'
                   : '{}\n',
               ),
-            currentCase === 'duplicate' ? 300 : 10,
+            ['duplicate', 'simultaneous'].includes(currentCase) ? 1200 : 10,
           )
         } catch {
           socket.destroy()
@@ -264,6 +264,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
         for (const id of [
           'allow',
           'wrong',
+          'echo-response',
           'refuse',
           'extra',
           'format',
@@ -273,6 +274,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
           'external',
           'redirect',
           'duplicate',
+          'simultaneous',
           'late',
           'pending-cancel',
           'held-cancel',
@@ -320,7 +322,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
               APPRAISE_NATIVE_PERMISSION_MODE: 'per-request-v1',
               APPRAISE_NATIVE_PERMISSION_SOCKET: permissionSocket,
               APPRAISE_NATIVE_PERMISSION_TOKEN: permissionToken,
-              APPRAISE_NATIVE_PERMISSION_WAIT_MS: '1000',
+              APPRAISE_NATIVE_PERMISSION_WAIT_MS: id === 'duplicate' || id === 'simultaneous' ? '2000' : '1000',
               APPRAISE_NATIVE_LIFECYCLE_SOCKET: lifecycleSocket,
               APPRAISE_NATIVE_CANCEL_FILE: id.endsWith('cancel') ? cancelPath : '',
             },
@@ -355,6 +357,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
           const expectedPermission = [
             'allow',
             'wrong',
+            'echo-response',
             'refuse',
             'redirect',
             'duplicate',
@@ -363,13 +366,18 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
           ].includes(id)
             ? 1
             : 0
-          expect(permissions.slice(initial.permissions), result.stdout).toHaveLength(expectedPermission)
+          if (id === 'simultaneous') {
+            // Native collection is asynchronous: overlap may invalidate the
+            // first request even before a broker question is sent. Neither
+            // request may dispatch and more than one approval is impossible.
+            expect(permissions.slice(initial.permissions).length, result.stdout).toBeLessThanOrEqual(1)
+          } else expect(permissions.slice(initial.permissions), result.stdout).toHaveLength(expectedPermission)
           expect(permissions.slice(initial.permissions).every(item => item.valid)).toBe(true)
-          const expectedHit = ['allow', 'wrong', 'redirect', 'held-cancel'].includes(id) ? 1 : 0
+          const expectedHit = ['allow', 'wrong', 'echo-response', 'redirect', 'held-cancel'].includes(id) ? 1 : 0
           expect(authHits.slice(initial.hits)).toHaveLength(expectedHit)
           for (const hit of authHits.slice(initial.hits))
             expect(hit).toMatchObject({ caseId: id, correct: id !== 'wrong', exact: true, headersSafe: true })
-          if (id === 'allow' || id === 'wrong') {
+          if (id === 'allow' || id === 'wrong' || id === 'echo-response') {
             expect(projected.status, result.stdout).toBe(id === 'allow' ? 'passed' : 'failed')
             expect(policy).toMatchObject({
               scope: 'http-loopback-credential-auth-v1',
@@ -401,6 +409,60 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
           for (const file of await retainedFiles(cwd)) noSecret(await readFile(file), 'native retained file')
         }
       }
+      const portableArtifact = prepareSeleniumArtifact(planFor('allow'))
+      const portableCwd = path.join(root, 'portable-auth-refused')
+      for (const file of portableArtifact.files) {
+        const p = path.join(portableCwd, file.path)
+        await mkdir(path.dirname(p), { recursive: true })
+        await writeFile(p, file.source)
+      }
+      const beforePortable = {
+        credentials: credentials.length,
+        permissions: permissions.length,
+        hits: authHits.length,
+        lifecycle: lifeEvents.length,
+      }
+      const denied = await exec(process.execPath, portableArtifact.entrypoint.slice(1), {
+        cwd: portableCwd,
+        env: {
+          ...process.env,
+          NODE_PATH: path.join(deps, 'node_modules'),
+          NODE_OPTIONS: '',
+          NODE_DEBUG: '',
+          DEBUG: '',
+          APPRAISE_BASE_URL: origin,
+          APPRAISE_ALLOW_CHANGES: 'true',
+          APPRAISE_NATIVE_POLICY: '1',
+          APPRAISE_NATIVE_CREDENTIAL_MODE: 'isolated-dom-v1',
+          APPRAISE_NATIVE_CREDENTIAL_SOCKET: '',
+          APPRAISE_NATIVE_CREDENTIAL_TOKEN: '',
+          APPRAISE_NATIVE_CREDENTIAL_ENVIRONMENT_ID: '',
+          APPRAISE_ENV_USERNAME: username,
+          APPRAISE_ENV_PASSWORD: password,
+          APPRAISE_NATIVE_PERMISSION_MODE: '',
+          APPRAISE_NATIVE_LIFECYCLE_SOCKET: '',
+        },
+        timeout: 45000,
+      }).then(
+        r => ({ ...r, code: 0 }),
+        e => ({ stdout: String(e.stdout), stderr: String(e.stderr), code: e.code }),
+      )
+      noSecret(denied.stdout, 'portable refused stdout')
+      noSecret(denied.stderr, 'portable refused stderr')
+      expect(denied.code).toBe(1)
+      const deniedInput = {
+        reportText: denied.stdout,
+        exitCode: 1,
+        expectedCases: [{ caseId: 'allow', stepIds: caseFor('allow').steps.map(step => step.stepId) }],
+      }
+      expect(parseSeleniumNativeResult(deniedInput).cases[0]).toMatchObject({ status: 'error' })
+      expect(parseSeleniumBrowserLifecycle(deniedInput)[0].events).toEqual([])
+      expect({
+        credentials: credentials.length,
+        permissions: permissions.length,
+        hits: authHits.length,
+        lifecycle: lifeEvents.length,
+      }).toEqual(beforePortable)
       expect(new Set(credentials.map(x => x.id)).size).toBe(credentials.length)
       expect(new Set(permissions.map(x => x.id)).size).toBe(permissions.length)
     } finally {
