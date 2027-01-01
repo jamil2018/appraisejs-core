@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
+import { createServer as createHttpsServer } from 'node:https'
+import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { parse as parseYaml } from 'yaml'
 import { parsePlaywrightNativeResult } from '../src/lib/engine-native/playwright-result'
@@ -16,6 +18,9 @@ import { createTestCaseFromInputInTransaction } from '../src/services/test-case/
 import { builtInStepDefinitions, computeStepReferenceHash } from '../packages/cucumber-runtime/src/step-definitions'
 
 const throughChat = process.env.APPRAISE_E2E_NATIVE_CHAT_RUN === '1'
+const independentHttps = process.env.APPRAISE_E2E_NATIVE_HTTPS_TARGET === '1'
+const independentMutation = process.env.APPRAISE_E2E_NATIVE_INDEPENDENT_MUTATION === '1'
+const fixtureUrl = (independentHttps ? 'https' : 'http') + '://127.0.0.1:43217'
 for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
   test(
     'review and run retained native ' + engine + ' source from ' + (throughChat ? 'Chat' : 'ordinary Create Run UI'),
@@ -27,11 +32,32 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
       )
         throw Error('Require disposable test database.')
       const targetProjectId = randomUUID()
-      const site = createServer((_, response) =>
-        response
-          .writeHead(200, { 'Content-Type': 'text/html' })
-          .end('<!doctype html><title>Native checkout</title><h1>Native checkout</h1>'),
-      )
+      let writes = 0
+      const respond: import('node:http').RequestListener = (request, response) => {
+        response.writeHead(200, { 'Content-Type': 'text/html' })
+        if (independentMutation && request.method === 'POST' && request.url === '/checkout') {
+          writes += 1
+          request.resume()
+          return response.end(
+            '<!doctype html><title>Native checkout confirmed</title><h1>Native checkout confirmed</h1>',
+          )
+        }
+        response.end(
+          '<!doctype html><title>Native checkout</title><h1>Native checkout</h1>' +
+            (independentMutation
+              ? '<form method="POST" action="/checkout"><button id="add">Add to cart</button></form>'
+              : ''),
+        )
+      }
+      const site = independentHttps
+        ? createHttpsServer(
+            {
+              key: readFileSync(process.env.APPRAISE_E2E_TLS_KEY!),
+              cert: readFileSync(process.env.APPRAISE_E2E_TLS_CERT!),
+            },
+            respond,
+          )
+        : createServer(respond)
       try {
         await new Promise<void>(resolve => site.listen(43217, '127.0.0.1', resolve))
         await ensureBuiltInStepDefinitionReadiness(prisma)
@@ -44,12 +70,15 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           automationFramework: engine,
         })
         await prisma.environment.create({
-          data: { targetProjectId, name: 'Owned checkout', baseUrl: 'http://127.0.0.1:43217' },
+          data: { targetProjectId, name: 'Owned checkout', baseUrl: fixtureUrl },
         })
         const module = await prisma.module.create({ data: { targetProjectId, name: 'Checkout' } })
         const suite = await prisma.testSuite.create({
           data: { targetProjectId, moduleId: module.id, name: 'Native checkout suite' },
         })
+        const locator = independentMutation
+          ? await prisma.locator.create({ data: { targetProjectId, name: 'Add to cart', value: '#add' } })
+          : undefined
         const invocation = (id: string, inputs: Record<string, string>) => {
           const definition = builtInStepDefinitions.find(d => d.identity.id === id)!
           return {
@@ -73,14 +102,26 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
                   parameters: [],
                   invocation: invocation('browser.navigation.goto', { url: '/' }),
                 },
+                ...(locator
+                  ? [
+                      {
+                        order: 2,
+                        label: 'Add to cart',
+                        gherkinStep: 'When Add to cart is clicked',
+                        icon: 'MOUSE' as const,
+                        parameters: [],
+                        invocation: invocation('browser.mouse.click', { target: locator.id }),
+                      },
+                    ]
+                  : []),
                 {
-                  order: 2,
+                  order: locator ? 3 : 2,
                   label: 'Check title',
                   gherkinStep: 'Then checkout title is Native checkout',
                   icon: 'VALIDATION',
                   parameters: [],
                   invocation: invocation('browser.browser.assertion.assert.page.title', {
-                    expected: 'Native checkout',
+                    expected: locator ? 'Native checkout confirmed' : 'Native checkout',
                   }),
                 },
                 ...(process.env.APPRAISE_E2E_NATIVE_CUSTODY === '1'
@@ -154,6 +195,33 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           expect(await prisma.testRun.count({ where: { targetProjectId } })).toBe(0)
           const retained = await prisma.engineNativeArtifact.findFirstOrThrow({ where: { targetProjectId } })
           expect(retained.engine).toBe(engine.toLowerCase())
+          if (independentHttps) {
+            await expect(page.getByText('Reviewed target:', { exact: false })).toContainText(fixtureUrl)
+            if (independentMutation) {
+              await expect(page.getByRole('button', { name: 'Start reviewed native run', exact: true })).toBeDisabled()
+              expect(writes).toBe(0)
+              await page.getByRole('checkbox', { name: /Allow these reviewed tests to change data/ }).check()
+            }
+            const env = await prisma.environment.findFirstOrThrow({ where: { targetProjectId } })
+            await prisma.environment.update({ where: { id: env.id }, data: { scopeVersion: { increment: 1 } } })
+            await page.getByRole('button', { name: 'Start reviewed native run', exact: true }).click()
+            await expect(page.getByRole('button', { name: 'Review native source', exact: true })).toBeVisible({
+              timeout: 60000,
+            })
+            expect(await prisma.testRun.count({ where: { targetProjectId } })).toBe(0)
+            await page.getByRole('button', { name: 'Review native source', exact: true }).click()
+            await expect(page.getByRole('button', { name: 'Start reviewed native run', exact: true })).toBeVisible({
+              timeout: 60000,
+            })
+            expect(await prisma.engineNativeArtifact.count({ where: { targetProjectId } })).toBe(1)
+            expect(writes).toBe(0)
+            if (independentMutation) {
+              await expect(
+                page.getByRole('checkbox', { name: /Allow these reviewed tests to change data/ }),
+              ).not.toBeChecked()
+              await page.getByRole('checkbox', { name: /Allow these reviewed tests to change data/ }).check()
+            }
+          }
           await page.getByRole('button', { name: 'Start reviewed native run', exact: true }).click()
           await expect(page).toHaveURL(/\/test-runs\/(?!create)[^/]+/)
         }
@@ -169,7 +237,15 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
         })
         expect(run.reports).toHaveLength(1)
         expect(run.engineNativeQualification?.artifactHash).toBe(retained.artifactHash)
-        if (process.env.APPRAISE_ENGINE_NATIVE_MANAGED_POLICY === '1') {
+        if (independentHttps) {
+          expect(run.engineNativeQualification?.policyScope).toBe('portable-independent-reviewed-target-v1')
+          expect(JSON.parse(run.engineNativeQualification!.targetReviewJson!).baseUrl).toBe(fixtureUrl + '/')
+          expect(run.engineNativeQualification?.targetReviewHash).toMatch(/^sha256:/)
+          if (independentMutation) {
+            expect(JSON.parse(run.engineNativeQualification!.targetReviewJson!).allowDataChanges).toBe(true)
+            expect(writes).toBe(1)
+          }
+        } else if (process.env.APPRAISE_ENGINE_NATIVE_MANAGED_POLICY === '1') {
           expect(run.engineNativeQualification?.policyScope).toBe(
             engine === 'PLAYWRIGHT' ? 'http-loopback-origin-method-v1' : 'http-loopback-get-head-v1',
           )

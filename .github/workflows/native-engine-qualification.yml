@@ -402,3 +402,86 @@ jobs:
           echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
           echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
       - run: npx --no-install playwright test --config=e2e/native-run-review.playwright.config.ts --workers=1
+
+  independent-https:
+    name: Native independent HTTPS (mutation ${{ matrix.mutation }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mutation: ['0', '1']
+    timeout-minutes: 20
+    env:
+      E2E_PORT: '3225'
+      APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS: '1'
+      APPRAISE_E2E_NATIVE_HTTPS_TARGET: '1'
+      APPRAISE_E2E_NATIVE_INDEPENDENT_MUTATION: ${{ matrix.mutation }}
+      APPRAISE_E2E_NATIVE_RETAINED_RUN_UI: '1'
+      NEXT_TELEMETRY_DISABLED: '1'
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.native-playwright-browsers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run migration:inventory:check && npx --no-install vitest run src/lib/engine-native/independent-target.test.ts src/services/test-run/run-evidence-summary-service.test.ts --reporter=default
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Trust only disposable fixture CA in isolated CI browser trust stores
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libnss3-tools
+          tls="$RUNNER_TEMP/appraise-native-tls"
+          mkdir -p "$tls" "$HOME/.pki/nssdb"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tls/ca.key" -out "$tls/ca.crt" -days 1 -subj '/CN=Appraise native synthetic CA'
+          openssl req -newkey rsa:2048 -nodes -keyout "$tls/server.key" -out "$tls/server.csr" -subj '/CN=127.0.0.1'
+          printf 'subjectAltName=IP:127.0.0.1\nbasicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\n' > "$tls/leaf.ext"
+          openssl x509 -req -in "$tls/server.csr" -CA "$tls/ca.crt" -CAkey "$tls/ca.key" -CAcreateserial -out "$tls/server.crt" -days 1 -extfile "$tls/leaf.ext"
+          if [ ! -e "$HOME/.pki/nssdb/cert9.db" ]; then certutil -N -d "sql:$HOME/.pki/nssdb" --empty-password; fi
+          certutil -A -d "sql:$HOME/.pki/nssdb" -n 'Appraise native synthetic CA' -t 'C,,' -i "$tls/ca.crt"
+          sudo cp "$tls/ca.crt" /usr/local/share/ca-certificates/appraise-native-synthetic.crt
+          sudo update-ca-certificates
+          echo "APPRAISE_E2E_TLS_KEY=$tls/server.key" >> "$GITHUB_ENV"
+          echo "APPRAISE_E2E_TLS_CERT=$tls/server.crt" >> "$GITHUB_ENV"
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+      - run: npx --no-install playwright test --config=e2e/native-run-review.playwright.config.ts --workers=1
+
+  native-windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [playwright, selenium]
+    env:
+      APPRAISE_NATIVE_MANAGED_ENGINE: ${{ matrix.engine }}
+      APPRAISE_NATIVE_WINDOWS_QUALIFICATION: '1'
+      APPRAISE_ENGINE_NATIVE_MANAGED_POLICY: '1'
+      APPRAISE_NATIVE_CANCELLATION_PROOF: '1'
+      DATABASE_URL: file:./native-windows.db
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - name: Verify real native browser and driver
+        shell: pwsh
+        run: |
+          $chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (!$chrome) { throw "Chrome unavailable" }
+          $driver = (Get-Command chromedriver -ErrorAction SilentlyContinue).Source
+          if (!$driver) { $driver = "C:\SeleniumWebDrivers\ChromeDriver\chromedriver.exe" }
+          if (!(Test-Path $driver)) { throw "ChromeDriver unavailable" }
+          & $chrome --version
+          & $driver --version
+          "CHROME_BIN=$chrome" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "CHROMEDRIVER_PATH=$driver" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Independent native engine, exact artifact and actual cancellation
+        run: npx --no-install vitest run src/services/engine-native/managed-native-qualification.integration.test.ts --reporter=default

@@ -99,8 +99,9 @@ export default async function PlaywrightExportPage({ searchParams }: { searchPar
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            Download only. No repository is changed and no external workflow is dispatched. The existing GitHub setup PR
-            flow is not yet native.
+            Download only. Run the standard engine CLI on a review branch immediately. GitHub manual dispatch requires
+            the workflow on the default branch after normal review and registration. No repository is changed, no
+            workflow is dispatched, and the existing setup PR flow is not yet native.
           </p>
         </section>
       </div>

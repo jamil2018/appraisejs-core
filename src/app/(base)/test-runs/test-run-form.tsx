@@ -44,6 +44,7 @@ import { prepareNativeTestRunAction, createNativeTestRunAction } from '@/actions
 type TestRunFormProps = {
   projectId: string
   nativeReview?: boolean
+  independentTargetReview?: boolean
   moduleId?: string
   defaultValues?: TestRun
   successTitle: string
@@ -77,6 +78,7 @@ function TestRunFieldErrors({ errors, isTouched }: TestRunFieldErrorsProps) {
 const TestRunForm = ({
   projectId,
   nativeReview = false,
+  independentTargetReview = false,
   moduleId,
   defaultValues,
   successTitle,
@@ -103,9 +105,11 @@ const TestRunForm = ({
     executableHash: string
     files: { path: string; source: string }[]
     caseCount: number
+    targetReview?: { hash: string; baseUrl: string; changesData: boolean }
   }
   const [nativePrepared, setNativePrepared] = useState<NativePrepared | null>(null)
   const [nativeFile, setNativeFile] = useState('')
+  const [approvedNativeChanges, setApprovedNativeChanges] = useState<string | null>(null)
 
   function requiredAccount(values: TestRun) {
     if (nativeReview) return
@@ -131,7 +135,12 @@ const TestRunForm = ({
       const fingerprint = JSON.stringify(submitValue)
       if (nativeReview && (!nativePrepared || nativePrepared.fingerprint !== fingerprint)) {
         setNativePrepared(null)
-        const prepared = await prepareNativeTestRunAction(submitValue, { projectId, moduleId })
+        setApprovedNativeChanges(null)
+        const prepared = await prepareNativeTestRunAction(submitValue, {
+          projectId,
+          moduleId,
+          independentTarget: independentTargetReview,
+        })
         if (prepared.status !== 200 || !prepared.data) {
           toast({
             title: 'Native source review failed',
@@ -145,11 +154,17 @@ const TestRunForm = ({
         setNativeFile(data.files.find(f => f.path.startsWith('tests/'))?.path ?? data.files[0]?.path ?? '')
         return
       }
+      if (nativePrepared?.targetReview?.changesData && approvedNativeChanges !== nativePrepared.targetReview.hash)
+        return
       const res =
         nativeReview && nativePrepared
           ? await createNativeTestRunAction(submitValue, nativePrepared.artifactHash, nativePrepared.requestId, {
               projectId,
               moduleId,
+              independentTargetHash: nativePrepared.targetReview?.hash,
+              approveDataChanges:
+                !!nativePrepared.targetReview?.changesData &&
+                approvedNativeChanges === nativePrepared.targetReview.hash,
             })
           : await onSubmitAction(undefined, submitValue, id)
       if (res.status === 200) {
@@ -464,11 +479,34 @@ const TestRunForm = ({
                       </CardHeader>
                       <CardContent className="space-y-3 p-4 pt-0">
                         <p className="text-sm text-muted-foreground">
-                          Review the selected engine's exact source before starting. Fixture preview requires one
-                          anonymous configured Chromium environment and one worker.
+                          {independentTargetReview
+                            ? 'Review the exact source and anonymous target. This standard independent native engine run is not the managed Journey network sandbox. Only use an environment you are authorized to test.'
+                            : "Review the selected engine's exact source before starting. Fixture preview requires one anonymous configured Chromium environment and one worker."}
                         </p>
                         {currentNative && (
                           <>
+                            {currentNative.targetReview && (
+                              <p className="text-sm">
+                                Reviewed target: <code className="break-all">{currentNative.targetReview.baseUrl}</code>
+                              </p>
+                            )}
+                            {currentNative.targetReview?.changesData && (
+                              <label className="flex items-start gap-2 rounded border border-warning-border p-3 text-sm">
+                                <input
+                                  type="checkbox"
+                                  checked={approvedNativeChanges === currentNative.targetReview.hash}
+                                  onChange={event =>
+                                    setApprovedNativeChanges(
+                                      event.target.checked ? currentNative.targetReview!.hash : null,
+                                    )
+                                  }
+                                />
+                                <span>
+                                  Allow these reviewed tests to change data on this exact environment. Independent
+                                  native runs do not stop for each browser request.
+                                </span>
+                              </label>
+                            )}
                             <p className="text-xs text-muted-foreground">
                               {currentNative.engine} · {currentNative.caseCount} scenarios ·{' '}
                               {currentNative.executableHash.slice(0, 19)}
@@ -510,7 +548,15 @@ const TestRunForm = ({
                     </Card>
                   )}
                   <div>
-                    <Button type="submit" disabled={!canSubmit || (!!account && readyAccount !== account.identity)}>
+                    <Button
+                      type="submit"
+                      disabled={
+                        !canSubmit ||
+                        (!!account && readyAccount !== account.identity) ||
+                        (!!currentNative?.targetReview?.changesData &&
+                          approvedNativeChanges !== currentNative.targetReview.hash)
+                      }
+                    >
                       <Play className="size-4" />
                       <span className="font-medium">
                         {nativeReview

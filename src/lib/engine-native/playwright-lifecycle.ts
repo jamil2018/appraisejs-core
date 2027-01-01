@@ -6,7 +6,7 @@ export const playwrightLifecycleSource = `const { randomUUID } = require('node:c
 const net = require('node:net')
 const { existsSync } = require('node:fs')
 
-function message(socketPath, type, id) {
+function message(socketPath, type, id, token) {
   return new Promise((resolve, reject) => {
     const socket = net.createConnection({ path: socketPath })
     const deadline = setTimeout(() => finish(new Error('Native lifecycle acknowledgement timed out.')), 5000)
@@ -21,7 +21,7 @@ function message(socketPath, type, id) {
       else resolve()
     }
     socket.setEncoding('utf8')
-    socket.on('connect', () => socket.write(JSON.stringify({ type, id }) + '\\n'))
+    socket.on('connect', () => socket.write(JSON.stringify({ type, id, ...(token ? {token} : {}) }) + '\\n'))
     socket.on('data', chunk => {
       response += chunk
       if (response.length > 1024) finish(new Error('Native lifecycle acknowledgement exceeds size limit.'))
@@ -44,12 +44,15 @@ function message(socketPath, type, id) {
 async function withOwnedBrowser(launch, use) {
   const socketPath = process.env.APPRAISE_NATIVE_LIFECYCLE_SOCKET
   const id = randomUUID()
+  const token=process.platform==='win32' && process.env.APPRAISE_NATIVE_LIFECYCLE_TOKEN
   if (socketPath) {
-    if (process.platform === 'win32') throw Error('Managed native Playwright lifecycle requires a POSIX socket.')
-    await message(socketPath, 'launch', id)
+    if(process.platform==='win32' && (!token || process.env.APPRAISE_NATIVE_WINDOWS_QUALIFICATION!=='1'))throw Error('Managed Windows lifecycle capability missing.')
+    await message(socketPath, 'launch', id,token)
   }
   // A launch rejection never earns a closure acknowledgement.
-  const browser = await launch()
+  let browser
+  if(token)delete process.env.APPRAISE_NATIVE_LIFECYCLE_TOKEN
+  try { browser = await launch() } finally { if(token)process.env.APPRAISE_NATIVE_LIFECYCLE_TOKEN=token }
   // Managed cancellation and normal teardown share exactly one close/ack.
   // The private signal is existence-only; no artifact data or code is read.
   const cancelFile = socketPath && process.env.APPRAISE_NATIVE_CANCEL_FILE
@@ -64,7 +67,7 @@ async function withOwnedBrowser(launch, use) {
       if (socketPath) {
         if (!wasConnected || browser.isConnected())
           throw Error('Cannot acknowledge a browser without observed closure.')
-        await message(socketPath, 'closed', id)
+        await message(socketPath, 'closed', id,token)
       }
     })()
     return closePromise

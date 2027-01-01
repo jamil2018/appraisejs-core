@@ -385,8 +385,8 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
     const builder = new Builder().forBrowser('chrome').setChromeOptions(options)
     if (process.env.CHROMEDRIVER_PATH) {
       const service=new chrome.ServiceBuilder(process.env.CHROMEDRIVER_PATH)
-      if(process.env.APPRAISE_NATIVE_PERMISSION_MODE){
-        service.setEnvironment(Object.fromEntries(Object.entries(process.env).filter(([name])=>!name.startsWith('APPRAISE_NATIVE_PERMISSION_'))))
+      if(process.env.APPRAISE_NATIVE_PERMISSION_MODE||process.env.APPRAISE_NATIVE_LIFECYCLE_TOKEN){
+        service.setEnvironment(Object.fromEntries(Object.entries(process.env).filter(([name])=>!name.startsWith('APPRAISE_NATIVE_PERMISSION_')&&name!=='APPRAISE_NATIVE_LIFECYCLE_TOKEN')))
       }
       builder.setChromeService(service)
     }

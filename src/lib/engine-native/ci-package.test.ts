@@ -49,6 +49,10 @@ it.each(['playwright', 'selenium'] as const)(
       APPRAISE_BASE_URL: '${{ inputs.base_url }}',
       APPRAISE_ALLOW_CHANGES: 'false',
     })
+    const instructions = files.find(file => file.name.endsWith('.md'))!.bytes.toString()
+    expect(instructions).toContain('default branch')
+    expect(instructions).toContain('immediate pre-merge proof')
+    expect(instructions).toContain('APPRAISE_BASE_URL=')
     const commands = workflow.jobs['native-tests'].steps.flatMap((step: { run?: string }) => step.run ?? []).join('\n')
     expect(commands).toContain('sha256sum --check --strict')
     expect(commands).toContain('npm ci --ignore-scripts')

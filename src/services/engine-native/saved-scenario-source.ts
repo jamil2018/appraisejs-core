@@ -288,10 +288,11 @@ export async function prepareSavedNativeSelectionInTransaction(
   selection: NativeSelection,
 ) {
   const { engine, plan } = await readSavedNativeSelectionPlan(tx, selection)
-  return prepareReviewedEngineSource({
+  const prepared = await prepareReviewedEngineSource({
     repository: new EngineNativeArtifactRepository(tx),
     projectId: selection.projectId,
     engine,
     plan,
   })
+  return { ...prepared, changesData: plan.changesData === true }
 }

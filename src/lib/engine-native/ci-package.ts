@@ -80,7 +80,17 @@ ${
 
 This is the exact retained executable package, plus a separate manual GitHub Actions workflow. Source identity: ${artifact.executableHash}.
 
-Copy these files into a clean branch of your authorized test repository and review the diff before committing. The workflow runs only when you explicitly dispatch it with the URL of an environment you are permitted to test. It does not use AppraiseJS, Cucumber, an AI provider, or an export-time compiler. It does not include environment credentials. Do not add credentials to the URL. The portable runner executes in the CI environment; it is not the managed AppraiseJS browser permission sandbox. Its native report can contain information about the page under test; review the visibility of the repository and Actions artifacts before dispatching.
+Copy these files into a clean review branch of your authorized test repository. Review the diff and run the unchanged native package locally before merging:
+
+\`\`\`bash
+sha256sum --check --strict ${manifest}
+cd ${directory}
+npm ci --ignore-scripts
+${selenium ? 'export CHROME_BIN="$(command -v google-chrome)" CHROMEDRIVER_PATH="$(command -v chromedriver)"' : 'npx --no-install playwright install chromium'}
+APPRAISE_BASE_URL=https://YOUR-AUTHORIZED-TEST-ENVIRONMENT npm test
+\`\`\`
+
+The local CLI is the immediate pre-merge proof. GitHub manual dispatch requires the new workflow file to be present on the repository default branch before it can run (see [GitHub manual workflow instructions](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)). Do not merge solely to get an initial test result. After normal review and workflow registration, select the intended ref and explicitly dispatch with the URL of an environment you are permitted to test. It does not use AppraiseJS, Cucumber, an AI provider, or an export-time compiler. It does not include environment credentials. Do not add credentials to the URL. The portable runner executes in the CI environment; it is not the managed AppraiseJS browser permission sandbox. Its native report can contain information about the page under test; review the visibility of the repository and Actions artifacts before dispatching.
 
 The workflow verifies the copied source bytes before installing the pinned dependencies and runs the standard engine command. A changed source file fails the identity check: prepare and review a new AppraiseJS revision rather than changing this manifest to conceal a modification.
 `

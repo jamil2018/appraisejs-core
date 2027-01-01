@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { PrismaClient, EngineNativeQualificationReceipt } from '@prisma/client'
 import { z } from 'zod'
+import { independentNativeTargetScope, readIndependentNativeTargetReview } from '@/lib/engine-native/independent-target'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import type { SealedNativeArtifact } from '@/lib/engine-native/artifact'
@@ -68,6 +69,19 @@ export function verifyNativeQualificationReceipt(
   const closure = closureSchema.parse(JSON.parse(row.closureJson ?? 'null'))
   if (!row.reportText || !row.reportHash || !row.resultJson || !row.receiptHash || !row.completedAt)
     throw Error('Incomplete native qualification receipt.')
+  if (row.policyScope === independentNativeTargetScope) {
+    if (!row.targetReviewJson || !row.targetReviewHash || row.journeyExecutionCycleId || !row.testRunId)
+      throw Error('Historical independent target review unavailable.')
+    const reviewed = readIndependentNativeTargetReview(row.targetReviewJson, row.targetReviewHash)
+    if (
+      reviewed.projectId !== row.targetProjectId ||
+      reviewed.environmentId !== row.environmentId ||
+      reviewed.engine !== engine ||
+      reviewed.artifactHash !== row.artifactHash ||
+      new URL(reviewed.baseUrl).origin !== row.fixtureOrigin
+    )
+      throw Error('Historical independent target review changed.')
+  } else if (row.targetReviewJson || row.targetReviewHash) throw Error('Unexpected native independent target review.')
   const hash =
     'sha256:' +
     createHash('sha256')
@@ -82,6 +96,7 @@ export function verifyNativeQualificationReceipt(
           environmentId: row.environmentId,
           fixtureOrigin: row.fixtureOrigin,
           ...(row.policyScope ? { policyScope: row.policyScope } : {}),
+          ...(row.targetReviewHash ? { targetReviewHash: row.targetReviewHash } : {}),
           ...(row.artifactManifestHash ? { artifactManifestHash: row.artifactManifestHash } : {}),
           exitCode: row.exitCode,
           reportHash: row.reportHash,

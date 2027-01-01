@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto'
 import { readFile, realpath, stat, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { createRequire } from 'node:module'
 import path from 'node:path'
 import { spawnOwnedProcessGroup, stopOwnedProcessGroup } from '@/lib/process/owned-process-stop'
 import type { SpawnedProcess } from '@/lib/process/task-spawner'
 import type { EngineNativeArtifactRepository } from './repository'
 import { hasManagedNativePolicy, type NativeEngine } from './artifact'
+import { independentNativeTargetUrl } from './independent-target'
 import type { materializeRetainedNativeArtifact } from './materialize'
 
 export type NativeCancellationControl = { groupId: number; requestCancellation: () => Promise<void> }
@@ -65,6 +65,8 @@ export async function launchMaterializedNativeQualification(input: {
   materialized: Materialized
   baseUrl: string
   approvedFixtureOrigin: string
+  approvedIndependentTarget?: string
+  allowIndependentChanges?: boolean
   timeoutMs?: number
   /** Explicitly allowed only on the approved owned synthetic fixture. */
   allowFixtureChanges?: boolean
@@ -72,9 +74,28 @@ export async function launchMaterializedNativeQualification(input: {
   permission?: { socketPath: string; token: string; waitMs: number }
   onControl?: (control: NativeCancellationControl) => Promise<void>
 }) {
-  if (process.platform === 'win32') throw Error('Native browser ownership still requires Windows qualification.')
-  const target = new URL(input.baseUrl)
+  const windows = process.platform === 'win32'
   if (
+    windows &&
+    (process.env.APPRAISE_NATIVE_WINDOWS_QUALIFICATION !== '1' ||
+      !input.enforceManagedPolicy ||
+      input.allowFixtureChanges ||
+      input.permission)
+  )
+    throw Error('Native Windows qualification admits only the exact managed read-only fixture.')
+  const target = new URL(input.baseUrl)
+  if (input.allowIndependentChanges && !input.approvedIndependentTarget)
+    throw Error('Independent data changes require exact reviewed target admission.')
+  if (input.approvedIndependentTarget) {
+    if (
+      input.allowFixtureChanges ||
+      input.enforceManagedPolicy ||
+      input.permission ||
+      independentNativeTargetUrl(input.approvedIndependentTarget, true) !== target.href ||
+      target.origin !== input.approvedFixtureOrigin
+    )
+      throw Error('Native standard independent launch requires its exact reviewed anonymous target.')
+  } else if (
     target.protocol !== 'http:' ||
     !['127.0.0.1', '[::1]'].includes(target.hostname) ||
     target.username ||
@@ -125,8 +146,7 @@ export async function launchMaterializedNativeQualification(input: {
   const pkg = JSON.parse(artifact.files.find(f => f.path === 'package.json')!.source)
   const wanted = input.engine === 'playwright' ? '@playwright/test' : 'selenium-webdriver'
   const version = { ...pkg.dependencies, ...pkg.devDependencies }[wanted]
-  const runtime = createRequire(path.join(root, 'package.json'))
-  const packagePath = await realpath(runtime.resolve(wanted + '/package.json'))
+  const packagePath = await realpath(path.join(root, 'node_modules', wanted, 'package.json'))
   if (
     !packagePath.startsWith(path.join(root, 'node_modules') + path.sep) ||
     JSON.parse(await readFile(packagePath, 'utf8')).version !== version
@@ -135,7 +155,7 @@ export async function launchMaterializedNativeQualification(input: {
   const cli = input.engine === 'playwright' ? path.join(path.dirname(packagePath), 'cli.js') : undefined
   const argv = cli ? [cli, ...artifact.entrypoint.slice(1)] : artifact.entrypoint.slice(1)
   const env: Record<string, string> = { APPRAISE_BASE_URL: target.href }
-  if (input.allowFixtureChanges === true) env.APPRAISE_ALLOW_CHANGES = 'true'
+  if (input.allowFixtureChanges === true || input.allowIndependentChanges === true) env.APPRAISE_ALLOW_CHANGES = 'true'
   if (input.enforceManagedPolicy) env.APPRAISE_NATIVE_POLICY = '1'
   if (input.permission) {
     env.APPRAISE_NATIVE_PERMISSION_MODE = 'per-request-v1'
@@ -145,10 +165,25 @@ export async function launchMaterializedNativeQualification(input: {
   }
 
   for (const key of runtimeFields) if (process.env[key]) env[key] = process.env[key]!
+  if (windows) {
+    env.APPRAISE_NATIVE_WINDOWS_QUALIFICATION = '1'
+    for (const key of [
+      'SystemRoot',
+      'ComSpec',
+      'USERPROFILE',
+      'LOCALAPPDATA',
+      'APPDATA',
+      'ProgramFiles',
+      'ProgramData',
+      'WINDIR',
+    ])
+      if (process.env[key]) env[key] = process.env[key]!
+  }
   // This bounded fixture qualification does not auto-grant data-changing operations.
   const bridge = path.resolve('scripts/engine-native-browser-bridge.mjs')
   const supervisorPath = path.resolve('scripts/owned-process-supervisor.mjs')
-  const cancelDirectory = input.onControl ? await mkdtemp(path.join(tmpdir(), 'appraise-native-cancel-')) : null
+  const cancelDirectory =
+    input.onControl || windows ? await mkdtemp(path.join(tmpdir(), 'appraise-native-cancel-')) : null
   let cancelled = false
   let controlClosed = false
   let notifyCancel: (() => void) | undefined
