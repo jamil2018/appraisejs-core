@@ -483,7 +483,7 @@ it.runIf(fixtureEnabled)(
     const origin = 'https://127.0.0.1:' + address.port
     const artifact = prepareSeleniumArtifact({ cases: [cases[0]], changesData: false })
     try {
-      for (const filename of ['owned-https.cjs', 'managed-policy.cjs'])
+      for (const filename of ['owned-https.cjs', 'managed-policy.cjs', 'mutation-activation.cjs'])
         await writeFile(path.join(root, filename), artifact.files.find(f => f.path === filename)!.source)
       const script = `
 const fs=require('node:fs'),net=require('node:net'),tls=require('node:tls'),path=require('node:path')

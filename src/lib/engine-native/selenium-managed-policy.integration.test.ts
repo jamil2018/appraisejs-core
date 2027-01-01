@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
 import { prepareSeleniumArtifact } from './selenium'
 import { seleniumManagedPolicySource } from './selenium-managed-policy'
+import { seleniumMutationActivationSource } from './selenium-mutation-activation'
 import { seleniumOwnedHttpsSource } from './selenium-owned-https'
 import { parseSeleniumNativeResult, parseSeleniumNativePolicyEvidence } from './selenium-result'
 const exec = promisify(execFile)
@@ -373,6 +374,7 @@ it('survives actual denied CONNECT peer resets without an unhandled worker excep
   const root = await mkdtemp(path.join(tmpdir(), 'selenium-policy-transport-'))
   try {
     await writeFile(path.join(root, 'managed-policy.cjs'), seleniumManagedPolicySource)
+    await writeFile(path.join(root, 'mutation-activation.cjs'), seleniumMutationActivationSource)
     await writeFile(path.join(root, 'owned-https.cjs'), seleniumOwnedHttpsSource)
     const { stdout, stderr } = await exec(
       process.execPath,

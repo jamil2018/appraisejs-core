@@ -16,6 +16,7 @@ import {
   seleniumCredentialSubmissionPath,
 } from './selenium-credential'
 import { seleniumManagedPolicySource } from './selenium-managed-policy'
+import { seleniumMutationActivationSource } from './selenium-mutation-activation'
 import { seleniumOwnedHttpsSource } from './selenium-owned-https'
 import { seleniumStockSelector, seleniumSelectorSource, parseSeleniumNativeLocator } from './selenium-selector'
 import seleniumPackageLock from './selenium-lock.json'
@@ -310,6 +311,7 @@ export function prepareSeleniumArtifact(value: {
     { path: 'reporter.cjs', source: credentialProtected ? seleniumCredentialReporter : seleniumNativeReporter },
     { path: 'lifecycle.cjs', source: seleniumLifecycleSource },
     { path: 'managed-policy.cjs', source: seleniumManagedPolicySource },
+    { path: 'mutation-activation.cjs', source: seleniumMutationActivationSource },
     { path: 'owned-https.cjs', source: seleniumOwnedHttpsSource },
     {
       path: 'package.json',
