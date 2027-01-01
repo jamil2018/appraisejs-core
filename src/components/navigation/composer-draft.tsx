@@ -31,7 +31,8 @@ type Settings = {
   autonomy: JourneyAutonomy
   chatRouting?: {
     provider: ChatReplySelection['provider']
-    routing: NonNullable<ChatReplySelection['routing']>
+    // A Chat handoff without routing also preserves an explicit choice to turn it off.
+    routing: ChatReplySelection['routing']
     primaryOnly: boolean
   }
 }
@@ -91,12 +92,17 @@ export function useComposerDraft(
     latest.current = mode === 'Journey' ? { ...settings, chatRouting } : settings
   }, [mode, settings, chatRouting])
   const applyDraft = useEffectEvent((draft: Draft) => {
+    if (mode === 'Journey') setChatRouting(draft.chatRouting)
     // Carry deliberate changes across modes. Untouched mode-specific defaults belong to their own composer.
     if (!draft.selectionExplicit && (draft.savedModelDefault || settings.savedModelDefault)) {
-      restore({ ...settings, text: draft.text, autonomy: draft.autonomy })
+      restore({
+        ...settings,
+        text: draft.text,
+        autonomy: draft.autonomy,
+        chatRouting: draft.chatRouting ?? settings.chatRouting,
+      })
       return
     }
-    if (mode === 'Journey') setChatRouting(draft.chatRouting)
     restore(draft)
   })
   useLayoutEffect(() => {

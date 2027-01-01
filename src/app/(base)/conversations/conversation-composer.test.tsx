@@ -135,7 +135,7 @@ it('explains disabled providers without changing the chat selection', async () =
   expect(screen.getByRole('option', { name: 'ChatGPT' })).toHaveAttribute('aria-selected', 'true')
 })
 
-function SwitchingComposer({ configured = false }: { configured?: boolean }) {
+function SwitchingComposer({ configured = false, routed = false }: { configured?: boolean; routed?: boolean }) {
   const [mode, setMode] = useState<'Chat' | 'Journey'>('Chat')
   const transfer = useTransferComposerDraft()
   const next = mode === 'Chat' ? 'Journey' : 'Chat'
@@ -155,7 +155,19 @@ function SwitchingComposer({ configured = false }: { configured?: boolean }) {
           projectId="project-1"
           allowProviderReply
           savedModelDefault={configured}
-          initialReplySelection={configured ? { provider: 'CHATGPT', model: 'gpt-6.2-sol', effort: 'low' } : undefined}
+          useJourneyDefaults={configured}
+          initialReplySelection={
+            configured
+              ? {
+                  provider: 'CHATGPT',
+                  model: 'gpt-6.2-sol',
+                  effort: 'low',
+                  routing: routed
+                    ? { secondaryModel: 'gpt-6.1-sol', autoRoute: true, delegate: false, maxWorkers: 1 }
+                    : undefined,
+                }
+              : undefined
+          }
         />
       ) : (
         <QualityJourneyCreateForm
@@ -865,3 +877,47 @@ it('does not warm an untouched Grok selection on a reopened Chat', async () => {
     vi.useRealTimers()
   }
 })
+
+it.each(['one-off', 'delegate', 'disable'])(
+  'keeps %s routing edits in Chat without changing the Journey model',
+  async edit => {
+    const user = userEvent.setup()
+    mocks.submit.mockResolvedValueOnce({ success: true, conversationId: 'conversation-1' })
+    mocks.catalog.mockResolvedValueOnce({
+      refreshing: false,
+      CHATGPT: {
+        state: 'available',
+        models: [
+          { value: 'gpt-6.2-sol', label: 'Primary' },
+          { value: 'gpt-6.1-sol', label: 'Secondary' },
+        ],
+      },
+      CLAUDE_CODE: { state: 'unavailable', models: [] },
+      CURSOR: { state: 'unavailable', models: [] },
+    })
+    render(
+      <ComposerDraftProvider>
+        <SwitchingComposer configured routed />
+      </ComposerDraftProvider>,
+    )
+    await user.click(screen.getByRole('button', { name: /Model and effort settings/ }))
+    await user.click(screen.getByText('Model routing'))
+    if (edit === 'disable') await user.selectOptions(screen.getByRole('combobox', { name: 'Secondary model' }), '')
+    else
+      await user.click(
+        await screen.findByRole('checkbox', {
+          name: edit === 'delegate' ? 'Allow primary model to delegate tasks' : 'Use primary model for next message',
+        }),
+      )
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: 'Switch to Journey' }))
+    expect(screen.getByRole('button', { name: /Claude Opus, High/i })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Switch to Chat' }))
+    await user.type(screen.getByLabelText('Message the assistant'), 'Test Explore route{Enter}')
+    await waitFor(() => expect(mocks.submit).toHaveBeenCalledOnce())
+    const chosen = mocks.submit.mock.calls[0][0].replySelection
+    expect(chosen).toMatchObject({ provider: 'CHATGPT', model: 'gpt-6.2-sol', useJourneyDefaults: true })
+    if (edit === 'disable') expect(chosen.routing).toBeUndefined()
+    else expect(chosen.routing).toMatchObject(edit === 'delegate' ? { delegate: true } : { primaryOnly: true })
+  },
+)

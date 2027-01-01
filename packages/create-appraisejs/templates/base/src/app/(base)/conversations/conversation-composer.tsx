@@ -240,7 +240,7 @@ export function ConversationComposer({
       autonomy,
       selectionExplicit,
       savedModelDefault,
-      chatRouting: activeRouting && {
+      chatRouting: {
         provider: replySelection.provider,
         routing: activeRouting,
         primaryOnly,
@@ -261,7 +261,7 @@ export function ConversationComposer({
         effort: selection.effort,
       })
       const primary = next.success ? next.data : replySelection
-      if (chatRouting?.provider === primary.provider && chatRouting.routing.secondaryModel !== primary.model) {
+      if (chatRouting?.provider === primary.provider && chatRouting.routing?.secondaryModel !== primary.model) {
         setReplySelection({ ...primary, routing: chatRouting.routing })
         setPrimaryOnly(chatRouting.primaryOnly)
       } else if (next.success) setReplySelection(next.data)
@@ -856,10 +856,7 @@ export function ConversationComposer({
                     routing={activeRouting}
                     disabled={!hydrated || pending}
                     primaryOnly={primaryOnly}
-                    onPrimaryOnlyChange={next => {
-                      setSelectionExplicit(true)
-                      setPrimaryOnly(next)
-                    }}
+                    onPrimaryOnlyChange={setPrimaryOnly}
                     onRoutingChange={routing => {
                       const next = chatReplySelectionSchema.safeParse({
                         provider: replySelection.provider,
@@ -867,10 +864,7 @@ export function ConversationComposer({
                         effort: replySelection.effort,
                         ...(routing ? { routing } : {}),
                       })
-                      if (next.success) {
-                        setSelectionExplicit(true)
-                        setReplySelection(next.data)
-                      }
+                      if (next.success) setReplySelection(next.data)
                     }}
                   />
                 )
