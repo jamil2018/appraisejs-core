@@ -246,6 +246,9 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
         cancelFile = path.join(root, 'cancel.signal')
       const protectedText = 'synthetic-observed-secret-' + randomUUID()
       const deniedMetadata = 'synthetic-unreviewed-metadata-' + randomUUID()
+      const sessionToken = 'fixtureSession'+randomUUID().replace(/-/g,'')
+      const sessionCookie = 'visitor='+sessionToken
+      const sessionHeader = sessionCookie+'; Secure; HttpOnly; Path=/; SameSite=Lax'
       const requests: Array<{
         method: string
         path: string
@@ -296,6 +299,11 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
           req.on('data', chunk => (body += String(chunk)))
           req.on('end', () => {
             Object.assign(record, { body })
+            if (req.url === '/session-write') {
+              const valid=req.headers.cookie===sessionCookie&&body==='synthetic=fixture'
+              res.writeHead(valid?200:403,{'Content-Type':'text/html'}).end('<p id="status">'+(valid?'ok':'bad session')+'</p>')
+              return
+            }
             if (req.url === '/write-cookie') {
               res.writeHead(200, {'Content-Type':'text/html','Set-Cookie':'visitor='+deniedMetadata+'; HttpOnly; Secure'})
                 .end('<p id="status">ok</p><script>fetch("/cookie-probe");fetch("/write-cookie",{method:"POST",body:"replay"}).catch(()=>{})</script>')
@@ -349,6 +357,42 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
               'Content-Disposition': 'attachment; filename=forbidden.html',
             })
             .end('not consumed')
+          return
+        }
+        if (req.url === '/session-start'||req.url==='/session-form'){
+          const valid=req.headers.cookie===undefined
+          res.writeHead(valid?200:403,{'Content-Type':'text/html','Set-Cookie':sessionHeader})
+            .end(req.url==='/session-form'
+              ? '<p id="status">pending</p><script>if(document.cookie)document.getElementById("status").textContent="browser leak"</script><form method=POST action=/session-write><input name=synthetic value=fixture><button id=submit>Submit</button></form>'
+              : '<p id="status">pending</p><script>fetch("/session-check").then(r=>r.text()).then(t=>document.getElementById("status").textContent=document.cookie?"browser leak":t)</script>')
+          return
+        }
+        if(req.url==='/session-check'){
+          res.writeHead(200,{'Content-Type':'text/plain'}).end(req.headers.cookie===sessionCookie?'ok':'missing session');return
+        }
+        if(req.url==='/session-echo'||req.url==='/session-echo-header'){
+          const headers:Record<string,string>={'Content-Type':'text/html'}
+          if(req.url==='/session-echo-header')headers['X-Synthetic-Trace']=sessionToken
+          res.writeHead(200,headers).end('<p id="status">'+(req.url==='/session-echo'?sessionToken:'ok')+'</p>');return
+        }
+        if(req.url==='/session-rotate'){
+          res.writeHead(200,{'Content-Type':'text/html','Set-Cookie':sessionHeader}).end('<p id="status">ok</p>');return
+        }
+        if(req.url==='/session-hold'){
+          void writeFile(cancelFile,'cancel');return
+        }
+        if(req.url?.startsWith('/session-invalid-')){
+          const invalid:Record<string,string>={
+            domain:sessionHeader+'; Domain=127.0.0.1',
+            path:sessionCookie+'; Secure; HttpOnly; Path=/checkout',
+            secure:sessionCookie+'; HttpOnly; Path=/',
+            httponly:sessionCookie+'; Secure; Path=/',
+            expires:sessionHeader+'; Max-Age=600',
+            duplicate:sessionHeader+'; Secure',
+          }
+          const value=invalid[req.url.slice('/session-invalid-'.length)]
+          res.writeHead(200,{'Content-Type':'text/html','Set-Cookie':value||sessionHeader})
+            .end('<p id="status">ok</p><script>fetch("/cookie-probe")</script>')
           return
         }
         if (req.url === '/resource' || req.url === '/favicon.ico' || req.url === '/cookie-probe') {
@@ -454,6 +498,7 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
               'redirect-post': '/write-redirect',
               'second-action': '/write-second',
               'cookie-post': '/write-cookie',
+              'session-post': '/session-write',
             } as Record<string, string>
           )[request.caseId]
           if (
@@ -520,6 +565,7 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
             builtin?: boolean
             alternateCA?: boolean
             ownedLoopback?: boolean
+            session?: boolean
             expectedTrustHash?: string | null
           } = {},
         ) {
@@ -542,6 +588,7 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
               ? {
                   APPRAISE_NATIVE_POLICY: '1',
                   APPRAISE_NATIVE_DIRECT_HTTPS_POLICY: 'authorized-request-v1',
+                  ...(opts.session?{APPRAISE_NATIVE_DIRECT_HTTPS_SESSION_POLICY:'ephemeral-exact-origin-cookie-v1'}:{}),
                   ...(opts.ownedLoopback === false ? {} : {APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK:'1'}),
                   ...(opts.builtin ? {} : { APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE: opts.alternateCA ? alternate.caFile : fixture.caFile }),
                   ...(opts.expectedTrustHash === null
@@ -577,6 +624,7 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
             requireManagedPolicy: managed,
             requireManagedPermission: Boolean(opts.permission && managed),
             requireManagedDirectHttpsPolicy: managed,
+            requireManagedDirectHttpsSessionPolicy: Boolean(managed&&opts.session),
             expectedDirectHttpsTrustHash: managed ? trustHash : undefined,
           }
           const result = parsePlaywrightNativeResult(payload),
@@ -591,7 +639,7 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
                 artifact.files.some(f => f.source.includes(key.toString())),
             ).toBe(false)
           if (managed) {
-            for (const protectedValue of [protectedText, deniedMetadata, token]) {
+            for (const protectedValue of [protectedText, deniedMetadata, token, sessionToken]) {
               expect(
                 reportText.includes(protectedValue) ||
                   execution.stdout.includes(protectedValue) ||
@@ -842,6 +890,54 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
         }
         expect(successors).toBe(0)
         expect(outsideConnections).toBe(0)
+        // Distinct worker-only session scope; each case receives a new jar,
+        // and the browser sees neither Set-Cookie nor document.cookie.
+        const initialSessions = requests.length
+        const stateful = await run('session-read', [read('session-read-a','/session-start'),read('session-read-b','/session-start')], {session:true})
+        expect(stateful.result.cases.map(c=>c.status)).toEqual(['passed','passed'])
+        for(const item of stateful.evidence)expect(item.policyReceipt).toMatchObject({
+          scope:'https-direct-session-authorized-read-v1',directSessionPolicy:'ephemeral-exact-origin-cookie-v1',
+          directSessionAcceptedCookies:1,directSessionStrippedCookieResponses:1,directSessionRejectedCookies:0,
+        })
+        expect(stateful.evidence.every(e=>(e.policyReceipt?.directSessionCookieRequests??0)>=1)).toBe(true)
+        const sessionReads=requests.slice(initialSessions)
+        expect(sessionReads.filter(r=>r.path==='/session-start').length).toBe(2)
+        expect(sessionReads.filter(r=>r.path==='/session-start').every(r=>!r.cookie)).toBe(true)
+        expect(sessionReads.filter(r=>r.path==='/session-check').length).toBe(2)
+        expect(sessionReads.filter(r=>r.path==='/session-check').every(r=>r.cookie===sessionCookie)).toBe(true)
+        expect(()=>parsePlaywrightNativeResult({...stateful.payload,requireManagedDirectHttpsSessionPolicy:false})).toThrow()
+        const beforeSessionWrite=writes().length, beforeSessionGrant=permissions.length
+        const sessionPost=await run('session-post',[write('session-post','/session-form')],{session:true,permission:true})
+        expect(sessionPost.result.cases[0].status).toBe('passed')
+        expect(sessionPost.evidence[0].policyReceipt).toMatchObject({
+          scope:'https-direct-session-authorized-per-request-v1',directSessionAcceptedCookies:1,
+          directSessionStrippedCookieResponses:1,directSessionRejectedCookies:0,permissionConsumes:1,directUpstreamMutationAttempts:1,
+        })
+        expect(writes().length).toBe(beforeSessionWrite+1)
+        expect(writes().at(-1)?.cookie===sessionCookie).toBe(true)
+        expect(permissions.length).toBe(beforeSessionGrant+1)
+        const cookieProbeBeforeInvalid=requests.filter(r=>r.path==='/cookie-probe').length
+        for(const kind of ['domain','path','secure','httponly','expires','duplicate']){
+          const rejected=await run('session-invalid-'+kind,[read('session-invalid-'+kind,'/session-invalid-'+kind)],{session:true})
+          expect(rejected.result.cases[0].status).toBe('error')
+          expect(rejected.evidence[0].policyReceipt!.directSessionRejectedCookies).toBeGreaterThan(0)
+        }
+        expect(requests.filter(r=>r.path==='/cookie-probe').length).toBe(cookieProbeBeforeInvalid)
+        for(const route of ['session-echo','session-echo-header','session-rotate']){
+          const rejected=await run(route,[scenario(route,[open('/session-start'),assert('ok'),open('/'+route),assert('ok')])],{session:true})
+          expect(rejected.result.cases[0].status).toBe('error')
+          expect(rejected.evidence[0].policyReceipt!.deniedRequests).toBeGreaterThan(0)
+        }
+        await rm(cancelFile,{force:true})
+        const beforeSessionCancel=lives.length
+        const sessionCancel=await run('session-cancel',[scenario('session-cancel',[open('/session-start'),assert('ok'),open('/session-hold')])],{session:true,cancel:true})
+        expect(sessionCancel.result.cases[0].status).toBe('error')
+        expect(requests.filter(r=>r.path==='/session-hold').at(-1)?.cookie===sessionCookie).toBe(true)
+        expect(lives.slice(beforeSessionCancel).map(e=>e.type)).toEqual(['launch','closed'])
+        await rm(cancelFile,{force:true})
+        const afterSession=await run('session-fresh',[read('session-fresh','/session-start')],{session:true})
+        expect(afterSession.result.cases[0].status).toBe('passed')
+        expect(requests.filter(r=>r.path==='/session-start').at(-1)?.cookie===undefined).toBe(true)
         expect(writes().every(w => w.grant === undefined)).toBe(true)
         expect(
           permissions.every(
