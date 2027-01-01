@@ -26,6 +26,7 @@ const cases = [
   'allow',
   'body',
   'navigate',
+  'navigate-cancel',
   'slow',
   'refuse',
   'duplicate',
@@ -46,7 +47,7 @@ const cases = [
   steps: [
     s('open', 'browser.navigation.goto', { url: '/page?mode=' + id }),
     s('click', 'browser.mouse.click', { target: '#send' }),
-    id === 'navigate'
+    id === 'navigate' || id === 'navigate-cancel'
       ? s('wait', 'browser.wait.wait.for.url.route', { route: '/cart' })
       : s('wait', 'browser.waits.timeout', { timeout: id === 'late' ? 750 : 200 }),
     s('result', 'browser.assertions.text', { target: '#result', text: 'Accepted' }),
@@ -73,7 +74,8 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
     const lifecycle: Array<{ type: string; id: string }> = []
     let outsideHits = 0,
       redirectHits = 0,
-      cartCookieHits = 0
+      cartCookieHits = 0,
+      heldCartHits = 0
     const outside = createServer((_req, res) => {
       outsideHits++
       res.end('outside')
@@ -96,6 +98,12 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
         )
         return
       }
+      if (url.pathname === '/hold-cart') {
+        if ((req.headers.cookie ?? '').includes('native_fixture=allowed')) heldCartHits++
+        res.writeHead(200, { 'Content-Type': 'text/html' })
+        res.write('<!doctype html><h1>Held approved navigation</h1>')
+        return
+      }
       if (url.pathname === '/cart') {
         const hasCookie = (req.headers.cookie ?? '').includes('native_fixture=allowed')
         if (hasCookie) cartCookieHits++
@@ -111,7 +119,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
           body: Buffer.concat(chunks).toString(),
           reserved: Object.keys(req.headers).some(name => name.startsWith('x-appraise-native-permission-')),
         })
-        if (url.searchParams.get('mode') === 'navigate')
+        if (['navigate', 'navigate-cancel'].includes(url.searchParams.get('mode') ?? ''))
           res.setHeader('Set-Cookie', 'native_fixture=allowed; Path=/; HttpOnly; SameSite=Lax')
         res.end('Accepted')
         return
@@ -126,10 +134,12 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
         ').then(r=>r.text()).then(text=>{result.textContent=text}).catch(()=>{})'
       const base = { method: 'POST' }
       const code =
-        mode === 'navigate'
+        mode === 'navigate' || mode === 'navigate-cancel'
           ? 'fetch(' +
             JSON.stringify(local) +
-            ',{method:"POST",headers:{"Content-Type":"text/plain"},body:"owned body"}).then(r=>{if(r.ok)location.href="/cart"}).catch(()=>{})'
+            ',{method:"POST",headers:{"Content-Type":"text/plain"},body:"owned body"}).then(r=>{if(r.ok)location.href=' +
+            JSON.stringify(mode === 'navigate' ? '/cart' : '/hold-cart') +
+            '}).catch(()=>{})'
           : mode === 'frame'
             ? 'document.querySelector("iframe").contentWindow.postMessage("go","*")'
             : mode === 'redirect'
@@ -242,12 +252,13 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
             APPRAISE_NATIVE_PERMISSION_TOKEN: token,
             APPRAISE_NATIVE_PERMISSION_WAIT_MS: id === 'slow' ? '3500' : '500',
             APPRAISE_NATIVE_LIFECYCLE_SOCKET: lifecycleSocket,
-            APPRAISE_NATIVE_CANCEL_FILE: id === 'cancel' ? cancelFile : '',
+            APPRAISE_NATIVE_CANCEL_FILE: ['cancel', 'navigate-cancel'].includes(id) ? cancelFile : '',
           }
-          if (id === 'cancel') await rm(cancelFile, { force: true })
+          if (['cancel', 'navigate-cancel'].includes(id)) await rm(cancelFile, { force: true })
           const startHits = hits.length,
             startRequests = requests.length,
-            startLifecycle = lifecycle.length
+            startLifecycle = lifecycle.length,
+            startHeldCart = heldCartHits
           const running = exec(process.execPath, args, { cwd, env, timeout: 45000, maxBuffer: 8 * 1024 * 1024 }).then(
             r => ({ ...r, code: 0 }),
             e => ({ code: e.code, stdout: String(e.stdout), stderr: String(e.stderr) }),
@@ -256,6 +267,12 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
             const deadline = Date.now() + 15000
             while (requests.length === startRequests && Date.now() < deadline) await new Promise(r => setTimeout(r, 20))
             expect(requests.length).toBe(startRequests + 1)
+            await writeFile(cancelFile, 'stop', { mode: 0o600 })
+          }
+          if (id === 'navigate-cancel') {
+            const deadline = Date.now() + 15000
+            while (heldCartHits === startHeldCart && Date.now() < deadline) await new Promise(r => setTimeout(r, 20))
+            expect(heldCartHits).toBe(startHeldCart + 1)
             await writeFile(cancelFile, 'stop', { mode: 0o600 })
           }
           const result = await running,
@@ -282,12 +299,28 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
           } else {
             expect(parsed.status, detail).toBe('error')
             expect(result.code, detail).toBe(1)
-            expect(hits.length).toBe(startHits)
+            if (id === 'navigate-cancel') {
+              expect(hits.slice(startHits)).toEqual([{ caseId: id, body: 'owned body', reserved: false }])
+              expect(parsed.steps[1]).toMatchObject({ status: 'error', error: expect.stringMatching(/cancel/i) })
+              expect(parsed.steps.slice(2).map(step => step.status)).toEqual(['skipped', 'skipped'])
+            } else expect(hits.length).toBe(startHits)
             expect(parseSeleniumNativePolicyEvidence(proof)[0].policy).toBeNull()
           }
           const related = requests.slice(startRequests)
           if (
-            ['allow', 'body', 'navigate', 'slow', 'refuse', 'duplicate', 'timeout', 'cancel', 'redirect', 'malformed'].includes(id)
+            [
+              'allow',
+              'body',
+              'navigate',
+              'navigate-cancel',
+              'slow',
+              'refuse',
+              'duplicate',
+              'timeout',
+              'cancel',
+              'redirect',
+              'malformed',
+            ].includes(id)
           )
             expect(related, detail).toHaveLength(1)
           else expect(related, detail).toHaveLength(0)
@@ -350,6 +383,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
       expect(new Set(requests.map(r => r.requestId)).size).toBe(requests.length)
       expect(redirectHits).toBe(2)
       expect(cartCookieHits).toBe(2)
+      expect(heldCartHits).toBe(2)
     } finally {
       server.closeAllConnections()
       outside.closeAllConnections()

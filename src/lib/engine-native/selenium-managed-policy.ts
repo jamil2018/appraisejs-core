@@ -96,7 +96,7 @@ async function createManagedPolicy(target,options,configuration={}){
   const signal=configuration.signal
   let currentStep=null,grant=null,collector=null,permissionRequests=0,permissionApprovals=0,permissionConsumes=0,permissionViolations=0
   const permissionRequestIds=[],permissionConsumedIds=[]
-  let topContext=null,activeNavigation=null
+  let topContext=null,activeNavigation=null,lastCompletedNavigation=null
   const revoke=()=>{if(grant){grant.resolve(false);grant=null}}
   const denyPermission=reason=>{
     permissionViolations++
@@ -330,7 +330,7 @@ async function createManagedPolicy(target,options,configuration={}){
           if(event?.context===topContext&&typeof event.navigation==='string')activeNavigation=event.navigation
         })
         await browsingContext.addCallback({method:'browsingContext.load'},event=>{
-          if(event?.context===topContext&&event.navigation===activeNavigation)activeNavigation=null
+          if(event?.context===topContext&&typeof event.navigation==='string'){lastCompletedNavigation=event.navigation;if(event.navigation===activeNavigation)activeNavigation=null}
         })
         const navigationFailed=event=>{
           if(event?.context===topContext&&event.navigation===activeNavigation){activeNavigation=null;violate('Managed native browser navigation failed')}
@@ -356,7 +356,7 @@ async function createManagedPolicy(target,options,configuration={}){
           if(event?.isBlocked===true&&typeof request?.request==='string')void domain.failRequest({request:request.request}).catch(()=>undefined)
           return
         }
-        if(permission&&event.context===topContext&&typeof event.navigation==='string')activeNavigation=event.navigation
+        if(permission&&event.context===topContext&&typeof event.navigation==='string'&&event.navigation!==lastCompletedNavigation)activeNavigation=event.navigation
         const allowed=allowedRequest(origin,request.method,request.url)
         if(!event.isBlocked){
           if(!allowed)violate(explain(origin,request.method,request.url))
