@@ -62,6 +62,47 @@ describe('native Selenium report', () => {
     )
   })
 
+  it('requires exact opaque one-use native permission IDs and counters', () => {
+    const validCase = { caseId: 'a', outcome: 'passed', steps: [passed, { ...passed, stepId: 'two' }] }
+    const id = '2b71c42c-bbd4-4e7c-9fe1-f04ce29a38c2'
+    const policy = {
+      caseId: 'a',
+      scope: 'http-loopback-per-request-v1',
+      continuedReadRequests: 1,
+      proxiedReadAttempts: 1,
+      unscopedWireDenials: 0,
+      permissionMode: 'per-request-v1',
+      permissionRequests: 1,
+      permissionApprovals: 1,
+      permissionConsumes: 1,
+      permissionViolations: 0,
+      permissionRequestIds: [id],
+      permissionConsumedIds: [id],
+    }
+    const evidence = (candidate: unknown) =>
+      parseSeleniumNativePolicyEvidence({
+        reportText: JSON.stringify(report([{ ...validCase, policy: candidate }], 'passed')),
+        exitCode: 0,
+        expectedCases,
+      })
+    expect(evidence(policy)[0].policy).toEqual(policy)
+    for (const changes of [
+      { permissionConsumedIds: [] },
+      { permissionConsumedIds: ['ca12b83f-431a-4b90-ada3-bd0995ae8703'] },
+      { permissionRequests: 2 },
+      { permissionViolations: 1 },
+      { permissionRequestIds: ['secret'], permissionConsumedIds: ['secret'] },
+      {
+        permissionRequests: 2,
+        permissionApprovals: 2,
+        permissionConsumes: 2,
+        permissionRequestIds: [id, id],
+        permissionConsumedIds: [id, id],
+      },
+    ])
+      expect(() => evidence({ ...policy, ...changes })).toThrow()
+  })
+
   it('preserves exact pass and assertion failure with skipped successors', () => {
     expect(
       parse(report([{ caseId: 'a', outcome: 'passed', steps: [passed, { ...passed, stepId: 'two' }] }], 'passed'))

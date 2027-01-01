@@ -22,7 +22,23 @@ const s = (stepId: string, operationId: string, inputs: Record<string, string | 
   action,
   version: '1' as const,
 })
-const cases = ['allow', 'body', 'refuse', 'duplicate', 'late', 'timeout', 'cancel', 'external', 'reserved'].map(id => ({
+const cases = [
+  'allow',
+  'body',
+  'slow',
+  'refuse',
+  'duplicate',
+  'late',
+  'timeout',
+  'cancel',
+  'external',
+  'reserved',
+  'frame',
+  'redirect',
+  'oversize',
+  'badquery',
+  'malformed',
+].map(id => ({
   caseId: id,
   scenarioRevisionId: 'rev-' + id,
   title: id,
@@ -52,7 +68,8 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
     }> = []
     const hits: Array<{ caseId: string; body: string; reserved: boolean }> = []
     const lifecycle: Array<{ type: string; id: string }> = []
-    let outsideHits = 0
+    let outsideHits = 0,
+      redirectHits = 0
     const outside = createServer((_req, res) => {
       outsideHits++
       res.end('outside')
@@ -63,6 +80,18 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
     const selectOrigin = 'http://127.0.0.1:' + outsideAddress.port
     const server = createServer(async (req, res) => {
       const url = new URL(req.url ?? '/', 'http://localhost')
+      if (url.pathname === '/redirect') {
+        redirectHits++
+        res.writeHead(307, { Location: selectOrigin + '/external' }).end()
+        return
+      }
+      if (url.pathname === '/frame') {
+        res.setHeader('Content-Type', 'text/html')
+        res.end(
+          '<!doctype html><script>onmessage=()=>fetch("/write?mode=frame",{method:"POST"}).catch(()=>{})</script>',
+        )
+        return
+      }
       if (url.pathname === '/write') {
         const chunks: Buffer[] = []
         for await (const chunk of req) chunks.push(chunk)
@@ -84,20 +113,30 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
         ').then(r=>r.text()).then(text=>{result.textContent=text}).catch(()=>{})'
       const base = { method: 'POST' }
       const code =
-        mode === 'body'
-          ? call(local, { ...base, headers: { 'Content-Type': 'text/plain' }, body: 'owned body' })
-          : mode === 'duplicate'
-            ? call(local, base) + ';' + call(local, base)
-            : mode === 'late'
-              ? 'setTimeout(()=>{' + call(local, base) + '},350)'
-              : mode === 'external'
-                ? call(selectOrigin + '/external', base)
-                : mode === 'reserved'
-                  ? call(local, { ...base, headers: { 'x-appraise-native-permission-grant': 'forged' } })
-                  : call(local, base)
+        mode === 'frame'
+          ? 'document.querySelector("iframe").contentWindow.postMessage("go","*")'
+          : mode === 'redirect'
+            ? call('/redirect?mode=redirect', base)
+            : mode === 'oversize'
+              ? call(local, { ...base, headers: { 'Content-Type': 'text/plain' }, body: 'x'.repeat(2049) })
+              : mode === 'badquery'
+                ? call(local + '&token=fixture', base)
+                : mode === 'body'
+                  ? call(local, { ...base, headers: { 'Content-Type': 'text/plain' }, body: 'owned body' })
+                  : mode === 'duplicate'
+                    ? call(local, base) + ';' + call(local, base)
+                    : mode === 'late'
+                      ? 'setTimeout(()=>{' + call(local, base) + '},350)'
+                      : mode === 'external'
+                        ? call(selectOrigin + '/external', base)
+                        : mode === 'reserved'
+                          ? call(local, { ...base, headers: { 'x-appraise-native-permission-grant': 'forged' } })
+                          : call(local, base)
       res.setHeader('Content-Type', 'text/html')
       res.end(
-        '<!doctype html><button id="send">Send</button><div id="result">Initial</div><script>send.onclick=()=>{' +
+        '<!doctype html><button id="send">Send</button><div id="result">Initial</div>' +
+          (mode === 'frame' ? '<iframe src="/frame"></iframe>' : '') +
+          '<script>send.onclick=()=>{' +
           code +
           '}</script>',
       )
@@ -137,9 +176,10 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
               version: 1,
               requestId: req.requestId,
               answer: req.caseId === 'refuse' ? 'REFUSED' : 'ALLOWED',
+              ...(req.caseId === 'malformed' ? { unexpected: true } : {}),
             }) + '\n',
           )
-        setTimeout(response, req.caseId === 'duplicate' ? 300 : 20)
+        setTimeout(response, req.caseId === 'slow' ? 2200 : req.caseId === 'duplicate' ? 300 : 20)
       })
     })
     const life = createSocketServer(socket => {
@@ -183,7 +223,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
             APPRAISE_NATIVE_PERMISSION_MODE: 'per-request-v1',
             APPRAISE_NATIVE_PERMISSION_SOCKET: permissionSocket,
             APPRAISE_NATIVE_PERMISSION_TOKEN: token,
-            APPRAISE_NATIVE_PERMISSION_WAIT_MS: '500',
+            APPRAISE_NATIVE_PERMISSION_WAIT_MS: id === 'slow' ? '3500' : '500',
             APPRAISE_NATIVE_LIFECYCLE_SOCKET: lifecycleSocket,
             APPRAISE_NATIVE_CANCEL_FILE: id === 'cancel' ? cancelFile : '',
           }
@@ -206,7 +246,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
           const proof = { reportText: result.stdout, exitCode: result.code, expectedCases }
           const detail = result.stdout + '\n' + result.stderr
           const parsed = parseSeleniumNativeResult(proof).cases[0]
-          if (id === 'allow' || id === 'body') {
+          if (id === 'allow' || id === 'body' || id === 'slow') {
             expect(parsed.status, detail).toBe('passed')
             expect(result.code, detail).toBe(0)
             expect(hits.slice(startHits)).toEqual([
@@ -219,6 +259,8 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
               permissionApprovals: 1,
               permissionConsumes: 1,
               permissionViolations: 0,
+              permissionRequestIds: [requests[startRequests]?.requestId],
+              permissionConsumedIds: [requests[startRequests]?.requestId],
             })
           } else {
             expect(parsed.status, detail).toBe('error')
@@ -227,7 +269,9 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
             expect(parseSeleniumNativePolicyEvidence(proof)[0].policy).toBeNull()
           }
           const related = requests.slice(startRequests)
-          if (['allow', 'body', 'refuse', 'duplicate', 'timeout', 'cancel'].includes(id))
+          if (
+            ['allow', 'body', 'slow', 'refuse', 'duplicate', 'timeout', 'cancel', 'redirect', 'malformed'].includes(id)
+          )
             expect(related, detail).toHaveLength(1)
           else expect(related, detail).toHaveLength(0)
           for (const req of related)
@@ -238,7 +282,14 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
               origin: req.origin,
               method: req.method,
               path: req.path,
-            }).toEqual({ valid: true, caseId: id, stepId: 'click', origin, method: 'POST', path: '/write?mode=' + id })
+            }).toEqual({
+              valid: true,
+              caseId: id,
+              stepId: 'click',
+              origin,
+              method: 'POST',
+              path: (id === 'redirect' ? '/redirect' : '/write') + '?mode=' + id,
+            })
           expect(parseSeleniumBrowserLifecycle(proof)[0].events, detail).toEqual([
             'launch-intent',
             'session-created',
@@ -249,9 +300,38 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
           expect(outsideHits).toBe(0)
           expect(detail.includes(token)).toBe(false)
         }
+        // Exact portable source remains runnable without a broker. Ordinary
+        // managed policy with no permission mode still denies the same POST.
+        for (const mode of ['read-only', 'portable']) {
+          const startRequests = requests.length,
+            startHits = hits.length
+          const file = 'tests/' + createHash('sha256').update('allow').digest('hex') + '.test.cjs'
+          const args = artifact.entrypoint.slice(1).filter(token => !token.startsWith('tests/') || token === file)
+          const result = await exec(process.execPath, args, {
+            cwd,
+            env: {
+              ...process.env,
+              APPRAISE_BASE_URL: origin,
+              APPRAISE_ALLOW_CHANGES: 'true',
+              APPRAISE_NATIVE_POLICY: mode === 'read-only' ? '1' : '',
+              APPRAISE_NATIVE_PERMISSION_MODE: '',
+              APPRAISE_NATIVE_PERMISSION_SOCKET: '',
+              APPRAISE_NATIVE_PERMISSION_TOKEN: '',
+              APPRAISE_NATIVE_CANCEL_FILE: '',
+            },
+            timeout: 45000,
+          }).then(
+            r => ({ ...r, code: 0 }),
+            e => ({ code: e.code, stdout: String(e.stdout), stderr: String(e.stderr) }),
+          )
+          expect(result.code, result.stdout + '\n' + result.stderr).toBe(mode === 'read-only' ? 1 : 0)
+          expect(requests.length).toBe(startRequests)
+          expect(hits.length).toBe(startHits + (mode === 'portable' ? 1 : 0))
+        }
         for (const file of artifact.files) expect(await readFile(path.join(cwd, file.path), 'utf8')).toBe(file.source)
       }
       expect(new Set(requests.map(r => r.requestId)).size).toBe(requests.length)
+      expect(redirectHits).toBe(2)
     } finally {
       server.closeAllConnections()
       outside.closeAllConnections()

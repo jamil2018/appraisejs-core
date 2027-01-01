@@ -95,6 +95,7 @@ async function createManagedPolicy(target,options,configuration={}){
   const origin=target.origin
   const signal=configuration.signal
   let currentStep=null,grant=null,collector=null,permissionRequests=0,permissionApprovals=0,permissionConsumes=0,permissionViolations=0
+  const permissionRequestIds=[],permissionConsumedIds=[]
   const revoke=()=>{if(grant){grant.resolve(false);grant=null}}
   const denyPermission=reason=>{
     permissionViolations++
@@ -154,6 +155,7 @@ async function createManagedPolicy(target,options,configuration={}){
             !acceptedTypes.has(wireType(request))||wireType(request)!==wireGrant.contentType||digest(body)!==wireGrant.bodyHash)
             throw Error()
           permissionConsumes++
+          permissionConsumedIds.push(wireGrant.requestId)
           wireGrant.resolve(true)
         }catch{
           wireGrant.resolve(false);denyPermission('Managed native policy rejected a mismatched or expired permission wire request');return refuse()
@@ -167,11 +169,12 @@ async function createManagedPolicy(target,options,configuration={}){
       }
     }
     const headers={...filteredHeaders(request.headers),host:target.host}
-    const upstream=http.request({hostname:'127.0.0.1',port:Number(target.port),method:request.method,path:url.pathname+url.search,headers,agent:false},remote=>{
+    let upstream
+    try{upstream=http.request({hostname:'127.0.0.1',port:Number(target.port),method:request.method,path:url.pathname+url.search,headers,agent:false},remote=>{
       response.writeHead(remote.statusCode,remote.statusMessage,filteredHeaders(remote.headers))
       remote.on('error',()=>response.destroy());remote.on('aborted',()=>response.destroy())
       remote.pipe(response)
-    })
+    })}catch{if(wireGrant)denyPermission('Managed native approved wire dispatch failed');if(!response.headersSent)response.writeHead(502);response.end();return}
     upstreams.add(upstream)
     upstream.once('close',()=>upstreams.delete(upstream))
     upstream.on('error',()=>{if(!response.headersSent)response.writeHead(502);response.end()})
@@ -249,13 +252,14 @@ async function createManagedPolicy(target,options,configuration={}){
     if(step.invalid||signal?.aborted||currentStep!==step)return refuse('Managed native mutation permission expired before broker request')
     permissionRequests++
     const requestId=randomUUID()
+    permissionRequestIds.push(requestId)
     const approved=await askPermission(permission,{requestId,caseId:configuration.caseId,stepId:step.id,origin,method:request.method,path:exactPath},signal)
     if(!approved||step.invalid||signal?.aborted||currentStep!==step)return refuse('Managed native mutation permission refused, cancelled or expired')
     permissionApprovals++
     const nonce=randomUUID()
     let resolve
     const consumed=new Promise(r=>{resolve=r})
-    const item={nonce,step,method:request.method,path:exactPath,bodyHash:digest(body),contentType,expires:Date.now()+1500,resolve}
+    const item={nonce,requestId,step,method:request.method,path:exactPath,bodyHash:digest(body),contentType,expires:Date.now()+1500,resolve}
     grant=item
     try{
       await domain.continueRequest({request:request.request,headers:[...request.headers,{name:GRANT_HEADER,value:{type:'string',value:nonce}}]})
@@ -269,7 +273,7 @@ async function createManagedPolicy(target,options,configuration={}){
   return {
     async beginStep(identity,eligible,driver){
       if(!permission)return
-      if(currentStep)throw Error('Managed native Action permission overlap')
+      if(currentStep||identity.caseId!==configuration.caseId||typeof identity.stepId!=='string')throw Error('Managed native Action permission overlap or identity mismatch')
       const topLevel=await driver.executeScript(()=>window===window.top)
       currentStep={id:identity.stepId,eligible:eligible&&topLevel,context:await driver.getWindowHandle(),claimed:false,invalid:false}
     },
@@ -343,7 +347,7 @@ async function createManagedPolicy(target,options,configuration={}){
       // requests caused by the last action have a decision before test success.
       await sleep(300)
       await check()
-      return {scope:permission?'http-loopback-per-request-v1':'http-loopback-get-head-v1',continuedReadRequests:nativeAllowed,proxiedReadAttempts:proxiedAllowed,unscopedWireDenials:unscopedDenied,...(permission?{permissionMode:'per-request-v1',permissionRequests,permissionApprovals,permissionConsumes,permissionViolations}:{})}
+      return {scope:permission?'http-loopback-per-request-v1':'http-loopback-get-head-v1',continuedReadRequests:nativeAllowed,proxiedReadAttempts:proxiedAllowed,unscopedWireDenials:unscopedDenied,...(permission?{permissionMode:'per-request-v1',permissionRequests,permissionApprovals,permissionConsumes,permissionViolations,permissionRequestIds,permissionConsumedIds}:{})}
     },
     async close(){
       // The native driver is already being quit or failed to start. Destroy only

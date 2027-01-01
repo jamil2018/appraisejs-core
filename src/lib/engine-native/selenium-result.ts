@@ -75,6 +75,7 @@ const policyBase = z.object({
   proxiedReadAttempts: z.number().int().nonnegative(),
   unscopedWireDenials: z.number().int().nonnegative(),
 })
+const permissionId = z.string().uuid()
 const policyReceipt = z.union([
   policyBase.extend({ scope: z.literal('http-loopback-get-head-v1') }).strict(),
   policyBase
@@ -85,10 +86,18 @@ const policyReceipt = z.union([
       permissionApprovals: z.number().int().nonnegative(),
       permissionConsumes: z.number().int().nonnegative(),
       permissionViolations: z.literal(0),
+      permissionRequestIds: z.array(permissionId).max(128),
+      permissionConsumedIds: z.array(permissionId).max(128),
     })
     .strict()
     .refine(
-      row => row.permissionRequests === row.permissionApprovals && row.permissionApprovals === row.permissionConsumes,
+      row =>
+        row.permissionRequests === row.permissionApprovals &&
+        row.permissionApprovals === row.permissionConsumes &&
+        row.permissionRequestIds.length === row.permissionRequests &&
+        row.permissionConsumedIds.length === row.permissionConsumes &&
+        new Set(row.permissionRequestIds).size === row.permissionRequestIds.length &&
+        row.permissionRequestIds.every((id, index) => id === row.permissionConsumedIds[index]),
       'Incoherent native permission receipt',
     ),
 ])
