@@ -1,3 +1,4 @@
+import { activeModules, modulePath, type ScopedModule } from '@/services/shared/module-paths'
 import type { Prisma } from '@prisma/client'
 
 import { readResourcesOutsideJourneys } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
@@ -6,36 +7,7 @@ type Tx = Prisma.TransactionClient
 export class UnfinishedDraft extends Error {}
 const active = (targetProjectId: string) => ({ targetProjectId, archivedAt: null })
 
-type ScopedModule = { id: string; name: string; parentId: string | null }
 const sameName = (left: string, right: string) => left.trim().toLowerCase() === right.trim().toLowerCase()
-
-function modulePath(module: ScopedModule, modules: ReadonlyMap<string, ScopedModule>): string | null {
-  const path = [module.name]
-  const visited = new Set([module.id])
-  for (let id = module.parentId; id;) {
-    const parent = modules.get(id)
-    if (!parent || visited.has(id)) return null
-    visited.add(id)
-    path.unshift(parent.name)
-    id = parent.parentId
-  }
-  return path.join(' / ')
-}
-
-async function activeModules(tx: Tx, targetProjectId: string) {
-  return tx.module.findMany({
-    where: active(targetProjectId),
-    select: { id: true, name: true, parentId: true },
-    orderBy: { id: 'asc' },
-  })
-}
-
-export async function readChatModulePaths(tx: Tx, targetProjectId: string) {
-  const modules = await activeModules(tx, targetProjectId)
-  const byId = new Map(modules.map(row => [row.id, row]))
-  return new Map(modules.map(row => [row.id, modulePath(row, byId)]))
-}
-
 async function resolveChatModule(tx: Tx, targetProjectId: string, name: string | undefined, suite: string) {
   const modules = await activeModules(tx, targetProjectId)
   const byId = new Map(modules.map(row => [row.id, row]))

@@ -40,6 +40,7 @@ const TestCaseFlow = ({
       {view === 'linear' ? (
         <LinearStepEditor
           nodeOrder={nodesOrder}
+          savedNodes={resources.savedNodes}
           stepDefinitions={stepDefinitions}
           showReusableSteps
           locators={resources.locators}
@@ -55,6 +56,7 @@ const TestCaseFlow = ({
       ) : (
         <FlowDiagram
           nodeOrder={nodesOrder}
+          savedNodes={resources.savedNodes}
           stepDefinitions={stepDefinitions}
           showReusableSteps
           defaultValueInput={false}

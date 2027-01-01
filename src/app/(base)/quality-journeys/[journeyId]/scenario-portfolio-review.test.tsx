@@ -620,3 +620,58 @@ it('explains how each outcome is checked and highlights missing proof', () => {
   expect(screen.getByText('Expired coupons are untested.')).toBeVisible()
   expect(screen.queryByText('How the scenarios verify the requirements')).toBeNull()
 })
+
+it('blocks approval of unavailable placement and binds the displayed module and suite to the decision', async () => {
+  const portfolio = {
+    artifactId: 'p',
+    artifactRevisionId: 'r',
+    contentHash: 'h',
+    behavioralIntentHash: 'intent',
+    enrichmentHash: 'content',
+    layoutHash: 'layout',
+    graphJson: '{}',
+    coverageRationale: 'Coverage.',
+    comments: [],
+    reviewHash: 'review',
+    scenarios: [
+      {
+        stableScenarioId: 's',
+        scenarioRevisionId: 'r1',
+        behavioralIntentJson: JSON.stringify({ title: 'Cart', narrative: 'Open cart' }),
+        enrichmentJson: '{}',
+        layoutJson: '{}',
+        decisions: [],
+      },
+    ],
+  }
+  const props = { journeyId: 'journey', stage: 'SCENARIO_REVIEW', stateHash: 'state', portfolio }
+  const { rerender } = render(<ScenarioPortfolioReview {...props} placement={null} />)
+  const approve = screen.getByRole('button', { name: 'Approve pending scenarios' })
+  expect(approve).toBeDisabled()
+  const group = {
+    moduleId: 'shop',
+    module: 'Web / Shop',
+    name: 'Orders',
+    suite: 'Orders',
+    titles: ['Cart'],
+    scenarioRevisionIds: ['r1'],
+  }
+  const plan = { hash: 'reviewed module and suite', groups: [group], remaining: undefined, conflict: null }
+  rerender(
+    <ScenarioPortfolioReview
+      {...props}
+      placement={{ ...plan, conflict: { links: [{ name: 'Orders', href: '/authoring?project=shop&suite=orders' }] } }}
+    />,
+  )
+  expect(approve).toBeDisabled()
+  expect(screen.getByRole('link', { name: 'Open Orders in workspace' })).toBeVisible()
+  rerender(<ScenarioPortfolioReview {...props} placement={plan} />)
+  expect(screen.getByRole('region', { name: 'Proposed test placement' })).toHaveTextContent('Web / Shop / Orders')
+  actions.decide.mockResolvedValueOnce({ success: true })
+  fireEvent.click(approve)
+  await waitFor(() =>
+    expect(actions.decide).toHaveBeenCalledWith(
+      expect.objectContaining({ placementHash: plan.hash, approvedScenarioRevisionIds: ['r1'] }),
+    ),
+  )
+})

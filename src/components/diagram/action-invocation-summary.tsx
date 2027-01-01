@@ -1,9 +1,9 @@
 import type { DisplayedInvocation } from '@/lib/action-invocation-display'
 
-type Props = { action: DisplayedInvocation | null; projectId?: string; proposed?: boolean }
+type Props = { action: DisplayedInvocation | null; projectId?: string; proposed?: boolean; frozen?: boolean }
 
-export function ActionInvocationSummary({ action, proposed = false }: Props) {
-  const state = proposed ? 'Proposed' : 'Saved'
+export function ActionInvocationSummary({ action, proposed = false, frozen = false }: Props) {
+  const state = frozen ? 'Prepared snapshot · current test unavailable' : proposed ? 'Proposed' : 'Saved'
   if (!action) return <p className="text-xs text-muted-foreground">{state} Action binding is unavailable.</p>
   return (
     <section

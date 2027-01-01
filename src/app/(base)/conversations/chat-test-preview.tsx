@@ -10,7 +10,12 @@ export async function ChatTestPreview({ projectId, testCaseId }: { projectId: st
   const test = await readTestPreview(projectId, testCaseId)
   if (!test) return <p className="mt-2 text-sm text-muted-foreground">This test was deleted.</p>
   const first = test.placements[0]
-  const workspace = authoringHref(projectId, { module: first?.moduleId, suite: first?.suiteId, preview: testCaseId })
+  const workspace = authoringHref(projectId, {
+    module: first?.moduleId,
+    suite: first?.suiteId,
+    q: test.title,
+    preview: testCaseId,
+  })
   const detail = withAuthoringReturn(
     withProjectScope('/test-cases/' + encodeURIComponent(testCaseId), projectId),
     workspace,

@@ -407,3 +407,24 @@ it('refuses ambiguous paths, duplicate suites and stale replacement identities b
   expect(await client.module.count({ where: { targetProjectId } })).toBe(4)
   expect(await client.testSuite.count({ where: { targetProjectId } })).toBe(1)
 })
+
+it('refuses literal fill when a reused neutral control becomes a password selector, including after review', async () => {
+  const target = 'protected-chat'
+  await project(target, [])
+  const draft = (title: string, value: string) => ({
+    suite: 'Accounts',
+    tests: [{ title, steps: [open, { do: 'fill', element: 'text field', name: 'Login', value }, thanks] }],
+  })
+  await save(target, draft('Enter account name', 'sample'))
+  const control = await client.locator.findFirstOrThrow({
+    where: { targetProjectId: target, name: { contains: 'Login' } },
+  })
+  const second = draft('Change name', 'sensitive-test-value')
+  const pending = await propose(target, second)
+  await client.locator.update({ where: { id: control.id }, data: { value: 'input[type=password]' } })
+  await expect(pending.confirm!()).rejects.toThrow()
+  const rejected = await propose(target, second)
+  expect(rejected.text).toContain('configured password')
+  expect(JSON.stringify(rejected)).not.toContain('sensitive-test-value')
+  expect(await testCount(target)).toBe(1)
+})

@@ -45,8 +45,8 @@ export function verifiedTargetPacket(
 /** Only for current authority. Historical readers use the original frozen packets even after retirement. */
 export async function currentReviewedGroup(tx: Prisma.TransactionClient, packet: AutomationTargetBinding) {
   const { targetProjectId, moduleId, suite } = packet
-  if (!suite.membership) return false
-  const take = suite.membership.caseIds.length + 1
+
+  const take = (suite.membership?.caseIds.length ?? 1) + 1
   const [live, bindings] = await Promise.all([
     tx.testSuite.findFirst({
       where: {

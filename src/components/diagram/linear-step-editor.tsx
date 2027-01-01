@@ -20,6 +20,7 @@ import { StepDefinitionPicker } from './step-definition-picker'
 const EMPTY_RESOURCES: never[] = []
 
 export type LinearStepEditorProps = {
+  savedNodes?: NodeOrderMap
   nodeOrder: NodeOrderMap | TemplateTestCaseNodeOrderMap
   stepDefinitions: StepDefinitionOption[]
   onNodeOrderChange: (nodeOrder: NodeOrderMap | TemplateTestCaseNodeOrderMap) => void
@@ -70,7 +71,7 @@ function LinearStepRow({
       <div className="min-w-48 flex-1">
         <p className="font-medium">{node.label}</p>
         <p className="text-sm text-muted-foreground">{node.gherkinStep}</p>
-        <ActionInvocationSummary action={item.action} proposed />
+        <ActionInvocationSummary action={item.action} proposed={!item.action?.saved} />
       </div>
       <Button type="button" size="sm" variant="outline" data-invocation-edit={nodeId} onClick={() => onEdit(nodeId)}>
         <Pencil className="size-3" aria-hidden /> Edit
@@ -139,6 +140,7 @@ function LinearStepList({ flow, onEdit, onInsert, onMove, onRemove }: LinearStep
 
 export function LinearStepEditor({
   nodeOrder,
+  savedNodes,
   stepDefinitions,
   locators = EMPTY_RESOURCES,
   locatorGroups = EMPTY_RESOURCES,
@@ -155,8 +157,9 @@ export function LinearStepEditor({
         locatorStepNames(locators, locatorGroups),
         stepDefinitions,
         protectedLocatorIds(locators),
+        savedNodes,
       ),
-    [locatorGroups, locators, nodeOrder, stepDefinitions],
+    [locatorGroups, locators, nodeOrder, savedNodes, stepDefinitions],
   )
   const editor = invocationController
   const addStep = useCallback(() => editor.startInserting(flow.at(-1)?.nodeId ?? null), [editor, flow])

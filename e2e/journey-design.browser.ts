@@ -423,7 +423,51 @@ test('Blogen uses fresh evidence twice and asks about a missing header', async (
   }
 })
 
-async function prepare(page: Page, journeyId: string, count: number) {
+async function inspectGeneratedWorkspace(page: Page, journeyId: string, projectId: string) {
+  const nav = page.getByRole('navigation', { name: 'Saved scenarios' })
+  const links = nav.getByRole('link', { name: 'Open scenario' })
+  const rows = await prisma.qualityJourneyAutomationMaterialization.findMany({
+    where: { journeyId, targetProjectId: projectId, status: 'MATERIALIZED' },
+  })
+  expect(rows).toHaveLength(4)
+  await expect(links).toHaveCount(rows.length)
+  await expect(nav.getByRole('link', { name: 'View flow' })).toHaveCount(rows.length)
+  const href = await links.first().getAttribute('href')
+  const matching = rows.find(row => href === '/test-cases/' + row.testCaseId + '?project=' + projectId)!
+  const steps = await prisma.testCaseStep.findMany({
+    where: { testCaseId: matching.testCaseId },
+    orderBy: { order: 'asc' },
+  })
+  const invocation = JSON.parse(steps[0]!.invocationJson)
+  const inspector = page.getByText('Inspect prepared actions', { exact: true })
+  await inspector.click()
+  await expect(page.getByRole('region', { name: 'Step inspector' }).first()).toContainText(invocation.step.id)
+  await inspector.click()
+  const detail = await page.context().newPage()
+  try {
+    await detail.goto(href!)
+    const list = detail.getByRole('list', { name: 'Saved test steps' })
+    const actions = list.getByRole('region', { name: 'Action function' })
+    await expect(actions).toHaveCount(steps.length)
+    for (const [index, step] of steps.entries()) {
+      const { id, definitionHash } = JSON.parse(step.invocationJson).step
+      await expect(actions.nth(index)).toContainText(id)
+      await expect(actions.nth(index)).toContainText(definitionHash)
+    }
+    await expect(detail.getByRole('link', { name: /Edit test scenario/ })).toHaveCount(0)
+    await detail.getByRole('link', { name: 'View flow' }).click()
+    const selected = detail.getByRole('region', { name: 'Selected saved step' })
+    await expect(selected).toContainText(invocation.step.id)
+    await detail.reload()
+    await expect(selected).toContainText(invocation.step.definitionHash)
+  } finally {
+    await detail.close()
+  }
+  expect(await prisma.testCase.count({ where: { targetProjectId: projectId } })).toBe(4)
+  expect(await prisma.qualityJourneyExecutionConsent.count({ where: { journeyId } })).toBe(0)
+}
+
+async function prepare(page: Page, journeyId: string, count: number, inspectProjectId?: string) {
   const where = { journeyId }
   const verified = { ...where, status: 'VERIFIED' }
   const before = await prisma.journeyVerification.count({ where: verified })
@@ -443,6 +487,7 @@ async function prepare(page: Page, journeyId: string, count: number) {
   expect(await prisma.journeyVerification.count({ where: verified })).toBe(before + count)
   expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(0)
   expect(await prisma.qualityJourneyExecutionCycle.count({ where })).toBe(0)
+  if (inspectProjectId) await inspectGeneratedWorkspace(page, journeyId, inspectProjectId)
   await page.getByRole('button', { name: 'Review run permission' }).click()
   const allow = page.getByRole('button', { name: 'Allow and run these tests' })
   await expect(allow).toBeEnabled()
@@ -767,7 +812,9 @@ test('one Journey checks four pages of a shop, from its brief to its results and
     await photo('2-scenarios')
     await verifyFresh(journeyId, id, 4)
 
-    const { allow } = await prepare(page, journeyId, 4)
+    await expect(page.getByRole('region', { name: 'Proposed test placement' })).toBeVisible()
+    expect(await prisma.testCase.count({ where: { targetProjectId: id } })).toBe(0)
+    const { allow } = await prepare(page, journeyId, 4, id)
     await photo('3-run-permission')
     await allow.click()
     await expect

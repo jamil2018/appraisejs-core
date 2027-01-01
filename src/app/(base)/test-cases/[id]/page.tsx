@@ -1,3 +1,4 @@
+import { readModulePaths } from '@/services/shared/module-paths'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
@@ -216,7 +217,7 @@ export default async function TestCaseDetailPage({
   const embedded = query.view === journeyArtifactView
   const canEdit = !embedded && (await hasTestCaseEditCoverage(prisma, project.id, testCase.id))
   const outsideJourneys = await isOutsideJourneys(prisma, project.id, { kind: 'TEST_CASE', resourceId: testCase.id })
-  const [locatorNames, actions, suites, lineage] = await Promise.all([
+  const [locatorNames, actions, suites, lineage, paths] = await Promise.all([
     readLocatorNames(testCase.steps, project.id),
     readSavedActionDisplays(testCase.steps, project.id),
     prisma.testSuite.findMany({
@@ -230,6 +231,7 @@ export default async function TestCaseDetailPage({
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
     }),
     embedded || outsideJourneys ? null : readSavedScenarioLineage(project.id, testCase),
+    readModulePaths(prisma, project.id),
   ])
   const steps = testCase.steps
     .toSorted((left, right) => left.order - right.order)
@@ -244,7 +246,7 @@ export default async function TestCaseDetailPage({
       }
     })
   const placements = suites.map(suite => ({
-    module: suite.module.name,
+    module: paths.get(suite.module.id) ?? suite.module.name,
     suite: suite.name,
     href: authoringHref(project.id, {
       module: suite.module.id,

@@ -292,8 +292,8 @@ async function currentGroupMatches(row: Materialization, tx: Db, verifiedGroups:
   const target = row.targetBindingAssociations[0]!.targetBinding
   const packet = automationTargetBindingSchema.parse(JSON.parse(target.bindingJson))
   if (packet.suite.id.startsWith('qja_suite-group-v1_') !== Boolean(packet.suite.membership)) return false
-  if (packet.suite.membership && !verifiedTargetPacket(target)) return false
-  if (packet.suite.membership && !verifiedGroups.has(target.suiteHash)) {
+  if (!verifiedTargetPacket(target)) return false
+  if (!verifiedGroups.has(target.suiteHash)) {
     if (!(await currentReviewedGroup(tx, packet))) return false
     verifiedGroups.add(target.suiteHash)
   }

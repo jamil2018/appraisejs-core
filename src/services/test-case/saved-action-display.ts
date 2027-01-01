@@ -89,13 +89,13 @@ async function locatorDisplay(targetProjectId: string, ids: Set<string>) {
   const names = locatorStepNames(locators.map(row => ({ ...row, groupName: row.locatorGroup?.name })))
   const protectedIds = protectedLocatorIds(locators)
   const activeIds = new Set(locators.map(locator => locator.id))
-  for (const id of ids) if (!activeIds.has(id) && !/^operator-locator:[a-f0-9]{64}$/.test(id)) protectedIds.add(id)
+  for (const id of ids) if (!activeIds.has(id)) protectedIds.add(id)
   return { names, protectedIds }
 }
 
 /** Resolve only exact immutable references and active project-owned locators. Never compile or repair on read. */
 export async function readSavedActionDisplays(
-  steps: ReadonlyArray<{ id: string; invocationJson: string }>,
+  steps: ReadonlyArray<{ id: string; invocationJson: string; protectedTarget?: boolean }>,
   targetProjectId: string,
   locatorValues: 'saved-ids' | 'proposed-names' = 'saved-ids',
 ): Promise<Record<string, DisplayedInvocation | null>> {
@@ -107,9 +107,10 @@ export async function readSavedActionDisplays(
   const ids = locatorValues === 'proposed-names' ? new Set<string>() : referencedLocatorIds(parsed, definitions)
   const { names, protectedIds } = await locatorDisplay(targetProjectId, ids)
   return Object.fromEntries(
-    parsed.map(({ id, invocation }) => {
+    parsed.map(({ id, invocation }, index) => {
       if (!invocation) return [id, null]
       const display = displayInvocation(invocation, definitions, names, protectedIds)
+      maskProtectedTarget(display, steps[index]!.protectedTarget)
       const binding = exactActionDefinition(invocation.step, definitions)?.execution
       if (binding?.kind === 'operation') display.handler = binding.handlerId + '@' + binding.handlerVersion
       if (binding?.kind === 'reviewed-extension')
@@ -118,4 +119,10 @@ export async function readSavedActionDisplays(
       return [id, display]
     }),
   )
+}
+
+function maskProtectedTarget(display: DisplayedInvocation, protectedTarget?: boolean) {
+  if (!protectedTarget) return
+  display.withheld = true
+  display.parameters = display.parameters.map(p => ({ ...p, value: 'Hidden value' }))
 }

@@ -1,3 +1,5 @@
+import { protectedLocatorIds } from '@/lib/action-invocation-display'
+import { readModulePaths } from '@/services/shared/module-paths'
 import { createHash } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
@@ -8,7 +10,6 @@ import { safeActionText } from '@/lib/action-invocation-display'
 import { ServiceError } from '@/services/shared/errors'
 import { stepInvocationSchema } from '../../../packages/cucumber-runtime/src/step-definitions/invocation-contracts.ts'
 import {
-  readChatModulePaths,
   resolveChatPlacement,
   resolveChatControls,
   UnfinishedDraft,
@@ -110,6 +111,7 @@ const previewGroup = z
                 z
                   .object({
                     words: z.string(),
+                    protectedTarget: z.boolean().optional(),
                     invocation: stepInvocationSchema,
                   })
                   .strict(),
@@ -370,6 +372,8 @@ type DraftPlan = ChatPlacement & {
 }
 
 function proposedGroup({ module, suite, tests, controls }: DraftPlan): Preview {
+  const protectedIds = protectedLocatorIds(controls?.controls ?? [])
+  const masked = new Set(controls?.controls.filter(row => protectedIds.has(row.id)).map(row => row.name))
   return {
     modulePath: module.path,
     suiteName: suite.name,
@@ -380,9 +384,16 @@ function proposedGroup({ module, suite, tests, controls }: DraftPlan): Preview {
     tests: tests.map(test => ({
       title: test.title,
       steps: test.steps.map(({ id, words, control, inputs }, index) => {
+        const protectedTarget = control && masked.has(control.name)
+        if (protectedTarget && id === 'browser.forms.fill')
+          throw new UnfinishedDraft('Use the configured password field instead of typing a credential.')
         const target = control && { [control.input]: control.name }
         const { invocation } = builtInStep(id, words, { ...target, ...inputs }, index + 1)
-        return { words: sentence(words), invocation: stepInvocationSchema.parse(invocation) }
+        return {
+          ...(protectedTarget ? { protectedTarget: true } : {}),
+          words: sentence(words),
+          invocation: stepInvocationSchema.parse(invocation),
+        }
       }),
     })),
   }
@@ -652,6 +663,7 @@ export async function readTestPreview(targetProjectId: string, testCaseId: strin
   const test = await prisma.testCase.findFirst({
     where: { ...active(targetProjectId), id: testCaseId },
     select: {
+      title: true,
       steps: { orderBy: { order: 'asc' }, select: { id: true, gherkinStep: true, invocationJson: true } },
       TestSuite: {
         where: { ...active(targetProjectId), module: active(targetProjectId) },
@@ -665,9 +677,10 @@ export async function readTestPreview(targetProjectId: string, testCaseId: strin
     isOutsideJourneys(prisma, targetProjectId, { kind: 'TEST_CASE', resourceId: testCaseId }),
     readLocatorNames(test.steps, targetProjectId),
     readSavedActionDisplays(test.steps, targetProjectId),
-    readChatModulePaths(prisma, targetProjectId),
+    readModulePaths(prisma, targetProjectId),
   ])
   return {
+    title: test.title,
     reviewed: !outside,
     suites: test.TestSuite.map(suite => suite.name),
     placements: test.TestSuite.map(suite => ({

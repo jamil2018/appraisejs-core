@@ -1509,7 +1509,7 @@ const TestCaseForm = ({
   const flowPanelProps: Omit<FlowPanelProps, 'className'> = {
     nodesOrder,
     stepDefinitions,
-    resources: invocationResources,
+    resources: { ...invocationResources, savedNodes: id ? defaultNodesOrder : undefined },
     flowBlocks,
     isFlowImmersive,
     authoringView,

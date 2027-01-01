@@ -1,5 +1,6 @@
+import { readModulePaths } from '@/services/shared/module-paths'
 import { preparedIntentRelations, verifiedMappings } from '@/services/coordinator/prepared-approved-intent'
-import { automationTargetBindingSchema } from '@/lib/quality-journey/automation-contracts'
+import { verifiedTargetPacket, currentReviewedGroup } from '@/services/coordinator/journey-suite-custody'
 import { readSavedActionDisplays } from '@/services/test-case/saved-action-display'
 import { safeActionText } from '@/lib/action-invocation-display'
 import { withProjectScope } from '@/lib/project-scope'
@@ -228,9 +229,8 @@ export async function readPreparedScenarioData(
   })
   const packets = rows.flatMap(row => {
     if (!row.preparedCapsule || !verifiedMappings(row)) return []
-    const packet = automationTargetBindingSchema.parse(
-      JSON.parse(row.targetBindingAssociations[0]!.targetBinding.bindingJson),
-    )
+    const packet = verifiedTargetPacket(row.targetBindingAssociations[0]!.targetBinding)
+    if (!packet || packet.targetProjectId !== scope.projectId) return []
     return [{ capsuleId: row.preparedCapsule.id, packet }]
   })
   const actions = await readSavedActionDisplays(
@@ -239,33 +239,16 @@ export async function readPreparedScenarioData(
     ),
     scope.projectId,
   )
-  const suites = await prisma.testSuite.findMany({
-    where: {
-      targetProjectId: scope.projectId,
-      archivedAt: null,
-      module: { targetProjectId: scope.projectId, archivedAt: null },
-      id: { in: packets.map(row => row.packet.suite.id) },
-    },
-    select: {
-      id: true,
-      name: true,
-      module: { select: { id: true, name: true } },
-      testCases: { where: { targetProjectId: scope.projectId, archivedAt: null }, select: { id: true } },
-    },
-  })
+  const paths = await readModulePaths(prisma, scope.projectId)
+  const activeSuites = new Map<string, boolean>()
   for (const { capsuleId, packet } of packets) {
     const scenario = scenarios.find(item => item.capsuleId === capsuleId)
     if (!scenario) continue
-    const suite = suites.find(
-      item =>
-        item.id === packet.suite.id &&
-        item.module.id === packet.moduleId &&
-        item.name === packet.suite.name &&
-        item.testCases.some(test => test.id === packet.testCase.id),
-    )
-    if (suite)
+    const current = activeSuites.get(packet.suite.id) ?? (await currentReviewedGroup(prisma, packet))
+    activeSuites.set(packet.suite.id, current)
+    if (current)
       scenario.workspace = {
-        path: suite.module.name + ' / ' + suite.name,
+        path: (paths.get(packet.moduleId) ?? 'Module unavailable') + ' / ' + packet.suite.name,
         href: withProjectScope('/test-cases/' + encodeURIComponent(packet.testCase.id), scope.projectId),
       }
     attachSavedActions(scenario, actions)
@@ -276,6 +259,7 @@ export async function readPreparedScenarioData(
 function attachSavedActions(scenario: PreparedScenario, actions: Awaited<ReturnType<typeof readSavedActionDisplays>>) {
   for (const [index, operation] of scenario.operations.entries()) {
     const action = actions[scenario.capsuleId + ':' + index] ?? null
+    operation.frozen = !scenario.workspace
     operation.action = action
     const step = scenario.steps.find(item => item.id === operation.stepId)
     protectArguments(operation, step)
@@ -290,6 +274,9 @@ function protectArguments(operation: ScenarioOperation, step?: ScenarioFlowStep)
   const { action } = operation
   if (!action?.resolved || action.withheld || confidential.test(step?.action ?? '')) {
     operation.inputs = operation.inputs.map(input => ({ ...input, value: 'Hidden value' }))
-    if (action) action.parameters = action.parameters.map(input => ({ ...input, value: 'Hidden value' }))
+    if (action) {
+      action.withheld = true
+      action.parameters = action.parameters.map(input => ({ ...input, value: 'Hidden value' }))
+    }
   }
 }

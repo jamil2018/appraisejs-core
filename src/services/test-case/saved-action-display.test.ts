@@ -108,3 +108,20 @@ describe('saved Action display', () => {
     expect(JSON.stringify(display)).not.toContain('private-')
   })
 })
+
+it('withholds dependent inputs for sealed selectors and protected proposed controls', async () => {
+  const invocationJson = JSON.stringify({
+    step: fill.reference,
+    inputs: { target: 'operator-locator:' + 'a'.repeat(64), value: 'private-123' },
+  })
+  db.locator.findMany.mockResolvedValueOnce([])
+  const saved = await readSavedActionDisplays([{ id: 'one', invocationJson }], 'shop')
+  const proposed = await readSavedActionDisplays(
+    [{ id: 'two', invocationJson, protectedTarget: true }],
+    'shop',
+    'proposed-names',
+  )
+  expect(saved.one?.withheld).toBe(true)
+  expect(proposed.two?.withheld).toBe(true)
+  expect(JSON.stringify([saved, proposed])).not.toContain('private-123')
+})

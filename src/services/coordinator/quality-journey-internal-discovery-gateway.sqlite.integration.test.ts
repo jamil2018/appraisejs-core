@@ -1,3 +1,4 @@
+import { readReviewPlacement } from './reviewed-placement'
 import { assertVerifiedPreparedIntent } from './prepared-approved-intent'
 import { verifiedTargetPacket } from './journey-suite-custody'
 import { refuseThenRetry } from '@/test/refused-chatgpt-request'
@@ -1266,6 +1267,15 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
       expect(localSender.run).toHaveBeenCalledTimes(mode === 'native fixture' ? 1 : 0)
       await expect(startAppManagedScenarioAutomation(await f.input('AUTOMATOR'), f.client)).rejects.toThrow('eligible')
       const { portfolio } = await getQualityJourneyScenarioPortfolio(f.scope, f.client)
+      const placement = await readReviewPlacement(
+        f.client,
+        portfolio,
+        f.scope.targetProjectId,
+        f.scope.journeyId,
+        'SCENARIO_REVIEW',
+        'APP_SERVER_LOCAL_V1',
+      )
+      expect(placement?.groups).toHaveLength(1)
       const approval = {
         approvedScenarioRevisionIds: portfolio.scenarios.map(row => row.scenarioRevisionId),
         rejectedScenarioRevisionIds: [],
@@ -1273,6 +1283,7 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
       await decideQualityJourneyScenarios(
         {
           ...approval,
+          placementHash: placement!.hash,
           expectedReviewHash: portfolio.reviewHash,
           command: {
             ...f.scope,
@@ -1384,6 +1395,28 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
     expect(transport).toHaveBeenCalledOnce()
   }, 30_000)
 
+  async function verifySingletonMembership(
+    reopened: import('@prisma/client').PrismaClient,
+    scope: { targetProjectId: string; journeyId: string },
+    ids: string[],
+    id: string,
+    single?: { id: string },
+  ) {
+    if (single) {
+      const where = { id: single.id }
+
+      await reopened.testSuite.update({ where, data: { testCases: { connect: { id } } } })
+      const singleton = await reopened.qualityJourneyAutomationMaterialization.findFirstOrThrow({
+        where: { suiteId: single.id },
+        include: { preparedCapsule: true },
+      })
+      await expect(
+        assertVerifiedPreparedIntent(scope, { ids: [singleton.preparedCapsule!.id] }, reopened),
+      ).rejects.toMatchObject({ code: 'CONFLICT' })
+      await reopened.testSuite.update({ where, data: { testCases: { disconnect: { id } } } })
+      await assertVerifiedPreparedIntent(scope, { ids }, reopened)
+    }
+  }
   it.each([false, true])(
     'dispatches Scenario Designer and Automator through Claude with opaque identity and no Codex send, multiple modules %s',
     async multiModule => {
@@ -1441,40 +1474,66 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
       ).resolves.toMatchObject({ accepted: true })
       const current = await getQualityJourney(f.scope, f.client)
       const { portfolio } = await getQualityJourneyScenarioPortfolio(f.scope, f.client)
+      const placement = await readReviewPlacement(
+        f.client,
+        portfolio,
+        f.scope.targetProjectId,
+        f.scope.journeyId,
+        'SCENARIO_REVIEW',
+        'APP_SERVER_LOCAL_V1',
+      )
+      expect(placement!.groups).toHaveLength(multiModule ? 2 : 1)
       const approval = {
         approvedScenarioRevisionIds: portfolio.scenarios.map(row => row.scenarioRevisionId),
         rejectedScenarioRevisionIds: [],
       }
-      await decideQualityJourneyScenarios(
-        {
-          ...approval,
-          expectedReviewHash: portfolio.reviewHash,
-          command: {
-            ...f.scope,
-            schemaVersion: qualityJourneyContractVersion,
-            actor: 'USER',
-            command: 'DECIDE_SCENARIOS',
-            commandId: 'claude-human-review',
-            idempotencyKey: 'claude-human-review',
-            expectedStateHash: current.journey.stateHash,
-            inputArtifactRefs: [
-              {
-                kind: 'SCENARIO_PORTFOLIO_REVISION',
-                artifactId: portfolio.artifactId,
-                revisionId: portfolio.artifactRevisionId,
-                contentHash: portfolio.contentHash,
-              },
-            ],
-            payload: {
-              ...approval,
-              portfolioRevisionId: portfolio.artifactRevisionId,
-              portfolioHash: portfolio.contentHash,
+      const reviewedDecision = {
+        ...approval,
+        placementHash: placement!.hash,
+        expectedReviewHash: portfolio.reviewHash,
+        command: {
+          ...f.scope,
+          schemaVersion: qualityJourneyContractVersion,
+          actor: 'USER',
+          command: 'DECIDE_SCENARIOS',
+          commandId: 'claude-human-review',
+          idempotencyKey: 'claude-human-review',
+          expectedStateHash: current.journey.stateHash,
+          inputArtifactRefs: [
+            {
+              kind: 'SCENARIO_PORTFOLIO_REVISION',
+              artifactId: portfolio.artifactId,
+              revisionId: portfolio.artifactRevisionId,
+              contentHash: portfolio.contentHash,
             },
+          ],
+          payload: {
+            ...approval,
+            portfolioRevisionId: portfolio.artifactRevisionId,
+            portfolioHash: portfolio.contentHash,
           },
         },
-        f.client,
-        trustedHumanCoordinatorSession,
-      )
+      }
+      const [reject, ...keep] = approval.approvedScenarioRevisionIds
+      const changed = {
+        approvedScenarioRevisionIds: keep,
+        rejectedScenarioRevisionIds: [reject!],
+        feedback: 'Exclude one related check',
+      }
+      await expect(
+        decideQualityJourneyScenarios(
+          {
+            ...reviewedDecision,
+            ...changed,
+            command: { ...reviewedDecision.command, payload: { ...reviewedDecision.command.payload, ...changed } },
+          },
+          f.client,
+          trustedHumanCoordinatorSession,
+        ),
+      ).rejects.toThrow('reviewed placement has changed')
+      expect(await f.client.qualityJourneyScenarioDecision.count()).toBe(0)
+      expect(await f.client.testCase.count()).toBe(0)
+      await decideQualityJourneyScenarios(reviewedDecision, f.client, trustedHumanCoordinatorSession)
       await expect(startAppManagedScenarioAutomation(await f.input('AUTOMATOR'), f.client)).resolves.toMatchObject({
         accepted: true,
       })
@@ -1492,6 +1551,7 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
         orderBy: { moduleId: 'asc' },
       })
       expect(suites).toHaveLength(multiModule ? 2 : 1)
+      expect(suites.map(s => s.name).sort()).toEqual(placement!.groups.map(s => s.suite).sort())
       const [group, single] = suites
       expect(group!.moduleId).toBe('module-analysis-1')
       expect(group!.testCases).toHaveLength(2)
@@ -1512,6 +1572,7 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
       }
       const ids = (await reopened.qualityJourneyPreparedRuntimeCapsule.findMany()).map(row => row.id)
       await assertVerifiedPreparedIntent(f.scope, { ids }, reopened)
+      await verifySingletonMembership(reopened, f.scope, ids, group!.testCases[0]!.id, single)
       await reopened.testSuite.update({
         where: { id: group!.id },
         data: { testCases: { disconnect: { id: group!.testCases[0]!.id } } },

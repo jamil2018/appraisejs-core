@@ -114,9 +114,15 @@ export function flowWithLocatorNames(
   names: ReadonlyMap<string, string>,
   definitions: StepDefinitionOption[],
   protectedIds: ReadonlySet<string>,
+  savedNodes?: NodeOrderMap,
 ): DisplayFlow {
   return items.map(({ nodeId, node }) => {
     const action = displayInvocation(node.invocation, definitions, names, protectedIds)
+    const original = savedNodes?.[nodeId]
+    action.saved =
+      !!original &&
+      original.order === node.order &&
+      JSON.stringify(original.invocation) === JSON.stringify(node.invocation)
     return {
       nodeId,
       action,

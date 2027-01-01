@@ -24,6 +24,7 @@ export type ScenarioFlowStep = { id: string; action: string; expected?: string; 
 export type ScenarioOperation = {
   stepId: string
   action?: DisplayedInvocation | null
+  frozen?: boolean
   operationId: string
   version?: string
   title: string
@@ -71,7 +72,7 @@ function OperationInspector({
           <span className="min-w-0 break-words">{sourceStep.action}</span>
         </Button>
       )}
-      <ActionInvocationSummary action={operation.action ?? null} />
+      <ActionInvocationSummary action={operation.action ?? null} frozen={operation.frozen} />
       {operation.description && <p className="mt-2 text-sm text-muted-foreground">{operation.description}</p>}
       <div className="mt-4 rounded-lg border border-border/35 bg-muted/30 p-3">
         <p className="mb-1 text-xs font-medium text-muted-foreground">Operation signature</p>
@@ -137,7 +138,7 @@ function StepInspector({
         >
           {operations.map(({ operation, index }) => (
             <li key={index} className="p-2">
-              <ActionInvocationSummary action={operation.action ?? null} />
+              <ActionInvocationSummary action={operation.action ?? null} frozen={operation.frozen} />
               <button
                 className="app-focus flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/70"
                 onClick={() => onInspect(index)}

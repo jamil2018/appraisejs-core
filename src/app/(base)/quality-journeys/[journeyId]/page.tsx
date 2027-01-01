@@ -77,7 +77,7 @@ import { RequestRetryControl } from './request-retry-control'
 import { AnalysisRecoveryControl } from './analysis-recovery-control'
 import { getQualityJourneyStatusSnapshot } from '@/services/coordinator/quality-journey-query-service'
 import { JourneyStatusObservationProvider } from './journey-status-observation'
-import { readReviewPlacement, ReviewPlacement } from './reviewed-placement'
+import { readReviewPlacement } from '@/services/coordinator/reviewed-placement'
 import { ScenarioPortfolioReview } from './scenario-portfolio-review'
 import { DiscoveryBrowserPanel } from './discovery-browser-panel'
 import { JourneyBrowserPreview } from './journey-browser-preview'
@@ -284,6 +284,7 @@ async function loadJourneyDetail(
   ])
   return {
     placement: await readReviewPlacement(
+      prisma,
       scenarios?.portfolio,
       projectId,
       journeyId,
@@ -663,8 +664,8 @@ function JourneyCurrentWork({
               role="TEST_SCENARIO_DESIGNER"
             />
           ) : null}
-          {detail.placement !== undefined && <ReviewPlacement plan={detail.placement} />}
           <ScenarioPortfolioReview
+            placement={detail.placement}
             coverageScope={
               activeAnalysis?.decision?.decision === 'APPROVED'
                 ? {
@@ -840,8 +841,10 @@ function currentAnalysisReview(detail: Detail) {
 function currentScenarioReview(detail: Detail) {
   const { journeyId, stage, stateHash } = detail.journey.journey
   const portfolio = detail.scenarios?.portfolio
-  if (stage !== 'SCENARIO_REVIEW' || !portfolio) return undefined
+  if (stage !== 'SCENARIO_REVIEW' || !portfolio || detail.placement === null || detail.placement?.conflict)
+    return undefined
   return chatScenarioReviewSchema.safeParse({
+    placementHash: detail.placement?.hash,
     journeyId,
     portfolioId: portfolio.artifactId,
     portfolioRevisionId: portfolio.artifactRevisionId,

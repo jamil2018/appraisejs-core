@@ -18,7 +18,11 @@ export async function ChatDraftedTests({ draft, ...scope }: Props) {
   const steps = preview.flatMap(group => group.tests.flatMap(test => test.steps))
   const ids = new Map(steps.map((step, index) => [step, String(index)]))
   const actions = await readSavedActionDisplays(
-    steps.map((step, index) => ({ id: String(index), invocationJson: JSON.stringify(step.invocation) })),
+    steps.map((step, index) => ({
+      id: String(index),
+      protectedTarget: step.protectedTarget,
+      invocationJson: JSON.stringify(step.invocation),
+    })),
     scope.projectId,
     'proposed-names',
   )

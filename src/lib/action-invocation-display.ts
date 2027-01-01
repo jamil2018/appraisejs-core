@@ -6,6 +6,7 @@ export type DisplayedInvocation = StepInvocation['step'] & {
   title: string
   signature: string
   parameters: Array<{ name: string; type: string; value: string }>
+  saved?: boolean
   resolved: boolean
   withheld: boolean
   handler?: string

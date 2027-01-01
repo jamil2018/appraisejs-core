@@ -4,6 +4,7 @@ import prisma from '../src/config/db-config'
 import { ROOT_MODULE_UUID } from '../src/constants/form-opts/module-form-opts'
 import { createModule } from '../src/services/module/module-service'
 import { ensureBuiltInStepDefinitionReadiness } from '../src/services/step-definition/built-in-readiness-service'
+import { createTestCaseDraft } from '../src/services/test-case/test-case-service'
 import { createTestSuiteFromInput } from '../src/services/test-suite/test-suite-service'
 import { proposeTests } from './helpers/chat-test-proposal'
 import { disconnectPrisma, seedEmptyProject, seededIds, selectFreshAuthoringProject } from './helpers/test-data'
@@ -38,10 +39,30 @@ test('Chat reviews grouped tests and reopens exact saved Actions through the sce
   const where = { targetProjectId }
   const checkout = await createModule({ name: 'Checkout', parentId: ROOT_MODULE_UUID }, targetProjectId)
   const smoke = await createTestSuiteFromInput({ moduleId: checkout.id, name: 'Smoke' }, targetProjectId)
-
   const basket = checkPage('Open a basket', '/basket')
   const delivery = checkPage('Open delivery options', '/delivery')
   const orders = checkPage('Read previous orders', '/orders')
+  // Even a search for the exact title matches more than one page of scenarios.
+  for (let index = 1; index <= 21; index++) {
+    await createTestCaseDraft(
+      {
+        title: 'Earlier checkout ' + String(index).padStart(2, '0'),
+        description: delivery.title + ' before checking the basket.',
+        moduleId: checkout.id,
+        suite: { kind: 'existing', id: smoke.id },
+      },
+      targetProjectId,
+    )
+  }
+  const readScenarios = () =>
+    prisma.testCase.findMany({
+      where,
+      orderBy: { title: 'asc' },
+      include: { TestSuite: { include: { module: true } }, steps: { orderBy: { order: 'asc' } } },
+    })
+  const prior = await readScenarios()
+  expect(prior).toHaveLength(21)
+
   await proposeTests(page, targetProjectId, [
     { module: 'Checkout', suite: 'Smoke', tests: [basket, delivery] },
     { module: 'History', suite: 'Smoke', tests: [orders] },
@@ -67,21 +88,18 @@ test('Chat reviews grouped tests and reopens exact saved Actions through the sce
   await expect(review).toContainText(orders.title)
   expect(await prisma.module.count({ where })).toBe(1)
   expect(await prisma.testSuite.count({ where })).toBe(1)
-  expect(await prisma.testCase.count({ where })).toBe(0)
+  expect(await readScenarios()).toEqual(prior)
 
   await review.getByRole('button', { name: 'Save tests' }).click()
   const previews = page.getByRole('region', { name: 'Test preview' })
   await expect(previews).toHaveCount(3)
   await page.reload()
   await expect(previews).toHaveCount(3)
-  const readScenarios = () =>
-    prisma.testCase.findMany({
-      where,
-      orderBy: { title: 'asc' },
-      include: { TestSuite: { include: { module: true } }, steps: { orderBy: { order: 'asc' } } },
-    })
   const saved = await readScenarios()
-  expect(saved).toHaveLength(3)
+  expect(saved).toHaveLength(prior.length + 3)
+  expect(saved.slice(0, prior.length).map(row => [row.id, row.TestSuite.map(suite => suite.id)])).toEqual(
+    prior.map(row => [row.id, [smoke.id]]),
+  )
   expect(await prisma.module.count({ where })).toBe(2)
   expect(await prisma.testSuite.count({ where })).toBe(2)
   for (const draft of [basket, delivery, orders]) {
@@ -125,17 +143,43 @@ test('Chat reviews grouped tests and reopens exact saved Actions through the sce
   await expect(list.getByRole('region', { name: 'Action function' }).locator(':scope > code')).toHaveText(signatures)
   await expect(list.locator('dd')).toHaveText(['/delivery', '/delivery'])
 
+  await page.goto(
+    '/authoring?' + new URLSearchParams({ project: targetProjectId, module: checkout.id, suite: smoke.id }),
+  )
+  const main = page.getByRole('main')
+  await expect(main.getByText('Page 1 of 2')).toBeVisible()
+  await expect(main.getByRole('link', { name: delivery.title, exact: true })).toHaveCount(0)
+  await main.getByRole('link', { name: 'Next', exact: true }).click()
+  await expect(main.getByText('Page 2 of 2')).toBeVisible()
+  await expect(main.getByRole('link', { name: delivery.title, exact: true })).toBeVisible()
+
   await page.goto(chat)
   await preview.getByRole('link', { name: 'Open in workspace' }).click()
   const sidebar = page.getByRole('complementary', { name: 'Scenario preview' })
   await expect(sidebar.getByRole('heading', { name: delivery.title })).toBeVisible()
+  await expect(main.getByText('Page 2 of 2')).toBeVisible()
   const scope = new URL(page.url()).searchParams
   expect(Object.fromEntries(scope)).toMatchObject({
     project: targetProjectId,
     module: checkout.id,
     suite: smoke.id,
     preview: selected.id,
+    q: delivery.title,
   })
+  const filtered = new URL(page.url())
+  filtered.searchParams.set('outcome', 'not-run')
+  await page.goto(filtered.href)
+  await expect(main.getByText('Page 2 of 2')).toBeVisible()
+  await expect(sidebar.getByRole('heading', { name: delivery.title })).toBeVisible()
+  const otherSuite = new URL(page.url())
+  otherSuite.searchParams.delete('outcome')
+  otherSuite.searchParams.delete('q')
+  otherSuite.searchParams.set('preview', saved.find(item => item.title === orders.title)!.id)
+  await page.goto(otherSuite.href)
+  await expect(main.getByText('Page 1 of 2')).toBeVisible()
+  await expect(sidebar).toHaveCount(0)
+  await page.goto('/authoring?' + scope)
+  await expect(sidebar.getByRole('heading', { name: delivery.title })).toBeVisible()
   await sidebar.getByRole('link', { name: 'Open scenario' }).click()
   await expect(list).toContainText(signatures[0])
   await page.getByRole('link', { name: 'Edit test scenario' }).click()

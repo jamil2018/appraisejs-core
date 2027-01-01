@@ -7,7 +7,17 @@ import { ServiceError } from '@/services/shared/errors'
 import TestCaseDetailPage from './page'
 
 const { readCase, suites, lineage } = vi.hoisted(() => ({ readCase: vi.fn(), suites: vi.fn(), lineage: vi.fn() }))
-vi.mock('@/config/db-config', () => ({ default: { testSuite: { findMany: suites } } }))
+vi.mock('@/config/db-config', () => ({
+  default: {
+    module: {
+      findMany: async () => [
+        { id: 'root', name: 'Store', parentId: null },
+        { id: 'module', name: 'Orders', parentId: 'root' },
+      ],
+    },
+    testSuite: { findMany: suites },
+  },
+}))
 vi.mock('@/lib/active-project', () => ({ requireActiveProject: async () => ({ id: 'shop' }) }))
 vi.mock('@/services/test-case/test-case-service', () => ({ getTestCaseByIdOrThrow: readCase }))
 vi.mock('@/services/test-case/saved-scenario-lineage', () => ({ readSavedScenarioLineage: lineage }))
@@ -65,7 +75,7 @@ it('keeps a locked scenario inspectable in its project, with ordered bindings an
     'href',
     '/test-cases/case?project=shop&view=flow',
   )
-  expect(screen.getByRole('link', { name: 'Orders / History' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: 'Store / Orders / History' })).toHaveAttribute(
     'href',
     '/authoring?project=shop&module=module&suite=suite&q=Receipt&preview=case',
   )

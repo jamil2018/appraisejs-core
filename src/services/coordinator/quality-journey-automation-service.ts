@@ -1,3 +1,4 @@
+import { hasReviewedPlacement, placementConflicts } from './reviewed-placement'
 import { omitFields } from './omit-fields'
 import { assertDesignMappings, currentDesignPlans } from './journey-design-gates-service'
 import { exactReviewedScenarioRevision } from './prepared-scenario-approval'
@@ -106,6 +107,8 @@ const idFor = (kind: string, ...parts: string[]) =>
 const tokenHash = (value: string) => createHash('sha256').update(value).digest('hex')
 
 type ApprovedInput = {
+  reviewedPlacement?: boolean
+  correctionSequence?: number
   remediation?: NonNullable<Awaited<ReturnType<typeof qualityJourneyRemediationScope>>>
   journey: Awaited<ReturnType<typeof activeAutomationJourney>>
   portfolio: {
@@ -297,6 +300,9 @@ async function approvedInput(journeyId: string, targetProjectId: string, db: Db)
   if (!portfolio)
     throw new ServiceError('Automator materialization requires the exact approved Scenario Portfolio.', 'CONFLICT')
   const approvedPortfolio = assertApprovedPortfolio(journey, portfolio)
+  const reviewedPlacement =
+    journey.hostingMode === 'APP_SERVER_LOCAL_V1' &&
+    (await hasReviewedPlacement(db, approvedPortfolio, targetProjectId, journeyId))
   const remediation = await qualityJourneyRemediationScope(journey.id, journey.activeCycleId, db)
   if (remediation) {
     const selected = approvedPortfolio.scenarios.filter(s =>
@@ -307,9 +313,19 @@ async function approvedInput(journeyId: string, targetProjectId: string, db: Db)
       selected.some(s => !s.decisions.some(d => d.decision === 'APPROVED'))
     )
       throw new ServiceError('Remediation selection is outside approved scenario authority.', 'CONFLICT')
-    return { journey, portfolio: { ...approvedPortfolio, scenarios: selected }, remediation }
+    const cycle = await db.qualityJourneyCycle.findUniqueOrThrow({
+      where: { id: journey.activeCycleId },
+      select: { sequence: true },
+    })
+    return {
+      journey,
+      portfolio: { ...approvedPortfolio, scenarios: selected },
+      remediation,
+      reviewedPlacement,
+      correctionSequence: reviewedPlacement ? cycle.sequence : undefined,
+    }
   }
-  return { journey, portfolio: approvedPortfolio }
+  return { journey, portfolio: approvedPortfolio, reviewedPlacement }
 }
 
 function approvedScenarios(value: ApprovedInput) {
@@ -1366,6 +1382,19 @@ async function groupNewManagedTargets(
   }
 }
 
+async function applyReviewedPlacement(
+  approved: ApprovedInput,
+  request: AutomationMaterializationRequest,
+  plans: PlannedMaterialization[],
+  resources: AutomationResourceAuthority,
+  tx: Prisma.TransactionClient,
+  ownScope: E2BusinessScope | null,
+) {
+  if (approved.reviewedPlacement && !approved.remediation) {
+    await groupNewManagedTargets(request, plans, resources, tx, ownScope)
+  }
+  if (approved.reviewedPlacement) await assertDistinctNewTargets(request.targetProjectId, plans, tx)
+}
 async function assertDistinctNewTargets(
   targetProjectId: string,
   plans: PlannedMaterialization[],
@@ -1373,30 +1402,17 @@ async function assertDistinctNewTargets(
 ) {
   const targets = plans.flatMap(plan => (plan.fresh?.target.fresh ? [plan.fresh.target] : []))
   if (!targets.length) return
-  const normalize = (name: string) => name.trim().normalize('NFKC').toLowerCase()
-  const key = (moduleId: string, name: string) => json([moduleId, normalize(name)])
-  const existing = await tx.testSuite.findMany({
-    where: { targetProjectId, moduleId: { in: [...new Set(targets.map(t => t.binding.moduleId))] }, archivedAt: null },
-    select: {
-      id: true,
-      moduleId: true,
-      name: true,
-      testCases: { where: { targetProjectId, archivedAt: null }, select: { title: true } },
-    },
-  })
-  const suites = new Map(existing.map(suite => [key(suite.moduleId, suite.name), suite.id]))
-  const titles = new Set(existing.flatMap(suite => suite.testCases.map(item => key(suite.moduleId, item.title))))
+  const groups = new Map<string, { moduleId: string; name: string; titles: string[] }>()
   for (const { suite, testCase, binding } of targets) {
-    const suiteKey = key(binding.moduleId, suite.name)
-    const titleKey = key(binding.moduleId, testCase.title)
-    if ((suites.has(suiteKey) && suites.get(suiteKey) !== suite.id) || titles.has(titleKey))
-      throw new ServiceError(
-        'A suite or scenario already uses this name in the reviewed module. Review its placement before preparing.',
-        'CONFLICT',
-      )
-    suites.set(suiteKey, suite.id)
-    titles.add(titleKey)
+    const group = groups.get(suite.id) ?? { moduleId: binding.moduleId, name: suite.name, titles: [] }
+    group.titles.push(testCase.title)
+    groups.set(suite.id, group)
   }
+  if (await placementConflicts(tx, targetProjectId, [...groups.values()]))
+    throw new ServiceError(
+      'A suite or scenario already uses this name in the reviewed module. Review its placement before preparing.',
+      'CONFLICT',
+    )
 }
 
 /** No target lookup or identity substitution occurs after the complete effect batch. */
@@ -2161,8 +2177,9 @@ async function planAuthorizedScenarios(
   resources: AutomationResourceAuthority,
   tx: Prisma.TransactionClient,
   ownScope: E2BusinessScope | null,
-  managed: boolean,
+  approval: ApprovedInput,
 ) {
+  const managed = approval.reviewedPlacement
   const plans: PlannedMaterialization[] = []
   const pending: Array<{ scenario: ApprovedScenario; proposal: AutomationProposal; requestHash: string }> = []
   // Every immutable consumed-key conflict precedes consumer references and planning.
@@ -2216,7 +2233,9 @@ async function planAuthorizedScenarios(
         )
         const target = await planMaterializationTarget(
           request,
-          intent,
+          approval.correctionSequence === undefined
+            ? intent
+            : { ...intent, title: intent.title + ' · correction ' + approval.correctionSequence },
           mappedSteps,
           materializationId,
           moduleId,
@@ -2413,18 +2432,8 @@ async function materializeQualityJourneyApprovedScenariosInTransaction(
   if (!ownScope) observeLegacyDiagnosticEligibility?.()
   // Retain the staged E2 terminal gate until integrated verification and exact review.
   await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, request)
-  const plans = await planAuthorizedScenarios(
-    request,
-    approvedRows,
-    compiled.resources,
-    tx,
-    ownScope,
-    deriveManagedOutputs,
-  )
-  if (deriveManagedOutputs) {
-    await groupNewManagedTargets(request, plans, compiled.resources, tx, ownScope)
-    await assertDistinctNewTargets(request.targetProjectId, plans, tx)
-  }
+  const plans = await planAuthorizedScenarios(request, approvedRows, compiled.resources, tx, ownScope, approved)
+  await applyReviewedPlacement(approved, request, plans, compiled.resources, tx, ownScope)
   const results = await materializeAuthorizedScenarios(
     request,
     approved,
