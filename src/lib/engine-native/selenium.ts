@@ -1,3 +1,4 @@
+import { assertReviewedDownloadPlan, reviewedDownloadRuntime } from './native-reviewed-download'
 import {
   prepareNativeFlow,
   renderNativeFlow,
@@ -340,6 +341,7 @@ export function prepareSeleniumArtifact(value: {
     credentialSubmissionPath,
     fixtures = [],
   } = plan.parse(value)
+  const reviewedDownloads = assertReviewedDownloadPlan(cases)
   if (validateNativeSessionCases(cases)) {
     if (permissionMode || credentialSubmissionPath || reviewedExtensions.length || fixtures.length || cases.some(c=>c.flow||c.visualGroups?.length))
       throw Error('Native session resources do not admit managed Journey permission or custom code.')
@@ -674,7 +676,7 @@ export function prepareSeleniumArtifact(value: {
             String(step.inputs.optionsJson).includes('networkidle'))),
     )
     const usesApiNetwork = c.steps.some(s => !s.reviewedExtension && isNativeApiNetworkOperation(s.operationId))
-    const source = `const { test } = require('node:test')
+    const source = `${reviewedDownloads ? reviewedDownloadRuntime : ''}const { test } = require('node:test')
 const { Builder } = require('selenium-webdriver')
 const chrome = require('selenium-webdriver/chrome')
 const actions = require('../actions.cjs')

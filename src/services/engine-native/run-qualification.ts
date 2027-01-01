@@ -1,3 +1,4 @@
+import { requiresReviewedDownloadScope, reviewedDownloadTarget } from '@/lib/engine-native/native-reviewed-download'
 import { nativeAdvancedActionIds } from '@/lib/engine-native/native-action-catalog'
 import {
   readSessionManifest,
@@ -237,6 +238,12 @@ export async function runSavedNativeQualification(input: {
         : undefined
       if (targetReview && targetReview.hash !== input.independentTargetHash)
         throw Error('The selected environment changed. Review the exact native target again.')
+      if (requiresReviewedDownloadScope(retained.artifact.stepMappings.map(s => s.action.id))) {
+        if (!targetReview || process.platform === 'win32' || !input.approveDataChanges)
+          throw Error('Reviewed file assertions require explicit independent download approval on an owned loopback environment.')
+        const target = new URL(reviewedDownloadTarget(targetReview.value.baseUrl))
+        if (disallowed.has(target.port)) throw Error('AppraiseJS itself is not an owned test fixture.')
+      }
       const sessionResources = readSessionManifest(retained.artifact.files)
       if (sessionResources) {
         if (

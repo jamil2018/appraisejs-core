@@ -51,7 +51,7 @@ export const playwrightAdvancedArtifactFunctions: Record<AdvancedArtifactOperati
     await page.addScriptTag({path:require.resolve('axe-core/axe.min.js')});
     const result=await page.evaluate(async selector=>{
       const matches=document.querySelectorAll(selector);
-      if(matches.length!==1 || !window.axe)throw Error('Accessibility scope unavailable.');
+      if(matches.length!==1 || window.axe?.version!=='4.14.1')throw Error('Accessibility scope unavailable.');
       const results=await Promise.race([window.axe.run(matches[0],{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']},iframes:false}),new Promise((_,reject)=>setTimeout(()=>reject(Error('Accessibility scan timed out.')),10000))]);
       return {violations:results.violations.map(r=>({id:r.id,nodes:r.nodes.map(()=>({}))})),incomplete:results.incomplete.map(r=>({id:r.id,nodes:r.nodes.map(()=>({}))})),passes:results.passes.map(()=>({})),inapplicable:results.inapplicable.map(()=>({}))};
     },input.elementName);

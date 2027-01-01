@@ -1,3 +1,4 @@
+import { requiresReviewedDownloadScope } from './native-reviewed-download'
 import { readSessionManifest } from './native-session-artifact-support'
 import { zipBuffer } from '@/lib/zip-buffer'
 import { nativeArtifactFiles, nativeArtifactJson, type SealedNativeArtifact } from './artifact'
@@ -28,6 +29,7 @@ export function nativeCiPackageFiles(
   const packagePaths = files.map(file => ({ name: directory + '/' + file.path, bytes: file.bytes }))
   const hashes = files.map(file => file.hash.slice(7) + '  ' + directory + '/' + file.path).join('\n') + '\n'
   const selenium = artifact.engine === 'selenium'
+  const ownedDownload = requiresReviewedDownloadScope(artifact.stepMappings.map(step => step.action.id))
   const reportPath = selenium ? directory + '/native-report.json' : directory + '/test-results/report.json'
   const workflow = `# Copy of the retained ${artifact.engine} package, not a compiled export.
 name: Appraise ${artifact.engine} ${suffix.slice(0, 12)}
@@ -35,7 +37,7 @@ on:
   workflow_dispatch:
     inputs:
       base_url:
-        description: Authorized test environment URL (no credentials)
+        description: ${ownedDownload ? 'Owned HTTP IPv4 loopback fixture origin and port (no credentials)' : 'Authorized test environment URL (no credentials)'}
         required: true
         type: string
 ${
@@ -76,7 +78,9 @@ ${
         run: test "$APPRAISE_ALLOW_CHANGES" = true
 `
     : ''
-}      - run: npm ci --include=dev --ignore-scripts
+}${ownedDownload ? `      - name: Require owned HTTP loopback download target
+        run: node -e 'const u=new URL(process.env.APPRAISE_BASE_URL);if(u.protocol!=="http:"||u.hostname!=="127.0.0.1"||!u.port||u.pathname!=="/"||u.search||u.hash||u.username||u.password)process.exit(1)'
+` : ''}      - run: npm ci --include=dev --ignore-scripts
 ${
   selenium
     ? `      - name: Require native Chrome and ChromeDriver
@@ -110,14 +114,15 @@ sha256sum --check --strict ${manifest}
 cd ${directory}
 npm ci --include=dev --ignore-scripts
 ${selenium ? 'export CHROME_BIN="$(command -v google-chrome)" CHROMEDRIVER_PATH="$(command -v chromedriver)"' : 'npx --no-install playwright install chromium'}
-APPRAISE_BASE_URL=https://YOUR-AUTHORIZED-TEST-ENVIRONMENT ${allowDataChanges ? 'APPRAISE_ALLOW_CHANGES=true ' : ''}npm test
+APPRAISE_BASE_URL=${ownedDownload ? 'http://127.0.0.1:YOUR_TEST_PORT' : 'https://YOUR-AUTHORIZED-TEST-ENVIRONMENT'} ${allowDataChanges ? 'APPRAISE_ALLOW_CHANGES=true ' : ''}npm test
 \`\`\`
 
 The local CLI is the immediate pre-merge proof. GitHub manual dispatch requires the new workflow file to be present on the repository default branch before it can run (see [GitHub manual workflow instructions](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)). Do not merge solely to get an initial test result. After normal review and workflow registration, select the intended ref and explicitly dispatch with the URL of an environment you are permitted to test. It does not use AppraiseJS, Cucumber, an AI provider, or an export-time compiler. It does not include environment credentials. Do not add credentials to the URL. The portable runner executes in the CI environment; it is not the managed AppraiseJS browser permission sandbox. Its native report can contain information about the page under test; review the visibility of the repository and Actions artifacts before dispatching.
 
 
 ${allowDataChanges ? 'This package includes a data-changing suite. Run it only on an explicitly authorized environment, and set the manual workflow input **allow_data_changes** to true only after reviewing the effects. The workflow fails rather than reporting skipped tests as a successful run if approval is absent.\n' : ''}
-The workflow verifies the copied source bytes before installing the pinned dependencies and runs the standard engine command. A changed source file fails the identity check: prepare and review a new AppraiseJS revision rather than changing this manifest to conceal a modification.
+${ownedDownload ? 'Reviewed file Assertions require a fixture you own on an explicit HTTP IPv4 loopback origin. The sealed native source activates the reviewed same-origin read-only policy and retains bounded staged bytes; arbitrary remote downloads are not admitted.
+' : ''}The workflow verifies the copied source bytes before installing the pinned dependencies and runs the standard engine command. A changed source file fails the identity check: prepare and review a new AppraiseJS revision rather than changing this manifest to conceal a modification.
 `
   return [
     ...packagePaths,

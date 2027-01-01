@@ -1,3 +1,4 @@
+import { requiresReviewedDownloadScope } from './native-reviewed-download'
 import {
   isNativeHttpsPolicyScope,
   isNativeDirectHttpsPolicyScope,
@@ -385,6 +386,11 @@ export function verifyHistoricalNativeResult(
     expectedDiagnosticSteps: expectedNativeDiagnosticSteps(retained),
     expectedAdvancedMetricSteps: expectedAdvancedMetricSteps(retained),
   }
+  const reviewedDownloads = requiresReviewedDownloadScope(retained.artifact.stepMappings.map(s => s.action.id))
+  // File assertions carry the same-origin read-only proof even when admitted
+  // through an ordinary exact independent target review.
+  if (reviewedDownloads && policy?.scope === independentNativeTargetScope)
+    policy = { scope: nativePolicyScope(result.engine), requireNavigation: true }
   if (!policy || policy.scope === independentNativeTargetScope)
     return result.engine === 'playwright' ? parsePlaywrightNativeResult(payload) : parseSeleniumNativeResult(payload)
   if (policy.scope === nativeCredentialLoginScopeForEngine(result.engine) && policy.credentialEnvironmentId)

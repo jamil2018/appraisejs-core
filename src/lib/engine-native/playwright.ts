@@ -1,3 +1,4 @@
+import { assertReviewedDownloadPlan, reviewedDownloadRuntime } from './native-reviewed-download'
 import {
   prepareNativeFlow,
   renderNativeFlow,
@@ -169,6 +170,7 @@ const isStateful = (id: string) =>
   usesArtifactStaging(id) || isNativeApiNetworkOperation(id)
 
 export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
+  const reviewedDownloads = assertReviewedDownloadPlan(input.cases)
   if (validateNativeSessionCases(input.cases)) {
     if (input.fixtures?.length || input.cases.some(c => c.flow || c.visualGroups?.length)) throw Error("Native sessions cannot mix unqualified fixture or flow resources.")
     return preparePlaywrightSessionArtifact(input, step => {
@@ -506,7 +508,7 @@ module.exports = { environmentURL, ${includesApiNetwork ? 'assertApiNetworkRunti
     },
     {
       path: 'playwright.config.cjs',
-      source: `const { defineConfig } = require('@playwright/test')
+      source: `${reviewedDownloads ? reviewedDownloadRuntime : ''}const { defineConfig } = require('@playwright/test')
 const directHttps=process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY==='authorized-request-v1'
 if(process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY && (!directHttps || ${sensitiveProtected || containsStaging || usedFixtures.size > 0 || input.cases.some(c => c.steps.some(s => s.reviewedExtension)) || Boolean(input.reviewedExtensions?.length)}))
   throw Error('Managed direct HTTPS does not admit credential, custom, or staged artifact source.')

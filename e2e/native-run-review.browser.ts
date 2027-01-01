@@ -1,3 +1,4 @@
+import { nativeAdvancedActionDefinitions } from '../src/lib/engine-native/native-action-catalog'
 import { execFile, execFileSync } from 'node:child_process'
 import { promisify } from 'node:util'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -20,7 +21,9 @@ import { builtInStepDefinitions, computeStepReferenceHash } from '../packages/cu
 const throughChat = process.env.APPRAISE_E2E_NATIVE_CHAT_RUN === '1'
 const independentHttps = process.env.APPRAISE_E2E_NATIVE_HTTPS_TARGET === '1'
 const fullActionParity = process.env.APPRAISE_E2E_NATIVE_FULL_ACTION_PARITY === '1'
-const independentReviewed = independentHttps || fullActionParity
+const advanced = process.env.APPRAISE_E2E_NATIVE_ADVANCED === '1'
+const fileProof = process.env.APPRAISE_E2E_NATIVE_FILE === '1'
+const independentReviewed = independentHttps || fullActionParity || advanced || fileProof
 const fixtureContents = 'synthetic upload receipt 42'
 const independentMutation = process.env.APPRAISE_E2E_NATIVE_INDEPENDENT_MUTATION === '1'
 const fixtureUrl = (independentHttps ? 'https' : 'http') + '://127.0.0.1:43217'
@@ -36,8 +39,14 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
         throw Error('Require disposable test database.')
       const targetProjectId = randomUUID()
       let writes = 0
+      let wrongVisual = false
       const respond: import('node:http').RequestListener = (request, response) => {
+        if ((advanced || fileProof) && request.url === '/api/order') {
+          response.writeHead(200, { 'Content-Type': 'application/json', ...(fileProof ? {'Content-Disposition': 'attachment; filename="order.json"'} : {}) })
+          return response.end(JSON.stringify({ total: fileProof && wrongVisual ? 43 : 42 }))
+        }
         response.writeHead(200, { 'Content-Type': 'text/html' })
+        if (advanced || fileProof) return response.end('<!doctype html><html lang="en"><head><title>Native checkout</title><style>body{background:#fff;color:#000}#picture{width:32px;height:24px;background:' + (wrongVisual ? 'rgb(100,0,0)' : 'rgb(20,40,60)') + '}</style></head><body><main><div id="picture"></div><button id="audit" style="background:white;color:black;font:16px Arial;border:1px solid black">Checkout</button><a id="download" href="/api/order" download>Order JSON</a></main></body></html>')
         if (independentMutation && request.method === 'POST' && request.url === '/checkout') {
           writes += 1
           request.resume()
@@ -114,8 +123,38 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           expect(fixtureReference).toMatch(/^fixture:owned-fixture\.txt:sha256:[a-f0-9]{64}$/)
           expect(await prisma.engineNativeFixture.count({ where: { targetProjectId } })).toBe(1)
         }
-        const invocation = (id: string, inputs: Record<string, string>) => {
-          const definition = builtInStepDefinitions.find(d => d.identity.id === id)!
+        const advancedSteps: { order: number; label: string; gherkinStep: string; icon: 'VALIDATION'; parameters: []; invocation: ReturnType<typeof invocation> }[] = []
+        const add = (id: string, inputs: Record<string, string | number | boolean>) => advancedSteps.push({
+          order: 3 + advancedSteps.length, label: id, gherkinStep: 'When ' + id, icon: 'VALIDATION', parameters: [], invocation: invocation(id, inputs),
+        })
+        if (advanced) {
+          await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
+          await page.goto('/projects?project=' + targetProjectId)
+          const registered = await page.evaluate(async targetProjectId => {
+            const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAACAAAAAYCAYAAACbU/80AAAAPklEQVR4AcXBAQEAIAyAME4GQxjC/rV8DLY5931CEpOYxCQmMYlJTGISk5jEJCYxiUlMYhKTmMQkJjGJSWwB4XoBp3i4kv8AAAAASUVORK5CYII='), c => c.charCodeAt(0))
+            const params = new URLSearchParams({ project: targetProjectId, name: 'baseline.png' })
+            const result = await fetch('/api/authoring/native-fixture?' + params, { method: 'POST', headers: {'Content-Type':'application/octet-stream'}, body: bytes })
+            return {status: result.status, payload: await result.json()}
+          }, targetProjectId)
+          expect(registered.status, JSON.stringify(registered.payload)).toBe(200)
+          const picture = await prisma.locator.create({ data: { targetProjectId, name: 'Picture', value: '#picture' } })
+          const audit = await prisma.locator.create({ data: { targetProjectId, name: 'Audit', value: '#audit' } })
+          add('api.request.get', { path: '/api/order', headersJson: '{}', queryJson: '{}', responseName: 'order' })
+          add('api.response.assert.json.equals', { responseName: 'order', pointer: '/total', expectedJson: '42' })
+          add('browser.accessibility.scan', { elementName: audit.id, scanVariable: 'audit' })
+          add('browser.accessibility.assert.scan', { scanVariable: 'audit', maxViolations: 0, maxIncomplete: 1000 })
+          add('browser.viewport.set', { width: 800, height: 600 })
+          add('browser.visual.capture.stable', { elementName: picture.id, variableName: 'picture', viewportWidth: 800, viewportHeight: 600, settleMs: 200 })
+          add('browser.visual.compare.baseline', { variableName: 'picture', baselineRef: registered.payload.reference, comparisonVariable: 'comparison', diffVariable: 'diff', channelTolerance: 0 })
+          add('browser.visual.assert.comparison', { comparisonVariable: 'comparison', maxDiffRatio: 0 })
+        }
+        if (fileProof) {
+          const download = await prisma.locator.create({ data: { targetProjectId, name: 'Order JSON download', value: '#download' } })
+          add('browser.downloads.click.and.store.download', { elementName: download.id, variableName: 'order' })
+          add('artifact.file.assert.json.equals', { variableName: 'order', pointer: '/total', expectedJson: '42' })
+        }
+        function invocation(id: string, inputs: Record<string, string | number | boolean>) {
+          const definition = [...builtInStepDefinitions, ...nativeAdvancedActionDefinitions].find(d => d.identity.id === id)!
           return {
             step: { id, version: definition.identity.version, definitionHash: computeStepReferenceHash(definition) },
             inputs,
@@ -159,6 +198,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
                     expected: locator ? 'Native checkout confirmed' : 'Native checkout',
                   }),
                 },
+                ...advancedSteps,
                 ...(fullActionParity && parityFile && parityResult && fixtureReference
                   ? [
                       {
@@ -266,7 +306,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           if (independentReviewed) {
             await expect(source.getByText('Reviewed target:', { exact: false })).toContainText(fixtureUrl)
             const allow = source.getByRole('checkbox', { name: /Allow these reviewed tests to change data/ })
-            if (independentMutation) {
+            if (independentMutation || fileProof) {
               await expect(offer.getByRole('button', { name: 'Start reviewed native run', exact: true })).toBeDisabled()
               await allow.check()
             }
@@ -280,7 +320,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
             expect(writes).toBe(0)
             await offer.getByRole('button', { name: 'Review native source', exact: true }).click()
             await expect(source).toBeVisible()
-            if (independentMutation) {
+            if (independentMutation || fileProof) {
               await expect(allow).not.toBeChecked()
               await allow.check()
             }
@@ -314,7 +354,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           expect(retained.engine).toBe(engine.toLowerCase())
           if (independentReviewed) {
             await expect(page.getByText('Reviewed target:', { exact: false })).toContainText(fixtureUrl)
-            if (independentMutation) {
+            if (independentMutation || fileProof) {
               await expect(page.getByRole('button', { name: 'Start reviewed native run', exact: true })).toBeDisabled()
               expect(writes).toBe(0)
               await page.getByRole('checkbox', { name: /Allow these reviewed tests to change data/ }).check()
@@ -332,7 +372,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
             })
             expect(await prisma.engineNativeArtifact.count({ where: { targetProjectId } })).toBe(1)
             expect(writes).toBe(0)
-            if (independentMutation) {
+            if (independentMutation || fileProof) {
               await expect(
                 page.getByRole('checkbox', { name: /Allow these reviewed tests to change data/ }),
               ).not.toBeChecked()
@@ -371,9 +411,9 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           expect(run.engineNativeQualification?.policyScope).toBe('portable-independent-reviewed-target-v1')
           expect(JSON.parse(run.engineNativeQualification!.targetReviewJson!).baseUrl).toBe(fixtureUrl + '/')
           expect(run.engineNativeQualification?.targetReviewHash).toMatch(/^sha256:/)
-          if (independentMutation) {
+          if (independentMutation || fileProof) {
             expect(JSON.parse(run.engineNativeQualification!.targetReviewJson!).allowDataChanges).toBe(true)
-            expect(writes).toBe(1)
+            expect(writes).toBe(fileProof ? 0 : 1)
           }
         } else if (process.env.APPRAISE_ENGINE_NATIVE_MANAGED_POLICY === '1') {
           expect(run.engineNativeQualification?.policyScope).toBe(
@@ -419,6 +459,27 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           expect(file.ok()).toBe(true)
           expect(file.headers()['content-type']).toContain('image/png')
           expect(await file.body()).toEqual(Buffer.from(captured[0].bytes))
+        }
+        if (advanced) {
+          for (const [name, label] of [['browser.visual.compare.baseline', 'Native visual comparison metric'], ['browser.accessibility.scan', 'Native accessibility scan metric']]) {
+            const metric = await prisma.reportStep.findFirstOrThrow({ where: { name, reportScenario: { reportFeature: { reportId: run.reports[0].id } } } })
+            expect(metric.nativeAdvancedMetricJson).not.toBeNull()
+            await page.goto('/reports/' + run.reports[0].id + '?project=' + targetProjectId + '&step=' + metric.id)
+            await expect(page.getByLabel(label)).toBeVisible()
+            await page.reload()
+            await expect(page.getByLabel(label)).toBeVisible()
+          }
+          await page.goto('/test-runs/' + run.id + '?project=' + targetProjectId)
+        }
+        if (fileProof) {
+          const artifacts = await prisma.engineNativeRunArtifact.findMany({ where: { qualificationReceiptId: run.engineNativeQualification!.id } })
+          expect(artifacts).toHaveLength(1)
+          expect(artifacts[0].kind).toBe('download')
+          expect(Buffer.from(artifacts[0].bytes).toString()).toBe('{"total":42}')
+          const link = page.getByRole('region', { name: 'Verified native artifacts' }).getByRole('link', { name: 'View order.json' })
+          await expect(link).toBeVisible()
+          await page.reload()
+          await expect(link).toBeVisible()
         }
         if (process.env.APPRAISE_E2E_NATIVE_RETAINED_RUN_UI === '1') {
           const section = page.getByRole('region', { name: 'Native source' })
@@ -486,7 +547,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
             const guard = workflow.jobs['native-tests'].steps.find(
               (step: { name?: string }) => step.name === 'Require explicit data-changing execution approval',
             )
-            if (independentMutation) {
+            if (independentMutation || fileProof) {
               expect(workflow.on.workflow_dispatch.inputs.allow_data_changes).toMatchObject({
                 type: 'boolean',
                 default: false,
@@ -499,7 +560,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
                   stdio: 'pipe',
                 }),
               ).toThrow()
-              expect(writes).toBe(1)
+              expect(writes).toBe(fileProof ? 0 : 1)
               execFileSync('bash', ['-c', guard.run], { env: { ...process.env, APPRAISE_ALLOW_CHANGES: 'true' } })
             } else {
               expect(workflow.jobs['native-tests'].env.APPRAISE_ALLOW_CHANGES).toBe('false')
@@ -520,7 +581,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
             const env: NodeJS.ProcessEnv = {
               ...process.env,
               APPRAISE_BASE_URL: fixtureUrl,
-              APPRAISE_ALLOW_CHANGES: independentMutation ? 'true' : 'false',
+              APPRAISE_ALLOW_CHANGES: independentMutation || fileProof ? 'true' : 'false',
               NODE_PATH: '',
               NODE_OPTIONS: '',
             }
@@ -560,8 +621,19 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
             expect(result.cases).toHaveLength(1)
             expect(result.cases[0].status).toBe('passed')
             expect(result.cases[0].steps.map(step => step.status)).toEqual(
-              Array.from({ length: fullActionParity ? 8 : independentMutation ? 3 : 2 }, () => 'passed'),
+              Array.from({ length: advanced ? 10 : fileProof ? 4 : fullActionParity ? 8 : independentMutation ? 3 : 2 }, () => 'passed'),
             )
+            if (advanced || fileProof) {
+              wrongVisual = true
+              const counterexample = await promisify(execFile)('npm', ['test', '--silent'], { cwd: packageDir, env, timeout: 120000, encoding: 'utf8' })
+                .then(() => { throw Error('Changed fixture unexpectedly passed.') })
+                .catch(error => { if (typeof error.code !== 'number') throw error; return { stdout: String(error.stdout), code: error.code } })
+              const changedResult = engine === 'PLAYWRIGHT'
+                ? parsePlaywrightNativeResult({ reportText: await readFile(join(packageDir, 'test-results/report.json'), 'utf8'), exitCode: counterexample.code, expectedCases })
+                : parseSeleniumNativeResult({ reportText: counterexample.stdout, exitCode: counterexample.code, expectedCases })
+              expect(changedResult.cases[0].status).toBe('failed')
+              expect(changedResult.cases[0].steps.at(-1)?.status).toBe('failed')
+            }
             if (independentMutation) expect(writes).toBe(2)
             expect(await prisma.engineNativeArtifact.count({ where: { targetProjectId } })).toBe(1)
           } finally {

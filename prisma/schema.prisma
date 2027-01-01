@@ -2946,6 +2946,7 @@ model ReportStep {
   nativeFlowSkipReason String?
   errorTrace       String?
   nativeDiagnosticJson String?
+  nativeAdvancedMetricJson String?
   screenshotPath   String?
   hidden           Boolean        @default(false)
   order            Int

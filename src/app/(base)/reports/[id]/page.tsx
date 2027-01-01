@@ -1,3 +1,4 @@
+import { readNativeAdvancedMetric } from '@/lib/engine-native/advanced-artifact-bundle'
 import { readNativeVariableDiagnostic } from '@/lib/engine-native/native-variable-diagnostic'
 import { BackLink } from '@/components/navigation/back-link'
 import { TemplateProvenance } from '@/components/quality-journey/template-provenance'
@@ -129,6 +130,7 @@ const ViewReport = async ({
       : undefined
   const selectedStep = selectedCase?.reportScenario?.steps.find(step => step.id === selectedStepId)
   if (selectedStepId !== undefined && !selectedStep) notFound()
+  const advancedMetric = readNativeAdvancedMetric(selectedStep?.nativeAdvancedMetricJson)
   const diagnostic = readNativeVariableDiagnostic(selectedStep?.nativeDiagnosticJson)
   const authoringBack = artifactView ? undefined : authoringReturnTo(returnTo, testRun.targetProjectId)
   const back = selectedModule
@@ -287,6 +289,22 @@ const ViewReport = async ({
                   ? 'Blocked by a preceding native flow failure.'
                   : 'No completed Action evidence was returned.'}
             </p>
+          )}
+          {advancedMetric?.kind === 'visual' && (
+            <div className="rounded-lg border bg-muted/30 p-3 text-sm" aria-label="Native visual comparison metric">
+              <p className="font-medium">Reviewed PNG comparison</p>
+              <p>{advancedMetric.metrics.width} × {advancedMetric.metrics.height} pixels</p>
+              <p>{advancedMetric.metrics.changed} of {advancedMetric.metrics.pixels} pixels changed ({(100 * advancedMetric.metrics.changed / advancedMetric.metrics.pixels).toFixed(2)}%)</p>
+            </div>
+          )}
+          {advancedMetric?.kind === 'accessibility' && (
+            <div className="rounded-lg border bg-muted/30 p-3 text-sm" aria-label="Native accessibility scan metric">
+              <p className="font-medium">Automated accessibility rules (not a conformance verdict)</p>
+              <p>{advancedMetric.metrics.violationCount} violating nodes, {advancedMetric.metrics.incompleteCount} needs review, {advancedMetric.metrics.passRules} passed rules</p>
+              {[...advancedMetric.metrics.violations, ...advancedMetric.metrics.incomplete].map((rule, i) => (
+                <p key={i}>{rule.id}: {rule.count}</p>
+              ))}
+            </div>
           )}
           {selectedStep.errorMessage && (
             <pre

@@ -1,0 +1,59 @@
+name: Advanced native Action app integration
+on:
+  push:
+    branches: [codex/native-advanced-automation-review]
+permissions:
+  contents: read
+jobs:
+  exact-source-in-app:
+    name: Both native engines bind, run, report, export and execute exact fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      E2E_PORT: '3236'
+      APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS: '1'
+      APPRAISE_E2E_NATIVE_ADVANCED: '1'
+      APPRAISE_E2E_NATIVE_CI: '1'
+      APPRAISE_E2E_NATIVE_RETAINED_RUN_UI: '1'
+      NEXT_TELEMETRY_DISABLED: '1'
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.native-playwright-browsers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run migration:inventory:check && npm run validate:migrations
+      - run: npx --no-install vitest run src/services/step-definition/built-in-readiness-service.integration.test.ts src/lib/engine-native/native-action-catalog.test.ts src/services/engine-native/native-fixture-service.sqlite.integration.test.ts src/services/engine-native/native-fixture-artifact.sqlite.integration.test.ts src/lib/engine-native/native-variable-diagnostic.test.ts src/lib/engine-native/artifact.test.ts src/services/engine-native/saved-scenario-source.sqlite.integration.test.ts --reporter=default
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Require Chrome and native ChromeDriver
+        run: |
+          set -euo pipefail
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+      - run: npx --no-install playwright test --config=e2e/native-run-review.playwright.config.ts --workers=1
+      - name: Owned downloaded file assertion app and CI replay
+        run: APPRAISE_E2E_NATIVE_ADVANCED=0 APPRAISE_E2E_NATIVE_FILE=1 npx --no-install playwright test --config=e2e/native-run-review.playwright.config.ts --workers=1
+      - name: Stock regression through app
+        run: APPRAISE_E2E_NATIVE_ADVANCED=0 APPRAISE_E2E_NATIVE_FULL_ACTION_PARITY=1 APPRAISE_E2E_NATIVE_INDEPENDENT_MUTATION=1 npx --no-install playwright test --config=e2e/native-run-review.playwright.config.ts --workers=1
+  combined-physical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      APPRAISE_NATIVE_FLOW_API_PROOF: '1'
+      APPRAISE_NATIVE_FLOW_BROWSER_PROOF: '1'
+      DATABASE_URL: file:./native-advanced-combined.db
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: |
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+      - run: npx --no-install vitest run src/lib/engine-native/native-flow-api-composition.integration.test.ts src/lib/engine-native/native-scenario-flow.test.ts src/lib/engine-native/native-api-network.test.ts --reporter=default
