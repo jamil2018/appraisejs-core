@@ -512,11 +512,12 @@ const TestRunForm = ({
                                 <input
                                   type="checkbox"
                                   checked={approvedNativeChanges === currentNative.targetReview.hash}
-                                  onChange={event =>
+                                  onChange={event => {
                                     setApprovedNativeChanges(
                                       event.target.checked ? currentNative.targetReview!.hash : null,
                                     )
-                                  }
+                                    if (!event.target.checked) setSessionGrant(null)
+                                  }}
                                 />
                                 <span>
                                   Allow these reviewed tests to change data on this exact environment. Independent

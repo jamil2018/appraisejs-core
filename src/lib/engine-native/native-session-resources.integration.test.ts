@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 import { PrismaClient } from '@prisma/client'
 import { expect, it } from 'vitest'
 import { copyMigratedTestDatabase } from '@/test/migrated-test-database'
-import {nativeSessionFixture} from '@/test/native-session-fixture'
+import { nativeSessionFixture } from '@/test/native-session-fixture'
 import { nativeSessionTestPlan } from './native-session-test-plans'
 import { prepareReviewedEngineSource } from './prepare'
 import { EngineNativeArtifactRepository } from './repository'
@@ -32,7 +32,6 @@ const scopedEnvironment = () =>
       k => (process.env[k] ? [[k, process.env[k]]] : []),
     ),
   )
-
 
 for (const engine of engineList)
   it.skipIf(!enabled)(
@@ -162,12 +161,30 @@ for (const engine of engineList)
           env: portableEnv,
           timeout: 240000,
           maxBuffer: 4 * 1024 * 1024,
-        }).catch((error: {stdout?:string;stderr?:string;code?:number})=>{
-          const raw=String(error.stdout??'');checkNoSecrets(raw+String(error.stderr??''))
-          let summary:unknown
-          try{const json=JSON.parse(raw);summary={cases:json.cases?.map((c:{caseId:string;outcome:string;steps:Array<{stepId:string;status:string}>})=>({caseId:c.caseId,outcome:c.outcome,steps:c.steps.map(s=>({stepId:s.stepId,status:s.status}))})),invalid:json.invalid,summary:json.summary}}
-          catch{summary={noNativeJson:true,stdoutSize:raw.length,stderrSize:String(error.stderr??'').length}}
-          throw Error('Portable native session execution failed: '+JSON.stringify({summary,fixture:owned.hits,code:error.code}))
+        }).catch((error: { stdout?: string; stderr?: string; code?: number }) => {
+          const raw = String(error.stdout ?? '')
+          checkNoSecrets(raw + String(error.stderr ?? ''))
+          let summary: unknown
+          try {
+            const json = JSON.parse(raw)
+            summary = {
+              cases: json.cases?.map(
+                (c: { caseId: string; outcome: string; steps: Array<{ stepId: string; status: string }> }) => ({
+                  caseId: c.caseId,
+                  outcome: c.outcome,
+                  steps: c.steps.map(s => ({ stepId: s.stepId, status: s.status })),
+                }),
+              ),
+              invalid: json.invalid,
+              summary: json.summary,
+            }
+          } catch {
+            summary = { noNativeJson: true, stdoutSize: raw.length, stderrSize: String(error.stderr ?? '').length }
+          }
+          throw Error(
+            'Portable native session execution failed: ' +
+              JSON.stringify({ summary, fixture: owned.hits, code: error.code }),
+          )
         })
         checkNoSecrets(portable.stdout + portable.stderr)
         const portableReport =

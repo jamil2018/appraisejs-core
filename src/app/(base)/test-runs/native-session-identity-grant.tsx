@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { NativeSessionIdentityGrant } from '@/lib/engine-native/native-session-artifact-support'
@@ -16,6 +16,9 @@ export function NativeSessionIdentityApproval({
   approved: boolean
 }) {
   const [values, setValues] = useState<Record<string, { username: string; password: string }>>({})
+  // Switching the reviewed selection unmounts this exact-hash approval panel.
+  // Discard private in-memory grants rather than reviving an old approval.
+  useEffect(() => () => onGrant(null), [onGrant, review.hash])
   const ready = review.refs.every(ref => !!values[ref]?.username && !!values[ref]?.password)
   function setValue(ref: string, field: 'username' | 'password', value: string) {
     onGrant(null)
