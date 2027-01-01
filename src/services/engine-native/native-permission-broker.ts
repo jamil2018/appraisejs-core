@@ -29,6 +29,8 @@ type Resolution = NativePermissionAnswer | 'EXPIRED' | 'DISCONNECTED'
 type ApprovedStep = { caseId: string; stepId: string; control: string }
 type BrokerInput = {
   origin: string
+  // Present only for an explicitly frozen owned HTTPS scope. The native worker independently proves TLS.
+  httpsTrustHash?: string
   approvedSteps: readonly ApprovedStep[]
   timeoutMs?: number
   allowedMethods?: readonly Request['method'][]
@@ -98,7 +100,9 @@ export async function startNativePermissionBroker(input: BrokerInput) {
   if (process.platform === 'win32') throw invalid()
   const origin = new URL(input.origin)
   if (
-    origin.protocol !== 'http:' ||
+    (origin.protocol !== 'http:' &&
+      !(origin.protocol === 'https:' && /^sha256:[a-f0-9]{64}$/.test(input.httpsTrustHash ?? ''))) ||
+    (origin.protocol === 'http:' && !!input.httpsTrustHash) ||
     origin.hostname !== '127.0.0.1' ||
     origin.origin !== input.origin ||
     origin.username ||

@@ -10,7 +10,7 @@ import { stepDefinitionSchema } from '../../../packages/cucumber-runtime/src/ste
 
 export type NativeEngine = 'playwright' | 'selenium'
 /** Explicit preparation version: old sealed source remains readable; new code is a reviewable successor. */
-export const ENGINE_NATIVE_COMPILER_REVISION = 'native-v12-dual-engine-action-parity'
+export const ENGINE_NATIVE_COMPILER_REVISION = 'native-v13-owned-https-qualified-trust'
 const engineSchema = z.enum(['playwright', 'selenium'])
 const opaque = z
   .string()

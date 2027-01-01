@@ -1,3 +1,5 @@
+import { isNativeJourneyPermissionScope, ownedNativeJourneyPolicyScope } from '@/lib/engine-native/managed-policy-scope'
+import { ownedNativeTargetScope } from './managed-https-admission'
 import { nativePolicyScope } from '@/lib/engine-native/result'
 import type { PrismaClient } from '@prisma/client'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
@@ -11,7 +13,6 @@ import {
   assertOwnedPassiveNativeJourneyPolicy,
   assertOwnedSingleClickNativePermissionPolicy,
 } from './native-journey-policy'
-import { nativePermissionScope } from './native-run-permission-service'
 import { recordNativeJourneyPrelaunchRefusal } from './native-journey-admission-refusal'
 
 /** Start only a durably claimed, consent-bound native Journey fixture run. The legacy
@@ -57,17 +58,14 @@ export async function startReservedNativeJourneyFixture(input: {
         )
           throw Error('Native Journey source is not the frozen retained single-scenario scope.')
         const frozen = identity.retainedNativeSource
-        const permissionMode = frozen.policyScope === nativePermissionScope
+        const permissionMode = isNativeJourneyPermissionScope(frozen.policyScope)
         if (permissionMode && process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_PERMISSION_QUALIFICATION !== '1')
           throw Error('Native per-request permission qualification is disabled.')
         const env = restoreJourneyExecutionEnvironment(run)
         const origin = new URL(env.baseUrl)
-        const configured = process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN
+        const ownedTarget = await ownedNativeTargetScope(env.baseUrl).catch(() => null)
         if (
-          !configured ||
-          origin.origin !== new URL(configured).origin ||
-          origin.protocol !== 'http:' ||
-          origin.hostname !== '127.0.0.1' ||
+          !ownedTarget ||
           env.credentialState !== 'NONE' ||
           env.username ||
           env.passwordEnvironmentVariable ||
@@ -88,6 +86,11 @@ export async function startReservedNativeJourneyFixture(input: {
         )
           throw Error('Native Journey prepared source differs from the consumed grant.')
         const engine = identity.nativeTarget
+        const policyScope = ownedNativeJourneyPolicyScope(engine, permissionMode, ownedTarget.https)
+        const tlsTrustHash = ownedTarget.https ? ownedTarget.trustHash : undefined
+        if (frozen.policyScope !== policyScope || frozen.tlsTrustHash !== tlsTrustHash)
+          throw Error('The reviewed native HTTPS trust or policy changed before reservation.')
+
         const retained = await new EngineNativeArtifactRepository(tx).read({
           projectId: cycle.targetProjectId,
           engine,
@@ -158,7 +161,8 @@ export async function startReservedNativeJourneyFixture(input: {
             caseTitle: selected.title,
             environmentId: env.id,
             fixtureOrigin: origin.origin,
-            policyScope: permissionMode ? nativePermissionScope : nativePolicyScope(engine),
+            policyScope: policyScope ?? nativePolicyScope(engine),
+            ...(tlsTrustHash ? { tlsTrustHash } : {}),
             engine,
             status: 'RUNNING',
           },

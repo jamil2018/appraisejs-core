@@ -1,3 +1,5 @@
+import { ownedNativeJourneyPolicyScope, type NativeJourneyPolicyScope } from '@/lib/engine-native/managed-policy-scope'
+import { ownedNativeTargetScope } from '@/services/engine-native/managed-https-admission'
 import { groupedRunId, preparedRunGroups, preparedRunMembers } from '@/lib/quality-journey/execution-groups'
 import { requireCompatibleProjectAutomation } from '@/lib/quality-journey/project-automation-framework'
 import { nativePilotTarget } from '@/lib/runtime-capsule/journey-native-plan'
@@ -83,7 +85,8 @@ type FrozenPreparedCapsules = Array<
       artifactHash: string
       environmentHash: string
       approvalHash: string
-      policyScope?: 'http-loopback-per-request-v1'
+      policyScope?: NativeJourneyPolicyScope
+      tlsTrustHash?: string
     }
   }
 >
@@ -282,6 +285,13 @@ function consentScope(input: {
       ? {
           nativePolicyScopes: Object.fromEntries(
             input.frozen.map(c => [c.preparedCapsuleId, c.retainedNativeSource!.policyScope!]),
+          ),
+        }
+      : {}),
+    ...(input.frozen.every(c => c.retainedNativeSource?.tlsTrustHash)
+      ? {
+          nativeTlsTrustHashes: Object.fromEntries(
+            input.frozen.map(c => [c.preparedCapsuleId, c.retainedNativeSource!.tlsTrustHash!]),
           ),
         }
       : {}),
@@ -543,15 +553,10 @@ async function reserveExecution(
         : target.automationFramework === 'SELENIUM'
           ? 'selenium'
           : null
-    const configured = process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN
-    const base = new URL(environment.baseUrl)
+    const ownedTarget = await ownedNativeTargetScope(environment.baseUrl).catch(() => null)
     if (
       !engine ||
-      !configured ||
-      process.platform === 'win32' ||
-      base.protocol !== 'http:' ||
-      base.hostname !== '127.0.0.1' ||
-      base.origin !== new URL(configured).origin ||
+      !ownedTarget ||
       environment.archivedAt ||
       environment.credentialState !== 'NONE' ||
       environment.username ||
@@ -559,7 +564,9 @@ async function reserveExecution(
       environment.discoveryAuthTransitPolicyJson ||
       input.browserEngine !== 'CHROMIUM'
     )
-      throw conflict('Native Journey fixture qualification requires the exact anonymous owned HTTP environment.')
+      throw conflict(
+        'Native Journey qualification requires the exact anonymous owned HTTP or explicitly trusted HTTPS fixture.',
+      )
     const { readRetainedJourneyNativePreparation } = await import('@/services/engine-native/journey-native-source')
     const { environmentChoice } = await import('./prepared-native-export')
     const { hasManagedNativePolicy } = await import('@/lib/engine-native/artifact')
@@ -576,6 +583,8 @@ async function reserveExecution(
         target: engine,
       })
       const perRequest = retained.plan.permissionMode === 'per-request-v1'
+      const policyScope = ownedNativeJourneyPolicyScope(engine, perRequest, ownedTarget.https)
+      const tlsTrustHash = ownedTarget.https ? ownedTarget.trustHash : undefined
       if (
         rerun &&
         (item.nativeTarget !== engine ||
@@ -583,6 +592,8 @@ async function reserveExecution(
           item.retainedNativeSource.artifactHash !== retained.artifact.artifactHash ||
           item.retainedNativeSource.environmentHash !== envHash ||
           item.retainedNativeSource.approvalHash !== retained.binding.approvalHash ||
+          item.retainedNativeSource.policyScope !== policyScope ||
+          item.retainedNativeSource.tlsTrustHash !== tlsTrustHash ||
           perRequest)
       )
         throw conflict(
@@ -590,6 +601,15 @@ async function reserveExecution(
         )
       if (retained.artifact.artifact.extensions?.length || !hasManagedNativePolicy(retained.artifact.artifact))
         throw conflict('Prepare policy-capable native source for this exact approved check.')
+      if (
+        ownedTarget.https &&
+        !retained.artifact.artifact.files.some(
+          f =>
+            f.path === 'owned-https.cjs' ||
+            (f.path === 'managed-policy.cjs' && f.source.includes('APPRAISE_NATIVE_HTTPS_TRUST_HASH')),
+        )
+      )
+        throw conflict('Prepare explicitly HTTPS-capable native source for the exact approved check.')
       if (perRequest) {
         if (
           process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_PERMISSION_QUALIFICATION !== '1' ||
@@ -627,7 +647,8 @@ async function reserveExecution(
           artifactHash: retained.artifact.artifactHash,
           environmentHash: envHash,
           approvalHash: retained.binding.approvalHash,
-          ...(perRequest ? { policyScope: 'http-loopback-per-request-v1' as const } : {}),
+          ...(policyScope ? { policyScope } : {}),
+          ...(tlsTrustHash ? { tlsTrustHash } : {}),
         },
       })
     }

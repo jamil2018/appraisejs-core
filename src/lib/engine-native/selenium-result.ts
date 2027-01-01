@@ -85,8 +85,26 @@ const policyBase = z.object({
   unscopedWireDenials: z.number().int().nonnegative(),
 })
 const permissionId = z.string().uuid()
+const tlsTrustHash = z.string().regex(/^sha256:[0-9a-f]{64}$/)
+const permissionPolicy = policyBase.extend({
+  permissionMode: z.literal('per-request-v1'),
+  permissionRequests: z.number().int().nonnegative(),
+  permissionApprovals: z.number().int().nonnegative(),
+  permissionConsumes: z.number().int().nonnegative(),
+  permissionViolations: z.literal(0),
+  permissionRequestIds: z.array(permissionId).max(128),
+  permissionConsumedIds: z.array(permissionId).max(128),
+})
+const coherentPermission = (row: z.infer<typeof permissionPolicy>) =>
+  row.permissionRequests === row.permissionApprovals &&
+  row.permissionApprovals === row.permissionConsumes &&
+  row.permissionRequestIds.length === row.permissionRequests &&
+  row.permissionConsumedIds.length === row.permissionConsumes &&
+  new Set(row.permissionRequestIds).size === row.permissionRequestIds.length &&
+  row.permissionRequestIds.every((id, index) => id === row.permissionConsumedIds[index])
 const policyReceipt = z.union([
   policyBase.extend({ scope: z.literal('http-loopback-get-head-v1') }).strict(),
+  policyBase.extend({ scope: z.literal('https-loopback-get-head-v1'), tlsTrustHash }).strict(),
   policyBase
     .extend({
       scope: z.literal('http-loopback-credential-dom-v1'),
@@ -121,28 +139,14 @@ const policyReceipt = z.union([
       row => row.permissionRequestIds[0] === row.permissionConsumedIds[0],
       'Incoherent credential auth permission evidence',
     ),
-  policyBase
-    .extend({
-      scope: z.literal('http-loopback-per-request-v1'),
-      permissionMode: z.literal('per-request-v1'),
-      permissionRequests: z.number().int().nonnegative(),
-      permissionApprovals: z.number().int().nonnegative(),
-      permissionConsumes: z.number().int().nonnegative(),
-      permissionViolations: z.literal(0),
-      permissionRequestIds: z.array(permissionId).max(128),
-      permissionConsumedIds: z.array(permissionId).max(128),
-    })
+  permissionPolicy
+    .extend({ scope: z.literal('http-loopback-per-request-v1') })
     .strict()
-    .refine(
-      row =>
-        row.permissionRequests === row.permissionApprovals &&
-        row.permissionApprovals === row.permissionConsumes &&
-        row.permissionRequestIds.length === row.permissionRequests &&
-        row.permissionConsumedIds.length === row.permissionConsumes &&
-        new Set(row.permissionRequestIds).size === row.permissionRequestIds.length &&
-        row.permissionRequestIds.every((id, index) => id === row.permissionConsumedIds[index]),
-      'Incoherent native permission receipt',
-    ),
+    .refine(coherentPermission, 'Incoherent native permission receipt'),
+  permissionPolicy
+    .extend({ scope: z.literal('https-loopback-per-request-v1'), tlsTrustHash })
+    .strict()
+    .refine(coherentPermission, 'Incoherent native HTTPS permission receipt'),
 ])
 const artifactId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
 const artifactReceipt = z
@@ -219,11 +223,14 @@ export function parseSeleniumNativeResult({
   reportText,
   exitCode,
   expectedCases,
+  expectedHttpsTrustHash,
 }: {
   reportText: string
   exitCode: number | null
   expectedCases: Array<{ caseId: string; stepIds: string[] }>
+  expectedHttpsTrustHash?: string
 }): SeleniumNativeResult {
+  const admittedTrust = expectedHttpsTrustHash === undefined ? undefined : tlsTrustHash.parse(expectedHttpsTrustHash)
   if (Buffer.byteLength(reportText) > 8 * 1024 * 1024) throw new Error('Native Selenium report too large')
   const expected = z
     .array(z.object({ caseId: identifier, stepIds: z.array(identifier).min(1).max(128) }))
@@ -321,6 +328,12 @@ export function parseSeleniumNativeResult({
         actual.error?.startsWith('Step ' + last.stepId + ' failed: ')
       const status: SeleniumCaseStatus =
         actual.outcome === 'failed' ? (assertionConfirmed ? 'failed' : 'error') : actual.outcome
+      if (
+        admittedTrust &&
+        (status === 'passed' || status === 'failed' || actual.policy) &&
+        (!actual.policy || !('tlsTrustHash' in actual.policy) || actual.policy.tlsTrustHash !== admittedTrust)
+      )
+        throw Error('Managed Selenium HTTPS policy receipt differs from admitted trust.')
       return {
         caseId,
         status,

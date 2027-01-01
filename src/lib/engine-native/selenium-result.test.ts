@@ -48,6 +48,17 @@ describe('native Selenium report', () => {
       parseSeleniumNativePolicyEvidence({ reportText: JSON.stringify(value), exitCode: 0, expectedCases })
     expect(evidence(report([validCase], 'passed'))).toEqual([{ caseId: 'a', policy: null }])
     expect(evidence(report([{ ...validCase, policy }], 'passed'))).toEqual([{ caseId: 'a', policy }])
+    const tlsPolicy = { ...policy, scope: 'https-loopback-get-head-v1', tlsTrustHash: 'sha256:' + 'a'.repeat(64) }
+    expect(evidence(report([{ ...validCase, policy: tlsPolicy }], 'passed'))).toEqual([
+      { caseId: 'a', policy: tlsPolicy },
+    ])
+    for (const invalid of [
+      { ...tlsPolicy, tlsTrustHash: undefined },
+      { ...tlsPolicy, tlsTrustHash: 'unverified' },
+      { ...tlsPolicy, scope: 'http-loopback-get-head-v1' },
+    ])
+      expect(() => evidence(report([{ ...validCase, policy: invalid }], 'passed'))).toThrow()
+
     expect(() => evidence(report([{ ...validCase, policy: { ...policy, caseId: 'foreign' } }], 'passed'))).toThrow(
       /identity/,
     )
@@ -61,6 +72,55 @@ describe('native Selenium report', () => {
     expect(() => evidence(report([{ ...validCase, outcome: 'skipped', steps: [], policy }], 'skipped'))).toThrow(
       /contradictory policy/,
     )
+  })
+
+  it('requires the admitted HTTPS trust digest on each native product verdict', () => {
+    const validCase = { caseId: 'a', outcome: 'passed', steps: [passed, { ...passed, stepId: 'two' }] }
+    const expectedHttpsTrustHash = 'sha256:' + 'a'.repeat(64)
+    const policy = {
+      caseId: 'a',
+      scope: 'https-loopback-get-head-v1',
+      continuedReadRequests: 1,
+      proxiedReadAttempts: 1,
+      unscopedWireDenials: 0,
+      tlsTrustHash: expectedHttpsTrustHash,
+    }
+    const input = (candidate: unknown) => ({
+      reportText: JSON.stringify(report([{ ...validCase, policy: candidate }], 'passed')),
+      exitCode: 0,
+      expectedCases,
+      expectedHttpsTrustHash,
+    })
+    expect(parseSeleniumNativeResult(input(policy)).cases[0].status).toBe('passed')
+    expect(parseSeleniumNativePolicyEvidence(input(policy))[0].policy).toEqual(policy)
+    for (const invalid of [
+      undefined,
+      { ...policy, tlsTrustHash: 'sha256:' + 'b'.repeat(64) },
+      { ...policy, scope: 'http-loopback-get-head-v1', tlsTrustHash: undefined },
+    ]) {
+      expect(() => parseSeleniumNativeResult(input(invalid))).toThrow(/admitted trust/)
+      expect(() => parseSeleniumNativePolicyEvidence(input(invalid))).toThrow(/admitted trust/)
+    }
+    const failed = {
+      ...validCase,
+      outcome: 'failed',
+      steps: [passed, { ...passed, stepId: 'two', status: 'failed', error: 'wrong' }],
+      error: 'Step two failed: wrong',
+    }
+    expect(() =>
+      parseSeleniumNativeResult({
+        ...input(undefined),
+        reportText: JSON.stringify(report([failed], 'failed')),
+        exitCode: 1,
+      }),
+    ).toThrow(/admitted trust/)
+    expect(
+      parseSeleniumNativeResult({
+        ...input(undefined),
+        reportText: JSON.stringify(report([{ ...failed, error: 'Browser failed' }], 'failed')),
+        exitCode: 1,
+      }).cases[0].status,
+    ).toBe('error')
   })
 
   it('requires exact opaque one-use native permission IDs and counters', () => {
@@ -87,6 +147,12 @@ describe('native Selenium report', () => {
         expectedCases,
       })
     expect(evidence(policy)[0].policy).toEqual(policy)
+    const tlsPolicy = { ...policy, scope: 'https-loopback-per-request-v1', tlsTrustHash: 'sha256:' + 'b'.repeat(64) }
+    expect(evidence(tlsPolicy)[0].policy).toEqual(tlsPolicy)
+    expect(() => evidence({ ...tlsPolicy, tlsTrustHash: undefined })).toThrow()
+    expect(() => evidence({ ...tlsPolicy, permissionConsumedIds: [] })).toThrow()
+    expect(() => evidence({ ...tlsPolicy, scope: 'http-loopback-per-request-v1' })).toThrow()
+
     for (const changes of [
       { permissionConsumedIds: [] },
       { permissionConsumedIds: ['ca12b83f-431a-4b90-ada3-bd0995ae8703'] },

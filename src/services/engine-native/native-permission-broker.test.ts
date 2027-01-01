@@ -60,6 +60,28 @@ function connect(socketPath: string, value: ReturnType<typeof request>) {
 describe.skipIf(process.env.APPRAISE_NATIVE_PERMISSION_BROKER_SOCKET_PROOF !== '1')(
   'real owned Unix permission socket',
   () => {
+    it('requires exact sealed trust before an HTTPS request can be granted', async () => {
+      const httpsOrigin = 'https://127.0.0.1:43218'
+      const onPending = vi.fn(async () => undefined),
+        onDecision = vi.fn(async () => undefined)
+      const config = { origin: httpsOrigin, approvedSteps, timeoutMs: 5000, onPending, onDecision }
+      await expect(startNativePermissionBroker(config)).rejects.toThrow()
+      const broker = await startNativePermissionBroker({ ...config, httpsTrustHash: 'sha256:' + 'f'.repeat(64) })
+      try {
+        const req = { ...request(broker.token), origin: httpsOrigin }
+        const client = connect(broker.socketPath, req)
+        await vi.waitFor(() => expect(broker.getPending()?.requestId).toBe(req.requestId))
+        await broker.answer(req.requestId, 'ALLOWED')
+        expect(await client.response).toMatchObject({ answer: 'ALLOWED', requestId: req.requestId })
+        expect(onPending).toHaveBeenCalledWith(expect.objectContaining({ origin: httpsOrigin }))
+        expect(
+          await connect(broker.socketPath, { ...request(broker.token), origin: 'http://127.0.0.1:43218' }).response,
+        ).toBeNull()
+      } finally {
+        await broker.close()
+      }
+    })
+
     it('grants just one authenticated exact request, refuses duplicate/foreign and never journals token', async () => {
       const onPending = vi.fn(async (_request: unknown) => undefined)
       const onDecision = vi.fn(async (_request: unknown, _resolution: unknown) => undefined)

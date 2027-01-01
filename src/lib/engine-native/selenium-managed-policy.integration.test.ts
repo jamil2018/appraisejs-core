@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
 import { prepareSeleniumArtifact } from './selenium'
 import { seleniumManagedPolicySource } from './selenium-managed-policy'
+import { seleniumOwnedHttpsSource } from './selenium-owned-https'
 import { parseSeleniumNativeResult, parseSeleniumNativePolicyEvidence } from './selenium-result'
 const exec = promisify(execFile)
 const action = { id: 'action', version: '1', definitionHash: 'sha256:' + '1'.repeat(64) }
@@ -302,7 +303,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
             APPRAISE_BASE_URL: baseUrl.replace('http:', 'https:'),
           })
           expect(invalid.code, invalid.stdout + invalid.stderr).toBe(1)
-          expect(invalid.stdout).toContain('qualified only for an explicitly selected HTTP IPv4 loopback origin')
+          expect(invalid.stdout).toContain('Owned HTTPS relay trust material or transport unavailable')
           const deniedMutationFlag = await run(readOnlyArgs, {
             APPRAISE_NATIVE_POLICY: '1',
             APPRAISE_NATIVE_ALLOW_MUTATIONS: 'true',
@@ -372,6 +373,7 @@ it('survives actual denied CONNECT peer resets without an unhandled worker excep
   const root = await mkdtemp(path.join(tmpdir(), 'selenium-policy-transport-'))
   try {
     await writeFile(path.join(root, 'managed-policy.cjs'), seleniumManagedPolicySource)
+    await writeFile(path.join(root, 'owned-https.cjs'), seleniumOwnedHttpsSource)
     const { stdout, stderr } = await exec(
       process.execPath,
       [

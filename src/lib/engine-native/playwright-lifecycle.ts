@@ -110,23 +110,26 @@ const test = base.extend({
     if (browserName !== 'chromium' || connectOptions)
       throw Error('This artifact requires a locally launched Chromium browser.')
     if(process.env.APPRAISE_NATIVE_PERMISSION_MODE && process.env.APPRAISE_NATIVE_POLICY !== '1') throw Error('Native per-request permission requires managed origin policy.')
+    if((process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY||process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH)&&process.env.APPRAISE_NATIVE_POLICY!=='1')throw Error('Managed HTTPS requires its exact origin policy.')
     const policy = process.env.APPRAISE_NATIVE_POLICY === '1'
       ? await startOriginProxy(process.env.APPRAISE_BASE_URL, process.env.APPRAISE_ALLOW_CHANGES === 'true')
       : undefined
     try {
+      if(policy?.httpsMode&&(process.env.CHROME_BIN||process.env.PLAYWRIGHT_BROWSERS_PATH))throw Error('Managed HTTPS requires the pinned default Chromium browser.')
       await withOwnedBrowser(async () => {
         const browser = await playwright.chromium.launch({
           ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : {}),
           ...(policy ? { args: policy.args } : {}),
-          ...(policy?.permission ? {env:Object.fromEntries(Object.entries(process.env).filter(([name])=>!['APPRAISE_NATIVE_PERMISSION_TOKEN','APPRAISE_NATIVE_PERMISSION_SOCKET'].includes(name)))} : {}),
+          ...(policy?.permission||policy?.httpsMode ? {env:Object.fromEntries(Object.entries(process.env).filter(([name])=>!['APPRAISE_NATIVE_PERMISSION_TOKEN','APPRAISE_NATIVE_PERMISSION_SOCKET','APPRAISE_NATIVE_HTTPS_DIRECTORY','APPRAISE_NATIVE_HTTPS_TRUST_HASH'].includes(name)))} : {}),
         })
         if(policy) managedPolicies.set(browser,policy)
         return browser
       }, use)
     } finally { if(policy) await policy.close() }
   }, { scope: 'worker', timeout: 60000 }],
-  context: async ({ context, browser }, use, testInfo) => {
+  context: async ({ context, browser, ignoreHTTPSErrors }, use, testInfo) => {
     const policy=managedPolicies.get(browser)
+    if(policy?.httpsMode&&ignoreHTTPSErrors)throw Error('Managed HTTPS requires normal browser certificate verification.')
     if(policy) await guardContext(context,policy,use,testInfo)
     else await use(context)
   },

@@ -584,6 +584,10 @@
     {
       "name": "20270101055000_native_credential_issue",
       "checksum": "70766a6b8fe27cfb17b5dfef02279db93202d874d865a1bb79252fd2978bf398"
+    },
+    {
+      "name": "20270101060000_native_https_trust",
+      "checksum": "1ab9763544f1e716f43d15f6523267e8b64b2560a6ea99790b68fd18263a8de7"
     }
   ]
 }

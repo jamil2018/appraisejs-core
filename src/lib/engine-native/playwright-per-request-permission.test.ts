@@ -52,7 +52,9 @@ it('includes only opt-in owned broker and exact active Action scope, no runtime 
   expect(policy).toContain('APPRAISE_NATIVE_PERMISSION_SOCKET')
   expect(policy).toContain('APPRAISE_NATIVE_PERMISSION_TOKEN')
   expect(policy).toContain('delete headers[GRANT_HEADER]')
-  expect(fixture).toContain("!['APPRAISE_NATIVE_PERMISSION_TOKEN','APPRAISE_NATIVE_PERMISSION_SOCKET'].includes(name)")
+  expect(fixture).toContain(
+    "!['APPRAISE_NATIVE_PERMISSION_TOKEN','APPRAISE_NATIVE_PERMISSION_SOCKET','APPRAISE_NATIVE_HTTPS_DIRECTORY','APPRAISE_NATIVE_HTTPS_TRUST_HASH'].includes(name)",
+  )
   expect(spec).toContain('beginPermissionAction(activePage,"positive","step-1"')
   expect(spec).toContain('finishPermissionAction(permission)')
   expect(a).toEqual(preparePlaywrightArtifact({ cases: [scenario('positive')] }))

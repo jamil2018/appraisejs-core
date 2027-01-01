@@ -1,3 +1,5 @@
+import { nativeHttpsOwnedPolicy } from './managed-policy-scope'
+import { ownedNativeTargetScope } from '@/services/engine-native/managed-https-admission'
 import { createHash } from 'node:crypto'
 import { readFile, realpath, stat, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -66,6 +68,7 @@ export async function launchMaterializedNativeQualification(input: {
   materialized: Materialized
   baseUrl: string
   approvedFixtureOrigin: string
+  tlsTrustHash?: string
   approvedIndependentTarget?: string
   allowIndependentChanges?: boolean
   timeoutMs?: number
@@ -89,6 +92,19 @@ export async function launchMaterializedNativeQualification(input: {
       'Native Windows qualification requires an exact reviewed independent target or managed read-only fixture.',
     )
   const target = new URL(input.baseUrl)
+  if (input.tlsTrustHash) {
+    const owned = await ownedNativeTargetScope(input.baseUrl)
+    if (
+      !owned.https ||
+      owned.trustHash !== input.tlsTrustHash ||
+      owned.origin !== input.approvedFixtureOrigin ||
+      !input.enforceManagedPolicy ||
+      input.approvedIndependentTarget ||
+      input.credential
+    )
+      throw Error('Native managed HTTPS exact trust changed before browser launch.')
+  }
+
   if (input.allowIndependentChanges && !input.approvedIndependentTarget)
     throw Error('Independent data changes require exact reviewed target admission.')
   if (input.approvedIndependentTarget) {
@@ -102,7 +118,7 @@ export async function launchMaterializedNativeQualification(input: {
     )
       throw Error('Native standard independent launch requires its exact reviewed anonymous target.')
   } else if (
-    target.protocol !== 'http:' ||
+    (target.protocol !== 'http:' && !(target.protocol === 'https:' && input.tlsTrustHash)) ||
     !['127.0.0.1', '[::1]'].includes(target.hostname) ||
     target.username ||
     target.password ||
@@ -178,6 +194,12 @@ export async function launchMaterializedNativeQualification(input: {
   const env: Record<string, string> = { APPRAISE_BASE_URL: target.href }
   if (input.allowFixtureChanges === true || input.allowIndependentChanges === true) env.APPRAISE_ALLOW_CHANGES = 'true'
   if (input.enforceManagedPolicy) env.APPRAISE_NATIVE_POLICY = '1'
+  if (input.tlsTrustHash) {
+    env.APPRAISE_NATIVE_HTTPS_POLICY = nativeHttpsOwnedPolicy
+    env.APPRAISE_NATIVE_HTTPS_DIRECTORY = process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY!
+    env.APPRAISE_NATIVE_HTTPS_TRUST_HASH = input.tlsTrustHash
+  }
+
   if (input.permission) {
     env.APPRAISE_NATIVE_PERMISSION_MODE = 'per-request-v1'
     env.APPRAISE_NATIVE_PERMISSION_SOCKET = input.permission.socketPath
@@ -194,6 +216,11 @@ export async function launchMaterializedNativeQualification(input: {
   for (const key of runtimeFields)
     if (
       process.env[key] &&
+      !(
+        input.tlsTrustHash &&
+        input.engine === 'playwright' &&
+        ['CHROME_BIN', 'PLAYWRIGHT_BROWSERS_PATH', 'CHROMEDRIVER_PATH'].includes(key)
+      ) &&
       !(
         input.credential &&
         (key === 'PLAYWRIGHT_BROWSERS_PATH' ||

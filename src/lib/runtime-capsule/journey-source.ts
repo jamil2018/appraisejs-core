@@ -1,3 +1,4 @@
+import { nativeJourneyPolicyScopeSchema } from '@/lib/engine-native/managed-policy-scope'
 import { completedRerunContext } from '@/services/coordinator/journey-rerun-discovery'
 import type { VerifiedRun } from '../../../packages/cucumber-runtime/src/verified-run'
 import { hasVerifiedPreparedIntent, preparedIntentRelations } from '@/services/coordinator/prepared-approved-intent'
@@ -49,7 +50,11 @@ const sourceSchema = z
         artifactHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
         environmentHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
         approvalHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-        policyScope: z.literal('http-loopback-per-request-v1').optional(),
+        policyScope: nativeJourneyPolicyScopeSchema.optional(),
+        tlsTrustHash: z
+          .string()
+          .regex(/^sha256:[a-f0-9]{64}$/)
+          .optional(),
       })
       .strict()
       .optional(),
@@ -108,14 +113,16 @@ async function verifyTypedExecutionConsent(
     (source.retainedNativeSource &&
       (!scope.nativeSourceHashes ||
         scope.nativeSourceHashes[source.preparedCapsuleId] !== source.retainedNativeSource.artifactHash ||
-        scope.nativePolicyScopes?.[source.preparedCapsuleId] !== source.retainedNativeSource.policyScope)) ||
+        scope.nativePolicyScopes?.[source.preparedCapsuleId] !== source.retainedNativeSource.policyScope ||
+        scope.nativeTlsTrustHashes?.[source.preparedCapsuleId] !== source.retainedNativeSource.tlsTrustHash)) ||
     sources.some(
       item =>
         item.nativePreflight !== source.nativePreflight ||
         (!!source.retainedNativeSource &&
           (!item.retainedNativeSource ||
             scope.nativeSourceHashes?.[item.preparedCapsuleId] !== item.retainedNativeSource.artifactHash ||
-            scope.nativePolicyScopes?.[item.preparedCapsuleId] !== item.retainedNativeSource.policyScope)) ||
+            scope.nativePolicyScopes?.[item.preparedCapsuleId] !== item.retainedNativeSource.policyScope ||
+            scope.nativeTlsTrustHashes?.[item.preparedCapsuleId] !== item.retainedNativeSource.tlsTrustHash)) ||
         item.nativeTarget !== source.nativeTarget ||
         !scope.preparedRuntimeCapsuleIds.includes(item.preparedCapsuleId) ||
         scope.resourceHashes[item.preparedCapsuleId] !== hashRuntimeCapsuleValue(item.resourceHashes),

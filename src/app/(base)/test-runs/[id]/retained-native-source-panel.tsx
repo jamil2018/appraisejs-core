@@ -81,7 +81,7 @@ export async function RetainedNativeSourcePanel({
               ? 'Managed credential login · one explicitly approved fixture request'
               : receipt.credentialMode
                 ? 'Managed DOM-only credential policy'
-                : receipt.policyScope === 'http-loopback-per-request-v1'
+                : ['http-loopback-per-request-v1', 'https-loopback-per-request-v1'].includes(receipt.policyScope ?? '')
                   ? 'Managed per-request permission policy'
                   : receipt.policyScope
                     ? 'Managed read-only policy'

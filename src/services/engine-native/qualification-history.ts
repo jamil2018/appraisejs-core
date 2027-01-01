@@ -1,3 +1,4 @@
+import { isNativeHttpsPolicyScope, isNativeJourneyPermissionScope } from '@/lib/engine-native/managed-policy-scope'
 import { createHash } from 'node:crypto'
 import {
   nativeCredentialLoginScopeForEngine,
@@ -100,6 +101,11 @@ export function verifyNativeQualificationReceipt(
     )
       throw Error('Historical independent target review changed.')
   } else if (row.targetReviewJson || row.targetReviewHash) throw Error('Unexpected native independent target review.')
+  if (
+    isNativeHttpsPolicyScope(row.policyScope) !== !!row.tlsTrustHash ||
+    (row.tlsTrustHash && !row.journeyExecutionCycleId)
+  )
+    throw Error('Native HTTPS trust receipt is missing or unexpected.')
   const hash =
     'sha256:' +
     createHash('sha256')
@@ -115,6 +121,7 @@ export function verifyNativeQualificationReceipt(
           fixtureOrigin: row.fixtureOrigin,
           ...(row.policyScope ? { policyScope: row.policyScope } : {}),
           ...(row.targetReviewHash ? { targetReviewHash: row.targetReviewHash } : {}),
+          ...(row.tlsTrustHash ? { tlsTrustHash: row.tlsTrustHash } : {}),
           ...(row.artifactManifestHash ? { artifactManifestHash: row.artifactManifestHash } : {}),
           ...(row.credentialIssueHash
             ? {
@@ -144,6 +151,7 @@ export function verifyNativeQualificationReceipt(
     row.policyScope
       ? {
           scope: row.policyScope,
+          ...(row.tlsTrustHash ? { tlsTrustHash: row.tlsTrustHash } : {}),
           requireNavigation: Boolean(row.journeyExecutionCycleId),
           ...(row.credentialMode ? { credentialEnvironmentId: row.environmentId } : {}),
         }
@@ -162,7 +170,7 @@ export async function verifyNativeQualificationPermissionLedger(
   row: EngineNativeQualificationReceipt,
   retained: SealedNativeArtifact,
 ) {
-  if (row.policyScope !== 'http-loopback-per-request-v1' && !isNativeCredentialLoginScope(row.policyScope)) return
+  if (!isNativeJourneyPermissionScope(row.policyScope) && !isNativeCredentialLoginScope(row.policyScope)) return
   if (!row.reportText || (row.engine !== 'playwright' && row.engine !== 'selenium'))
     throw Error('Native permission evidence is incomplete.')
   const { assertNativePermissionConsumption } = await import('./native-run-permission-service')
@@ -178,11 +186,15 @@ export async function verifyNativeQualificationPermissionLedger(
     await assertNativePermissionConsumption(client, row, retained, proof.caseId, requestIds, consumedIds)
     return
   }
-  const { proofs } = readNativePermissionProofs(retained, {
-    engine: row.engine,
-    reportText: row.reportText,
-    exitCode: row.exitCode,
-  })
+  const { proofs } = readNativePermissionProofs(
+    retained,
+    {
+      engine: row.engine,
+      reportText: row.reportText,
+      exitCode: row.exitCode,
+    },
+    row.tlsTrustHash ?? undefined,
+  )
   for (const proof of proofs)
     await assertNativePermissionConsumption(client, row, retained, proof.caseId, proof.requestIds, proof.consumedIds)
 }
