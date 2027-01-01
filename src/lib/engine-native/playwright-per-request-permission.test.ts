@@ -57,6 +57,83 @@ it('includes only opt-in owned broker and exact active Action scope, no runtime 
   expect(spec).toContain('finishPermissionAction(permission)')
   expect(a).toEqual(preparePlaywrightArtifact({ cases: [scenario('positive')] }))
 })
+it('rejects permission custody contradictions and never treats ordinary receipt as per-request evidence', () => {
+  const requestId = randomUUID(),
+    other = randomUUID()
+  const expectedCases = [{ caseId: 'case', stepIds: ['step'] }]
+  const receipt = {
+    version: '1',
+    scope: 'http-loopback-per-request-v1',
+    caseId: 'case',
+    mutationAllowed: true,
+    continuedReadRequests: 1,
+    continuedMutationRequests: 1,
+    proxiedReadAttempts: 1,
+    proxiedMutationAttempts: 1,
+    deniedRequests: 0,
+    unscopedWireDenials: 0,
+    permissionMode: 'per-request-v1',
+    permissionRequests: 1,
+    permissionApprovals: 1,
+    permissionConsumes: 1,
+    permissionViolations: 0,
+    permissionRequestIds: [requestId],
+    permissionConsumedIds: [requestId],
+  }
+  const make = (value: unknown) => {
+    const annotations = [
+      { type: 'appraise.caseId', description: 'case' },
+      { type: 'appraise.policyReceipt', description: JSON.stringify(value) },
+    ]
+    return {
+      reportText: JSON.stringify({
+        errors: [],
+        suites: [
+          {
+            specs: [
+              {
+                title: 'case: proof',
+                tests: [
+                  {
+                    annotations,
+                    expectedStatus: 'passed',
+                    status: 'expected',
+                    results: [
+                      {
+                        status: 'passed',
+                        retry: 0,
+                        duration: 1,
+                        annotations,
+                        errors: [],
+                        steps: [{ title: 'step', duration: 1 }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+      exitCode: 0,
+      expectedCases,
+      requireManagedPermission: true,
+    }
+  }
+  expect(parsePlaywrightNativePolicyEvidence(make(receipt)).cases[0].policyReceipt?.permissionConsumedIds).toEqual([
+    requestId,
+  ])
+  for (const bad of [
+    { ...receipt, permissionRequestIds: [requestId, requestId], permissionRequests: 2 },
+    { ...receipt, permissionConsumedIds: [other] },
+    { ...receipt, permissionRequestIds: [other, requestId], permissionRequests: 2 },
+    { ...receipt, permissionConsumedIds: [] },
+    { ...receipt, scope: 'http-loopback-origin-method-v1' },
+    { ...receipt, permissionViolations: 1 },
+  ])
+    expect(() => parsePlaywrightNativeResult(make(bad))).toThrow()
+})
+
 describe.skipIf(process.platform === 'win32' || process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
   'physical native per-request permission',
   () => {
@@ -64,7 +141,7 @@ describe.skipIf(process.platform === 'win32' || process.env.APPRAISE_NATIVE_PLAY
       const root = await mkdtemp(path.join(tmpdir(), 'appraise-pw-permit-'))
       const socketPath = path.join(root, 'b.sock'),
         lifecyclePath = path.join(root, 'l.sock'),
-        cancelFile = path.join(root, 'cancel')
+        cancelFile = path.join(root, 'cancel.signal')
       const brokerToken = randomUUID() + randomUUID()
       const brokerRequests: BrokerRequest[] = []
       const lifecycleEvents: Array<{ type: string; id: string }> = []
