@@ -26,7 +26,7 @@ export async function registerNativeFixture(
   const row = await client.engineNativeFixture.upsert({
     where: { targetProjectId_name_sha256: identity },
     update: {},
-    create: { ...identity, bytes: input.bytes },
+    create: { ...identity, bytes: Uint8Array.from(input.bytes) },
   })
   if (fixtureDigest(row.bytes) !== sha256) throw Error('A registered test fixture changed; choose a new file.')
   return { reference: nativeFixtureReference(name, sha256), name, sha256 }
