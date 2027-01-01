@@ -180,7 +180,11 @@ async function assertValue({driver}, {target, value}) {
 }
 async function waitMilliseconds({signal}, {timeout}) { await sleep(timeout,undefined,{signal}) }
 async function waitSeconds({signal}, {duration}) { await sleep(duration*1000,undefined,{signal}) }
-async function click({driver}, {target}) { await (await one(driver, target)).click() }
+async function click(context, {target}) {
+  const {driver,policy}=context
+  if(policy.permissionMode==='per-request-v1')return nativeBidiClickTarget(context,target,await driver.getWindowHandle())
+  await (await one(driver, target)).click()
+}
 async function clear({driver}, {elementName}) { await (await one(driver, elementName)).clear() }
 async function fill({driver}, {target, value}) {
   const element = await one(driver, target)

@@ -175,10 +175,10 @@ async function readOwnedDownload(file,limit){
     return bytes
   }finally{await handle.close()}
 }
-async function clickDownloadTarget(context,elementName,window){
+async function nativeBidiClickTarget(context,elementName,window){
   const {driver}=context
   const element=await one(driver,elementName)
-  if(!await element.isDisplayed()||!await element.isEnabled())throw Error('Native download target is not interactable')
+  if(!await element.isDisplayed()||!await element.isEnabled())throw Error('Native pointer target is not interactable')
   // Classic element.click blocks ChromeDriver's command queue while a
   // native interception awaits a decision. Use native BiDi pointer action,
   // preserving visible, enabled, unobstructed in-view center semantics.
@@ -189,7 +189,7 @@ async function clickDownloadTarget(context,elementName,window){
     const x=Math.floor((left+right)/2),y=Math.floor((top+bottom)/2),hit=document.elementFromPoint(x,y)
     return hit&&(hit===e||e.contains(hit))?{x,y}:null
   },element)
-  if(!point)throw Error('Native download target center is obstructed or outside viewport')
+  if(!point)throw Error('Native pointer target center is obstructed or outside viewport')
   const {Input}=require('selenium-webdriver/bidi/generated/input')
   const domain=await Input.create(driver)
   await domain.performActions({context:window,actions:[{type:'pointer',id:'appraise-native-download-pointer',parameters:{pointerType:'mouse'},actions:[{type:'pointerMove',x:point.x,y:point.y,origin:'viewport'},{type:'pointerDown',button:0},{type:'pointerUp',button:0}]}]})
@@ -203,7 +203,7 @@ async function getDownload(context,elementName){
   const limit=Math.min(MAX_ARTIFACT_BYTES,MAX_CASE_BYTES-state.bytes)
   try{
     await state.browser.setDownloadBehavior({downloadBehavior:{type:'allowed',destinationFolder:active.folder}})
-    if(elementName!==undefined)await clickDownloadTarget(context,elementName,active.context)
+    if(elementName!==undefined)await nativeBidiClickTarget(context,elementName,active.context)
     const until=Date.now()+10000
     while(!active.end){
       await context.policy.check()

@@ -285,6 +285,7 @@ async function createManagedPolicy(target,options,configuration={}){
     }catch{return refuse('Managed native request continuation failed')}
   }
   return {
+    permissionMode:permission?'per-request-v1':null,
     async beginStep(identity,eligible,driver){
       if(!permission)return
       if(currentStep||identity.caseId!==configuration.caseId||typeof identity.stepId!=='string')throw Error('Managed native Action permission overlap or identity mismatch')
@@ -303,13 +304,14 @@ async function createManagedPolicy(target,options,configuration={}){
         if(currentStep?.eligible)await sleep(50,undefined,{signal})
         await check()
         if(currentStep?.consumed){
-          // Wire consumption proves dispatch, not completion. Wait for the
-          // actual native POST response and any immediate page navigation
+          // Wire consumption proves dispatch, not response observation. A
+          // fetch callback may navigate on response headers and discard its
+          // body, so require native response observation and navigation
           // before issuing the next classic WebDriver assertion.
           const deadline=Date.now()+15000
-          while(!currentStep.responseDone){
+          while(!currentStep.responseObserved){
             signal?.throwIfAborted()
-            if(currentStep.responseFailed||Date.now()>=deadline)throw Error('Managed native approved mutation response did not complete')
+            if(currentStep.responseFailed||Date.now()>=deadline)throw Error('Managed native approved mutation response was not observed')
             await check();await sleep(25,undefined,{signal})
           }
           await sleep(100,undefined,{signal})
@@ -335,9 +337,11 @@ async function createManagedPolicy(target,options,configuration={}){
         }
         await browsingContext.addCallback({method:'browsingContext.navigationAborted'},navigationFailed)
         await browsingContext.addCallback({method:'browsingContext.navigationFailed'},navigationFailed)
-        await domain.addCallback({method:'network.responseCompleted'},event=>{
-          if(currentStep?.nativeRequestId&&event?.request?.request===currentStep.nativeRequestId)currentStep.responseDone=true
-        })
+        const responseObserved=event=>{
+          if(currentStep?.nativeRequestId&&event?.request?.request===currentStep.nativeRequestId)currentStep.responseObserved=true
+        }
+        await domain.addCallback({method:'network.responseStarted'},responseObserved)
+        await domain.addCallback({method:'network.responseCompleted'},responseObserved)
         await domain.addCallback({method:'network.fetchError'},event=>{
           if(currentStep?.nativeRequestId&&event?.request?.request===currentStep.nativeRequestId)currentStep.responseFailed=true
         })
