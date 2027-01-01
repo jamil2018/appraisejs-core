@@ -8,8 +8,8 @@ const coordinate = z.number().int().min(0).max(10000)
 const variableName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]{0,100}$/)
 const variable = z.object({ variableName }).strict()
 export const seleniumGeneratedPasswordId = 'browser.random.data.generate.random.password.and.save.in.variable'
-export const seleniumLogVariableId = 'browser.data.diagnostics.log.stored.variable'
-export const seleniumWaitPopupId = 'browser.synchronization.wait.for.popup'
+const seleniumLogVariableId = 'browser.data.diagnostics.log.stored.variable'
+const seleniumWaitPopupId = 'browser.synchronization.wait.for.popup'
 const elementVariable = z.object({ elementName: selector, variableName }).strict()
 const inputText = text.refine(value => !/[\r\n\t\uE000-\uF8FF]/.test(value))
 const namedKeys = [

@@ -9,7 +9,7 @@ const dualDownload = z
   .strict()
   .refine(v => v.filenameVariable !== v.pathVariable, 'Distinct filename and path variables required')
 const elementVariable = z.object({ elementName: seleniumStockSelector, variableName }).strict()
-export const isPortableNativeBasename = (name: string) =>
+const isPortableNativeBasename = (name: string) =>
   /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name) &&
   !name.endsWith('.') &&
   !/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:[.]|$)/i.test(name)
@@ -28,7 +28,7 @@ const destination = z
   .string()
   .refine(value => value.startsWith('artifact:') && isPortableNativeBasename(value.slice(9)))
 export const seleniumFixtureUploadId = 'browser.forms.upload.file'
-export const seleniumSaveDownloadId = 'browser.downloads.save.download.to.path'
+const seleniumSaveDownloadId = 'browser.downloads.save.download.to.path'
 
 export const seleniumArtifactOperations = [
   ['browser.data.diagnostics.capture.page.screenshot', variable, 'capturePageScreenshot', false],

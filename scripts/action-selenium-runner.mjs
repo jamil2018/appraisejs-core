@@ -41,8 +41,8 @@ process.on('message', async message => {
   if (message.type !== 'start' || started) return
   started = true
   try {
-    const module = await import(message.module)
-    const handler = module[message.exportName]
+    const actionModule = await import(message.module)
+    const handler = actionModule[message.exportName]
     const output = await handler(
       Object.freeze(message.inputs),
       Object.freeze({

@@ -56,3 +56,17 @@ jobs:
       - name: Summarize changed findings without altering the quality gate
         if: always()
         run: node -e 'const fs=require("node:fs");const s=fs.readFileSync("fallow-release.json","utf8");console.log(s.slice(-12000))'
+
+  storage-refusal:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: file:./e2e.db
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx vitest run scripts/lib/database-compatibility.test.ts
