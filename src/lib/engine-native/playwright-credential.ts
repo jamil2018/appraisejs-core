@@ -173,6 +173,13 @@ function annotations(items,completedSteps) {
   for(const a of items){
     if(a.type==='skip'){output.push({type:a.type,description:'Explicit mutation approval required.'});continue}
     if(['appraise.caseId','appraise.assertionFailure','appraise.dialogIntent','appraise.dialogHandled'].includes(a.type)&&safeId(a.description)){output.push({type:a.type,description:a.description});continue}
+    if(a.type==='appraise.variableDiagnostic'&&typeof a.description==='string'&&a.description.length<=2500){
+      try{const d=JSON.parse(a.description),v=d.diagnostic
+        if(Object.keys(d).length===3&&safeId(d.caseId)&&safeId(d.stepId)&&completedSteps.has(d.stepId)&&v&&Object.keys(v).length===2&&((['string','sensitive','download','artifactPath','screenshot','popup'].includes(v.type)&&v.value==='[REDACTED]')||(v.type==='synthetic'&&typeof v.value==='string'&&v.value.length<=1000)))
+          output.push({type:a.type,description:JSON.stringify({caseId:d.caseId,stepId:d.stepId,diagnostic:{type:v.type,value:v.value}})})
+      }catch{}
+      continue
+    }
     if(a.type==='appraise.policyDenied'&&a.description==='managed-origin-method'){output.push({type:a.type,description:a.description});continue}
     if(!['appraise.policyReceipt','appraise.credentialReceipt','appraise.credentialFill'].includes(a.type)||typeof a.description!=='string'||a.description.length>16384)continue
     try{

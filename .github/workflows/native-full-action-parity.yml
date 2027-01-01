@@ -1,7 +1,7 @@
 name: Full native Action parity app integration
 on:
   push:
-    branches: [codex/native-full-action-parity-review]
+    branches: [codex/native-full-action-parity-review, codex/native-parity-app-integration-preview]
 permissions:
   contents: read
 jobs:

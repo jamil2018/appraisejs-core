@@ -33,6 +33,7 @@ function scenario(caseId: string, actions: Action[]) {
 const randomIds = Object.keys(randomParityFunctions)
 const randomActions: Action[] = randomIds.flatMap((id, i): Action[] => [
   [id, { variableName: 'value' + i }],
+  ['browser.data.diagnostics.log.stored.variable', { variableName: 'value' + i }],
   ['browser.input.fill.input.with.stored.value', { fieldName: '#field', variableName: 'value' + i }],
   [
     'browser.text.assertion.assert.element.contains.stored.variable.text',
@@ -46,6 +47,7 @@ const randomActions: Action[] = randomIds.flatMap((id, i): Action[] => [
 const popupActions: Action[] = [
   click,
   waitPopup,
+  ['browser.data.diagnostics.log.stored.variable', { variableName: 'openedPage' }],
   [
     'browser.text.assertion.assert.element.equals.text',
     { elementName: '#main', elementText: 'Main', shouldEqual: true },
@@ -82,7 +84,7 @@ it('keeps Faker an exact optional dependency, refuses secret and unsupported art
   )
   expect(file(random, 'actions.cjs')).not.toMatch(/cucumber|CustomWorld|console\.log|node:fs/)
   for (const [id, inputs] of [
-    ['browser.random.data.generate.random.password.and.save.in.variable', { variableName: 'value' }],
+    ['browser.random.data.generate.random.password.and.save.in.variable', { variableName: '../invalid' }],
     [randomIds[0], { variableName: 'secret' }],
     ['browser.downloads.save.download.to.path', { downloadVariable: 'item', targetPath: '../outside.txt' }],
     ['browser.forms.upload.file', { elementName: '#field', filePath: '/tmp/secret.txt' }],
@@ -183,6 +185,13 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
         })
         expect(projected.cases.map(c => c.status)).toEqual(['passed', 'failed', 'failed', 'failed', 'failed', 'error'])
         expect(projected.cases[0].steps.every(s => s.status === 'passed')).toBe(true)
+        const diagnostics = projected.cases[0].steps.flatMap(s => (s.diagnostic ? [s.diagnostic] : []))
+        expect(diagnostics).toHaveLength(8)
+        expect(diagnostics.at(-1)).toEqual({ type: 'popup', value: '[REDACTED]' })
+        expect(
+          diagnostics.slice(0, 7).every(d => d.type === 'synthetic' && d.value.length > 0 && d.value !== '[REDACTED]'),
+        ).toBe(true)
+
         expect(projected.cases.slice(1).every(c => c.steps.slice(0, -1).every(s => s.status === 'passed'))).toBe(true)
         expect(reportText).not.toContain('synthetic private message')
         for (const f of artifact.files) expect(await readFile(path.join(root, f.path), 'utf8')).toBe(f.source)

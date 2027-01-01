@@ -210,7 +210,17 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
   'physically exercises every stateful native operation on identical managed/export source, and fails changed fixtures',
   async () => {
     const exercised = new Set(cases.flatMap(c => c.steps.map(s => s.operationId)))
-    expect(statefulSeleniumOperations.filter(op => !exercised.has(op[0])).map(op => op[0])).toEqual([])
+    expect(
+      statefulSeleniumOperations
+        .filter(op => !exercised.has(op[0]))
+        .map(op => op[0])
+        .sort(),
+    ).toEqual([
+      'browser.data.diagnostics.log.stored.variable',
+      'browser.pointer.force.click.element',
+      'browser.random.data.generate.random.password.and.save.in.variable',
+      'browser.synchronization.wait.for.popup',
+    ]) // These four have dedicated physical tests in selenium-full-action-parity.integration.test.ts.
     const root = await mkdtemp(path.join(tmpdir(), 'selenium-stateful-'))
     let good = true
     let requests = 0,

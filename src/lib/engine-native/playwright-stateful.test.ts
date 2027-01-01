@@ -29,6 +29,7 @@ function scenario(caseId: string, actions: Action[]) {
 const actions: Action[] = [
   open,
   ['browser.store.store.element.text', { elementName: '#seed', variableName: 'copy' }],
+  ['browser.data.diagnostics.log.stored.variable', { variableName: 'copy' }],
   ['browser.input.fill.input.with.stored.value', { fieldName: '#destination', variableName: 'copy' }],
   ['browser.assertions.value', { target: '#destination', value: 'Ada' }],
   ['browser.store.store.text.input.text', { elementName: '#source', variableName: 'nameValue' }],
@@ -88,19 +89,20 @@ describe('native stateful preparation and receipt consistency', () => {
     const artifact = preparePlaywrightArtifact({ cases: [scenario('case-1', actions)] })
     expect(artifact).toEqual(preparePlaywrightArtifact({ cases: [scenario('case-1', actions)] }))
     const code = artifact.files.find(f => f.path === 'actions.cjs')!.source
-    for (const def of Object.values(statefulPlaywrightFunctions)) expect(code).toContain('async function ' + def.name)
+    for (const def of Object.values(statefulPlaywrightFunctions).filter(d => d.name !== 'generateRandomPassword'))
+      expect(code).toContain('async function ' + def.name)
     const spec = artifact.files.find(f => f.path.endsWith('.spec.cjs'))!.source
     expect(spec).toContain('const state = actions.createActionState(test.info().annotations)')
     expect(spec).toContain('await actions.finishActionState(state)')
     expect(spec).toContain('APPRAISE_ALLOW_CHANGES')
     expect(code).not.toMatch(/cucumber|CustomWorld|console\.log|node:fs/)
-    expect(nativePlaywrightOperationIds).toHaveLength(123)
+    expect(nativePlaywrightOperationIds).toHaveLength(127)
     for (const action of [
       ['browser.store.store.text.input.text', { elementName: '#password', variableName: 'saved' }],
-      ['browser.data.diagnostics.log.stored.variable', { variableName: 'saved' }],
+      ['browser.data.diagnostics.log.stored.variable', { variableName: '../invalid' }],
       ['browser.forms.upload.file', { elementName: '#file', filePath: 'not-owned.txt' }],
       ['browser.browser.state.set.storage.from.variable', { key: 'token', variableName: 'saved' }],
-      ['browser.random.data.generate.random.password.and.save.in.variable', { variableName: 'saved' }],
+      ['browser.random.data.generate.random.password.and.save.in.variable', { variableName: '../invalid' }],
     ] as Action[])
       expect(() => preparePlaywrightArtifact({ cases: [scenario('bad', [open, action])] })).toThrow()
   })
@@ -251,6 +253,7 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
           } else {
             const result = projected.cases[0]
             expect(result.status).toBe(exitCode === 0 ? 'passed' : 'failed')
+            expect(result.steps[2].diagnostic).toEqual({ type: 'string', value: '[REDACTED]' })
             expect(result.steps.slice(0, -1).every(s => s.status === 'passed')).toBe(true)
             expect(result.steps.at(-1)?.status).toBe(exitCode === 0 ? 'passed' : 'failed')
             const report = JSON.parse(reportText)

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { PlaywrightNativeFunction } from './playwright-coverage'
 
 const action = (name: string, body: string, mutates = false): PlaywrightNativeFunction => ({
@@ -7,7 +8,62 @@ const action = (name: string, body: string, mutates = false): PlaywrightNativeFu
 })
 const captureClick =
   "const [download] = await Promise.all([page.waitForEvent('download',{timeout:10000}),page.locator(input.elementName).click()])"
+export const fixtureReference = /^fixture:([A-Za-z0-9][A-Za-z0-9._-]{0,127}):sha256:([a-f0-9]{64})$/
+export const artifactReference = /^artifact:([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/
+export type PlaywrightFixtureBinding = { name: string; sha256: string; base64: string }
+export function portableFixtureName(name: string) {
+  return (
+    /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name) &&
+    !name.endsWith('.') &&
+    !/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:[.]|$)/i.test(name)
+  )
+}
+export function validateFixtureBindings(input: PlaywrightFixtureBinding[] = []) {
+  if (!Array.isArray(input) || input.length > 16) throw Error('Invalid reviewed fixture bindings.')
+  const bindings = new Map<string, PlaywrightFixtureBinding>()
+  let total = 0
+  for (const item of input) {
+    if (
+      !item ||
+      typeof item.name !== 'string' ||
+      !portableFixtureName(item.name) ||
+      typeof item.base64 !== 'string' ||
+      item.base64.length > 4 * Math.ceil((1024 * 1024) / 3) ||
+      typeof item.sha256 !== 'string' ||
+      bindings.has(item.name.toLowerCase())
+    )
+      throw Error('Invalid or duplicate reviewed fixture binding.')
+    const bytes = Buffer.from(item.base64, 'base64')
+    total += bytes.length
+    if (
+      bytes.toString('base64') !== item.base64 ||
+      bytes.length > 1024 * 1024 ||
+      total > 4 * 1024 * 1024 ||
+      item.sha256 !== 'sha256:' + createHash('sha256').update(bytes).digest('hex')
+    )
+      throw Error('Reviewed fixture bytes do not match their bounded hash.')
+    bindings.set(item.name.toLowerCase(), { name: item.name, sha256: item.sha256, base64: item.base64 })
+  }
+  return bindings
+}
+export function resolveFixtureReference(ref: unknown, bindings: Map<string, PlaywrightFixtureBinding>) {
+  const match = typeof ref === 'string' && fixtureReference.exec(ref)
+  if (!match || !portableFixtureName(match[1])) throw Error('Upload requires a portable reviewed fixture reference.')
+  const found = bindings.get(match[1].toLowerCase())
+  if (!found || found.name !== match[1] || found.sha256 !== 'sha256:' + match[2])
+    throw Error('Upload fixture is absent or does not match the reviewed hash.')
+  return found
+}
 export const artifactStagingFunctions: Record<string, PlaywrightNativeFunction> = {
+  'browser.forms.upload.file': action(
+    'uploadReviewedFixture',
+    `if(new URL(page.url()).origin!==new URL(baseURL).origin)throw Error('Upload page is outside the selected environment.'); await page.locator(input.elementName).setInputFiles(reviewedFixturePayload(input.filePath))`,
+    true,
+  ),
+  'browser.downloads.save.download.to.path': action(
+    'saveDownloadToOwnedDestination',
+    'await copyOwnedDownload(state,input.downloadVariable,input.targetPath,stepId)',
+  ),
   'browser.downloads.click.and.store.download': action(
     'clickAndStoreDownload',
     `${captureClick}; await storeOwnedDownload(state,input.variableName,download,stepId)`,
@@ -75,6 +131,17 @@ function initializeArtifactStaging(state, outputPath) {
 }
 function portableArtifactName(name) {
   return /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name)&&!name.endsWith('.')&&!/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:[.]|$)/i.test(name)
+}
+function reviewedFixturePayload(reference) {
+  const match=/^fixture:([A-Za-z0-9][A-Za-z0-9._-]{0,127}):sha256:([a-f0-9]{64})$/.exec(reference)
+  if(!match || !portableArtifactName(match[1]))throw Error('Invalid reviewed fixture reference.')
+  const bindings=require('./native-fixtures.json')
+  const matches=bindings.filter(item=>item.name===match[1]&&item.sha256==='sha256:'+match[2])
+  if(matches.length!==1)throw Error('Reviewed fixture not available.')
+  const bytes=Buffer.from(matches[0].base64,'base64')
+  if(bytes.length>1024*1024||bytes.toString('base64')!==matches[0].base64||artifactHash('sha256').update(bytes).digest('hex')!==match[2])
+    throw Error('Reviewed fixture bytes failed hash validation.')
+  return {name:match[1],mimeType:'application/octet-stream',buffer:bytes}
 }
 function artifactDestination(state, filename) {
   if (!state.outputPath || state.artifactPaths.size >= MAX_CASE_FILES)
@@ -155,6 +222,28 @@ async function stageOwnedDownload(state, download, stepId) {
 async function storeOwnedDownload(state,name,download,stepId) {
   const item=await stageOwnedDownload(state,download,stepId)
   state.variables.set(name,{type:'download',value:item})
+}
+async function copyOwnedDownload(state,name,destinationRef,stepId) {
+  const source=state.variables.get(name)
+  const match=/^artifact:([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/.exec(destinationRef)
+  if(!match||!portableArtifactName(match[1])||!source||source.type!=='download')throw Error('Owned download and destination required.')
+  const from=source.value.path,receipt=state.artifactReceipts.get(from)
+  if(!receipt||receipt.kind!=='download'||await inspectArtifact(from,receipt.size)!==receipt.sha256)
+    throw Error('Owned download failed custody verification.')
+  const destination=artifactDestination(state,match[1])
+  await makeArtifactDirectory(artifactDirname(destination.path),{recursive:true,mode:0o700})
+  await checkArtifactAncestors(destination.path)
+  reserveArtifactBytes(state,receipt.size)
+  const handle=await openOwnedArtifact(from,artifactFSFlags.O_RDONLY|artifactFSFlags.O_NOFOLLOW)
+  try {
+    await copyArtifactStream(handle.createReadStream({autoClose:false,start:0,end:MAX_ARTIFACT_BYTES}),
+      writeArtifactStream(destination.path,{flags:'wx',mode:0o600}))
+    if(await inspectArtifact(destination.path,receipt.size)!==receipt.sha256)throw Error('Saved download bytes changed.')
+    await rememberArtifact(state,destination,receipt.size,'download',stepId)
+  } catch {
+    await removeArtifact(destination.path,{force:true})
+    throw Error('Owned download save failed.')
+  } finally { await handle.close() }
 }
 async function ownedArtifactAvailable(state,name) {
   const item=state.variables.get(name)
