@@ -1,4 +1,10 @@
 import { isPassiveNativeJourneyOperation, isSingleClickPermissionJourney } from './journey-passive-operations'
+import {
+  nativeApiClientManifest,
+  validateNativeApiClientCases,
+  nativeApiClientResourceListSchema,
+} from './native-api-client-contract'
+import { nativeApiClientRuntimeSource } from './native-api-client-runtime'
 import { isNativeApiNetworkOperation } from './native-api-network-contracts'
 import {
   seleniumApiNetworkOperations,
@@ -86,6 +92,7 @@ const testCase = z
     caseId: id,
     scenarioRevisionId: id,
     title: z.string().min(1).max(500),
+    apiClients: nativeApiClientResourceListSchema.optional(),
     steps: z.array(step).min(1).max(128),
   })
   .strict()
@@ -262,6 +269,8 @@ export function prepareSeleniumArtifact(value: {
       !isSingleClickPermissionJourney(cases[0].steps.map(s => s.operationId)))
   )
     throw Error('Native Selenium permission preparation requires one exact Journey activation.')
+  const apiClientProtected = validateNativeApiClientCases(cases)
+  if (apiClientProtected && !changesData) throw Error('Credential-bound API requires explicit changes approval.')
   const includesApiNetwork = cases.some(c =>
     c.steps.some(step => !step.reviewedExtension && isNativeApiNetworkOperation(step.operationId)),
   )
@@ -336,9 +345,21 @@ export function prepareSeleniumArtifact(value: {
         seleniumArtifactSource +
         (credentialProtected ? seleniumCredentialSource : '') +
         (extensions.length ? seleniumCustomActionRuntime : '') +
+        (apiClientProtected
+          ? "\nconst apiClientResourceModule=require('./native-api-client-runtime.cjs')\nObject.assign(module.exports,{assertApiClientRuntime:apiClientResourceModule.assertSeleniumRuntime,apiClientChildEnvironment:apiClientResourceModule.childEnvironment,configureNativeApiClientCase:apiClientResourceModule.configureCase,apiClientStepError:apiClientResourceModule.stepError,safeApiClientTerminal:apiClientResourceModule.terminalError})\n"
+          : '') +
         (includesApiNetwork ? seleniumApiNetworkSource : ''),
     },
-    { path: 'reporter.cjs', source: credentialProtected ? seleniumCredentialReporter : seleniumNativeReporter },
+    {
+      path: 'reporter.cjs',
+      source: credentialProtected || apiClientProtected ? seleniumCredentialReporter : seleniumNativeReporter,
+    },
+    ...(apiClientProtected
+      ? [
+          { path: 'native-api-client-manifest.json', source: JSON.stringify(nativeApiClientManifest(cases)) + '\n' },
+          { path: 'native-api-client-runtime.cjs', source: nativeApiClientRuntimeSource },
+        ]
+      : []),
     { path: 'lifecycle.cjs', source: seleniumLifecycleSource },
     { path: 'managed-policy.cjs', source: seleniumManagedPolicySource },
     { path: 'mutation-activation.cjs', source: seleniumMutationActivationSource },
@@ -439,7 +460,7 @@ export function prepareSeleniumArtifact(value: {
     const calls = lines
       .map(
         (line, i) =>
-          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n        actions.beginArtifactStep(context,identity.stepId)\n        await cancellation.step(async () => {\n          await policy.check()\n          await actions.flushDialog(context)\n          const hadPendingDialog = context.pendingDialog !== null\n          await policy.beginStep(identity,${c.steps[i].operationId === 'browser.mouse.click' && !c.steps[i].reviewedExtension},driver,${literal(c.steps[i].operationId)})\n          try {\n${line}            await actions.flushDialog(context,false,hadPendingDialog)\n          } catch(error) { await policy.check(); throw error } finally { await policy.endStep() }\n          await policy.check()\n        })\n        const artifactReceipts=await cancellation.step(()=>actions.verifyArtifactStep(context,identity.stepId))\n        cancellation.check()\n        record({...identity, status:'passed', durationMs:performance.now()-started})\n        for(const receipt of artifactReceipts)recordArtifact(receipt)\n      } catch (error) {\n        if(error?.code === 'ERR_ASSERTION') {\n          try { policyReceipt=await cancellation.step(() => policy.finish()) } catch(policyError) { error=policyError }\n        }\n        const message = ${credentialProtected ? "cancellation.signal.aborted?'Credential-protected native execution cancelled.':actions.credentialSafeMessage" : 'String(error?.message ?? error).slice(0,4000)'}\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        ${credentialProtected ? 'throw actions.credentialStepError(identity.stepId,cancellation.signal.aborted)' : `throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})`}\n      } finally { actions.endArtifactStep(context) }\n    }\n`,
+          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n        actions.beginArtifactStep(context,identity.stepId)\n        await cancellation.step(async () => {\n          await policy.check()\n          await actions.flushDialog(context)\n          const hadPendingDialog = context.pendingDialog !== null\n          await policy.beginStep(identity,${c.steps[i].operationId === 'browser.mouse.click' && !c.steps[i].reviewedExtension},driver,${literal(c.steps[i].operationId)})\n          try {\n${line}            await actions.flushDialog(context,false,hadPendingDialog)\n          } catch(error) { await policy.check(); throw error } finally { await policy.endStep() }\n          await policy.check()\n        })\n        const artifactReceipts=await cancellation.step(()=>actions.verifyArtifactStep(context,identity.stepId))\n        cancellation.check()\n        record({...identity, status:'passed', durationMs:performance.now()-started})\n        for(const receipt of artifactReceipts)recordArtifact(receipt)\n      } catch (error) {\n        if(error?.code === 'ERR_ASSERTION') {\n          try { policyReceipt=await cancellation.step(() => policy.finish()) } catch(policyError) { error=policyError }\n        }\n        const message = ${apiClientProtected ? "'Credential-protected native action or runner error.'" : credentialProtected ? "cancellation.signal.aborted?'Credential-protected native execution cancelled.':actions.credentialSafeMessage" : 'String(error?.message ?? error).slice(0,4000)'}\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        ${apiClientProtected ? 'throw actions.apiClientStepError(identity.stepId)' : credentialProtected ? 'throw actions.credentialStepError(identity.stepId,cancellation.signal.aborted)' : `throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})`}\n      } finally { actions.endArtifactStep(context) }\n    }\n`,
       )
       .join('')
     return { c, calls }
@@ -460,7 +481,7 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   const record = event => t.diagnostic('APPRAISE_SELENIUM_STEP ' + JSON.stringify(event))
   const recordArtifact = receipt => t.diagnostic('APPRAISE_SELENIUM_ARTIFACT '+JSON.stringify(receipt))
   const recordLifecycle = event => t.diagnostic('APPRAISE_SELENIUM_LIFECYCLE ' + JSON.stringify({caseId:${literal(c.caseId)},event}))
-  ${credentialProtected ? `try { actions.credentialPreflight(${!!credentialSubmissionPath})` : "if(process.env.APPRAISE_NATIVE_CREDENTIAL_MODE||process.env.APPRAISE_ENV_PASSWORD||process.env.APPRAISE_ENV_USERNAME)throw Error('Runtime credentials require a protected native artifact')"}
+  ${apiClientProtected ? 'try { actions.assertApiClientRuntime()' : credentialProtected ? `try { actions.credentialPreflight(${!!credentialSubmissionPath})` : "if(process.env.APPRAISE_NATIVE_CREDENTIAL_MODE||process.env.APPRAISE_ENV_PASSWORD||process.env.APPRAISE_ENV_USERNAME)throw Error('Runtime credentials require a protected native artifact')"}
   ${usesApiNetwork ? 'actions.assertApiNetworkRuntimeScope()' : ''}
   const target = new URL(process.env.APPRAISE_BASE_URL)
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.hash)
@@ -497,7 +518,7 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
     const builder = new Builder().forBrowser('chrome').setChromeOptions(options)
     if (process.env.CHROMEDRIVER_PATH) {
       const service=new chrome.ServiceBuilder(process.env.CHROMEDRIVER_PATH)
-      ${credentialProtected ? 'service.setEnvironment(actions.credentialChildEnvironment())' : "if(process.env.APPRAISE_NATIVE_PERMISSION_MODE||process.env.APPRAISE_NATIVE_LIFECYCLE_TOKEN||process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY){service.setEnvironment(Object.fromEntries(Object.entries(process.env).filter(([name])=>!name.startsWith('APPRAISE_NATIVE_PERMISSION_')&&!name.startsWith('APPRAISE_NATIVE_HTTPS_')&&!name.startsWith('APPRAISE_NATIVE_DIRECT_HTTPS_')&&name!=='APPRAISE_NATIVE_LIFECYCLE_TOKEN')))}"}
+      ${apiClientProtected ? 'service.setEnvironment(actions.apiClientChildEnvironment())' : credentialProtected ? 'service.setEnvironment(actions.credentialChildEnvironment())' : "if(process.env.APPRAISE_NATIVE_PERMISSION_MODE||process.env.APPRAISE_NATIVE_LIFECYCLE_TOKEN||process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY){service.setEnvironment(Object.fromEntries(Object.entries(process.env).filter(([name])=>!name.startsWith('APPRAISE_NATIVE_PERMISSION_')&&!name.startsWith('APPRAISE_NATIVE_HTTPS_')&&!name.startsWith('APPRAISE_NATIVE_DIRECT_HTTPS_')&&name!=='APPRAISE_NATIVE_LIFECYCLE_TOKEN')))}"}
       builder.setChromeService(service)
     }
     cancellation.check()
@@ -511,6 +532,7 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
     await cancellation.step(() => driver.manage().setTimeouts({pageLoad: 15000, script: 15000, implicit: 0}))
     await cancellation.step(() => policy.attach(driver))
     context = {artifacts:{caseId:${literal(c.caseId)},items:new Map(),bytes:0},driver, baseURL: target.href, signal:cancellation.signal, variables:new Map(),heldKeys:new Set(),pendingDialog:null,policy}
+    ${apiClientProtected ? 'actions.configureNativeApiClientCase(context,' + literal(c.caseId) + ')' : ''}
     ${c.steps.some(step => seleniumDownloadOperationIds.has(step.operationId)) ? 'await cancellation.step(()=>actions.setupDownloadStaging(context))' : ''}
     await cancellation.step(()=>actions.startBrowserDiagnostics(context,${literal({ console: c.steps.some(s => s.operationId === 'browser.assertions.no-console-errors'), network: c.steps.some(s => s.operationId === 'browser.assertions.no-failed-network-requests') })}))
 ${calls}    await cancellation.step(() => actions.flushDialog(context,true))
@@ -524,7 +546,7 @@ ${calls}    await cancellation.step(() => actions.flushDialog(context,true))
       if(policyReceipt)t.diagnostic('APPRAISE_SELENIUM_POLICY '+JSON.stringify({caseId:${literal(c.caseId)},...policyReceipt}))
     } finally { try { if(policy)await policy.close() } finally { cancellation.stop() } }
   }
-  ${credentialProtected ? '} catch(error){throw actions.safeCredentialTerminal(error)}' : ''}
+  ${apiClientProtected ? '} catch(error){throw actions.safeApiClientTerminal(error)}' : credentialProtected ? '} catch(error){throw actions.safeCredentialTerminal(error)}' : ''}
 })
 `
     files.push({ path: 'tests/' + sha(c.caseId).slice(7) + '.test.cjs', source })

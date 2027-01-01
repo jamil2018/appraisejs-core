@@ -57,7 +57,12 @@ it('maps all advanced ids to exact strict native contracts without disturbing st
     expect(material.playwright.lock.packages[''].dependencies['@playwright/test']).toBe('1.61.1')
     expect(material.selenium.lock.packages[''].devDependencies['selenium-webdriver']).toBe('4.55.0')
   }
-  expect(validateNativeApiNetworkInputs(get[0], get[1])).toEqual({ ...get[1], queryJson: '{}', headersJson: '{}' })
+  expect(validateNativeApiNetworkInputs(get[0], get[1])).toEqual({
+    ...get[1],
+    queryJson: '{}',
+    headersJson: '{}',
+    clientRef: '',
+  })
   for (const inputs of [
     { ...get[1], path: 'https://unreviewed.invalid/api' },
     { ...get[1], path: '//unreviewed.invalid/api' },

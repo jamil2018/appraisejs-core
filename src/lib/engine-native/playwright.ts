@@ -41,6 +41,12 @@ import {
   validateStatefulPlaywrightInputs,
   playwrightStatefulSource,
 } from './playwright-stateful'
+import {
+  nativeApiClientManifest,
+  validateNativeApiClientCases,
+  type NativeApiClientResource,
+} from './native-api-client-contract'
+import { nativeApiClientRuntimeSource, apiClientPlaywrightFixture } from './native-api-client-runtime'
 import { isNativeApiNetworkOperation, validateNativeApiNetworkInputs } from './native-api-network-contracts'
 import { playwrightApiNetworkFunctions, playwrightApiNetworkSource } from './playwright-api-network'
 import { nativeOperation, nativeContracts } from '@/lib/native-compiler/capabilities'
@@ -60,6 +66,7 @@ export type PlaywrightArtifactCase = {
   caseId: string
   scenarioRevisionId: string
   title: string
+  apiClients?: NativeApiClientResource[]
   steps: PlaywrightArtifactStep[]
 }
 export type PlaywrightArtifactInput = {
@@ -135,6 +142,8 @@ const isStateful = (id: string) =>
 
 export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
   if (!input.cases.length || input.cases.length > 256) throw Error('Expected one to 256 cases.')
+  const apiClientProtected = validateNativeApiClientCases(input.cases)
+  if (apiClientProtected && !input.changesData) throw Error('Credential-bound API requires explicit changes approval.')
   const includesApiNetwork = input.cases.some(c =>
     c.steps.some(s => !s.reviewedExtension && isNativeApiNetworkOperation(s.operationId)),
   )
@@ -283,7 +292,7 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     try { ${call} }
     catch (error) {
       if ((error?.constructor?.name === 'ExpectError' && typeof error.matcherResult?.pass === 'boolean') || (${isNativeApiNetworkOperation(step.operationId)} && error?.code==='ERR_ASSERTION')) test.info().annotations.push({ type: 'appraise.assertionFailure', description: ${stringify(step.stepId)} })
-      ${credentialProtected ? "throw Error('Credential-protected native action or runner error.')" : "if (process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY === 'authorized-request-v1') throw Error('Managed direct HTTPS native action or runner error.'); throw error"}
+      ${credentialProtected || apiClientProtected ? "throw Error('Credential-protected native action or runner error.')" : "if (process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY === 'authorized-request-v1') throw Error('Managed direct HTTPS native action or runner error.'); throw error"}
     } finally { await finishPermissionAction(permission) }
   })`
     })
@@ -325,6 +334,11 @@ ${credentialProtected ? '  await actions.assertCredentialRuntime(test.info(),pag
                 : '') +
             ')\n' +
             (usesApiNetwork ? '  let apiFailed=false\n' : '') +
+            (apiClientProtected
+              ? '  actions.assertNativeApiClientReporter(test.info())\n  actions.configureNativeApiClientCase(state,' +
+                stringify(testCase.caseId) +
+                ')\n'
+              : '') +
             '  try {\n' +
             calls
               .map(call =>
@@ -369,10 +383,11 @@ ${includesState ? playwrightStatefulSource : ''}
 ${includesDiagnostics ? diagnosticSource : ''}
 ${includesArtifacts ? artifactStagingSource : ''}
 ${credentialProtected ? credentialGuardSource : ''}
+${apiClientProtected ? "const apiClientResourceModule=require('./native-api-client-runtime.cjs')\n" : ''}
 ${includesApiNetwork ? playwrightApiNetworkSource : ''}
 ${definitions.map(({ name, body, reviewed, stateful }) => `async function ${name}(page, baseURL, input${reviewed ? ', locatorBindings' : stateful ? ', state, stepId' : name === credentialFunction.name ? ', stepId' : ''}) {\n  ${body}\n}`).join('\n\n')}
 
-module.exports = { environmentURL, ${includesApiNetwork ? 'assertApiNetworkRuntimeScope, finishNativeApiNetwork, ' : ''}${credentialProtected ? 'assertCredentialRuntime, clearCredentialRuntime, ' : ''}${includesState ? 'createActionState, finishActionState, ' : ''}${definitions.map(({ name }) => name).join(', ')} }
+module.exports = { environmentURL, ${apiClientProtected ? 'assertNativeApiClientReporter:apiClientResourceModule.assertPlaywrightReporter, configureNativeApiClientCase:apiClientResourceModule.configureCase, ' : ''}${includesApiNetwork ? 'assertApiNetworkRuntimeScope, finishNativeApiNetwork, ' : ''}${credentialProtected ? 'assertCredentialRuntime, clearCredentialRuntime, ' : ''}${includesState ? 'createActionState, finishActionState, ' : ''}${definitions.map(({ name }) => name).join(', ')} }
 `
   const files = [
     { path: 'actions.cjs', source: actionsSource },
@@ -380,24 +395,40 @@ module.exports = { environmentURL, ${includesApiNetwork ? 'assertApiNetworkRunti
     { path: 'managed-policy.cjs', source: playwrightOriginPolicySource },
     { path: 'direct-session.cjs', source: directSessionSource },
     { path: 'direct-https-reporter.cjs', source: directHttpsReporterSource },
-    ...(credentialProtected ? [{ path: 'credential-reporter.cjs', source: credentialReporterSource }] : []),
+    ...(credentialProtected || apiClientProtected
+      ? [{ path: 'credential-reporter.cjs', source: credentialReporterSource }]
+      : []),
+    ...(apiClientProtected
+      ? [
+          {
+            path: 'native-api-client-manifest.json',
+            source: JSON.stringify(nativeApiClientManifest(input.cases)) + '\n',
+          },
+          { path: 'native-api-client-runtime.cjs', source: nativeApiClientRuntimeSource },
+        ]
+      : []),
     {
       path: 'playwright-fixtures.cjs',
-      source: credentialProtected ? credentialFixtureSource(input.cases.length) : playwrightFixtureSource,
+      source: credentialProtected
+        ? credentialFixtureSource(input.cases.length)
+        : apiClientProtected
+          ? apiClientPlaywrightFixture(playwrightFixtureSource)
+          : playwrightFixtureSource,
     },
     {
       path: 'playwright.config.cjs',
       source: `const { defineConfig } = require('@playwright/test')
 const directHttps=process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY==='authorized-request-v1'
-if(process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY && (!directHttps || ${credentialProtected || containsStaging || input.cases.some(c => c.steps.some(s => s.reviewedExtension)) || Boolean(input.reviewedExtensions?.length)}))
+${apiClientProtected ? "require('./native-api-client-runtime.cjs').preflight()\n" : includesApiNetwork ? "if(Object.keys(process.env).some(key=>key.startsWith('APPRAISE_NATIVE_API_CLIENT_')))throw Error('Unexpected private API client credentials.')\n" : ''}
+if(process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY && (!directHttps || ${credentialProtected || apiClientProtected || containsStaging || input.cases.some(c => c.steps.some(s => s.reviewedExtension)) || Boolean(input.reviewedExtensions?.length)}))
   throw Error('Managed direct HTTPS does not admit credential, custom, or staged artifact source.')
 if(directHttps)process.env.PLAYWRIGHT_NO_COPY_PROMPT='1'
-${credentialProtected ? "process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1'\n" : ''}const nativePermissionWait=process.env.APPRAISE_NATIVE_PERMISSION_MODE==='per-request-v1'?Number(process.env.APPRAISE_NATIVE_PERMISSION_WAIT_MS||2000):0
+${credentialProtected || apiClientProtected ? "process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1'\n" : ''}const nativePermissionWait=process.env.APPRAISE_NATIVE_PERMISSION_MODE==='per-request-v1'?Number(process.env.APPRAISE_NATIVE_PERMISSION_WAIT_MS||2000):0
 if(nativePermissionWait!==0&&(!Number.isSafeInteger(nativePermissionWait)||nativePermissionWait<200||nativePermissionWait>600000))
   throw Error('Native permission wait is outside its bounded interval.')
 module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, timeout: 60000+nativePermissionWait,
-  use: { browserName: 'chromium', headless: true, ...(process.env.APPRAISE_NATIVE_POLICY === '1' ? {serviceWorkers:'block'} : {})${includesApiNetwork ? ", serviceWorkers:'block'" : ''} ${credentialProtected ? ", trace:'off', screenshot:'off', video:'off'" : ", ...(directHttps?{trace:'off',screenshot:'off',video:'off'}:{})"} },
-  reporter: ${credentialProtected ? "[['./credential-reporter.cjs']]" : "directHttps?[['./direct-https-reporter.cjs']]:[['list'], ['json', { outputFile: 'test-results/report.json' }]]"} })
+  use: { browserName: 'chromium', headless: true, ...(process.env.APPRAISE_NATIVE_POLICY === '1' ? {serviceWorkers:'block'} : {})${includesApiNetwork ? ", serviceWorkers:'block'" : ''} ${credentialProtected || apiClientProtected ? ", trace:'off', screenshot:'off', video:'off'" : ", ...(directHttps?{trace:'off',screenshot:'off',video:'off'}:{})"} },
+  reporter: ${credentialProtected || apiClientProtected ? "[['./credential-reporter.cjs']]" : "directHttps?[['./direct-https-reporter.cjs']]:[['list'], ['json', { outputFile: 'test-results/report.json' }]]"} })
 `,
     },
     {

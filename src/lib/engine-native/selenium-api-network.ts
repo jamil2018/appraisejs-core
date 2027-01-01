@@ -41,6 +41,8 @@ async function seleniumNativeApiRequest(context,input,method){
   const data=Object.hasOwn(input,'bodyJson')?Buffer.from(input.bodyJson,'utf8'):undefined
   const headers={accept:'application/json','accept-encoding':'identity',...JSON.parse(input.headersJson)}
   if(data){headers['content-type']='application/json';headers['content-length']=String(data.length)}
+  const auth=typeof apiClientResourceModule==='undefined'?null:apiClientResourceModule.authorization(context,input,method,url)
+  if(auth)headers.authorization=auth.authorization
   let raw
   try{
     raw=await new Promise((resolve,reject)=>{
@@ -60,6 +62,7 @@ async function seleniumNativeApiRequest(context,input,method){
       req.once('error',reject)
       req.end(data)
     })
+    if(auth)apiClientResourceModule.ensureResponseDoesNotEcho(auth,Object.fromEntries(raw.headers),raw.bytes)
     rememberApiResponse(context,input.responseName,raw.status,raw.contentType,raw.headers,raw.bytes)
   }catch{throw Error('Reviewed native Selenium API request failed or exceeded its bounds.')}
 }
