@@ -366,7 +366,7 @@ it.runIf(enabled)(
         }
       }
       const read = await run('read')
-      expect(read.projected.status, read.result.stdout + '\n' + read.result.stderr).toBe('passed')
+      expect(read.projected.status, read.result.stdout + '\n' + read.result.stderr + '\nOwned fixture upstream evidence: '+JSON.stringify(read.hits.map(({method,url,tls})=>({method,url,tls})))).toBe('passed')
       expect(read.hits).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ method: 'GET', url: '/get', tls: true }),

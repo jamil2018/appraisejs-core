@@ -110,23 +110,24 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
   const permissionRequestIds=[],permissionConsumedIds=[]
   const violate=(phase='browser wire or context')=>{if(armed&&violations.length<128)violations.push('Direct HTTPS denied during '+phase)}
   const denyPermission=phase=>{permissionViolations++;if(currentStep)currentStep.invalid=true;violate(phase)}
-  const attributeWireDenial=raw=>{
+  const attributeWireDenial=(raw,kind)=>{
     let authority
     try{authority=new URL(raw.includes('://')?raw:'https://'+raw).host}catch{}
-    // Chrome's speculative CONNECT during an intercepted navigation can be
-    // denied without implying an application effect. Once settled, a new
-    // selected-origin or other loopback browser wire attempt fails closed.
+    // Chromium may speculatively attempt CONNECT to the selected origin
+    // before BiDi's request event. Every such socket stays denied; it is not
+    // evidence of a page Action. Actual browser plaintext/upgrade dispatch
+    // and a different loopback authority are separately scoped violations.
     if(armed&&authority&&(authority===target.host||authority.startsWith('127.0.0.1:'))&&
-      (authority!==target.host||!activeNavigation&&!pending.size))violate()
+      (authority!==target.host||kind!=='CONNECT'))violate('browser wire '+(kind==='CONNECT'?'other origin':'unsupported channel'))
   }
   const denySocket=(request,socket)=>{
-    wireDenials++;attributeWireDenial(String(request.url??''));sockets.add(socket)
+    wireDenials++;attributeWireDenial(String(request.url??''),request.method==='CONNECT'?'CONNECT':'UPGRADE');sockets.add(socket)
     socket.once('close',()=>sockets.delete(socket));socket.on('error',()=>socket.destroy())
     socket.setTimeout(2000,()=>socket.destroy())
     socket.end('HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n')
   }
   const proxy=http.createServer((request,response)=>{
-    wireDenials++;attributeWireDenial(String(request.url??''));request.on('error',()=>response.destroy());response.on('error',()=>request.destroy());request.resume()
+    wireDenials++;attributeWireDenial(String(request.url??''),'HTTP');request.on('error',()=>response.destroy());response.on('error',()=>request.destroy());request.resume()
     response.writeHead(403,{'Connection':'close','Content-Length':'0'}).end()
   })
   proxy.on('connection',socket=>socket.on('error',()=>socket.destroy()))
@@ -240,13 +241,13 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
       }
       await contextApi.addCallback({method:'browsingContext.navigationStarted'},event=>{if(event?.context===topContext&&typeof event.navigation==='string')activeNavigation=event.navigation})
       await contextApi.addCallback({method:'browsingContext.load'},event=>{if(event?.context===topContext&&typeof event.navigation==='string'){lastCompletedNavigation=event.navigation;if(activeNavigation===event.navigation)activeNavigation=null}})
-      const navigationFailed=event=>{if(event?.context===topContext&&activeNavigation===event.navigation){activeNavigation=null;violate()}}
+      const navigationFailed=event=>{if(event?.context===topContext&&typeof activeNavigation==='string'&&activeNavigation===event.navigation){activeNavigation=null;violate('native navigation failure')}}
       await contextApi.addCallback({method:'browsingContext.navigationAborted'},navigationFailed)
       await contextApi.addCallback({method:'browsingContext.navigationFailed'},navigationFailed)
       await domain.addCallback({method:'network.beforeRequestSent'},event=>{
         const request=event?.request
-        if(!request||typeof request.request!=='string'||typeof request.url!=='string'||typeof request.method!=='string'||typeof event.isBlocked!=='boolean'){violate();return}
-        if(!event.isBlocked){if(!seen.has(request.request)&&event.context===topContext)violate();return}
+        if(!request||typeof request.request!=='string'||typeof request.url!=='string'||typeof request.method!=='string'||typeof event.isBlocked!=='boolean'){violate('invalid native request event');return}
+        if(!event.isBlocked){if(!seen.has(request.request)&&event.context===topContext&&/^(?:https?|wss?):/i.test(request.url))violate('unintercepted native network request');return}
         if(event.context===topContext&&typeof event.navigation==='string'&&event.navigation!==lastCompletedNavigation)activeNavigation=event.navigation
         let phase='request interception'
         const work=Promise.resolve().then(async()=>{
