@@ -110,6 +110,7 @@ it('loads distinct settings for new work, leaving explicit Journey routes author
   )
   expect(composer.props).toMatchObject({
     initialReplySelection: chat,
+    useJourneyDefaults: true,
     defaultAutonomy: 'BALANCED',
     savedModelDefault: true,
   })

@@ -711,3 +711,37 @@ it('clears a missing Settings model and snapshots the replacement with the revie
   })
   expect(mocks.saveStart.mock.calls[0][0].input).toMatchObject({ autonomy: 'BALANCED' })
 })
+
+it('allows a suggested Chat environment to be changed before Start and keeps reviewed revisions scoped', async () => {
+  const environments = [
+    { id: 'local', name: 'Local' },
+    { id: 'staging', name: 'Staging' },
+  ].map(env => ({ ...env, browserScope: { ...browserScope, environmentId: env.id } }))
+  const draft = {
+    id: 'draft-1',
+    currentStep: 0,
+    version: 1,
+    draftHash: 'sha256:' + 'a'.repeat(64),
+    requirement: { objective: 'Test Explore route', environmentIds: ['staging'] },
+  }
+  const props = { projectId: 'project-1', conversationHref: '/conversations/chat', environments }
+  const user = userEvent.setup()
+  const view = render(<QualityJourneyCreateForm {...props} draft={draft} defaultAutonomy="FULL" />)
+  expect(screen.getByRole('radio', { name: 'Staging' })).toBeChecked()
+  await user.click(screen.getByRole('radio', { name: 'Local' }))
+  expect(mocks.saveDraft).not.toHaveBeenCalled()
+  expect(mocks.saveStart).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Start journey' }))
+  await waitFor(() => expect(mocks.saveStart).toHaveBeenCalledOnce())
+  expect(mocks.saveDraft.mock.calls[0][0].requirement.environmentIds).toEqual(['local'])
+  expect(mocks.saveStart.mock.calls[0][0].input).toMatchObject({
+    browserGrant: { environmentId: 'local', recheck: true },
+    autonomy: 'FULL',
+  })
+  view.unmount()
+  render(<QualityJourneyCreateForm {...props} draft={{ ...draft, version: 2 }} />)
+  expect(screen.queryByRole('radio', { name: 'Local' })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Start journey' }))
+  await waitFor(() => expect(mocks.saveStart).toHaveBeenCalledTimes(2))
+  expect(mocks.saveStart.mock.calls[1][0].input.browserGrant.environmentId).toBe('staging')
+})

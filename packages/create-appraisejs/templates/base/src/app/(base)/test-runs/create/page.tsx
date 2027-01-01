@@ -67,7 +67,6 @@ const CreateTestRun = async ({
           name: formatRunName(defaults.runNamePattern, project.displayName),
           environmentId: preferredEnvironment(pageData.environments, defaults) ?? '',
           browserEngine: defaults.browser ?? testRunFormOpts.defaultValues.browserEngine,
-          testWorkersCount: defaults.workers ?? 1,
         }}
         moduleId={selectedModule?.id}
         testSuites={

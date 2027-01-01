@@ -12,6 +12,7 @@ import {
   type ProjectDefaults,
 } from '@/lib/workspace-defaults/defaults'
 
+type DefaultsReader = Pick<Prisma.TransactionClient, 'workspaceDefaults' | 'projectDefaults' | 'environment'>
 const personalId = 'personal'
 
 function parsed<T>(
@@ -26,10 +27,10 @@ function parsed<T>(
   }
 }
 
-export async function readPersonalDefaults(): Promise<PersonalDefaults> {
+export async function readPersonalDefaults(client: DefaultsReader = prisma): Promise<PersonalDefaults> {
   return (
     parsed(
-      (await prisma.workspaceDefaults.findUnique({ where: { id: personalId } }))?.payload,
+      (await client.workspaceDefaults.findUnique({ where: { id: personalId } }))?.payload,
       personalDefaultsSchema,
     ) ?? {}
   )
@@ -53,16 +54,19 @@ async function unavailableEnvironments(
   })
 }
 
-export async function readProjectDefaults(projectId: string): Promise<ProjectDefaults> {
-  const row = await prisma.projectDefaults.findUnique({ where: { targetProjectId: projectId } })
+export async function readProjectDefaults(
+  projectId: string,
+  client: DefaultsReader = prisma,
+): Promise<ProjectDefaults> {
+  const row = await client.projectDefaults.findUnique({ where: { targetProjectId: projectId } })
   const values: ProjectDefaults = parsed(row?.payload, projectDefaultsSchema) ?? {}
   // Keep an explicit empty selection distinct from an inherited one until the user saves again.
-  for (const key of await unavailableEnvironments(prisma, projectId, values)) values[key] = undefined
+  for (const key of await unavailableEnvironments(client, projectId, values)) values[key] = undefined
   return values
 }
 
-export async function readEffectiveDefaults(projectId: string) {
-  const [personal, project] = await Promise.all([readPersonalDefaults(), readProjectDefaults(projectId)])
+export async function readEffectiveDefaults(projectId: string, client: DefaultsReader = prisma) {
+  const [personal, project] = await Promise.all([readPersonalDefaults(client), readProjectDefaults(projectId, client)])
   return effectiveDefaults(personal, project)
 }
 

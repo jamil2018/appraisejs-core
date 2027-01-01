@@ -1,5 +1,5 @@
 import { readEffectiveDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
-import { preferredEnvironment } from '@/lib/workspace-defaults/defaults'
+import { journeyModelForChat, preferredEnvironment } from '@/lib/workspace-defaults/defaults'
 import { listJourneyEnvironments } from '@/services/environment/environment-service'
 import { prepareChatJourney } from '@/actions/conversation/conversation-actions'
 import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
@@ -46,6 +46,7 @@ export async function JourneyBriefOffer({
     listJourneyEnvironments(projectId),
     draft ? undefined : readEffectiveDefaults(projectId),
   ])
+  const selection = journeyModelForChat(offer?.selection, defaults?.journey)
   const providerScope = { targetProjectId: projectId, returnTo: conversationHref }
   return (
     <QualityJourneyCreateForm
@@ -65,8 +66,8 @@ export async function JourneyBriefOffer({
       }))}
       projectId={projectId}
       draft={draft}
-      defaultSelection={offer?.selection ?? defaults?.journey}
-      savedModelDefault={Boolean(!offer?.selection && defaults?.journey)}
+      defaultSelection={selection}
+      savedModelDefault={Boolean(selection && selection === defaults?.journey)}
       defaultAutonomy={autonomy ?? 'ASK'}
       chatOffer={
         offer

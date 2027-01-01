@@ -207,7 +207,7 @@ const ViewReport = async ({
           ['Environment Name', testRun.environment.name],
           ['Environment Base URL', testRun.environment.baseUrl],
           ['Environment API Base URL', testRun.environment.apiBaseUrl || '-'],
-          ['Test Workers Count', testRun.testWorkersCount || 1],
+          ['Requested test workers', testRun.testWorkersCount || 1],
         ].map(([label, value]) => (
           <div
             key={label}

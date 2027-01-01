@@ -117,6 +117,7 @@ export default async function NewConversationPage({
               projectId={project.id}
               initialContext={context}
               {...composer}
+              useJourneyDefaults={!context}
               allowProviderReply={!context}
             />
             {!context && <div className="group-data-[chat-empty=false]/chat:hidden">{projectTools}</div>}

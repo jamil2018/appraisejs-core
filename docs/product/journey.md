@@ -2,8 +2,8 @@
 
 ## Before you begin
 
-[Connect a provider](chat.md) first. The **Chat** and **Journey** switch keeps your text, provider,
-model, effort and autonomy in the same project and tab. [See how Journey-only choices work](chat.md#start-locally).
+[Connect a provider](chat.md) first. The **Chat** and **Journey** switch keeps your text, autonomy and explicit model choices
+in the same project and tab. Untouched choices follow the [defaults](settings.md) for each mode. [See how Journey-only choices work](chat.md#start-locally).
 Reloading or changing projects clears the unsent draft and its choices. Use **+** to attach a text file to the
 Journey. Switching modes discards that attachment. Choose an active environment on an owned, disposable site where page reads are safe.
 

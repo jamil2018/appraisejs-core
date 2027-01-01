@@ -8,7 +8,10 @@ import {
 } from '@/lib/quality-journey/managed-worker-preferences'
 
 const chatDefault = chatReplySelectionSchema.refine(
-  choice => choice.autonomy === undefined && choice.routing?.primaryOnly === undefined,
+  choice =>
+    choice.autonomy === undefined &&
+    choice.routing?.primaryOnly === undefined &&
+    choice.useJourneyDefaults === undefined,
 )
 const journeyDefault = z
   .object({
@@ -29,6 +32,13 @@ const journeyDefault = z
   })
 export type JourneyDefaultSelection = z.infer<typeof journeyDefault>
 
+/** A deliberate Chat override travels with a new brief. Never copy routing into a Journey. */
+export function journeyModelForChat(selection?: ChatReplySelection, configured?: JourneyDefaultSelection) {
+  if (!selection || (selection.useJourneyDefaults && configured)) return configured
+  const { provider, model, effort } = selection
+  return { provider, model, effort }
+}
+
 const namePattern = z
   .string()
   .trim()
@@ -43,6 +53,7 @@ const shared = {
   journey: journeyDefault.optional(),
   autonomy: z.enum(['ASK', 'BALANCED']).optional(),
   browser: z.enum(['CHROMIUM', 'FIREFOX', 'WEBKIT']).optional(),
+  // Read legacy preview payloads without dropping the other defaults. The runner only supports one worker.
   workers: z.number().int().min(1).max(32).optional(),
   selection: z.enum(['tags', 'testSuites']).optional(),
   runNamePattern: namePattern.optional(),

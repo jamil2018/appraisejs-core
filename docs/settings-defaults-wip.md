@@ -15,6 +15,7 @@ selections. Stored approvals and historical reruns retain their own scope.
 - Reconcile engine choices, new-project registration, worker limits and browser support against the accepted native
   runner capabilities before exposing Selenium. Recheck schema history and regenerate the migration inventory and
   scaffold from the merged root. Preserve existing engine assignments.
+- Parallel test workers require support in the runner and command receipt. The current receipt fixes the limit at one.
 - Headed or headless operation, viewport, timeouts, retries, capture and retention need support in native request
   validation, review, immutable execution receipts, runner arguments and evidence handling before adding controls.
 - Journey Studio is disabled in this release. When available, validate published template versions against their

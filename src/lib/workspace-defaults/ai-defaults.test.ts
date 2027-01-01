@@ -27,3 +27,9 @@ it.each([
     expect(personal.chat).toEqual(input)
   },
 )
+
+it('rejects Chat handoff metadata in both Settings scopes', () => {
+  const chat = { provider: 'CHATGPT', model: 'gpt-6.2-sol', useJourneyDefaults: true }
+  expect(personalDefaultsSchema.safeParse({ chat }).success).toBe(false)
+  expect(projectDefaultsSchema.safeParse({ chat }).success).toBe(false)
+})

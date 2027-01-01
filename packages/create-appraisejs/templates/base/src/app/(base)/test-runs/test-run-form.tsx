@@ -372,13 +372,9 @@ const TestRunForm = ({
                 {field => {
                   return (
                     <div className="flex min-w-0 flex-col gap-2">
-                      <Label htmlFor={field.name}>Worker count</Label>
-                      <Input
-                        id={field.name}
-                        type="number"
-                        value={field.state.value}
-                        onChange={e => field.handleChange(Number(e.target.value))}
-                      />
+                      <Label htmlFor={field.name}>{id ? 'Requested workers' : 'Worker count'}</Label>
+                      <Input id={field.name} type="number" value={field.state.value} readOnly />
+                      <p className="text-xs text-muted-foreground">This runner uses one test worker.</p>
                       <TestRunFieldErrors errors={field.state.meta.errors} isTouched={field.state.meta.isTouched} />
                     </div>
                   )

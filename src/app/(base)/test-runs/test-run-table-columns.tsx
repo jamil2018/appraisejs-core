@@ -119,7 +119,7 @@ export const testRunTableCols = (
   },
   {
     accessorKey: 'testWorkersCount',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Test Workers Count" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Requested test workers" />,
   },
   {
     accessorKey: 'browserEngine',

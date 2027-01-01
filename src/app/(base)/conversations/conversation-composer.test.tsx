@@ -754,3 +754,114 @@ it('does not warm a Settings-selected Grok model, and removes missing secondary 
     autonomy: 'BALANCED',
   })
 })
+
+it('keeps a missing primary blocked after closing a pending catalog refresh', async () => {
+  mocks.catalog
+    .mockResolvedValueOnce({
+      refreshing: true,
+      CHATGPT: { state: 'available', models: [] },
+      CLAUDE_CODE: { state: 'unavailable', models: [] },
+      CURSOR: { state: 'unavailable', models: [] },
+    })
+    .mockImplementationOnce(() => new Promise(() => {}))
+  const user = userEvent.setup()
+  render(
+    <ConversationComposer
+      projectId="project-1"
+      allowProviderReply
+      savedModelDefault
+      initialReplySelection={{ provider: 'CHATGPT', model: 'gpt-6.2-sol' }}
+      initialModels={[{ value: 'gpt-6.2-sol' }]}
+    />,
+  )
+  const picker = screen.getByRole('button', { name: /Model and effort settings/ })
+  await user.click(picker)
+  await screen.findByText(/selected provider or model is unavailable/)
+  await user.keyboard('{Escape}')
+  await user.click(picker)
+  await user.keyboard('{Escape}')
+  expect(mocks.catalog).toHaveBeenCalledTimes(2)
+  expect(screen.getByText(/selected provider or model is unavailable/)).toBeVisible()
+  await user.type(screen.getByLabelText('Message the assistant'), 'hello{Enter}')
+  expect(mocks.submit).not.toHaveBeenCalled()
+})
+
+it('cannot re-enable missing secondary work by editing effort while discovery is pending', async () => {
+  const user = userEvent.setup()
+  mocks.submit.mockResolvedValueOnce({ success: true, conversationId: 'conversation-1' })
+  mocks.catalog.mockImplementationOnce(() => new Promise(() => {}))
+  render(
+    <ConversationComposer
+      projectId="project-1"
+      allowProviderReply
+      savedModelDefault
+      initialReplySelection={{
+        provider: 'CHATGPT',
+        model: 'gpt-6.2-sol',
+        routing: { secondaryModel: 'gpt-6.1-sol', delegate: true, autoRoute: true, maxWorkers: 2 },
+      }}
+      initialModels={[{ value: 'gpt-6.2-sol' }]}
+    />,
+  )
+  await user.click(screen.getByRole('button', { name: /Model and effort settings/ }))
+  await user.click(screen.getByRole('combobox', { name: 'Effort' }))
+  await user.click(await screen.findByRole('option', { name: 'High' }))
+  await user.keyboard('{Escape}')
+  expect(screen.getByText(/secondary model is unavailable/)).toBeVisible()
+  await user.type(screen.getByLabelText('Message the assistant'), 'hello{Enter}')
+  await waitFor(() => expect(mocks.submit).toHaveBeenCalledOnce())
+  expect(mocks.submit.mock.calls[0][0].replySelection).toMatchObject({ model: 'gpt-6.2-sol', effort: 'high' })
+  expect(mocks.submit.mock.calls[0][0].replySelection).not.toHaveProperty('routing')
+})
+
+it('marks untouched Chat preferences for a Journey but carries an explicit effort override instead', async () => {
+  const user = userEvent.setup()
+  mocks.submit.mockResolvedValue({ success: true, conversationId: 'conversation-1' })
+  mocks.catalog.mockResolvedValueOnce({
+    refreshing: false,
+    CHATGPT: { state: 'available', models: [{ value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }] },
+    CURSOR: { state: 'unsupported', models: [] },
+    CLAUDE_CODE: { state: 'unsupported', models: [] },
+  })
+  render(
+    <ConversationComposer
+      projectId="project-1"
+      savedModelDefault
+      useJourneyDefaults
+      allowProviderReply
+      initialReplySelection={{ provider: 'CHATGPT', model: 'gpt-6.2-sol', effort: 'low' }}
+    />,
+  )
+  const message = screen.getByLabelText('Message the assistant')
+  await user.type(message, 'Test Explore route{Enter}')
+  await waitFor(() => expect(mocks.submit).toHaveBeenCalledOnce())
+  expect(mocks.submit.mock.calls[0][0].replySelection.useJourneyDefaults).toBe(true)
+  await user.click(screen.getByRole('button', { name: /Model and effort settings/ }))
+  await user.click(screen.getByRole('combobox', { name: 'Effort' }))
+  await user.click(await screen.findByRole('option', { name: 'High' }))
+  await user.keyboard('{Escape}')
+  await user.type(message, 'Test checkout{Enter}')
+  await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(2))
+  const selection = mocks.submit.mock.calls[1][0].replySelection
+  expect(selection.useJourneyDefaults).toBeUndefined()
+  expect(selection.effort).toBe('high')
+})
+
+it('does not warm an untouched Grok selection on a reopened Chat', async () => {
+  vi.useFakeTimers()
+  try {
+    render(
+      <ConversationComposer
+        projectId="project-1"
+        conversationId="chat"
+        allowProviderReply
+        initialReplySelection={{ provider: 'CURSOR', model: 'default[]', useJourneyDefaults: true }}
+      />,
+    )
+    await act(() => vi.advanceTimersByTimeAsync(400))
+    expect(mocks.prepare).not.toHaveBeenCalled()
+    expect(mocks.catalog).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
+})

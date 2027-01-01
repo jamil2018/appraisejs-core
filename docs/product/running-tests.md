@@ -21,7 +21,7 @@ count as Journey evidence.
 ## Running a test
 
 1. Open **Test Runs → Create run**. Choose **By Test Suites** and select `Home smoke`.
-2. Name the run `home-smoke-local`. Select the `Local` environment, set **Worker count** to 1
+2. Name the run `home-smoke-local`. Select the `Local` environment, check that **Worker count** shows 1
    and choose Chromium under **Browser Engine**.
 3. Review the target and selection, then choose **Start**. Open the run details and watch progress.
    If a prerequisite is missing, check the active project, saved test scenario, suite membership and environment.

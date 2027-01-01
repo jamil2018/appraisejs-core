@@ -60,33 +60,6 @@ function SelectField({
     </label>
   )
 }
-function TextField({
-  label,
-  name,
-  value,
-  placeholder,
-  type = 'text',
-}: {
-  label: string
-  name: string
-  value?: string | number
-  placeholder?: string
-  type?: 'text' | 'number'
-}) {
-  return (
-    <label className="grid min-w-0 gap-1 text-sm">
-      <span className="font-medium">{label}</span>
-      <Input
-        name={name}
-        type={type}
-        defaultValue={value ?? ''}
-        placeholder={placeholder}
-        min={type === 'number' ? 1 : undefined}
-        max={type === 'number' ? 32 : undefined}
-      />
-    </label>
-  )
-}
 function Group({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
     <EvidenceDisclosure title={title}>
@@ -108,16 +81,9 @@ function SharedFields({ value, project }: { value: PersonalDefaults; project: bo
       </Group>
       <Group
         title="Execution"
-        hint="Defaults populate the editable form for new runs. Existing runs and their recorded engine/environment are unchanged."
+        hint="Choose defaults for new runs. This runner uses one test worker. Existing runs keep their recorded settings."
       >
         <SelectField label="Browser" name="browser" value={value.browser} options={browsers} fallback={fallback} />
-        <TextField
-          label="Test workers (1–32)"
-          name="workers"
-          type="number"
-          value={value.workers}
-          placeholder={project ? 'Inherit personal default' : '1'}
-        />
         <SelectField
           label="Test selection"
           name="selection"
@@ -128,12 +94,15 @@ function SharedFields({ value, project }: { value: PersonalDefaults; project: bo
           ]}
           fallback={fallback}
         />
-        <TextField
-          label="Run naming convention"
-          name="runNamePattern"
-          value={value.runNamePattern}
-          placeholder="{project} {date} {time}"
-        />
+        <label className="grid min-w-0 gap-1 text-sm font-medium">
+          Run naming convention
+          <Input
+            name="runNamePattern"
+            defaultValue={value.runNamePattern ?? ''}
+            placeholder="{project} {date} {time}"
+            maxLength={100}
+          />
+        </label>
         <p className="text-xs text-muted-foreground sm:col-span-2">
           Use {'{project}'}, {'{date}'} and {'{time}'} in run names. Dates and times use UTC.
         </p>
@@ -148,7 +117,6 @@ function readForm(form: HTMLFormElement, isProject: boolean): unknown {
   const values: Record<string, unknown> = {
     ...readAiDefaults(value),
     browser: value('browser'),
-    workers: value('workers') ? Number(value('workers')) : undefined,
     selection: value('selection'),
     runNamePattern: value('runNamePattern'),
   }
@@ -181,9 +149,7 @@ function PreferenceForm({ personal, project }: SettingsProps) {
     }
     const parsed = (project ? projectDefaultsSchema : personalDefaultsSchema).safeParse(input)
     if (!parsed.success) {
-      setNotice(
-        'Review provider/model, reasoning effort, worker count and naming convention. Settings were not changed.',
-      )
+      setNotice('Review provider/model, reasoning effort and naming convention. Settings were not changed.')
       return
     }
     startTransition(async () => {

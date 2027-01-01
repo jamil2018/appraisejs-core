@@ -128,8 +128,11 @@ export function QualityJourneyCreateForm({
   const savedIds = draft?.requirement.environmentIds
   const savedEnvironment = savedIds?.length === 1 ? eligible.find(env => env.id === savedIds[0]) : undefined
   const preferredEnvironment = !draft ? eligible.find(env => env.id === preferredEnvironmentId) : undefined
+  // Chat allocates version one before the user reviews the brief. Later revisions retain their chosen scope.
+  const freshChatBrief = Boolean(conversationHref && draft?.version === 1)
   const chooseEnvironment =
-    !savedEnvironment && (eligible.length > 1 || (eligible.length === 1 && Boolean(savedIds?.length)))
+    (eligible.length > 1 && (!savedEnvironment || freshChatBrief)) ||
+    (eligible.length === 1 && !savedEnvironment && Boolean(savedIds?.length))
   const { actions, isPending, requirement, state, update, updateView } = useQualityJourneyCreateIntake({
     chatOffer,
     environmentId:

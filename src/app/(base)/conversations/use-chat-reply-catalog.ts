@@ -18,9 +18,22 @@ function unavailableReason(provider: Provider, catalog: ChatReplyCatalog | undef
   return loading ? 'Loading models…' : 'Connection or model unavailable'
 }
 
+type Observations = Partial<Record<Provider, { value: string }[]>>
+
+function rememberModels(previous: Observations, catalog: ChatReplyCatalog) {
+  const next = { ...previous }
+  for (const provider of Object.keys(chatReplyProviderNames) as Provider[]) {
+    const { state, models } = catalog[provider]
+    if (state === 'available') next[provider] = models
+    if (state === 'unsupported' || state === 'install') next[provider] = []
+  }
+  return next
+}
+
 /** The providers and models to choose from. They are read while the picker is open. */
 export function useChatReplyCatalog(projectId: string) {
   const [catalog, setCatalog] = useState<ChatReplyCatalog>()
+  const [observations, setObservations] = useState<Observations>({})
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   useEffect(() => {
@@ -30,7 +43,10 @@ export function useChatReplyCatalog(projectId: string) {
     async function refreshModels() {
       const next = await readChatReplyCatalog(projectId).catch(() => undefined)
       if (cancelled) return
-      setCatalog(next)
+      if (next) {
+        setObservations(current => rememberModels(current, next))
+        setCatalog(next)
+      }
       setLoading(Boolean(next?.refreshing))
       if (next?.refreshing) timer = window.setTimeout(refreshModels, 1000)
     }
@@ -42,10 +58,11 @@ export function useChatReplyCatalog(projectId: string) {
   }, [projectId, open])
   return {
     catalog,
+    observations,
     loading,
     onOpenChange: (next: boolean) => {
       setOpen(next)
-      if (next) setLoading(true)
+      setLoading(next)
     },
     unavailableProviders: Object.fromEntries(
       (Object.keys(chatReplyProviderNames) as Provider[])
