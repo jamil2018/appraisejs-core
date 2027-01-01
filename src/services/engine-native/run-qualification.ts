@@ -555,11 +555,15 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
         maxBuffer: 1024 * 1024,
         ...(input.enforceNativeCredentials
           ? {
-              env: Object.fromEntries(
-                ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP'].flatMap(key =>
-                  process.env[key] ? [[key, process.env[key]!]] : [],
+              env: {
+                // A fixed value, not inherited credential or provider environment.
+                NODE_ENV: 'test',
+                ...Object.fromEntries(
+                  ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP'].flatMap(key =>
+                    process.env[key] ? [[key, process.env[key]!]] : [],
+                  ),
                 ),
-              ),
+              },
             }
           : {}),
       },
