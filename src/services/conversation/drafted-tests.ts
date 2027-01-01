@@ -13,6 +13,7 @@ import {
 import { createLocatorGroupInTransaction } from '@/services/locator-group/locator-group-service'
 import { createLocatorInTransaction } from '@/services/locator/locator-service'
 import { createModuleInTransaction } from '@/services/module/module-service'
+import { readSavedActionDisplays } from '@/services/test-case/saved-action-display'
 import { readLocatorNames } from '@/services/test-case/locator-names'
 import { createTestCaseFromInputInTransaction } from '@/services/test-case/test-case-service'
 import { createTestSuiteInTransaction } from '@/services/test-suite/test-suite-service'
@@ -20,7 +21,6 @@ import { createTestSuiteInTransaction } from '@/services/test-suite/test-suite-s
 type Tx = Prisma.TransactionClient
 type Answer = { content: string; records: ConversationRecord[] }
 
-const collectionName = 'Chat tests'
 const controlsName = 'Controls in Chat tests'
 
 const line = (max: number) =>
@@ -66,6 +66,7 @@ const draftedStep = z
 type DraftedStep = z.infer<typeof draftedStep>
 export const draftedTestsSchema = z
   .object({
+    module: line(160).min(1).optional(),
     suite: line(160).min(3),
     tests: z
       .array(z.object({ title: line(160).min(3), steps: z.array(draftedStep).min(1).max(20) }).strict())
@@ -82,7 +83,11 @@ const strict = (properties: object) => ({
   additionalProperties: false,
 })
 export const draftedTestsParameters = strict({
-  suite: { type: 'string', description: 'Suite the user named, otherwise a short name for the feature.' },
+  module: {
+    type: 'string',
+    description: 'Exact existing feature module name or full module path (Parent / Child), or a meaningful new feature module name. Never use a generic Chat tests module. Use separate calls for different module/suite groups.',
+  },
+  suite: { type: 'string', description: 'Exact suite within the selected module, otherwise a short coherent test group name.' },
   tests: {
     type: 'array',
     description: 'One to five tests.',
@@ -254,44 +259,98 @@ function planTests({ tests }: DraftedTests, baseUrls: string[]) {
 
 const active = (targetProjectId: string) => ({ targetProjectId, archivedAt: null })
 
-async function chatModule(tx: Tx, targetProjectId: string) {
-  return (
-    (await tx.module.findFirst({
-      where: { ...active(targetProjectId), name: collectionName, parentId: null },
-      select: { id: true },
-    })) ??
-    (await createModuleInTransaction(tx, { name: collectionName, parentId: ROOT_MODULE_UUID }, targetProjectId, 'chat'))
-  )
+type ScopedModule = { id: string; name: string; parentId: string | null }
+const sameName = (left: string, right: string) => left.trim().toLowerCase() === right.trim().toLowerCase()
+
+function modulePath(module: ScopedModule, modules: ReadonlyMap<string, ScopedModule>): string | null {
+  const path = [module.name]
+  const visited = new Set([module.id])
+  for (let id = module.parentId; id; ) {
+    const parent = modules.get(id)
+    if (!parent || visited.has(id)) return null
+    visited.add(id)
+    path.unshift(parent.name)
+    id = parent.parentId
+  }
+  return path.join(' / ')
 }
 
-async function findSuite(tx: Tx, targetProjectId: string, name: string) {
-  const suites = await tx.testSuite.findMany({
-    // SQLite compares “contains” without case.
-    where: { ...active(targetProjectId), name: { contains: name }, module: active(targetProjectId) },
-    orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
-    select: { id: true, name: true },
+async function resolveChatModule(tx: Tx, targetProjectId: string, name: string | undefined, suite: string) {
+  const modules = await tx.module.findMany({
+    where: active(targetProjectId), select: { id: true, name: true, parentId: true },
+    orderBy: { id: 'asc' },
   })
-  // Once a project has a Journey, only suites kept outside Journeys can take more tests.
+  const byId = new Map(modules.map(module => [module.id, module]))
+  // Old saved tool calls without a module are still readable. Reuse the exact
+  // unique suite's active module if possible, not an unrelated catch-all.
+  if (!name) {
+    const suites = await tx.testSuite.findMany({
+      where: { ...active(targetProjectId), module: active(targetProjectId) },
+      select: { name: true, moduleId: true },
+    })
+    const owners = [...new Set(suites.filter(row => sameName(row.name, suite)).map(row => row.moduleId))]
+    if (owners.length > 1) throw new UnfinishedDraft('That suite exists in multiple modules. Say which module to use.')
+    if (owners.length === 1) {
+      const found = byId.get(owners[0]!)
+      if (!found || !modulePath(found, byId)) throw new UnfinishedDraft('The suite’s module is no longer available.')
+      return found
+    }
+  }
+  const requested = (name ?? suite).split('/').map(part => part.trim()).filter(Boolean).join(' / ')
+  if (!requested) throw new UnfinishedDraft('Choose a feature module.')
+  const pathMatches = modules.filter(row => {
+    const path = modulePath(row, byId)
+    return path !== null && (sameName(path, requested) || (!requested.includes('/') && sameName(row.name, requested)))
+  })
+  if (pathMatches.length > 1) throw new UnfinishedDraft('That module name is ambiguous. Say its full module path.')
+  if (pathMatches.length === 1) return pathMatches[0]!
+  const parts = requested.split(' / ')
+  const leaf = parts.pop()!
+  const ancestors = parts.join(' / ')
+  const parents = ancestors ? modules.filter(row => {
+    const path = modulePath(row, byId)
+    return path !== null && sameName(path, ancestors)
+  }) : []
+  if (ancestors && parents.length !== 1) throw new UnfinishedDraft('The selected parent module is missing or ambiguous.')
+  return await createModuleInTransaction(tx, { name: leaf, parentId: parents[0]?.id ?? ROOT_MODULE_UUID }, targetProjectId, 'chat')
+}
+
+async function resolveChatSuite(tx: Tx, targetProjectId: string, moduleId: string, name: string) {
+  const suites = await tx.testSuite.findMany({
+    where: { ...active(targetProjectId), moduleId, module: active(targetProjectId) },
+    orderBy: { id: 'asc' }, select: { id: true, name: true },
+  })
   const open = (await tx.qualityJourney.findFirst({ where: { targetProjectId }, select: { id: true } }))
     ? await readResourcesOutsideJourneys(tx, targetProjectId, 'TEST_SUITE')
     : undefined
-  return suites.find(suite => suite.name.trim().toLowerCase() === name.toLowerCase() && (!open || open.has(suite.id)))
+  const exact = suites.filter(suite => sameName(suite.name, name))
+  if (exact.length > 1) throw new UnfinishedDraft('That suite name is ambiguous within the selected module.')
+  if (exact[0] && (!open || open.has(exact[0].id))) return exact[0]
+  // A reviewed/locked suite may not be modified by ordinary Chat. Give new
+  // editable tests a clearly separate suite instead of a duplicate name.
+  const candidate = exact[0] ? name + ' (Chat draft)' : name
+  const matching = suites.filter(suite => sameName(suite.name, candidate))
+  if (matching.length > 1 || (matching.length && open && !open.has(matching[0]!.id)))
+    throw new UnfinishedDraft('The selected suite has a locked or ambiguous draft group. Choose a different suite name.')
+  return matching[0] ?? await createTestSuiteInTransaction(tx, { name: candidate, moduleId }, targetProjectId, 'chat')
 }
 
-/** Steps with the same words must do the same thing in one run, so each control name has one locator. */
-async function locatorFor(tx: Tx, targetProjectId: string, { name, selector }: Control) {
-  const group =
-    (await tx.locatorGroup.findFirst({
-      where: { ...active(targetProjectId), name: controlsName },
-      select: { id: true },
-    })) ??
-    (await createLocatorGroupInTransaction(
-      tx,
-      { name: controlsName, moduleId: (await chatModule(tx, targetProjectId)).id, route: '/' },
-      targetProjectId,
-      'chat',
-    ))
-  // Reuse it even if the person has corrected the selector since.
+/** Control reuse is limited to the same module and an editable Chat-owned locator group. */
+async function locatorFor(tx: Tx, targetProjectId: string, moduleId: string, { name, selector }: Control) {
+  const groups = await tx.locatorGroup.findMany({
+    where: { ...active(targetProjectId), name: controlsName, moduleId },
+    select: { id: true, name: true }, orderBy: { id: 'asc' },
+  })
+  const open = (await tx.qualityJourney.findFirst({ where: { targetProjectId }, select: { id: true } }))
+    ? await readResourcesOutsideJourneys(tx, targetProjectId, 'LOCATOR_GROUP') : undefined
+  const editable = groups.filter(row => !open || open.has(row.id))
+  if (editable.length > 1) throw new UnfinishedDraft('The module’s Chat locator group is ambiguous.')
+  const group = editable[0] ?? await createLocatorGroupInTransaction(
+    tx,
+    { name: groups.length ? controlsName + ' (editable)' : controlsName, moduleId, route: '/' },
+    targetProjectId,
+    'chat',
+  )
   return (
     (await tx.locator.findFirst({
       where: { ...active(targetProjectId), locatorGroupId: group.id, name },
@@ -312,21 +371,15 @@ async function unusedTitle(tx: Tx, suiteId: string, title: string) {
   return candidate
 }
 
-async function saveTests(tx: Tx, targetProjectId: string, suiteName: string, planned: ReturnType<typeof planTests>) {
-  const suite =
-    (await findSuite(tx, targetProjectId, suiteName)) ??
-    (await createTestSuiteInTransaction(
-      tx,
-      { name: suiteName, moduleId: (await chatModule(tx, targetProjectId)).id },
-      targetProjectId,
-      'chat',
-    ))
+async function saveTests(tx: Tx, targetProjectId: string, moduleName: string | undefined, suiteName: string, planned: ReturnType<typeof planTests>) {
+  const module = await resolveChatModule(tx, targetProjectId, moduleName, suiteName)
+  const suite = await resolveChatSuite(tx, targetProjectId, module.id, suiteName)
   const tests = []
   for (const test of planned) {
     const title = await unusedTitle(tx, suite.id, test.title)
     const steps = []
     for (const [index, { id, words, control, inputs }] of test.steps.entries()) {
-      const target = control && { [control.input]: (await locatorFor(tx, targetProjectId, control)).id }
+      const target = control && { [control.input]: (await locatorFor(tx, targetProjectId, module.id, control)).id }
       steps.push(builtInStep(id, words, { ...target, ...inputs }, index + 1))
     }
     const { id } = await createTestCaseFromInputInTransaction(
@@ -387,7 +440,7 @@ export async function saveDraftedTests(
     )
     const saved = await prisma.$transaction(
       async tx => {
-        const result = await saveTests(tx, targetProjectId, draft.suite, planned)
+        const result = await saveTests(tx, targetProjectId, draft.module, draft.suite, planned)
         // A reply the person stopped must not leave tests behind.
         signal?.throwIfAborted()
         return result
@@ -406,20 +459,23 @@ export async function readTestPreview(targetProjectId: string, testCaseId: strin
   const test = await prisma.testCase.findFirst({
     where: { ...active(targetProjectId), id: testCaseId },
     select: {
-      steps: { orderBy: { order: 'asc' }, select: { id: true, gherkinStep: true } },
-      TestSuite: { where: active(targetProjectId), select: { name: true }, orderBy: { name: 'asc' } },
+      steps: { orderBy: { order: 'asc' }, select: { id: true, gherkinStep: true, invocationJson: true } },
+      TestSuite: { where: { ...active(targetProjectId), module: active(targetProjectId) }, select: { id: true, name: true, module: { select: { id: true, name: true } } }, orderBy: [{ name: 'asc' }, { id: 'asc' }] },
     },
   })
   if (!test) return test
-  const [outside, names] = await Promise.all([
+  const [outside, names, actions] = await Promise.all([
     isOutsideJourneys(prisma, targetProjectId, { kind: 'TEST_CASE', resourceId: testCaseId }),
     readLocatorNames(test.steps, targetProjectId),
+    readSavedActionDisplays(test.steps, targetProjectId),
   ])
   return {
     reviewed: !outside,
     suites: test.TestSuite.map(suite => suite.name),
+    placements: test.TestSuite.map(suite => ({ moduleId: suite.module.id, moduleName: suite.module.name, suiteId: suite.id, suiteName: suite.name })),
     steps: test.steps.map(step => ({
       id: step.id,
+      action: actions[step.id] ?? null,
       words: sentence(nameLocatorsInText(step.gherkinStep.replace(/^(?:Given|When|Then|And|But)\s+/, ''), names)),
     })),
   }

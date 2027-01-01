@@ -154,6 +154,8 @@ export function workspaceRecordHref(
     const query = new URLSearchParams({ fromChat: source.conversationId, offer: source.messageId })
     return withProjectScope(`${creationRoutes.TEST_SUITE}?${query}`, projectId)
   }
+  if (record.kind === 'TEST_CASE' && record.testPreview && !record.destination)
+    return withProjectScope('/test-cases/' + encodeURIComponent(record.id), projectId)
   if (record.kind === 'REPORT' && record.reportStepId)
     return reportStepEvidenceHref(projectId, record.id, record.reportStepId)
   if (record.destination === 'create' && isCreatableRecordKind(record.kind))

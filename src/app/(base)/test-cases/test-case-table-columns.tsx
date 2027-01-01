@@ -1,6 +1,6 @@
 'use client'
 
-import { MessagesSquare } from 'lucide-react'
+import { MessagesSquare, Network } from 'lucide-react'
 import Link from 'next/link'
 
 import { deleteTestCaseAction } from '@/actions/test-case/test-case-actions'
@@ -28,6 +28,11 @@ export const testCaseTableCols: ColumnDef<TestCasePickerRow>[] = [
           modifyLink={withProjectScope(`/test-cases/modify/${testCase.id}`, testCase.targetProjectId)}
           deleteHandler={() => deleteTestCaseAction([testCase.id])}
         >
+          {testCase.targetProjectId && (
+            <DropdownMenuItem render={<Link href={withProjectScope('/test-cases/' + encodeURIComponent(testCase.id) + '?view=flow', testCase.targetProjectId)} />} nativeButton={false}>
+              <Network aria-hidden="true" /> View flow
+            </DropdownMenuItem>
+          )}
           {testCase.targetProjectId && (
             <DropdownMenuItem
               render={

@@ -108,8 +108,9 @@ const ModifyTestCase = async ({
           </AlertDescription>
         </Alert>
         <BackLink href={withProjectScope(`/test-cases/${encodeURIComponent(id)}`, testCase.targetProjectId)}>
-          Back to test scenario
+          View saved test scenario
         </BackLink>
+        <Button nativeButton={false} variant="outline" render={<Link href={withProjectScope(`/test-cases/${encodeURIComponent(id)}?view=flow`, testCase.targetProjectId)} />}>View flow</Button>
       </div>
     )
   }

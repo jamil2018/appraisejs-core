@@ -3,6 +3,8 @@
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useMemo } from 'react'
 
+import { displayInvocation } from '@/lib/action-invocation-display'
+import { ActionInvocationSummary } from './action-invocation-summary'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { locatorStepNames } from '@/lib/locator-step-text'
@@ -39,6 +41,7 @@ export type LinearStepEditorProps = {
 
 type LinearStepListProps = {
   flow: AuthoredFlow
+  definitions: StepDefinitionOption[]
   onEdit: (nodeId: string) => void
   onInsert: (nodeId: string) => void
   onMove: (nodeId: string, afterNodeId: string | null) => void
@@ -47,6 +50,7 @@ type LinearStepListProps = {
 
 function LinearStepRow({
   item,
+  definitions,
   index,
   canMoveUp,
   precedingNodeId,
@@ -57,6 +61,7 @@ function LinearStepRow({
   onRemove,
 }: {
   item: AuthoredFlowItem
+  definitions: StepDefinitionOption[]
   index: number
   canMoveUp: boolean
   precedingNodeId: string | null
@@ -73,6 +78,7 @@ function LinearStepRow({
       <div className="min-w-48 flex-1">
         <p className="font-medium">{node.label}</p>
         <p className="text-sm text-muted-foreground">{node.gherkinStep}</p>
+        <ActionInvocationSummary action={displayInvocation(node.invocation, definitions)} />
       </div>
       <Button type="button" size="sm" variant="outline" data-invocation-edit={nodeId} onClick={() => onEdit(nodeId)}>
         <Pencil className="size-3" aria-hidden /> Edit
@@ -120,13 +126,14 @@ function LinearStepRow({
   )
 }
 
-function LinearStepList({ flow, onEdit, onInsert, onMove, onRemove }: LinearStepListProps) {
+function LinearStepList({ flow, definitions, onEdit, onInsert, onMove, onRemove }: LinearStepListProps) {
   if (flow.length === 0) return <p className="text-sm text-muted-foreground">Add an action to begin.</p>
 
   return flow.map((item, index) => (
     <LinearStepRow
       key={item.nodeId}
       item={item}
+      definitions={definitions}
       index={index}
       canMoveUp={index > 0}
       precedingNodeId={flow[index - 2]?.nodeId ?? null}
@@ -173,6 +180,7 @@ export function LinearStepEditor({
       <div className="min-h-0 flex-1 space-y-3 overflow-auto">
         <LinearStepList
           flow={flow}
+          definitions={stepDefinitions}
           onEdit={editor.startEditing}
           onInsert={editor.startInserting}
           onMove={editor.moveNode}

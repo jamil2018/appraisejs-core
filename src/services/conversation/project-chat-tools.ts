@@ -551,7 +551,7 @@ export function bindProjectChatTools(
       name: 'save_drafted_tests',
       kind: 'saved draft',
       description:
-        'Save the tests you write for the user as new tests and show a preview. Use it whenever the user asks for a test. Nothing runs. Use the page paths, labels and results the user gave. If you would have to guess a page or its result, ask instead.',
+        'Save the tests you write for the user as new tests and show a preview. Organize them by actual feature module and coherent suite, matching existing project taxonomy; use separate calls for different module/suite groups. Use it whenever the user asks you to write a test. Nothing runs. Use the page paths, labels and results the user gave. If you would have to guess a page or its result, ask instead.',
       schema: draftedTestsSchema,
       parameters: draftedTestsParameters,
       async run(draft) {

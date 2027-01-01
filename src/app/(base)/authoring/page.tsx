@@ -670,6 +670,9 @@ export default async function AuthoringPage({
             >
               Open scenario
             </Link>
+            <Link className={linkClass + ' block'} href={recordHref('/test-cases', preview.id, projectId, caseReturn(projectId, browse, preview.id)) + '&view=flow'}>
+              View flow
+            </Link>
           </aside>
         )}
       </div>

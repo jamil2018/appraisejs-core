@@ -34,7 +34,7 @@ export { isValidFlowConnection } from './use-flow-diagram'
 type FlowDiagramWithControllerProps = FlowDiagramProps & { invocationController: FlowInvocationController }
 
 function useFlowDiagramModel(
-  { nodeOrder, locators, locatorGroups, invocationController }: FlowDiagramWithControllerProps,
+  { nodeOrder, locators, locatorGroups, invocationController, stepDefinitions }: FlowDiagramWithControllerProps,
   revealDetails: () => void,
 ) {
   const flow = useMemo(
@@ -44,6 +44,7 @@ function useFlowDiagramModel(
   const editor = invocationController
   const graph = useFlowGraph({
     flow,
+    definitions: stepDefinitions,
     controller: editor,
     onEdit: nodeId => {
       editor.startEditing(nodeId)

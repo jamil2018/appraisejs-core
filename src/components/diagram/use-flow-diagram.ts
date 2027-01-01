@@ -3,6 +3,8 @@
 import { applyNodeChanges, type Connection, type Edge, type Node, type NodeChange } from '@xyflow/react'
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react'
 
+import { displayInvocation } from '@/lib/action-invocation-display'
+import type { StepDefinitionOption } from '@/types/step-definition-option'
 import type { FlowBlock } from '@/types/diagram/diagram'
 
 import type { AuthoredFlow } from './authored-flow-model'
@@ -12,6 +14,7 @@ import type { FlowInvocationController } from './flow-invocation-controller'
 
 type FlowGraphOptions = {
   flow: AuthoredFlow
+  definitions?: StepDefinitionOption[]
   controller: Pick<FlowInvocationController, 'flowBlocks' | 'removeNode' | 'moveNode' | 'reorderNodes'>
   onEdit: (nodeId: string) => void
   onInsert: (nodeId: string) => void
@@ -21,16 +24,6 @@ function distinctBlockMembership(blocks: FlowBlock[]): Map<string, string> {
   const memberships = new Map<string, string>()
   blocks.forEach(block => block.nodeIds.forEach(nodeId => memberships.set(nodeId, block.id)))
   return memberships
-}
-
-function displayParameterValue(value: unknown): string {
-  if (typeof value === 'string') return value || 'Not set'
-  if (value === undefined) return 'Not set'
-  try {
-    return JSON.stringify(value) ?? String(value)
-  } catch {
-    return String(value)
-  }
 }
 
 export function isValidFlowConnection(
@@ -43,6 +36,7 @@ export function isValidFlowConnection(
 
 function flowNodes(
   flow: AuthoredFlow,
+  definitions: StepDefinitionOption[] | undefined,
   onEdit: (nodeId: string) => void,
   onInsert: (nodeId: string) => void,
   onRemove: (nodeId: string) => void,
@@ -64,10 +58,7 @@ function flowNodes(
     data: {
       label: item.node.label,
       gherkinStep: item.node.gherkinStep,
-      parameters: Object.entries(item.node.invocation.inputs).map(([name, value]) => ({
-        name,
-        value: displayParameterValue(value),
-      })),
+      action: displayInvocation(item.node.invocation, definitions),
       onEdit,
       onInsert,
       onRemove,
@@ -169,7 +160,7 @@ function useFlowConnections(
   return { isValidConnection, onConnect, onReconnect }
 }
 
-export function useFlowGraph({ flow, controller, onEdit, onInsert }: FlowGraphOptions) {
+export function useFlowGraph({ flow, definitions, controller, onEdit, onInsert }: FlowGraphOptions) {
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([])
   const membership = useMemo(() => distinctBlockMembership(controller.flowBlocks), [controller.flowBlocks])
   const blockNames = useMemo(
@@ -189,6 +180,7 @@ export function useFlowGraph({ flow, controller, onEdit, onInsert }: FlowGraphOp
     () =>
       flowNodes(
         flow,
+        definitions,
         onEdit,
         onInsert,
         controller.removeNode,
@@ -201,6 +193,7 @@ export function useFlowGraph({ flow, controller, onEdit, onInsert }: FlowGraphOp
     [
       blockNames,
       controller.removeNode,
+      definitions,
       flow,
       membership,
       nodeMeasurements,
