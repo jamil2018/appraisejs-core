@@ -637,9 +637,33 @@ model EngineNativeQualificationReceipt {
   exitCode          Int?
   errorMessage      String?
   artifact          EngineNativeArtifact @relation(fields: [targetProjectId, artifactHash], references: [targetProjectId, artifactHash], onDelete: Cascade)
+  permissions       EngineNativeRunPermission[]
 
   @@index([targetProjectId, caseId, startedAt])
   @@unique([targetProjectId, requestId])
+}
+
+/// Native permission decisions are not proof a request was actually forwarded.
+model EngineNativeRunPermission {
+  requestId               String @id
+  qualificationReceiptId  String
+  targetProjectId          String
+  testRunId                String
+  caseId                   String
+  stepId                   String
+  origin                   String
+  method                   String
+  path                     String
+  scopeHash                String
+  status                   String
+  requestedAt              DateTime @default(now())
+  expiresAt                DateTime
+  decidedAt                DateTime?
+  decisionSource           String?
+  decisionHash             String?
+  qualificationReceipt     EngineNativeQualificationReceipt @relation(fields: [qualificationReceiptId], references: [id], onDelete: Cascade)
+  @@index([qualificationReceiptId, status])
+  @@index([targetProjectId, testRunId, status])
 }
 
 model TargetProject {

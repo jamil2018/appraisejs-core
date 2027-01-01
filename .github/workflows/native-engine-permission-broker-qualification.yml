@@ -17,4 +17,5 @@ jobs:
           node-version: '22'
       - run: npm ci --ignore-scripts
       - run: npx --no-install prisma generate
-      - run: npx --no-install vitest run src/services/engine-native/native-permission-broker.test.ts --reporter=default
+      - run: npm run migration:inventory:check
+      - run: npx --no-install vitest run src/services/engine-native/native-permission-broker.test.ts src/services/engine-native/native-run-permission-service.test.ts src/services/engine-native/native-run-permission-storage.integration.test.ts src/services/test-run/run-permission-service.test.ts --reporter=default

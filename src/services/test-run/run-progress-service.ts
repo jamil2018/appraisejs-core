@@ -2,6 +2,10 @@ import prisma from '@/config/db-config'
 import { processManager } from '@/lib/test-run/process-manager'
 import { answeredRunPermission } from './run-permission-service'
 import {
+  nativePermissionScope,
+  readNativePendingRunPermission,
+} from '@/services/engine-native/native-run-permission-service'
+import {
   readLiveRunProgress,
   readRunPermission,
   runProgressCaseKey,
@@ -43,6 +47,7 @@ export async function readTestRunProgress(
       name: true,
       status: true,
       result: true,
+      engineNativeQualification: { select: { policyScope: true } },
       testCases: {
         select: {
           id: true,
@@ -92,7 +97,14 @@ export async function readTestRunProgress(
     cases.find(item => item.state === 'FAILED') ??
     cases[0]
   const selected = target ? await readSelectedCase(run, target, liveByCase.get(target.id), targetProjectId) : null
-  const permission = run.status === 'RUNNING' ? readRunPermission(lines) : undefined
+  const permission =
+    run.status !== 'RUNNING'
+      ? undefined
+      : run.engineNativeQualification
+        ? run.engineNativeQualification.policyScope === nativePermissionScope
+          ? await readNativePendingRunPermission(prisma, run.runId, targetProjectId)
+          : undefined
+        : readRunPermission(lines)
   return {
     name: run.name,
     status: run.status,
