@@ -65,6 +65,7 @@ async function armNativePlaywrightMock(page,baseURL,state,input,fail){
         await route.abort('failed');return
       }
       mock.hits++
+      await apiWaitMockDelay(mock,input.delayMs)
       if(fail)await route.abort('failed')
       else await route.fulfill({status:input.status,contentType:'application/json',headers:{'cache-control':'no-store'},body:input.bodyJson})
     })().catch(async()=>{mock.error=true;try{await route.abort('failed')}catch{}})

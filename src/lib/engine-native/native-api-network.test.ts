@@ -76,6 +76,8 @@ it('maps all advanced ids to exact strict native contracts without disturbing st
   expect(() => validateNativeApiNetworkInputs(post[0], { ...post[1], bodyJson: '{"password":"dummy"}' })).toThrow()
   expect(() => validateNativeApiNetworkInputs(mock[0], { ...mock[1], status: 302 })).toThrow()
   expect(() => validateNativeApiNetworkInputs(mock[0], { ...mock[1], hits: 0 })).toThrow()
+  expect(() => validateNativeApiNetworkInputs(mock[0], { ...mock[1], delayMs: 2001 })).toThrow()
+  expect(validateNativeApiNetworkInputs(mock[0], mock[1])).toMatchObject({ delayMs: 0 })
   expect(() =>
     validateNativeApiNetworkInputs('api.response.extract.json', {
       responseName: 'item',

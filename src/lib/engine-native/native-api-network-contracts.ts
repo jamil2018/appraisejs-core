@@ -110,7 +110,14 @@ const bodyRequest = request.extend({ bodyJson: boundedJson }).strict()
 const response = z.object({ responseName: safeName }).strict()
 const method = z.enum(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'])
 const mockBase = z
-  .object({ mockName: safeName, path, queryJson: query, method, hits: z.number().int().min(1).max(16) })
+  .object({
+    mockName: safeName,
+    path,
+    queryJson: query,
+    method,
+    hits: z.number().int().min(1).max(16),
+    delayMs: z.number().int().min(0).max(2000).default(0),
+  })
   .strict()
 const mockResponse = mockBase
   .extend({
@@ -260,7 +267,7 @@ type DescriptorInput = {
   type: 'string' | 'number' | 'boolean'
   required: boolean
   description: string
-  defaultValue?: string
+  defaultValue?: string | number | boolean
   constraints?: { minimum?: number; maximum?: number; pattern?: string; values?: string[] }
 }
 const field = (
@@ -303,7 +310,11 @@ const hitsField = field('hits', 'number', 'Required number of fulfilled or faile
   constraints: { minimum: 1, maximum: 16 },
 })
 const requestFields = [pathField, queryField, headerField, responseNameField]
-const mockFields = [mockNameField, pathField, queryField, methodField, hitsField]
+const delayField = field('delayMs', 'number', 'Optional deterministic response or failure delay, in milliseconds.', {
+  defaultValue: 0,
+  constraints: { minimum: 0, maximum: 2000 },
+})
+const mockFields = [mockNameField, pathField, queryField, methodField, hitsField, delayField]
 const descriptorFields: Record<string, DescriptorInput[]> = {
   apiGet: requestFields,
   apiHead: requestFields,
@@ -407,9 +418,10 @@ const contractExamples: Record<string, Record<string, string | number | boolean>
     method: 'GET',
     hits: 1,
     status: 200,
+    delayMs: 200,
     bodyJson: '{"items":[]}',
   },
-  browserMockFail: { mockName: 'failureMock', path: '/api/items', queryJson: '{}', method: 'GET', hits: 1 },
+  browserMockFail: { mockName: 'failureMock', path: '/api/items', queryJson: '{}', method: 'GET', hits: 1, delayMs: 0 },
   browserMockAssertHits: { mockName: 'itemsMock' },
   browserMockRemove: { mockName: 'itemsMock' },
 }

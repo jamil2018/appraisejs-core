@@ -83,6 +83,7 @@ async function armSeleniumNativeMock(context,input,fail){
         if(typeof req?.request==='string')await domain.failRequest({request:req.request});return
       }
       mock.hits++
+      await apiWaitMockDelay(mock,input.delayMs,context.signal)
       if(fail)await domain.failRequest({request:req.request})
       else await domain.provideResponse({request:req.request,statusCode:input.status,
         headers:[{name:'content-type',value:{type:'string',value:'application/json'}},{name:'cache-control',value:{type:'string',value:'no-store'}}],

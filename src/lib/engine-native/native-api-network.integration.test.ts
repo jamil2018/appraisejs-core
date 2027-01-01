@@ -78,17 +78,20 @@ const actions: Action[] = [
       status: 200,
       bodyJson: '{"result":"mocked"}',
       hits: 1,
+      delayMs: 200,
     },
   ],
   click('#mock'),
   text('#status', 'mocked'),
+  text('#delay', 'delayed'),
   assertHits('m'),
   remove('m'),
   click('#mock'),
   text('#status', 'upstream'),
-  ['browser.network.mock.fail', { mockName: 'f', path: '/api/fail', method: 'GET', hits: 1 }],
+  ['browser.network.mock.fail', { mockName: 'f', path: '/api/fail', method: 'GET', hits: 1, delayMs: 200 }],
   click('#fail'),
   text('#status', 'network failure'),
+  text('#delay', 'delayed'),
   assertHits('f'),
   remove('f'),
   click('#fail'),
@@ -100,8 +103,8 @@ const expectedWrites = [
   ['PATCH', '/api/items/42', '{"name":"Changed"}'],
   ['DELETE', '/api/items/42', ''],
 ]
-const fixtureHtml = `<!DOCTYPE html><title>Owned native API</title><label>Item<input id="item"></label><p id="status"></p><button id="mock">Fixture</button><button id="fail">Failure</button><script>
-for(const [id,url] of [['mock','/api/mock?kind=one'],['fail','/api/fail']])document.getElementById(id).onclick=()=>{document.getElementById('status').textContent='pending';fetch(url).then(r=>r.json()).then(v=>{document.getElementById('status').textContent=v.result}).catch(()=>{document.getElementById('status').textContent='network failure'})}
+const fixtureHtml = `<!DOCTYPE html><title>Owned native API</title><label>Item<input id="item"></label><p id="status"></p><p id="delay"></p><button id="mock">Fixture</button><button id="fail">Failure</button><script>
+for(const [id,url] of [['mock','/api/mock?kind=one'],['fail','/api/fail']])document.getElementById(id).onclick=()=>{document.getElementById('status').textContent='pending';document.getElementById('delay').textContent='pending';const started=performance.now();const settle=()=>{document.getElementById('delay').textContent=performance.now()-started>=150?'delayed':'fast'};fetch(url).then(r=>r.json()).then(v=>{document.getElementById('status').textContent=v.result;settle()}).catch(()=>{document.getElementById('status').textContent='network failure';settle()})}
 </script>`
 const expectedCases = (c: ReturnType<typeof scenario>) => [{ caseId: c.caseId, stepIds: c.steps.map(s => s.stepId) }]
 for (const engine of ['playwright', 'selenium'] as const) {
@@ -257,5 +260,149 @@ for (const engine of ['playwright', 'selenium'] as const) {
       }
     },
     300000,
+  )
+}
+
+for (const engine of ['playwright', 'selenium'] as const) {
+  const enabled =
+    engine === 'playwright'
+      ? process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF === '1'
+      : !!process.env.CHROME_BIN && !!process.env.CHROMEDRIVER_PATH
+  it.skipIf(!enabled)(
+    `qualifies exact ${engine} native API transport bounds, no redirect, typed response refusal and cancellation`,
+    async () => {
+      const root = await mkdtemp(path.join(tmpdir(), 'appraise-native-api-transport-'))
+      let unexpectedOriginHits = 0
+      let heldResolve!: () => void, closedResolve!: () => void
+      const held = new Promise<void>(resolve => {
+        heldResolve = resolve
+      })
+      const heldClosed = new Promise<void>(resolve => {
+        closedResolve = resolve
+      })
+      const other = createServer((_req, res) => {
+        unexpectedOriginHits++
+        res.writeHead(200).end('wrong target')
+      })
+      const site = createServer((req, res) => {
+        if (req.url === '/redirect') {
+          const addr = other.address()
+          if (!addr || typeof addr === 'string') throw Error()
+          res.writeHead(302, { location: 'http://127.0.0.1:' + addr.port + '/unexpected' }).end()
+          return
+        }
+        if (req.url === '/invalid') {
+          res.writeHead(200, { 'content-type': 'application/json' }).end('malformed')
+          return
+        }
+        if (req.url === '/large') {
+          res
+            .writeHead(200, { 'content-type': 'application/json', 'content-length': 1024 * 1024 + 1 })
+            .end(Buffer.alloc(1024 * 1024 + 1, 32))
+          return
+        }
+        if (req.url === '/held') {
+          res.once('close', closedResolve)
+          heldResolve()
+          return
+        }
+        res.writeHead(404).end()
+      })
+      const start = async (server: ReturnType<typeof createServer>) => {
+        await new Promise<void>((resolve, reject) => {
+          server.once('error', reject)
+          server.listen(0, '127.0.0.1', resolve)
+        })
+        const addr = server.address()
+        if (!addr || typeof addr === 'string') throw Error()
+        return 'http://127.0.0.1:' + addr.port
+      }
+      try {
+        await start(other)
+        const url = await start(site)
+        const c = scenario('transport', [
+          ['api.request.get', { path: '/redirect', responseName: 'redirect' }],
+          status('redirect', 302),
+          [
+            'api.response.extract.json',
+            { responseName: 'redirect', pointer: '/x', outputName: 'value', outputType: 'string' },
+          ],
+        ])
+        const artifact =
+          engine === 'playwright' ? preparePlaywrightArtifact({ cases: [c] }) : prepareSeleniumArtifact({ cases: [c] })
+        for (const f of artifact.files) {
+          const out = path.join(root, f.path)
+          await mkdir(path.dirname(out), { recursive: true })
+          await writeFile(out, f.source)
+        }
+        await exec('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: root, timeout: 60000 })
+        const script = `const a=require('./actions.cjs'); const assert=require('node:assert/strict'); const state={variables:new Map(),baseURL:process.env.APPRAISE_BASE_URL,signal:new AbortController().signal}; const invoke=(op,p)=>${engine === 'playwright' ? 'a[op](null,state.baseURL,p,state)' : 'a[op](state,p)'};const get=(path,name)=>invoke('apiGet',{path,responseName:name,queryJson:'{}',headersJson:'{}'});(async()=>{
+        await get('/redirect','redirect');await invoke('apiAssertStatus',{responseName:'redirect',expected:302})
+        await get('/invalid','invalid');await invoke('apiAssertStatus',{responseName:'invalid',expected:200})
+        await assert.rejects(invoke('apiExtractJsonPointer',{responseName:'invalid',pointer:'/x',outputName:'unused',outputType:'string'}),/absent|unsupported/)
+        await assert.rejects(get('/large','large'),/bounds/)
+        assert.equal(state.variables.has('large'),false)
+        assert.equal(state.variables.has('unused'),false)
+        // The same retained cleanup helper used by the actual browser callback
+        // must abort a pending delay before unarming the mock.
+        const controller=new AbortController();let aborted=false,stopped=false
+        const waiting=require('node:timers/promises').setTimeout(2000,undefined,{signal:controller.signal}).catch(e=>{aborted=e.name==='AbortError'})
+        const mock={delayController:controller,pending:new Set([waiting]),closing:false,error:false,stop:async()=>{assert.ok(aborted);stopped=true}}
+        waiting.finally(()=>mock.pending.delete(waiting))
+        const mockState={apiMocks:new Map([['pending',mock]])}
+        const cleanupStart=Date.now()
+        await a.finishNativeApiNetwork(mockState,true)
+        assert.ok(aborted&&stopped&&Date.now()-cleanupStart<1000)
+        assert.equal(mockState.apiMocks.size,0)
+        await get('/held','held')
+      })().catch(e=>{console.error(e.message);process.exitCode=1})`
+        const abort = new AbortController()
+        const child = exec(process.execPath, ['-e', script], {
+          cwd: root,
+          env: { ...process.env, APPRAISE_BASE_URL: url },
+          signal: abort.signal,
+          timeout: 20000,
+        }).then(
+          v => ({ code: 0, stdout: v.stdout, stderr: v.stderr }),
+          e => ({ code: e.code, stdout: String(e.stdout ?? ''), stderr: String(e.stderr ?? '') }),
+        )
+        // Wait for proof of the actual held HTTP request, not an artificial timer.
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const reached = await Promise.race([
+          held.then(() => true),
+          child.then(result => {
+            throw Error('Transport qualification exited before held request: ' + result.stderr)
+          }),
+          new Promise<boolean>(resolve => {
+            timer = setTimeout(() => resolve(false), 15000)
+          }),
+        ])
+        clearTimeout(timer)
+        expect(reached).toBe(true)
+        expect(unexpectedOriginHits).toBe(0)
+        const begin = Date.now()
+        abort.abort()
+        const result = await child
+        expect(result.code).toBe('ABORT_ERR')
+        expect(
+          await Promise.race([
+            heldClosed.then(() => true),
+            new Promise<boolean>(resolve => {
+              timer = setTimeout(() => resolve(false), 3000)
+            }),
+          ]),
+        ).toBe(true)
+        clearTimeout(timer)
+        expect(Date.now() - begin).toBeLessThan(3000)
+        for (const f of artifact.files) expect(await readFile(path.join(root, f.path), 'utf8')).toBe(f.source)
+      } finally {
+        for (const server of [site, other]) {
+          server.closeAllConnections()
+          if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()))
+        }
+        await rm(root, { recursive: true, force: true })
+      }
+    },
+    90000,
   )
 }

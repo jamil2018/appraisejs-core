@@ -2,6 +2,7 @@
 // registry/remote compiler/code generation exists in the generated runner.
 export const nativeApiNetworkRuntime = String.raw`
 const apiNativeAssert=require('node:assert/strict')
+const {setTimeout:apiDelay}=require('node:timers/promises')
 const apiResponseLimit=1024*1024
 const apiNameDenied=/pass(?:word|code)?|secret|token|credential|authorization|api[_-]?key|session[_-]?id|(?:^|[^a-z])(?:otp|pin)(?:$|[^a-z])/i
 const apiSecretPattern=/-----BEGIN [^-]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|sk_live_|sk-proj-|xox[baprs]-|AKIA)[A-Za-z0-9_-]{12,}|\bBearer\s+[\w.=-]{12,}/i
@@ -104,9 +105,16 @@ function apiNewMock(state,input,url){
   const registry=apiMockRegistry(state)
   if(registry.has(input.mockName)||registry.size>=16||[...registry.values()].some(m=>m.url===url.href))
     throw Error('Native browser mock reference or URL already registered, or exceeds case bound.')
-  const mock={url:url.href,method:input.method,hits:0,expected:input.hits,pending:new Set(),error:false,closing:false,stop:null}
+  const mock={url:url.href,method:input.method,hits:0,expected:input.hits,pending:new Set(),error:false,closing:false,stop:null,delayController:new AbortController()}
   registry.set(input.mockName,mock)
   return mock
+}
+async function apiWaitMockDelay(mock,delayMs,signal){
+  if(!Number.isInteger(delayMs)||delayMs<0||delayMs>2000)throw Error('Invalid reviewed mock delay.')
+  const active=signal?AbortSignal.any([mock.delayController.signal,signal]):mock.delayController.signal
+  active.throwIfAborted()
+  if(delayMs)await apiDelay(delayMs,undefined,{signal:active})
+  if(mock.closing)throw Error('Reviewed mock has closed.')
 }
 function apiGetMock(state,input){
   const mock=apiMockRegistry(state).get(input.mockName)
@@ -145,6 +153,10 @@ async function finishNativeApiNetwork(state, failed=false){
   let hadError=false
   for(const mock of outstanding){
     mock.closing=true
+    mock.delayController.abort()
+    // Fail/abort pending intercepted requests before unarming the intercept.
+    // This prevents a delayed synthetic decision from leaking onto the wire.
+    try{await apiDrainMock(mock)}catch{hadError=true}
     try{if(mock.stop)await mock.stop();await apiDrainMock(mock)}catch{hadError=true}
   }
   state.apiMocks.clear()
