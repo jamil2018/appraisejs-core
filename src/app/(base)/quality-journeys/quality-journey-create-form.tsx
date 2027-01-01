@@ -81,6 +81,7 @@ export function QualityJourneyCreateForm({
   predecessorJourneyId,
   preferredProvider,
   defaultSelection,
+  savedModelDefault = false,
   defaultAutonomy,
   draft,
   recordContext,
@@ -99,6 +100,7 @@ export function QualityJourneyCreateForm({
   predecessorJourneyId?: string
   preferredProvider?: ManagedWorkerProvider
   defaultSelection?: JourneyDefaultSelection
+  savedModelDefault?: boolean
   defaultAutonomy?: JourneyAutonomy
   draft?: DraftSnapshot
   recordContext?: JourneyRecordContext
@@ -113,6 +115,7 @@ export function QualityJourneyCreateForm({
   const { push, replace, refresh } = useRouter()
   const hydrated = useHydrated()
   const decline = useContext(DeclineChatOffer)
+  const [selectionExplicit, setSelectionExplicit] = useState(Boolean(preferredProvider))
   const [dismissed, setDismissed] = useState(false)
   const providerChoices =
     useJourneyProviderChoices(initialProviderChoices, providerScope ?? { targetProjectId: projectId }, {
@@ -154,6 +157,8 @@ export function QualityJourneyCreateForm({
     objectiveRef,
     {
       autonomy: state.autonomy,
+      savedModelDefault,
+      selectionExplicit,
       selection: {
         provider: state.managedWorkerProvider,
         model: state.managedWorkerModel ?? null,
@@ -161,14 +166,16 @@ export function QualityJourneyCreateForm({
         defaultModel: defaultManagedWorkerModel[state.managedWorkerProvider] ?? selectedModels?.[0]?.value,
       },
     },
-    ({ text, selection, autonomy }) =>
+    ({ text, selection, autonomy, selectionExplicit }) => {
+      setSelectionExplicit(selectionExplicit)
       update({
         objective: text,
         managedWorkerProvider: selection.provider,
         managedWorkerModel: selection.model,
         managedWorkerEffort: selection.effort ?? null,
         autonomy,
-      }),
+      })
+    },
   )
   const savedModelMissing =
     Boolean(state.managedWorkerModel) && !knownModels.some(option => option.value === state.managedWorkerModel)
@@ -179,6 +186,10 @@ export function QualityJourneyCreateForm({
     !selectedModels.some(option => option.value === defaultManagedWorkerModel.CHATGPT)
   const modelUnavailable =
     selectedModels !== undefined && (savedModelMissing || (!state.managedWorkerModel && missingDefault))
+  const unavailableSelection =
+    savedModelDefault &&
+    !selectionExplicit &&
+    (modelUnavailable || selectedReadiness?.state === 'unavailable' || selectedReadiness?.state === 'install')
   const modelOptions = [
     {
       value: 'default',
@@ -190,7 +201,7 @@ export function QualityJourneyCreateForm({
           : 'Provider default',
     },
     ...knownModels,
-    ...(savedModelMissing && state.managedWorkerModel
+    ...(!unavailableSelection && savedModelMissing && state.managedWorkerModel
       ? [
           {
             value: state.managedWorkerModel,
@@ -472,11 +483,13 @@ export function QualityJourneyCreateForm({
               )}
               loadingModels={providerChoices.refreshing && selectedModels === undefined && !knownModels.length}
               provider={state.managedWorkerProvider}
+              unavailableSelection={unavailableSelection}
               model={state.managedWorkerModel ?? null}
               models={modelOptions}
-              effort={state.managedWorkerEffort ?? null}
+              effort={unavailableSelection ? null : (state.managedWorkerEffort ?? null)}
               disabled={isPending}
-              onProviderChange={provider =>
+              onProviderChange={provider => {
+                setSelectionExplicit(true)
                 update({
                   managedWorkerProvider: provider,
                   managedWorkerModel:
@@ -484,9 +497,19 @@ export function QualityJourneyCreateForm({
                   managedWorkerEffort: null,
                   error: null,
                 })
-              }
-              onModelChange={model => update({ managedWorkerModel: model, error: null })}
-              onEffortChange={effort => update({ managedWorkerEffort: effort, error: null })}
+              }}
+              onModelChange={model => {
+                setSelectionExplicit(true)
+                update({
+                  managedWorkerModel: model,
+                  ...(unavailableSelection && { managedWorkerEffort: null }),
+                  error: null,
+                })
+              }}
+              onEffortChange={effort => {
+                setSelectionExplicit(true)
+                update({ managedWorkerEffort: effort, error: null })
+              }}
             />
             <ComposerSendButton
               className="rounded-full"

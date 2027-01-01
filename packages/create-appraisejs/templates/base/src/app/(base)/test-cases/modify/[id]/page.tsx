@@ -1,3 +1,4 @@
+import { readPersonalDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
 import { BackLink } from '@/components/navigation/back-link'
 import prisma from '@/config/db-config'
 import { hasTestCaseEditCoverage } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
@@ -143,6 +144,7 @@ const ModifyTestCase = async ({
       {back && <BackLink href={back}>Back to Authoring</BackLink>}
       <TestCaseEditorHeader testCase={testCase} />
       <TestCaseForm
+        initialAuthoringView={(await readPersonalDefaults()).scenarioEditor}
         onSubmitAction={updateTestCaseAction}
         id={id}
         defaultTitle={testCase.title}

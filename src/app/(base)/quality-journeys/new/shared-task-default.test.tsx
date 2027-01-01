@@ -32,6 +32,7 @@ vi.mock('../quality-journey-create-form', () => ({ QualityJourneyCreateForm: () 
 
 beforeEach(() => {
   mocks.choices.mockReset()
+  mocks.defaults.mockReset()
   mocks.reviewMode.mockReturnValue(false)
 })
 
@@ -91,4 +92,36 @@ it('seeds both scoped destinations from the same ready pair and honors an explic
     { targetProjectId: 'review-project', returnTo: '/quality-journeys/new?project=review-project' },
     { targetProjectId: 'review-project', returnTo: '/quality-journeys/new?project=review-project' },
   ])
+})
+
+it('loads distinct settings for new work, leaving explicit Journey routes authoritative', async () => {
+  const chat = { provider: 'CHATGPT', model: 'gpt-6.2-sol', effort: 'high' }
+  const journey = { provider: 'CLAUDE_CODE', model: 'opus', effort: 'low' }
+  mocks.defaults.mockResolvedValue({ chat, journey, autonomy: 'BALANCED' })
+  mocks.choices.mockResolvedValue({
+    refreshing: false,
+    readiness: {},
+    availableModels: { CHATGPT: [{ value: chat.model, label: 'Primary' }] },
+  })
+  const searchParams = Promise.resolve({ project: 'review-project' })
+  const page = await NewConversationPage({ searchParams })
+  const composer = page.props.children.props.composer.props.children.find(
+    (child: { type?: unknown } | false) => child && child.type === ConversationComposer,
+  )
+  expect(composer.props).toMatchObject({
+    initialReplySelection: chat,
+    defaultAutonomy: 'BALANCED',
+    savedModelDefault: true,
+  })
+  expect((await NewQualityJourneyPage({ searchParams })).props).toMatchObject({
+    defaultSelection: journey,
+    defaultAutonomy: 'BALANCED',
+    savedModelDefault: true,
+  })
+  const explicit = await NewQualityJourneyPage({
+    searchParams: Promise.resolve({ project: 'review-project', assistant: 'CODEX' }),
+  })
+  expect(explicit.props.preferredProvider).toBe('CODEX')
+  expect(explicit.props.defaultSelection).toBeUndefined()
+  expect(mocks.defaults).toHaveBeenCalledWith('review-project')
 })

@@ -73,6 +73,7 @@ export default async function NewQualityJourneyPage({ searchParams }: { searchPa
       predecessorJourneyId={params.predecessor}
       preferredProvider={preferredProvider}
       defaultSelection={defaultSelection}
+      savedModelDefault={!!defaults.journey && defaultSelection === defaults.journey}
       defaultAutonomy={defaults.autonomy}
       preferredEnvironmentId={preferredEnvironment(
         environments.filter(env => env.browserScope),

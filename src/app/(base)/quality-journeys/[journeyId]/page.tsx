@@ -1,5 +1,5 @@
-import { readEffectiveDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
-import { environmentFirst, preferredEnvironment } from '@/lib/workspace-defaults/defaults'
+import { readJourneyTargets } from '@/services/workspace-defaults/journey-targets'
+import { environmentFirst } from '@/lib/workspace-defaults/defaults'
 import { ProjectCoverage } from '@/components/quality-journey/project-coverage'
 import { ProviderIcon } from '@/components/quality-journey/provider-icon'
 import { journeyConversationWhere } from '@/services/conversation/journey-conversation-thread-storage'
@@ -244,7 +244,7 @@ async function loadJourneyDetail(
     discovery,
     execution,
     triage,
-    environments,
+    targets,
     attempts,
     requirement,
     { discoverySetup, preparationRecovery, designCorrection },
@@ -254,11 +254,7 @@ async function loadJourneyDetail(
     designer ? null : loadActiveDiscovery(journey.journey.stage, journeyId, projectId),
     getQualityJourneyExecution({ journeyId, targetProjectId: projectId }),
     getQualityJourneyTriage({ journeyId, targetProjectId: projectId }),
-    prisma.environment.findMany({
-      where: { targetProjectId: projectId, archivedAt: null },
-      select: { id: true, name: true },
-      orderBy: { name: 'asc' },
-    }),
+    readJourneyTargets(projectId, journeyId, journey.journey.activeRevisionIds.journey),
     prisma.qualityJourneyWorkAttempt.findMany({
       where: { workItem: { journeyId, targetProjectId: projectId } },
       select: {
@@ -283,17 +279,6 @@ async function loadJourneyDetail(
     loadDesignStageContext(journeyId, projectId, journey.journey.stage),
     loadRunStageContext(journeyId, projectId, journey.journey.stage, journey.journey.stateHash, Boolean(designer)),
   ])
-  const defaults = await readEffectiveDefaults(projectId)
-  // The saved requirement remains the authority for approved environment choices.
-  let approvedEnvironmentIds: string[] = []
-  try {
-    const parsed = JSON.parse(requirement?.contentJson ?? '{}') as { environmentIds?: unknown }
-    if (Array.isArray(parsed.environmentIds))
-      approvedEnvironmentIds = parsed.environmentIds.filter((id): id is string => typeof id === 'string')
-  } catch {
-    /* Keep the existing ordering if the snapshot is unavailable. */
-  }
-  const approvedEnvironments = environments.filter(env => approvedEnvironmentIds.includes(env.id))
   return {
     designer,
     activeAnalysis,
@@ -315,11 +300,9 @@ async function loadJourneyDetail(
     automation,
     execution,
     triage,
-    environments: environmentFirst(
-      environments,
-      preferredEnvironment(approvedEnvironments, defaults, 'journeyExecutionEnvironmentId'),
-    ),
-    discoveryPreference: preferredEnvironment(approvedEnvironments, defaults, 'journeyExplorationEnvironmentId'),
+    environments: targets.rows,
+    executionTargets: targets.execution,
+    discoveryPreference: targets.discoveryPreference,
     attempts,
     requirementSummary: requirement
       ? qualityJourneyRequirementSummary(requirement.contentJson)
@@ -575,6 +558,7 @@ function JourneyCurrentWork({
           stateHash={stateHash}
           stage={stage}
           environments={environments}
+          executionTargets={detail.executionTargets}
           capsuleIds={presentation.capsuleIds}
           scenarioTitles={scenarioTitles}
         />

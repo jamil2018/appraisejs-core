@@ -1,10 +1,11 @@
 'use client'
 
 import { useState, useTransition, type FormEvent, type ReactNode } from 'react'
+import { EvidenceDisclosure } from '@/components/data-state/evidence-disclosure'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Input } from '@/components/ui/input'
-import { Checkbox } from '@/components/ui/checkbox'
+import { AiDefaults, readAiDefaults } from './ai-defaults'
 import {
   personalDefaultsSchema,
   projectDefaultsSchema,
@@ -15,30 +16,20 @@ import { updatePersonalDefaults, updateProjectDefaults } from './defaults-action
 
 type SettingsProps = {
   personal: PersonalDefaults
-  project?: { id: string; name: string; defaults: ProjectDefaults; environments: { id: string; name: string }[] }
+  project?: {
+    id: string
+    name: string
+    defaults: ProjectDefaults
+    environments: { id: string; name: string; explorable: boolean }[]
+  }
 }
 type Option = [string, string]
-const providers: Option[] = [
-  ['CHATGPT', 'ChatGPT'],
-  ['CLAUDE_CODE', 'Claude Code'],
-  ['CURSOR', 'Grok Build'],
-]
-const efforts: Option[] = [
-  ['low', 'Low'],
-  ['medium', 'Medium'],
-  ['high', 'High'],
-]
 const inherit: Option = ['', 'Use existing default']
 const browsers: Option[] = [
   ['CHROMIUM', 'Chromium'],
   ['FIREFOX', 'Firefox'],
   ['WEBKIT', 'WebKit'],
 ]
-const autonomyOptions: Option[] = [
-  ['ASK', 'Ask at each step'],
-  ['BALANCED', 'Ask before changes'],
-]
-
 function SelectField({
   label,
   name,
@@ -54,7 +45,7 @@ function SelectField({
 }) {
   const list = [fallback, ...options]
   return (
-    <label className="grid gap-1 text-sm">
+    <label className="grid min-w-0 gap-1 text-sm">
       <span className="font-medium">{label}</span>
       <NativeSelect name={name} defaultValue={value ?? ''} aria-label={label}>
         {value !== undefined && value !== '' && !list.some(([key]) => key === String(value)) && (
@@ -83,7 +74,7 @@ function TextField({
   type?: 'text' | 'number'
 }) {
   return (
-    <label className="grid gap-1 text-sm">
+    <label className="grid min-w-0 gap-1 text-sm">
       <span className="font-medium">{label}</span>
       <Input
         name={name}
@@ -98,17 +89,14 @@ function TextField({
 }
 function Group({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
-    <fieldset className="min-w-0 space-y-3 border-t border-border pt-4">
-      <legend className="px-0 text-sm font-semibold">{title}</legend>
-      {hint && <p className="text-xs leading-relaxed text-muted-foreground">{hint}</p>}
+    <EvidenceDisclosure title={title}>
+      {hint && <p className="mb-3 text-xs leading-relaxed text-muted-foreground">{hint}</p>}
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">{children}</div>
-    </fieldset>
+    </EvidenceDisclosure>
   )
 }
 
 function SharedFields({ value, project }: { value: PersonalDefaults; project: boolean }) {
-  const [route, setRoute] = useState(value.chat?.routing?.autoRoute ?? false)
-  const [delegate, setDelegate] = useState(value.chat?.routing?.delegate ?? false)
   const fallback: Option = ['', project ? 'Inherit personal default' : 'Use existing default']
   return (
     <>
@@ -116,84 +104,7 @@ function SharedFields({ value, project }: { value: PersonalDefaults; project: bo
         title="AI & agents"
         hint="Models are selected only for new work. Their availability is checked by the composer. Saving preferences does not connect to a provider, start a request, or approve an action."
       >
-        <SelectField
-          label="Chat provider"
-          name="chatProvider"
-          value={value.chat?.provider}
-          options={providers}
-          fallback={fallback}
-        />
-        <TextField label="Chat model" name="chatModel" value={value.chat?.model} placeholder="Exact model ID" />
-        <SelectField
-          label="Chat reasoning effort"
-          name="chatEffort"
-          value={value.chat?.effort}
-          options={efforts}
-          fallback={fallback}
-        />
-        <TextField
-          label="Secondary Chat model"
-          name="secondaryModel"
-          value={value.chat?.routing?.secondaryModel}
-          placeholder="Optional, same provider"
-        />
-        <label className="flex items-center gap-2 text-sm">
-          <Checkbox checked={route} onCheckedChange={checked => setRoute(checked === true)} /> Automatically route known
-          short tasks
-          <input type="hidden" name="autoRoute" value={String(route)} />
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <Checkbox checked={delegate} onCheckedChange={checked => setDelegate(checked === true)} /> Delegate read-only
-          subtasks
-          <input type="hidden" name="delegate" value={String(delegate)} />
-        </label>
-        <SelectField
-          label="Maximum Chat workers"
-          name="maxWorkers"
-          value={value.chat?.routing?.maxWorkers ?? 1}
-          options={[
-            ['1', '1'],
-            ['2', '2'],
-          ]}
-          fallback={['', '1 (default)']}
-        />
-        <div className="rounded-lg border border-border px-3 py-2 text-sm">
-          <span className="font-medium">Lookup mode: Local</span>
-          <p className="text-xs text-muted-foreground">
-            Commands look up data locally; adding a question may share a limited summary with the selected agent.
-          </p>
-        </div>
-        <SelectField
-          label="Journey provider"
-          name="journeyProvider"
-          value={value.journey?.provider}
-          options={[...providers, ['CODEX', 'Codex']]}
-          fallback={fallback}
-        />
-        <TextField
-          label="Journey model"
-          name="journeyModel"
-          value={value.journey?.model}
-          placeholder="Provider default if blank"
-        />
-        <SelectField
-          label="Journey reasoning effort"
-          name="journeyEffort"
-          value={value.journey?.effort}
-          options={efforts}
-          fallback={fallback}
-        />
-        <SelectField
-          label="Journey autonomy"
-          name="autonomy"
-          value={value.autonomy}
-          options={autonomyOptions}
-          fallback={fallback}
-        />
-        <p className="text-xs text-muted-foreground sm:col-span-2">
-          Full autonomy is never a saved default. Choose it explicitly on an individual Journey. Routing and delegation
-          are off until explicitly enabled; secondary requests may use provider quota.
-        </p>
+        <AiDefaults value={value} project={project} />
       </Group>
       <Group
         title="Execution"
@@ -224,7 +135,7 @@ function SharedFields({ value, project }: { value: PersonalDefaults; project: bo
           placeholder="{project} {date} {time}"
         />
         <p className="text-xs text-muted-foreground sm:col-span-2">
-          Naming tokens: {'{project}'}, {'{date}'}, {'{time}'}. All values remain editable before creating a run.
+          Use {'{project}'}, {'{date}'} and {'{time}'} in run names. Dates and times use UTC.
         </p>
       </Group>
     </>
@@ -234,36 +145,8 @@ function SharedFields({ value, project }: { value: PersonalDefaults; project: bo
 function readForm(form: HTMLFormElement, isProject: boolean): unknown {
   const data = new FormData(form)
   const value = (name: string) => String(data.get(name) ?? '').trim() || undefined
-  const chatProvider = value('chatProvider')
-  const journeyProvider = value('journeyProvider')
-  const secondary = value('secondaryModel')
-  const isRouting = value('autoRoute') === 'true' || value('delegate') === 'true'
-  if (isRouting && (!secondary || !chatProvider))
-    throw new Error('Choose a primary and secondary Chat model before enabling routing or delegation.')
-  if (!chatProvider && (value('chatModel') || value('chatEffort') || secondary))
-    throw new Error('Choose a Chat provider first.')
-  if (!journeyProvider && (value('journeyModel') || value('journeyEffort')))
-    throw new Error('Choose a Journey provider first.')
   const values: Record<string, unknown> = {
-    chat: chatProvider
-      ? {
-          provider: chatProvider,
-          model: value('chatModel'),
-          effort: value('chatEffort'),
-          routing: secondary
-            ? {
-                secondaryModel: secondary,
-                autoRoute: value('autoRoute') === 'true',
-                delegate: value('delegate') === 'true',
-                maxWorkers: Number(value('maxWorkers') ?? 1),
-              }
-            : undefined,
-        }
-      : undefined,
-    journey: journeyProvider
-      ? { provider: journeyProvider, model: value('journeyModel'), effort: value('journeyEffort') }
-      : undefined,
-    autonomy: value('autonomy'),
+    ...readAiDefaults(value),
     browser: value('browser'),
     workers: value('workers') ? Number(value('workers')) : undefined,
     selection: value('selection'),
@@ -315,22 +198,23 @@ function PreferenceForm({ personal, project }: SettingsProps) {
     <form
       aria-label={project ? `Defaults for ${project.name}` : 'Personal defaults'}
       onSubmit={submit}
+      onChange={() => setNotice('')}
       className="app-surface min-w-0 space-y-5 rounded-xl p-4"
     >
       <div>
         <h2 className="font-semibold">{project ? `Defaults for ${project.name}` : 'Personal defaults'}</h2>
         <p className="text-xs text-muted-foreground">
           {project
-            ? 'Project defaults override personal values. Blank means inherit. You can override a default in each operation.'
+            ? 'Project defaults override personal values. Leave a group of provider choices blank to inherit it. You can change defaults for one operation.'
             : 'Applies to new work unless overridden by the selected project or operation.'}
         </p>
       </div>
-      <fieldset disabled={pending} className="min-w-0 space-y-5">
+      <fieldset disabled={pending} className="min-w-0 space-y-2">
         <SharedFields value={value} project={!!project} />
         {project ? (
           <Group
             title="Project environments"
-            hint="Only active environments of this project are offered. A Journey still requires its own reviewed scope."
+            hint="Only active environments appear here. Exploration requires a supported URL. Journey execution preferences apply only within the reviewed scope."
           >
             {(
               [
@@ -346,7 +230,11 @@ function PreferenceForm({ personal, project }: SettingsProps) {
                 name={field}
                 label={label}
                 value={project.defaults[field]}
-                options={envOptions}
+                options={
+                  field === 'journeyExplorationEnvironmentId'
+                    ? project.environments.filter(row => row.explorable).map(({ id, name }) => [id, name])
+                    : envOptions
+                }
                 fallback={['', field === 'environmentId' ? 'No preference' : 'Use project default']}
               />
             ))}

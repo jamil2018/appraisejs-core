@@ -235,7 +235,7 @@ export async function LocalCodeReview({
       <DiffNavigation projectId={project.id} view={view} />
       <ReviewGrouping href={groupedHref} scenario={Boolean(walkthrough)} />
       <ReviewNotice
-        group={selection.group}
+        group={selection.group && !selection.defaultGroup}
         source={selection.source}
         showing={Boolean(walkthrough)}
         matched={Boolean(focus)}

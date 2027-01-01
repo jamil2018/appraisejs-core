@@ -268,7 +268,9 @@ describe('QualityJourneyCreateForm', () => {
     expect(screen.getByRole('combobox', { name: 'Effort' })).toHaveTextContent('High')
     await user.type(screen.getByLabelText('What do you want to validate?'), 'Check checkout.')
     await user.click(screen.getByRole('button', { name: 'Start journey' }))
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/drafts/draft-1/start?project=project-1'))
+    await waitFor(() =>
+      expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/drafts/draft-1/start?project=project-1'),
+    )
     expect(mocks.createDraft).toHaveBeenCalledWith(
       expect.objectContaining({
         managedWorkerProvider: 'CLAUDE_CODE',
@@ -674,4 +676,38 @@ it('requires a fresh decision after editing and restoring the objective', async 
   await user.type(objective, 'x{Backspace}{Enter}')
   expect(await screen.findByRole('checkbox', { name: /Apply coupon/ })).not.toBeChecked()
   expect(mocks.createDraft).not.toHaveBeenCalled()
+})
+
+it('clears a missing Settings model and snapshots the replacement with the reviewed autonomy', async () => {
+  const user = userEvent.setup()
+  render(
+    <QualityJourneyCreateForm
+      projectId="project-1"
+      savedModelDefault
+      defaultSelection={{ provider: 'CHATGPT', model: 'gpt-5-sol', effort: 'high' }}
+      defaultAutonomy="BALANCED"
+      initialProviderChoices={{
+        readiness: {},
+        refreshing: false,
+        availableModels: { CHATGPT: [{ value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }] },
+      }}
+    />,
+  )
+  const brief = screen.getByLabelText('What do you want to validate?')
+  await user.type(brief, 'Check checkout{Enter}')
+  expect(screen.getByRole('button', { name: 'Start journey' })).toBeDisabled()
+  expect(mocks.createDraft).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: /Choose a model/ })).toBeVisible()
+  await chooseOption(user, 'Model', 'GPT-6.2 Sol')
+  expect(screen.getByRole('combobox', { name: 'Effort' })).toHaveTextContent('Default')
+  await chooseOption(user, 'Effort', 'Low')
+  await user.keyboard('{Escape}')
+  await user.click(screen.getByRole('button', { name: 'Start journey' }))
+  await waitFor(() => expect(mocks.saveStart).toHaveBeenCalledOnce())
+  expect(mocks.createDraft.mock.calls[0][0]).toMatchObject({
+    managedWorkerProvider: 'CHATGPT',
+    managedWorkerModel: 'gpt-6.2-sol',
+    managedWorkerEffort: 'low',
+  })
+  expect(mocks.saveStart.mock.calls[0][0].input).toMatchObject({ autonomy: 'BALANCED' })
 })

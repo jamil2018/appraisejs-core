@@ -257,7 +257,7 @@ async function readyChatGpt() {
 }
 
 async function readJourneyRetry(f: Awaited<ReturnType<typeof ready>>) {
-  return (await getQualityJourneyStatusSnapshot(f.scope, f.client)).activity?.providerRetryHash
+  return (await getQualityJourneyStatusSnapshot(f.scope)).activity?.providerRetryHash
 }
 
 function output(prompt: string, requiredQuestion = false) {

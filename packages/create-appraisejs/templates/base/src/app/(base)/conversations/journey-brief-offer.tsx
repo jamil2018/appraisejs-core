@@ -1,3 +1,5 @@
+import { readEffectiveDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
+import { preferredEnvironment } from '@/lib/workspace-defaults/defaults'
 import { listJourneyEnvironments } from '@/services/environment/environment-service'
 import { prepareChatJourney } from '@/actions/conversation/conversation-actions'
 import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
@@ -40,10 +42,22 @@ export async function JourneyBriefOffer({
       </Link>
     )
   }
+  const [environments, defaults] = await Promise.all([
+    listJourneyEnvironments(projectId),
+    draft ? undefined : readEffectiveDefaults(projectId),
+  ])
   const providerScope = { targetProjectId: projectId, returnTo: conversationHref }
   return (
     <QualityJourneyCreateForm
-      environments={await listJourneyEnvironments(projectId)}
+      environments={environments}
+      preferredEnvironmentId={
+        defaults &&
+        preferredEnvironment(
+          environments.filter(env => env.browserScope),
+          defaults,
+          'journeyExplorationEnvironmentId',
+        )
+      }
       templateOptions={(await listJourneyTemplates(projectId)).map(({ id, name, description }) => ({
         id,
         name,
@@ -51,8 +65,9 @@ export async function JourneyBriefOffer({
       }))}
       projectId={projectId}
       draft={draft}
-      defaultSelection={offer?.selection}
-      defaultAutonomy={autonomy}
+      defaultSelection={offer?.selection ?? defaults?.journey}
+      savedModelDefault={Boolean(!offer?.selection && defaults?.journey)}
+      defaultAutonomy={autonomy ?? 'ASK'}
       chatOffer={
         offer
           ? {

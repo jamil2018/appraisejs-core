@@ -7,7 +7,7 @@ import { readActiveProjectCookie } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
 import { resolveActiveProject } from '@/services/target-project/target-project-service'
 
-import prisma from '@/config/db-config'
+import { listJourneyEnvironments } from '@/services/environment/environment-service'
 import { readPersonalDefaults, readProjectDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
 import { DefaultsSettings } from './defaults-settings'
 import { AppearanceSettings } from './appearance-settings'
@@ -33,11 +33,9 @@ export default async function SettingsPage({
     readPersonalDefaults(),
     project ? readProjectDefaults(project.id) : {},
     project
-      ? prisma.environment.findMany({
-          where: { targetProjectId: project.id, archivedAt: null },
-          select: { id: true, name: true },
-          orderBy: { name: 'asc' },
-        })
+      ? listJourneyEnvironments(project.id).then(rows =>
+          rows.map(({ id, name, browserScope }) => ({ id, name, explorable: Boolean(browserScope) })),
+        )
       : [],
   ])
   const savedWork = await resolveSavedWorkReturn(
@@ -80,7 +78,7 @@ export default async function SettingsPage({
               <SettingsLink href={scoped('/projects')} title="Manage projects" />
               <SettingsLink href={scoped('/settings/environments')} title="Manage environments" />
               <SettingsLink href={scoped('/collaboration/ai-providers')} title="Provider connections" />
-              <SettingsLink href={scoped('/collaboration/repository')} title="Git repository settings" />
+              <SettingsLink href={scoped('/collaboration/repository')} title="Git repository and base branch" />
               <SettingsLink href={scoped('/collaboration/setup-ci')} title="CI destinations" />
             </div>
           </section>
@@ -94,6 +92,7 @@ function SettingsLink({ href, title }: { href: string; title: string }) {
   return (
     <Link
       href={href}
+      prefetch={false}
       className="app-focus flex min-h-11 items-center justify-between gap-3 px-4 py-2 text-sm leading-5 first:rounded-t-xl last:rounded-b-xl hover:bg-muted"
     >
       {title}

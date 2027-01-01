@@ -1,5 +1,4 @@
 import { readEffectiveDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
-import { chatDefaultForNewTask } from '@/lib/workspace-defaults/defaults'
 import { History } from 'lucide-react'
 import type { Metadata } from 'next'
 import Image from 'next/image'
@@ -25,6 +24,34 @@ import { ReviewChatDraft } from './review-chat-draft'
 
 export const metadata: Metadata = { title: 'New chat' }
 
+type ProviderChoices = Awaited<ReturnType<typeof readCurrentManagedJourneyProviderChoices>>
+
+function savedModelCatalog(choices: ProviderChoices, chat: Awaited<ReturnType<typeof readEffectiveDefaults>>['chat']) {
+  if (!chat) return
+  const state = choices.readiness[chat.provider]?.state
+  if (state === 'unavailable' || state === 'install') return []
+  return choices.availableModels[chat.provider]
+}
+
+async function newChatPreferences(projectId: string, attached: boolean) {
+  if (attached) return {}
+  const defaults = await readEffectiveDefaults(projectId)
+  if (isChatGptReviewMode()) return { defaultAutonomy: defaults.autonomy }
+  const choices = await readCurrentManagedJourneyProviderChoices({
+    targetProjectId: projectId,
+    returnTo: withProjectScope('/conversations/new', projectId),
+  })
+  const initialReplySelection = defaults.chat ?? sharedTaskProviderDefault(choices)
+  const readiness = choices.readiness[initialReplySelection?.provider ?? 'CHATGPT']
+  return {
+    initialReplySelection,
+    savedModelDefault: Boolean(defaults.chat),
+    initialModels: savedModelCatalog(choices, defaults.chat),
+    defaultAutonomy: defaults.autonomy,
+    providerSetupNeeded: readiness?.ready === false && !choices.refreshing,
+  }
+}
+
 export default async function NewConversationPage({
   searchParams,
 }: {
@@ -34,17 +61,7 @@ export default async function NewConversationPage({
   if (params.review !== undefined) return <ReviewChatDraft query={params} />
   const [project, projects] = await Promise.all([requireActiveProject(params.project), listProjectNavigationOptions()])
   const context = await loadChatAttachment(project.id, params)
-  const choices =
-    !context && !isChatGptReviewMode()
-      ? await readCurrentManagedJourneyProviderChoices({
-          targetProjectId: project.id,
-          returnTo: withProjectScope('/conversations/new', project.id),
-        })
-      : undefined
-  const defaults = await readEffectiveDefaults(project.id)
-  const initialReplySelection = choices && chatDefaultForNewTask(defaults, choices, sharedTaskProviderDefault(choices))
-  const defaultAutonomy = context ? undefined : defaults.autonomy
-  const readiness = choices?.readiness[initialReplySelection?.provider ?? 'CHATGPT']
+  const composer = await newChatPreferences(project.id, Boolean(context))
   const projectTools = (
     <div
       className={cn(
@@ -99,9 +116,7 @@ export default async function NewConversationPage({
             <ConversationComposer
               projectId={project.id}
               initialContext={context}
-              initialReplySelection={initialReplySelection}
-              defaultAutonomy={defaultAutonomy}
-              providerSetupNeeded={!!readiness && !readiness.ready && !choices?.refreshing}
+              {...composer}
               allowProviderReply={!context}
             />
             {!context && <div className="group-data-[chat-empty=false]/chat:hidden">{projectTools}</div>}

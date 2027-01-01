@@ -1,3 +1,5 @@
+import { RegistrationEngine } from '@/components/projects/register-project-dialog'
+import { readPersonalDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
 import { listStepDefinitionDraftsAction } from '@/actions/step-definition/step-definition-actions'
 import { ComposerDraftProvider } from '@/components/navigation/composer-draft'
 import type { Metadata, Viewport } from 'next'
@@ -109,7 +111,8 @@ export default async function RootLayout({
     )
   }
 
-  const [projectOptions, cookieProjectId] = await Promise.all([
+  const [{ newProjectEngine }, projectOptions, cookieProjectId] = await Promise.all([
+    readPersonalDefaults(),
     listProjectNavigationOptions(),
     readActiveProjectCookie(),
   ])
@@ -152,42 +155,44 @@ export default async function RootLayout({
       <body className="min-h-screen antialiased">
         <ChatPresence />
         <ThemeProvider>
-          <div className="isolate min-h-screen bg-background lg:flex">
-            <a
-              href="#main-content"
-              className="app-focus sr-only z-50 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
-            >
-              Skip to main content
-            </a>
-            <AppSidebar
-              actionDrafts={actionDrafts}
-              authoringNavigation={authoringNavigation}
-              projects={projectOptions}
-              cookieProjectId={cookieProjectId}
-              recentItems={recentItems}
-            />
-            <div className="fixed inset-x-0 top-0 z-40 lg:hidden">
-              <MobileNavigation
+          <RegistrationEngine value={newProjectEngine}>
+            <div className="isolate min-h-screen bg-background lg:flex">
+              <a
+                href="#main-content"
+                className="app-focus sr-only z-50 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+              >
+                Skip to main content
+              </a>
+              <AppSidebar
                 actionDrafts={actionDrafts}
-                recentItems={recentItems}
                 authoringNavigation={authoringNavigation}
                 projects={projectOptions}
                 cookieProjectId={cookieProjectId}
+                recentItems={recentItems}
               />
-            </div>
-            <main
-              id="main-content"
-              tabIndex={-1}
-              className="min-w-0 flex-1 scroll-mt-4 bg-background px-4 pb-6 pt-16 focus:outline-none sm:px-6 lg:min-h-dvh lg:py-5"
-            >
-              <div className="relative min-w-0">
-                <ProjectScopedContent hasProjects={projectOptions.length > 0} requiresProject={requiresProject}>
-                  <ComposerDraftProvider>{children}</ComposerDraftProvider>
-                </ProjectScopedContent>
+              <div className="fixed inset-x-0 top-0 z-40 lg:hidden">
+                <MobileNavigation
+                  actionDrafts={actionDrafts}
+                  recentItems={recentItems}
+                  authoringNavigation={authoringNavigation}
+                  projects={projectOptions}
+                  cookieProjectId={cookieProjectId}
+                />
               </div>
-            </main>
-            <Toaster />
-          </div>
+              <main
+                id="main-content"
+                tabIndex={-1}
+                className="min-w-0 flex-1 scroll-mt-4 bg-background px-4 pb-6 pt-16 focus:outline-none sm:px-6 lg:min-h-dvh lg:py-5"
+              >
+                <div className="relative min-w-0">
+                  <ProjectScopedContent hasProjects={projectOptions.length > 0} requiresProject={requiresProject}>
+                    <ComposerDraftProvider>{children}</ComposerDraftProvider>
+                  </ProjectScopedContent>
+                </div>
+              </main>
+              <Toaster />
+            </div>
+          </RegistrationEngine>
         </ThemeProvider>
       </body>
     </html>

@@ -6,9 +6,10 @@ import {
   managedWorkerModelSchema,
   parseManagedWorkerPreferences,
 } from '@/lib/quality-journey/managed-worker-preferences'
-import type { JourneyProviderChoices } from '@/lib/quality-journey/journey-provider-choices'
 
-const chatDefault = chatReplySelectionSchema.refine(choice => !choice.autonomy && !choice.routing?.primaryOnly)
+const chatDefault = chatReplySelectionSchema.refine(
+  choice => choice.autonomy === undefined && choice.routing?.primaryOnly === undefined,
+)
 const journeyDefault = z
   .object({
     provider: managedWorkerProviderSchema,
@@ -34,7 +35,7 @@ const namePattern = z
   .min(1)
   .max(100)
   .refine(
-    pattern => !/[\x00-\x1f\x7f]/.test(pattern) && !pattern.replace(/\{(?:project|date|time)\}/g, '').match(/[{}]/),
+    pattern => !/\p{Cc}/u.test(pattern) && !pattern.replace(/\{(?:project|date|time)\}/g, '').match(/[{}]/),
     'Use literal text and the tokens {project}, {date}, {time}.',
   )
 const shared = {
@@ -59,7 +60,13 @@ export const personalDefaultsSchema = z
   .strict()
 export type PersonalDefaults = z.infer<typeof personalDefaultsSchema>
 
-const environmentId = z.string().uuid().optional()
+const environmentId = z
+  .string()
+  .trim()
+  .min(1)
+  .max(256)
+  .regex(/^[^\p{Cc}]+$/u)
+  .optional()
 export const projectDefaultsSchema = z
   .object({
     ...shared,
@@ -91,7 +98,7 @@ export function preferredEnvironment<T extends { id: string }>(
   kind: (typeof environmentFields)[number] = 'environmentId',
 ) {
   // A removed/archived/non-owned choice cannot authorize a different resource.
-  const selected = defaults[kind] ?? defaults.environmentId
+  const selected = Object.hasOwn(defaults, kind) ? defaults[kind] : defaults.environmentId
   return rows.some(row => row.id === selected) ? selected : undefined
 }
 
@@ -100,31 +107,29 @@ export function environmentFirst<T extends { id: string }>(rows: readonly T[], i
   return [...rows].sort((a, b) => Number(b.id === id) - Number(a.id === id))
 }
 
-/** Do not silently substitute another model or provider when a definite saved option disappears. */
-export function chatDefaultForNewTask(
-  defaults: PersonalDefaults,
-  choices: JourneyProviderChoices,
-  fallback?: ChatReplySelection,
-): ChatReplySelection | undefined {
-  const selected = defaults.chat
-  if (!selected) return fallback
-  // The composer already shows missing provider/model and refuses sending unavailable model.
-  // Remove an unavailable secondary route; never route to an alternative model silently.
-  const available = choices.availableModels[selected.provider]
-  if (selected.routing && available && !available.some(model => model.value === selected.routing?.secondaryModel)) {
-    const { routing, ...primary } = selected
-    void routing
-    return primary
+/** Undefined means we have not observed a catalog yet. An empty catalog is a definite miss. */
+export function resolveChatModels(
+  selection: ChatReplySelection,
+  models?: readonly { value: string }[],
+  unavailable = false,
+): { missing?: 'primary' | 'secondary'; selection?: ChatReplySelection } {
+  if (unavailable || (models && !models.some(model => model.value === selection.model))) {
+    return { missing: 'primary', selection: undefined }
   }
-  return selected
+  const { routing, ...primary } = selection
+  if (routing && models && !models.some(model => model.value === routing.secondaryModel)) {
+    return { missing: 'secondary', selection: primary }
+  }
+  return { missing: undefined, selection }
 }
 
 export function formatRunName(pattern: string | undefined, project: string, now = new Date()) {
   if (!pattern) return ''
   const timestamp = now.toISOString()
-  return pattern
-    .replace(/\{project\}/g, project)
-    .replace(/\{date\}/g, timestamp.slice(0, 10))
-    .replace(/\{time\}/g, timestamp.slice(11, 19).replaceAll(':', '-'))
-    .slice(0, 150)
+  const tokens: Record<string, string> = {
+    project,
+    date: timestamp.slice(0, 10),
+    time: timestamp.slice(11, 19).replaceAll(':', '-'),
+  }
+  return pattern.replace(/\{(project|date|time)\}/g, (_, key: string) => tokens[key]).slice(0, 150)
 }

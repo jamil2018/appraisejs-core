@@ -1,13 +1,23 @@
-# Settings defaults: WIP handoff (not qualified for release)
+# Settings integration notes
 
-Base: appraise-1.0 at 2bdc144c3356db724c30f6df57dd60041e3145df. This branch is independent of native engine parity/advanced review.
+The [Settings guide](product/settings.md) describes the controls available on the appraise-1.0 line.
+This work builds on release commit `2bdc144c3356db724c30f6df57dd60041e3145df` and WIP `91a69b7bc4df2776030ec0d85c427ead40432e8f`.
+It does not integrate native review `0d6e5cba` or the advanced native runner branch.
 
-The current implementation has a canonical migration and strict personal/project payloads, grouped settings with server-side scoped persistence, project-scoped environment validation, new Chat/Journey provider choices and routing/autonomy defaults, new run prefill, new-project-only engine preference, initial presentation choices for landing/scenario/review/report, and existing integration links. The release only supports Playwright as the project engine; do not expose Selenium until native integration is qualified. Local lookups remain local. No provider dispatch or connection is needed to save settings. Full autonomy is not a persisted default. No historical execution is rewritten by saving preferences.
+The migration adds two empty preference tables. Personal values are per installation. Project rows cascade on deletion.
+No migration rewrites a project engine, previous Chat, Journey, review, run or credential record. Saving a provider
+group replaces the group as a unit. Missing or unsupported environments are excluded on read. Saving the form again
+drops stale references. Defaults seed new controls only. The existing submission and review paths freeze their actual
+selections. Stored approvals and historical reruns retain their own scope.
 
-**This is a work-in-progress checkpoint, not a green candidate.** Dependencies installed, migration inventory generated (132 entries), Prisma client generated successfully. Full typecheck and changed-file lint were started, not yet verified. No deterministic end-to-end settings qualification has run. Do not merge to release.
+## Integration still required
 
-Continuation:
-- Validate schema, action/save payloads and typing; update all existing mocks affected by reads (some existing tests use a fake Prisma client). Add focused contract tests and real migrated SQLite tests proving per-project isolation, explicit precedence, deleted/archived/foreign environment refusal, no retroactive changes to old records/project engines, and model/effort/routing constraints.
-- Exercise Settings > new Chat/Journey, Run, scenario editor, locator/Action trials, review and report on desktop/mobile with real browser fixtures and no provider calls. Reopen, switch projects, verify stale inputs and explicit overrides. Settings use text model IDs; consider already-observed cached model options without probing/dispatching and ensure missing model/secondary route is clearly surfaced, never substituted silently.
-- Verify Journey execution preference is restricted to the actual approved requirement environment snapshot, not other project environments; explicit query/review scope must remain authoritative. Verify report view has a meaningful distinction and no broken navigation; stronger detailed view may be needed.
-- Add actual workflow qualification and verify clean typecheck, full lint, tests, exact fresh scaffold build and packed migration inventory. Generated scaffold mirror is intentionally not yet refreshed. Keep native advanced headed/headless, viewport/timeouts/retries/capture/retention and Studio template preferences deferred until their runtime capabilities are qualified and reconciled. No release merge/publication.
+- Reconcile engine choices, new-project registration, worker limits and browser support against the accepted native
+  runner capabilities before exposing Selenium. Recheck schema history and regenerate the migration inventory and
+  scaffold from the merged root. Preserve existing engine assignments.
+- Headed or headless operation, viewport, timeouts, retries, capture and retention need support in native request
+  validation, review, immutable execution receipts, runner arguments and evidence handling before adding controls.
+- Journey Studio is disabled in this release. When available, validate published template versions against their
+  owning project, clear stale versions and pin the operator's final selection using the existing template binding.
+- Run ordinary Release CI on the final integrated revision. Settings verification alone cannot qualify a native
+  runner, change an existing approval or authorize a release.

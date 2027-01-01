@@ -1,4 +1,8 @@
+import type { Prisma } from '@prisma/client'
+
 import prisma from '@/config/db-config'
+import { journeyStartScope } from '@/services/environment/journey-browser-scope'
+import { ServiceError } from '@/services/shared/errors'
 import {
   effectiveDefaults,
   environmentFields,
@@ -31,13 +35,30 @@ export async function readPersonalDefaults(): Promise<PersonalDefaults> {
   )
 }
 
+async function unavailableEnvironments(
+  client: Pick<Prisma.TransactionClient, 'environment'>,
+  projectId: string,
+  values: ProjectDefaults,
+) {
+  const ids = environmentFields.flatMap(key => (values[key] ? [values[key]] : []))
+  if (!ids.length) return []
+  const available = await client.environment.findMany({
+    where: { targetProjectId: projectId, archivedAt: null, id: { in: ids } },
+    select: { id: true, baseUrl: true, scopeVersion: true },
+  })
+  return environmentFields.filter(key => {
+    if (!values[key]) return false
+    const row = available.find(env => env.id === values[key])
+    return !row || (key === 'journeyExplorationEnvironmentId' && !journeyStartScope(row))
+  })
+}
+
 export async function readProjectDefaults(projectId: string): Promise<ProjectDefaults> {
-  return (
-    parsed(
-      (await prisma.projectDefaults.findUnique({ where: { targetProjectId: projectId } }))?.payload,
-      projectDefaultsSchema,
-    ) ?? {}
-  )
+  const row = await prisma.projectDefaults.findUnique({ where: { targetProjectId: projectId } })
+  const values: ProjectDefaults = parsed(row?.payload, projectDefaultsSchema) ?? {}
+  // Keep an explicit empty selection distinct from an inherited one until the user saves again.
+  for (const key of await unavailableEnvironments(prisma, projectId, values)) values[key] = undefined
+  return values
 }
 
 export async function readEffectiveDefaults(projectId: string) {
@@ -59,13 +80,10 @@ export async function saveProjectDefaults(projectId: string, input: unknown) {
   const values = projectDefaultsSchema.parse(input)
   await prisma.$transaction(async tx => {
     const project = await tx.targetProject.findUnique({ where: { id: projectId }, select: { id: true } })
-    if (!project) throw new Error('Choose an existing project.')
-    const ids = [...new Set(environmentFields.flatMap(key => (values[key] ? [values[key]] : [])))]
-    const available = await tx.environment.findMany({
-      where: { targetProjectId: projectId, archivedAt: null, id: { in: ids } },
-      select: { id: true },
-    })
-    if (available.length !== ids.length) throw new Error('Choose active environments belonging to this project.')
+    if (!project) throw new ServiceError('Choose an existing project.', 'NOT_FOUND')
+    const unavailable = await unavailableEnvironments(tx, projectId, values)
+    if (unavailable.length)
+      throw new ServiceError('Choose active, eligible environments belonging to this project.', 'VALIDATION')
     const payload = JSON.stringify(values)
     await tx.projectDefaults.upsert({
       where: { targetProjectId: projectId },

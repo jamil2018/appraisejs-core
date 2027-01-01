@@ -14,7 +14,7 @@ export default async function ResumeStepDefinitionDraftPage({ params }: { params
   if (!draft) notFound()
   return (
     <StepDefinitionDraftEditor
-      key={draftId}
+      key={draftId + options.editorKey}
       {...options}
       {...draft}
       heading={{ title: 'Continue action', children: null }}

@@ -4,6 +4,7 @@ import { Paperclip, Plus, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, useTransition, type FormEvent, type KeyboardEvent } from 'react'
 
+import { resolveChatModels } from '@/lib/workspace-defaults/defaults'
 import { prepareChatReplySelection } from '@/actions/conversation/chat-reply-catalog-actions'
 import { recoverSavedChat, submitConversationMessage } from '@/actions/conversation/conversation-actions'
 import { AgentWorking } from '@/components/agent-activity/agent-activity'
@@ -144,6 +145,9 @@ export function ConversationComposer({
   providerSetupNeeded = false,
   collaborationSummary,
   initialReplySelection,
+  savedModelDefault = false,
+  initialModels,
+  defaultAutonomy,
   journeyAutonomy,
 }: {
   projectId: string
@@ -154,6 +158,9 @@ export function ConversationComposer({
   providerSetupNeeded?: boolean
   collaborationSummary?: { projectName: string; labels: Record<string, string> }
   initialReplySelection?: ChatReplySelection
+  savedModelDefault?: boolean
+  initialModels?: { value: string }[]
+  defaultAutonomy?: Exclude<JourneyAutonomy, 'FULL'>
   /** The open Journey this conversation controls. */
   journeyAutonomy?: { journeyId: string; autonomy: JourneyAutonomy }
 } & ReviewBinding) {
@@ -169,10 +176,11 @@ export function ConversationComposer({
   const fileInput = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
+  const [selectionExplicit, setSelectionExplicit] = useState(false)
   const [replySelection, setReplySelection] = useState<ChatReplySelection>(
     initialReplySelection ?? { provider: 'CHATGPT', model: defaultManagedWorkerModel.CHATGPT },
   )
-  const [autonomy, setAutonomy] = useState<JourneyAutonomy>(initialReplySelection?.autonomy ?? 'ASK')
+  const [autonomy, setAutonomy] = useState<JourneyAutonomy>(initialReplySelection?.autonomy ?? defaultAutonomy ?? 'ASK')
   // Chat requires a concrete model. Retain Journey-only choices until a new model is picked.
   const [journeyModel, setJourneyModel] = useState<ComposerModel>()
   const [primaryOnly, setPrimaryOnly] = useState(false)
@@ -181,6 +189,18 @@ export function ConversationComposer({
   const needsSetup = catalog
     ? !loadingCatalog && !replyModels.length
     : providerSetupNeeded && replySelection.provider === (initialReplySelection?.provider ?? 'CHATGPT')
+  const usingSavedModel = savedModelDefault && !selectionExplicit
+  const connection = catalog?.[replySelection.provider].state
+  // A temporary sign-in or discovery issue tells us nothing about which IDs the account supports.
+  const observedModels =
+    !loadingCatalog && connection === 'available' ? replyModels : usingSavedModel ? initialModels : undefined
+  const effective = resolveChatModels(
+    replySelection,
+    observedModels,
+    connection === 'unsupported' || connection === 'install',
+  )
+  const missingPrimary = effective.missing === 'primary'
+  const activeRouting = effective.selection?.routing
   const selectedLabel =
     replySelection.provider === 'CHATGPT' ? chatGptModelLabel(replySelection.model) : replySelection.model
   const [showProviderSetup, setShowProviderSetup] = useState(false)
@@ -215,9 +235,11 @@ export function ConversationComposer({
     messageRef,
     {
       autonomy,
-      chatRouting: replySelection.routing && {
+      selectionExplicit,
+      savedModelDefault,
+      chatRouting: activeRouting && {
         provider: replySelection.provider,
-        routing: replySelection.routing,
+        routing: activeRouting,
         primaryOnly,
       },
       selection: journeyModel ?? {
@@ -226,7 +248,8 @@ export function ConversationComposer({
         effort: replySelection.effort,
       },
     },
-    ({ text, selection, autonomy, chatRouting }) => {
+    ({ text, selection, autonomy, chatRouting, selectionExplicit }) => {
+      setSelectionExplicit(selectionExplicit)
       setContent(text)
       setAutonomy(autonomy)
       const next = chatReplySelectionSchema.safeParse({
@@ -245,14 +268,14 @@ export function ConversationComposer({
   const hasDraft = Boolean(content.trim() || attachedFile)
   const canSendPlainReply = allowProviderReply && !context && !journey && !collaborationReview
   useEffect(() => {
-    if (!canSendPlainReply || replySelection.provider !== 'CURSOR') return
+    if (!canSendPlainReply || usingSavedModel || replySelection.provider !== 'CURSOR') return
     const timer = window.setTimeout(() => {
       void prepareChatReplySelection(projectId, replySelection).catch(() => {
         // Preparation is optional. Send always revalidates the account and model.
       })
     }, 300)
     return () => window.clearTimeout(timer)
-  }, [canSendPlainReply, projectId, replySelection])
+  }, [canSendPlainReply, projectId, replySelection, usingSavedModel])
   const command = parseChatCommand(content)
   const commandPrefix = canSendPlainReply && /^\/[^\s]*$/.test(content) ? content.toLowerCase() : ''
   const [commandsOpen, setCommandsOpen] = useState<boolean | undefined>()
@@ -332,14 +355,14 @@ export function ConversationComposer({
     }
     const file = source === 'typed' ? attachedFile : null
     const bareCommand = parseChatCommand(submittedMessage)?.question === ''
+    const plain = canSendPlainReply && source === 'typed' && !file
+    if (plain && missingPrimary && !bareCommand) return
     const selected =
-      canSendPlainReply && source === 'typed' && !file
+      plain && effective.selection
         ? {
-            ...replySelection,
+            ...effective.selection,
             autonomy: autonomy === 'ASK' ? undefined : autonomy,
-            ...(replySelection.routing && primaryOnly
-              ? { routing: { ...replySelection.routing, primaryOnly: true } }
-              : {}),
+            ...(activeRouting && primaryOnly ? { routing: { ...activeRouting, primaryOnly: true } } : {}),
           }
         : undefined
     const request = JSON.stringify({ message: submittedMessage, attachment, source, file, selected })
@@ -579,7 +602,13 @@ export function ConversationComposer({
         accessibleLabel={pending ? 'Saving…' : 'Send message'}
         label={pending ? 'Saving…' : 'Send'}
         hasDraft={hasDraft}
-        disabled={!hydrated || pending || readingFile || !hasDraft}
+        disabled={
+          !hydrated ||
+          pending ||
+          readingFile ||
+          !hasDraft ||
+          (canSendPlainReply && missingPrimary && command?.question !== '')
+        }
       />
     )
 
@@ -772,13 +801,16 @@ export function ConversationComposer({
               loadingModels={loadingCatalog && !replyModels.length}
               unavailableProviders={unavailableProviders}
               models={
-                replyModels.some(option => option.value === replySelection.model)
+                missingPrimary || replyModels.some(option => option.value === replySelection.model)
                   ? replyModels
                   : [{ value: replySelection.model, label: selectedLabel, disabled: true }, ...replyModels]
               }
-              model={replySelection.model}
-              effort={replySelection.effort ?? null}
+              model={missingPrimary ? null : replySelection.model}
+              effort={missingPrimary ? null : (replySelection.effort ?? null)}
+              unavailableSelection={missingPrimary}
               onEffortChange={effort => {
+                if (missingPrimary) return
+                setSelectionExplicit(true)
                 setReplySelection(current => ({ ...current, effort: effort ?? undefined }))
                 if (journeyModel?.provider === replySelection.provider)
                   setJourneyModel({ ...journeyModel, effort: effort ?? undefined })
@@ -787,6 +819,7 @@ export function ConversationComposer({
                 if (provider !== 'CODEX') {
                   const options = catalog?.[provider].models ?? []
                   if (options[0]) {
+                    setSelectionExplicit(true)
                     setJourneyModel(undefined)
                     setReplySelection({ provider, model: options[0].value })
                     setPrimaryOnly(false)
@@ -794,39 +827,48 @@ export function ConversationComposer({
                 }
               }}
               onModelChange={model => {
-                const routing = replySelection.routing
+                const routing = activeRouting
                 const validRouting =
                   routing && routing.secondaryModel !== model ? { routing: { ...routing, primaryOnly: undefined } } : {}
                 const next = chatReplySelectionSchema.safeParse({
                   provider: replySelection.provider,
-                  effort: replySelection.effort,
+                  effort: missingPrimary ? undefined : replySelection.effort,
                   model,
                   ...validRouting,
                 })
                 if (next.success) {
+                  setSelectionExplicit(true)
                   setJourneyModel(undefined)
                   setReplySelection(next.data)
                 }
                 setPrimaryOnly(false)
               }}
               chatSettings={
-                <ChatRoutingControls
-                  primaryModel={replySelection.model}
-                  models={replyModels}
-                  routing={replySelection.routing}
-                  disabled={!hydrated || pending}
-                  primaryOnly={primaryOnly}
-                  onPrimaryOnlyChange={setPrimaryOnly}
-                  onRoutingChange={routing => {
-                    const next = chatReplySelectionSchema.safeParse({
-                      provider: replySelection.provider,
-                      model: replySelection.model,
-                      effort: replySelection.effort,
-                      ...(routing ? { routing } : {}),
-                    })
-                    if (next.success) setReplySelection(next.data)
-                  }}
-                />
+                !missingPrimary && (
+                  <ChatRoutingControls
+                    primaryModel={replySelection.model}
+                    models={replyModels}
+                    routing={activeRouting}
+                    disabled={!hydrated || pending}
+                    primaryOnly={primaryOnly}
+                    onPrimaryOnlyChange={next => {
+                      setSelectionExplicit(true)
+                      setPrimaryOnly(next)
+                    }}
+                    onRoutingChange={routing => {
+                      const next = chatReplySelectionSchema.safeParse({
+                        provider: replySelection.provider,
+                        model: replySelection.model,
+                        effort: replySelection.effort,
+                        ...(routing ? { routing } : {}),
+                      })
+                      if (next.success) {
+                        setSelectionExplicit(true)
+                        setReplySelection(next.data)
+                      }
+                    }}
+                  />
+                )
               }
               onOpenChange={onOpenChange}
               disabled={!hydrated || pending}
@@ -838,6 +880,13 @@ export function ConversationComposer({
       {canSendPlainReply && (
         <>
           {errorMessage}
+          {effective.missing && (
+            <p className="px-2 text-xs text-warning" role="status">
+              {missingPrimary
+                ? 'The selected provider or model is unavailable. Choose an available model for AI replies. Local commands still work.'
+                : 'The secondary model is unavailable. Routing and delegation are off for this chat.'}
+            </p>
+          )}
           <p className="px-2 text-xs text-muted-foreground">
             {journeyModel && journeyModel.provider !== replySelection.provider && (
               <span role="status">

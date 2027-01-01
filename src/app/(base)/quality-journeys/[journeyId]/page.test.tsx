@@ -121,6 +121,8 @@ vi.mock('@/services/conversation/conversation-journey-evidence', () => ({
 vi.mock('@/config/db-config', () => ({
   default: {
     environment: { findMany: vi.fn().mockResolvedValue([]) },
+    journeyDesign: { findFirst: vi.fn().mockResolvedValue(null) },
+    projectDefaults: { findUnique: vi.fn().mockResolvedValue(null) },
     qualityJourneyWorkAttempt: { findMany: mocks.attempts },
     qualityJourneyRevision: {
       findFirst: vi.fn().mockResolvedValue({ contentJson: JSON.stringify({ objective: 'Checkout accepts cards' }) }),

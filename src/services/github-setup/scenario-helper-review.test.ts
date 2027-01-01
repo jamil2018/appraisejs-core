@@ -19,6 +19,8 @@ function gitBlob(source: string) {
 function fixture() {
   const scenarios = ['Receipt', 'Guest receipt', 'Other receipt'].map((title, index) => ({
     title,
+    testCaseId: 'case-' + index,
+    changesData: false,
     journeyId: 'fixture-journey',
     scenarioRevisionId: 'scenario-' + index,
     intent: [title],

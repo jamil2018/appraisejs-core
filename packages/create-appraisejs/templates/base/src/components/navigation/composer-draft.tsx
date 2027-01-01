@@ -26,6 +26,8 @@ export type ComposerModel = {
 
 type Settings = {
   selection: ComposerModel
+  selectionExplicit: boolean
+  savedModelDefault: boolean
   autonomy: JourneyAutonomy
   chatRouting?: {
     provider: ChatReplySelection['provider']
@@ -89,6 +91,11 @@ export function useComposerDraft(
     latest.current = mode === 'Journey' ? { ...settings, chatRouting } : settings
   }, [mode, settings, chatRouting])
   const applyDraft = useEffectEvent((draft: Draft) => {
+    // Carry deliberate changes across modes. Untouched mode-specific defaults belong to their own composer.
+    if (!draft.selectionExplicit && (draft.savedModelDefault || settings.savedModelDefault)) {
+      restore({ ...settings, text: draft.text, autonomy: draft.autonomy })
+      return
+    }
     if (mode === 'Journey') setChatRouting(draft.chatRouting)
     restore(draft)
   })

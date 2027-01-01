@@ -210,12 +210,17 @@ async function LocalReview({ project, query }: { project: ActiveProjectContext; 
   const defaults = await readPersonalDefaults()
   const explicitView = query.view === 'staged' || query.view === 'working' ? query.view : undefined
   const defaultGroup =
-    !query.group && !query.snapshot && !query.scenario && !query.source && defaults.reviewGrouping === 'scenario'
+    [query.group, query.snapshot, query.scenario, query.source].every(value => value === undefined) &&
+    defaults.reviewGrouping === 'scenario'
   return (
     <>
       <LocalCodeReview
         project={project}
-        view={explicitView ?? defaults.reviewView ?? 'working'}
+        view={
+          explicitView ??
+          (query.snapshot || query.source || query.scenario ? 'working' : defaults.reviewView) ??
+          'working'
+        }
         selection={{
           group: query.group === 'scenario' || defaultGroup,
           defaultGroup,

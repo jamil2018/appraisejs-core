@@ -32,16 +32,19 @@ async function readAgentSetup(): Promise<ActionAgentSetup | undefined> {
 
 /** What the create screen needs besides the draft: where to try the action and what to open its code in. */
 export async function readActionEditorOptions() {
-  const [environments, editors, agent, project] = await Promise.all([
+  const [environments, editors, agent, projectId] = await Promise.all([
     listActionTryEnvironmentsAction(),
     listActionEditorsAction(),
     readAgentSetup(),
-    requireActiveProjectForMutation().catch(() => null),
+    requireActiveProjectForMutation()
+      .then(project => project.id)
+      .catch(() => null),
   ])
   const rows = (environments.data as ActionTryEnvironment[] | undefined) ?? []
-  const defaults = project ? await readEffectiveDefaults(project.id) : {}
+  const defaults = projectId ? await readEffectiveDefaults(projectId) : {}
   return {
     agent,
+    editorKey: JSON.stringify([projectId, rows.map(row => row.id)]),
     environments: environmentFirst(rows, preferredEnvironment(rows, defaults, 'actionTrialEnvironmentId')),
     editors: (editors.data as ActionEditor[] | undefined) ?? [],
   }

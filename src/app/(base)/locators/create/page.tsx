@@ -85,6 +85,7 @@ const CreateLocatorPage = async ({
         }
       />
       <CreateLocatorWorkspace
+        key={JSON.stringify([project.id, selectedModule?.id, environmentRows.map(row => row.id)])}
         environments={environmentRows}
         locatorGroups={
           selectedModule ? locatorGroupRows.filter(group => group.moduleId === selectedModule.id) : locatorGroupRows

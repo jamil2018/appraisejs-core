@@ -135,7 +135,7 @@ it('explains disabled providers without changing the chat selection', async () =
   expect(screen.getByRole('option', { name: 'ChatGPT' })).toHaveAttribute('aria-selected', 'true')
 })
 
-function SwitchingComposer() {
+function SwitchingComposer({ configured = false }: { configured?: boolean }) {
   const [mode, setMode] = useState<'Chat' | 'Journey'>('Chat')
   const transfer = useTransferComposerDraft()
   const next = mode === 'Chat' ? 'Journey' : 'Chat'
@@ -151,9 +151,19 @@ function SwitchingComposer() {
         Switch to {next}
       </button>
       {mode === 'Chat' ? (
-        <ConversationComposer projectId="project-1" allowProviderReply />
+        <ConversationComposer
+          projectId="project-1"
+          allowProviderReply
+          savedModelDefault={configured}
+          initialReplySelection={configured ? { provider: 'CHATGPT', model: 'gpt-6.2-sol', effort: 'low' } : undefined}
+        />
       ) : (
-        <QualityJourneyCreateForm projectId="project-1" environments={[]} />
+        <QualityJourneyCreateForm
+          projectId="project-1"
+          environments={[]}
+          savedModelDefault={configured}
+          defaultSelection={configured ? { provider: 'CLAUDE_CODE', model: 'opus', effort: 'high' } : undefined}
+        />
       )}
     </>
   )
@@ -670,4 +680,77 @@ it('prepares the saved Grok model pair without transmitting a draft', async () =
   render(<ConversationComposer projectId="project-1" allowProviderReply initialReplySelection={selection} />)
   await waitFor(() => expect(mocks.prepare).toHaveBeenCalledWith('project-1', selection))
   expect(mocks.submit).not.toHaveBeenCalled()
+})
+
+it('carries draft text across modes without overwriting distinct untouched provider defaults', async () => {
+  const user = userEvent.setup()
+  render(
+    <ComposerDraftProvider>
+      <SwitchingComposer configured />
+    </ComposerDraftProvider>,
+  )
+  const label = /Model and effort settings: GPT-6.2 Sol, Low/i
+  expect(screen.getByRole('button', { name: label })).toBeVisible()
+  await user.type(screen.getByLabelText('Message the assistant'), 'Check checkout')
+  await user.click(screen.getByRole('button', { name: 'Switch to Journey' }))
+  expect(screen.getByLabelText('What do you want to validate?')).toHaveValue('Check checkout')
+  expect(screen.getByRole('button', { name: /Claude Opus, High/i })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Switch to Chat' }))
+  expect(screen.getByLabelText('Message the assistant')).toHaveValue('Check checkout')
+  expect(screen.getByRole('button', { name: label })).toBeVisible()
+  expect(mocks.submit).not.toHaveBeenCalled()
+})
+
+it('blocks an unavailable saved Chat model without preventing a local lookup or choosing another model', async () => {
+  const user = userEvent.setup()
+  mocks.submit.mockResolvedValueOnce({ success: true, conversationId: 'conversation-1' })
+  render(
+    <ConversationComposer
+      projectId="project-1"
+      allowProviderReply
+      savedModelDefault
+      initialReplySelection={{ provider: 'CHATGPT', model: 'gpt-6.2-sol', effort: 'high' }}
+      initialModels={[{ value: 'gpt-6.1-sol' }]}
+    />,
+  )
+  const message = screen.getByLabelText('Message the assistant')
+  expect(screen.getByText(/selected provider or model is unavailable/)).toBeVisible()
+  expect(screen.getByRole('button', { name: /Choose a model/ })).toBeVisible()
+  await user.type(message, 'hello{Enter}')
+  expect(mocks.submit).not.toHaveBeenCalled()
+  await user.clear(message)
+  await user.type(message, '/runs{Enter}')
+  await waitFor(() => expect(mocks.submit).toHaveBeenCalledOnce())
+  expect(mocks.submit.mock.calls[0][0]).not.toHaveProperty('replySelection')
+})
+
+it('does not warm a Settings-selected Grok model, and removes missing secondary work from the sent snapshot', async () => {
+  mocks.submit.mockResolvedValueOnce({ success: true, conversationId: 'conversation-1' })
+  const user = userEvent.setup()
+  render(
+    <ConversationComposer
+      projectId="project-1"
+      allowProviderReply
+      savedModelDefault
+      defaultAutonomy="BALANCED"
+      initialReplySelection={{
+        provider: 'CURSOR',
+        model: 'default[]',
+        routing: { autoRoute: true, delegate: true, maxWorkers: 2, secondaryModel: 'gone' },
+      }}
+      initialModels={[{ value: 'default[]' }]}
+    />,
+  )
+  expect(screen.getByText(/secondary model is unavailable/)).toBeVisible()
+  await new Promise(resolve => setTimeout(resolve, 350))
+  expect(mocks.prepare).not.toHaveBeenCalled()
+  expect(mocks.catalog).not.toHaveBeenCalled()
+  expect(mocks.submit).not.toHaveBeenCalled()
+  await user.type(screen.getByLabelText('Message the assistant'), 'hello{Enter}')
+  await waitFor(() => expect(mocks.submit).toHaveBeenCalledOnce())
+  expect(mocks.submit.mock.calls[0][0].replySelection).toEqual({
+    provider: 'CURSOR',
+    model: 'default[]',
+    autonomy: 'BALANCED',
+  })
 })
