@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { NativeFlowResourceStore, writesNativeFlowValue } from './native-flow-resources'
+import { assertReviewedDownloadPlan, reviewedDownloadRuntime } from './native-reviewed-download'
 
 /** Scenario authoring is declarative. This module is imported only by preparation,
  * never by a materialized native package. Runtime source contains ordinary JS. */
@@ -422,6 +423,7 @@ export function prepareNativeFlow<T extends StepTemplate>(testCase: {
   flow?: NativeScenarioFlow
   visualGroups?: NativeVisualGroups
   sessions?: readonly unknown[]
+  apiClients?: readonly unknown[]
 }): PreparedFlow<T> {
   const templates = new Map(testCase.steps.map(s => [s.stepId, s]))
   if (templates.size !== testCase.steps.length) throw Error('Duplicate scenario Action templates.')
@@ -443,8 +445,7 @@ export function prepareNativeFlow<T extends StepTemplate>(testCase: {
     visualGroups,
   }
   if (!testCase.flow) return delta
-  if (testCase.steps.some(s => s.operationId.startsWith('artifact.file.assert.')))
-    throw Error('Reviewed file assertions cannot mix managed download scope with executable resource flow Actions.')
+  assertReviewedDownloadPlan([testCase])
   if (
     testCase.steps.some(
       s =>
@@ -664,6 +665,7 @@ export function renderNativeFlow<T extends StepTemplate>(
   calls: string[],
   engine: 'playwright' | 'selenium',
   resourceScope?: { caseId: string },
+  reviewedDownloads = false,
 ) {
   if (!prepared.evidence) return renderNativeVisualGroups(calls, prepared.steps, prepared.visualGroups)
   const byId = new Map(prepared.steps.map((s, i) => [s.stepId, calls[i]]))
@@ -738,7 +740,14 @@ export function renderNativeFlow<T extends StepTemplate>(
       })
       .join('\n')
   return `  // Flow v1: exact bounded authored occurrence program; no runtime graph or code generation.
-  if(process.env.APPRAISE_NATIVE_POLICY==='1'||process.env.APPRAISE_NATIVE_PERMISSION_MODE||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY) throw Error('Executable native flow is only qualified for standard reviewed independent targets.')
+  ${
+    reviewedDownloads
+      ? `// Recheck the sealed owned HTTP loopback read-only download policy, never enabling a different grant.
+  if(process.env.APPRAISE_NATIVE_POLICY!=='1') throw Error('Reviewed download flow requires its activated owning policy.')
+  {${reviewedDownloadRuntime}}
+`
+      : "if(process.env.APPRAISE_NATIVE_POLICY==='1'||process.env.APPRAISE_NATIVE_PERMISSION_MODE||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY) throw Error('Executable native flow is only qualified for standard reviewed independent targets.')"
+  }
   let flowPrimaryError, flowCleanupError
   ${record}
   const flowInput=(v,kind)=>{if(kind==='string[]'){if(!Array.isArray(v)||v.length>128||v.some(x=>typeof x!=='string'||x.length>2000||/[\\u0000-\\u001f\\u007f]/.test(x)))throw Error('Native flow list does not satisfy its typed contract.');return v.slice()}if(typeof v!==kind||(kind==='number'&&!Number.isFinite(v))||(kind==='string'&&(v.length>2000||/[\\u0000-\\u001f\\u007f]/.test(v))))throw Error('Native flow value does not satisfy its typed contract.');return v}
@@ -756,7 +765,7 @@ ${render(prepared.body, 'body')}
   } finally {
 ${render(prepared.teardown, 'teardown')}
   }
-  if(flowCleanupError) throw Error('Native flow teardown failed.')
+${reviewedDownloads && engine === 'selenium' ? '  if(flowPrimaryError||flowCleanupError) policyReceipt=await cancellation.step(()=>policy.finish())\n' : ''}  if(flowCleanupError) throw Error('Native flow teardown failed.')
   if(flowPrimaryError) throw flowPrimaryError
 `
 }

@@ -183,6 +183,8 @@ const isStateful = (id: string) =>
 
 export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
   const reviewedDownloads = assertReviewedDownloadPlan(input.cases)
+  if (reviewedDownloads && input.reviewedExtensions?.length)
+    throw Error('Reviewed file assertions do not admit custom executable source.')
   if (validateNativeSessionCases(input.cases)) {
     if (input.fixtures?.length || input.cases.some(c => c.visualGroups?.length || c.apiClients?.length))
       throw Error('Native sessions cannot mix unqualified fixture or flow resources.')
@@ -424,7 +426,7 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     )
     const rendered =
       preparedFlow.evidence || preparedFlow.visualGroups.size
-        ? renderNativeFlow(preparedFlow, calls, 'playwright')
+        ? renderNativeFlow(preparedFlow, calls, 'playwright', undefined, reviewedDownloads)
         : calls.join('\n')
     specs.push({
       path: `tests/case-${index + 1}.spec.cjs`,

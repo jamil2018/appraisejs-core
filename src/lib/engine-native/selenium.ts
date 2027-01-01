@@ -350,6 +350,8 @@ export function prepareSeleniumArtifact(value: {
     fixtures = [],
   } = plan.parse(value)
   const reviewedDownloads = assertReviewedDownloadPlan(cases)
+  if (reviewedDownloads && (permissionMode || credentialSubmissionPath || reviewedExtensions.length))
+    throw Error('Reviewed file assertions do not admit managed permission, credential, or custom executable source.')
   if (validateNativeSessionCases(cases)) {
     if (
       permissionMode ||
@@ -684,7 +686,7 @@ export function prepareSeleniumArtifact(value: {
     )
     const calls =
       preparedFlow.evidence || preparedFlow.visualGroups.size
-        ? renderNativeFlow(preparedFlow, individualCalls, 'selenium')
+        ? renderNativeFlow(preparedFlow, individualCalls, 'selenium', undefined, reviewedDownloads)
         : individualCalls.join('')
     return { c, calls }
   })
