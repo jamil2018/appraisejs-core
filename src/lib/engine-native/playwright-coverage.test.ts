@@ -65,7 +65,7 @@ describe('expanded native Playwright action preparation', () => {
       ['browser.viewport.set', { width: 0, height: 1 }],
       ['browser.forms.select.dropdown.option.by.index', { elementName: '#target', index: 1.5 }],
       ['browser.synchronization.wait.for.load.state', { state: 'complete' }],
-      ['browser.forms.fill.configured.credential', { target: '#password' }],
+      ['browser.forms.fill.configured.credential', { target: '#password', value: 'must-not-inline' }],
       [
         'browser.structured.operations.run.structured.page.operation',
         { operation: 'anything', argumentsJson: '[]', optionsJson: '{}' },

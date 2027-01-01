@@ -252,6 +252,7 @@ for (const managedPolicy of [false, true])
         const expectedCases = [{ caseId: 'held', stepIds: ['open', 'next'] }]
         expect(
           parseSeleniumNativeResult({ reportText: stopped.stdout, exitCode: stopped.code, expectedCases }).cases[0],
+          stopped.stdout + '\n' + stopped.stderr,
         ).toMatchObject({
           status: 'error',
           steps: [{ status: 'error', error: expect.stringMatching(/cancel/i) }, { status: 'skipped' }],

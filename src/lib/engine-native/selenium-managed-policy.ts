@@ -34,12 +34,18 @@ async function createManagedPolicy(target,options,configuration={}){
   const violations=[]
   const pending=new Set()
   const upstreams=new Set()
+  const deniedSockets=new Set()
   let armed=false,nativeAllowed=0,proxiedAllowed=0,unscopedDenied=0,domain,browsingContext,subscription,intercept
   const violate=reason=>{if(armed&&violations.length<100)violations.push(reason)}
   // Defense in depth: all owned browser HTTP connections, including a service
   // worker or a channel without a browsing context, must pass this loopback
   // forwarder. No TLS interception, CONNECT, upgrade or raw user paths.
   const proxy=http.createServer((request,response)=>{
+    // Browser disconnects are ordinary transport events, not unhandled
+    // worker exceptions. In particular the raw sockets handed to CONNECT /
+    // upgrade no longer have the HTTP parser's error handler.
+    request.on('error',()=>response.destroy())
+    response.on('error',()=>request.destroy())
     if(!allowedRequest(origin,request.method,request.url)||Number(request.headers['content-length']??0)!==0||request.headers['transfer-encoding']){
       let loopback=false
       try{loopback=new URL(request.url).hostname==='127.0.0.1'}catch{}
@@ -60,11 +66,17 @@ async function createManagedPolicy(target,options,configuration={}){
     upstream.once('close',()=>upstreams.delete(upstream))
     upstream.on('error',()=>{if(!response.headersSent)response.writeHead(502);response.end()})
     request.on('aborted',()=>upstream.destroy())
+    request.on('error',()=>upstream.destroy())
+    response.on('error',()=>upstream.destroy())
     response.on('close',()=>{if(!response.writableFinished)upstream.destroy()})
     upstream.setTimeout(20000,()=>upstream.destroy())
     upstream.end()
   })
   const denySocket=(request,socket)=>{
+    deniedSockets.add(socket)
+    socket.once('close',()=>deniedSockets.delete(socket))
+    socket.on('error',()=>socket.destroy())
+    socket.setTimeout(2000,()=>socket.destroy())
     const loopback=(request.url??'').split(':')[0]==='127.0.0.1'||String(request.url??'').startsWith('http://127.0.0.1:')||String(request.url??'').startsWith('ws://127.0.0.1:')
     // Chrome may attempt browser-internal, non-loopback CONNECT telemetry
     // independently of the page. Always deny it on the wire. Attribute an
@@ -74,6 +86,7 @@ async function createManagedPolicy(target,options,configuration={}){
     else unscopedDenied++
     socket.end('HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n')
   }
+  proxy.on('connection',socket=>socket.on('error',()=>socket.destroy()))
   proxy.on('connect',denySocket);proxy.on('upgrade',denySocket)
   proxy.on('clientError',(_error,socket)=>socket.destroy())
   await new Promise((resolve,reject)=>{proxy.once('error',reject);proxy.listen(0,'127.0.0.1',resolve)})
@@ -163,6 +176,7 @@ async function createManagedPolicy(target,options,configuration={}){
       // The native driver is already being quit or failed to start. Destroy only
       // this case's owned forwarding sockets; never touch another process.
       for(const request of upstreams)request.destroy()
+      for(const socket of deniedSockets)socket.destroy()
       proxy.closeAllConnections()
       await new Promise(resolve=>proxy.close(()=>resolve()))
     },

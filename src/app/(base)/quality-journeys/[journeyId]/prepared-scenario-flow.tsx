@@ -1,6 +1,7 @@
 'use client'
 
 import { ProjectExportControl } from './project-export-control'
+import { NativeProjectExportControl } from './native-project-export-control'
 import { Network } from 'lucide-react'
 import { useState } from 'react'
 
@@ -28,6 +29,7 @@ type ExportScope = {
   journeyId: string
   nativeReview?: boolean
   nativeEngine?: 'playwright' | 'selenium'
+  localProject?: boolean
   environments: Array<{ id: string; name: string; baseUrl: string; hash: string }>
 }
 
@@ -89,8 +91,10 @@ function exportSelection(scope: ExportScope, scenario: PreparedScenario, environ
 function NativePreparedSourcePreview({
   href,
   selection,
+  localProject,
 }: {
   href: string
+  localProject?: boolean
   selection: {
     targetProjectId: string
     journeyId: string
@@ -163,6 +167,12 @@ function NativePreparedSourcePreview({
           <a className="app-focus rounded underline" download href={href}>
             Download exact retained source
           </a>
+          {localProject && (
+            <NativeProjectExportControl
+              key={prepared.artifactHash}
+              selection={{ ...selection, artifactHash: prepared.artifactHash }}
+            />
+          )}
         </>
       )}
     </div>
@@ -234,6 +244,7 @@ function PreparedSourceExport({ scope, scenario }: { scope: ExportScope; scenari
         <NativePreparedSourcePreview
           key={href}
           href={href}
+          localProject={scope.localProject}
           selection={{
             targetProjectId: source.project,
             journeyId: scope.journeyId,

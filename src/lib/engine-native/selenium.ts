@@ -1,6 +1,12 @@
 import { isPassiveNativeJourneyOperation } from './journey-passive-operations'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import {
+  seleniumArtifactOperations,
+  seleniumArtifactSource,
+  seleniumArtifactOperationIds,
+  seleniumDownloadOperationIds,
+} from './selenium-artifact-staging'
 import { seleniumManagedPolicySource } from './selenium-managed-policy'
 import { seleniumStockSelector, seleniumSelectorSource, parseSeleniumNativeLocator } from './selenium-selector'
 import seleniumPackageLock from './selenium-lock.json'
@@ -126,6 +132,7 @@ const byId = new Map<string, readonly [string, z.ZodType, string, boolean]>(
     ...extendedSeleniumOperations,
     ...statefulSeleniumOperations,
     ...diagnosticSeleniumOperations,
+    ...seleniumArtifactOperations,
   ].map(entry => [entry[0], entry]),
 )
 export const seleniumSupportedOperationIds = [...byId.keys()].sort()
@@ -216,6 +223,7 @@ export function prepareSeleniumArtifact(value: {
         extendedSeleniumActionSource +
         statefulSeleniumActionSource +
         diagnosticSeleniumActionSource +
+        seleniumArtifactSource +
         (extensions.length ? seleniumCustomActionRuntime : ''),
     },
     { path: 'reporter.cjs', source: seleniumNativeReporter },
@@ -328,7 +336,7 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.hash)
     throw new Error('Invalid deployment target')
   const options = new chrome.Options().addArguments('--headless=new')
-  ${c.steps.some(step => seleniumBidiOperationIds.has(step.operationId) || seleniumDiagnosticBidiIds.has(step.operationId)) ? 'options.enableBidi()' : ''}
+  ${c.steps.some(step => seleniumBidiOperationIds.has(step.operationId) || seleniumDiagnosticBidiIds.has(step.operationId) || seleniumArtifactOperationIds.has(step.operationId)) ? 'options.enableBidi()' : ''}
   ${c.steps.some(s => ['browser.tabs.frames.dialogs.accept.next.dialog', 'browser.tabs.frames.dialogs.dismiss.next.dialog', 'browser.tabs.frames.dialogs.answer.next.prompt.dialog', 'browser.synchronization.wait.for.dialog'].includes(s.operationId)) ? "options.set('unhandledPromptBehavior','ignore')" : ''}
   if (process.env.CHROME_BIN) options.setChromeBinaryPath(process.env.CHROME_BIN)
   const lifecycle = createBrowserLifecycle()
@@ -336,6 +344,7 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   let policy
   let policyReceipt
   let driver
+  let context
   let closePromise
   const close = () => {
     if (!driver) return
@@ -366,13 +375,15 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
     cancellation.check()
     await cancellation.step(() => driver.manage().setTimeouts({pageLoad: 15000, script: 15000, implicit: 0}))
     await cancellation.step(() => policy.attach(driver))
-    const context = {driver, baseURL: target.href, signal:cancellation.signal, variables:new Map(),heldKeys:new Set(),pendingDialog:null,policy}
+    context = {artifacts:{caseId:${literal(c.caseId)},items:new Map(),bytes:0},driver, baseURL: target.href, signal:cancellation.signal, variables:new Map(),heldKeys:new Set(),pendingDialog:null,policy}
+    ${c.steps.some(step => seleniumDownloadOperationIds.has(step.operationId)) ? 'await cancellation.step(()=>actions.setupDownloadStaging(context))' : ''}
     await cancellation.step(()=>actions.startBrowserDiagnostics(context,${literal({ console: c.steps.some(s => s.operationId === 'browser.assertions.no-console-errors'), network: c.steps.some(s => s.operationId === 'browser.assertions.no-failed-network-requests') })}))
 ${calls}    await cancellation.step(() => actions.flushDialog(context,true))
     policyReceipt=await cancellation.step(() => policy.finish())
   } finally {
     try {
-      await close(); cancellation.check(); if(policy)await policy.check()
+      await close(); if(context)await actions.cleanupArtifactQuarantine(context); cancellation.check(); if(policy)await policy.check()
+      if(context)await actions.writeArtifactManifest(context)
       if(policyReceipt)t.diagnostic('APPRAISE_SELENIUM_POLICY '+JSON.stringify({caseId:${literal(c.caseId)},...policyReceipt}))
     } finally { try { if(policy)await policy.close() } finally { cancellation.stop() } }
   }
