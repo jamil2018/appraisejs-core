@@ -148,6 +148,7 @@ describe.skipIf(process.platform === 'win32' || process.env.APPRAISE_NATIVE_PLAY
       const serverWrites: Array<{ path: string; method: string; body: string; internalHeader: unknown }> = []
       const timers = new Set<NodeJS.Timeout>()
       let lateReplies = 0
+      let pendingConcurrentReady = false
       let outsideHits = 0,
         outsideConnections = 0
       const outside = createServer((_req, res) => {
@@ -166,6 +167,7 @@ describe.skipIf(process.platform === 'win32' || process.env.APPRAISE_NATIVE_PLAY
           if (!text.endsWith('\n')) return
           const request: BrokerRequest = JSON.parse(text)
           brokerRequests.push(request)
+          if (request.caseId === 'concurrent-pending') pendingConcurrentReady = true
           const answer = {
             version: 1,
             requestId: request.requestId,
@@ -198,7 +200,7 @@ describe.skipIf(process.platform === 'win32' || process.env.APPRAISE_NATIVE_PLAY
               timers.delete(timer)
               if (!socket.destroyed) socket.end(JSON.stringify(answer) + '\n')
             },
-            request.caseId === 'concurrent' ? 300 : 50,
+            request.caseId === 'concurrent-pending' ? 1000 : request.caseId === 'concurrent' ? 300 : 50,
           )
           timers.add(timer)
         })
@@ -230,6 +232,10 @@ describe.skipIf(process.platform === 'win32' || process.env.APPRAISE_NATIVE_PLAY
           })
           return
         }
+        if (req.url === '/concurrent-ready') {
+          res.end(pendingConcurrentReady ? 'ready' : 'pending')
+          return
+        }
         if (req.url === '/favicon.ico') {
           res.writeHead(204).end()
           return
@@ -249,7 +255,7 @@ describe.skipIf(process.platform === 'win32' || process.env.APPRAISE_NATIVE_PLAY
         res.setHeader('Content-Type', 'text/html; charset=utf-8')
         res.end(`<!doctype html><button id="write" onclick="writeNow()">Write</button><p id="status">pending</p>
         <script>async function writeNow(){const one=()=>fetch(${JSON.stringify(destination)},{method:'POST',body:'fixture-body'${kind === 'forged' ? ",headers:{'x-appraise-native-permission-grant':'forged'}" : ''}});
-        await Promise.allSettled(${kind === 'concurrent' ? '[one(),one()]' : '[one()]'});document.getElementById('status').textContent='done'}</script>`)
+        ${kind === 'concurrent-pending' ? "const first=one(); while((await fetch('/concurrent-ready').then(r=>r.text()))!=='ready'){await new Promise(resolve=>setTimeout(resolve,20))} await Promise.allSettled([first,one()]);" : 'await Promise.allSettled(' + (kind === 'concurrent' ? '[one(),one()]' : '[one()]') + ');'}document.getElementById('status').textContent='done'}</script>`)
       })
       try {
         await Promise.all([
@@ -346,6 +352,7 @@ describe.skipIf(process.platform === 'win32' || process.env.APPRAISE_NATIVE_PLAY
           'mismatch',
           'duplicate',
           'concurrent',
+          'concurrent-pending',
           'external',
           'forged',
           'cancel',
@@ -362,6 +369,10 @@ describe.skipIf(process.platform === 'win32' || process.env.APPRAISE_NATIVE_PLAY
             })
             expect(actual.receipt!.deniedRequests, caseId).toBeGreaterThan(0)
             expect(actual.receipt!.permissionConsumedIds, caseId).toEqual([])
+            if (caseId === 'concurrent-pending')
+              expect(actual.receipt!.permissionRequestIds).toEqual([
+                brokerRequests.find(r => r.caseId === caseId)!.requestId,
+              ])
           }
           expect(serverWrites, caseId).toHaveLength(before)
         }
@@ -381,14 +392,15 @@ describe.skipIf(process.platform === 'win32' || process.env.APPRAISE_NATIVE_PLAY
         })
         expect(serverWrites.map(r => r.path)).toEqual(['/write?order=7', '/redirect-write?order=7'])
         expect(serverWrites.every(r => r.internalHeader === undefined)).toBe(true)
-        expect(brokerRequests.map(r => r.caseId)).toEqual([
+        expect(brokerRequests.filter(r => r.caseId === 'concurrent').length).toBeLessThanOrEqual(1)
+        expect(brokerRequests.filter(r => r.caseId !== 'concurrent').map(r => r.caseId)).toEqual([
           'positive',
           'refuse',
           'timeout',
           'late',
           'mismatch',
           'duplicate',
-          'concurrent',
+          'concurrent-pending',
           'cancel',
           'redirect',
         ])
