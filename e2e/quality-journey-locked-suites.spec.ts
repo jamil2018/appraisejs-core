@@ -70,6 +70,11 @@ test('Create run offers and runs suites that a Journey has locked', async ({ pag
     })
 
     await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
+    await page.goto(`/test-suites?project=${targetProjectId}`)
+    // Runs work without an identifier tag, so the list reads like that of any suite without filter tags.
+    const suiteRow = page.getByRole('row', { name: 'Browse the store' })
+    await expect(suiteRow.getByRole('cell', { name: '-', exact: true })).toBeVisible()
+
     await page.goto(`/test-runs/create?project=${targetProjectId}`)
     await page.getByLabel('Name', { exact: true }).fill('Locked suite run')
     await page.getByRole('radio', { name: 'By Test Suites' }).click()
