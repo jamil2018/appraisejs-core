@@ -203,6 +203,9 @@ export function ConversationComposer({
     (replySelection.provider === initialReplySelection?.provider ? initialModels : undefined)
   const effective = useMemo(() => resolveChatModels(replySelection, observedModels), [replySelection, observedModels])
   const missingPrimary = effective.missing === 'primary'
+  // A deliberate Journey choice can still be edited and carried back to Journey.
+  // Keep it disabled for Chat delivery unless its catalog confirms availability.
+  const clearModel = missingPrimary && !selectionExplicit
   const activeRouting = effective.selection?.routing
   const selectedLabel =
     replySelection.provider === 'CHATGPT' ? chatGptModelLabel(replySelection.model) : replySelection.model
@@ -806,15 +809,15 @@ export function ConversationComposer({
               loadingModels={loadingCatalog && !replyModels.length}
               unavailableProviders={unavailableProviders}
               models={
-                missingPrimary || replyModels.some(option => option.value === replySelection.model)
+                clearModel || replyModels.some(option => option.value === replySelection.model)
                   ? replyModels
                   : [{ value: replySelection.model, label: selectedLabel, disabled: true }, ...replyModels]
               }
-              model={missingPrimary ? null : replySelection.model}
-              effort={missingPrimary ? null : (replySelection.effort ?? null)}
-              unavailableSelection={missingPrimary}
+              model={clearModel ? null : replySelection.model}
+              effort={clearModel ? null : (replySelection.effort ?? null)}
+              unavailableSelection={clearModel}
               onEffortChange={effort => {
-                if (missingPrimary) return
+                if (clearModel) return
                 setSelectionExplicit(true)
                 setReplySelection(current => ({ ...current, effort: effort ?? undefined }))
                 if (journeyModel?.provider === replySelection.provider)

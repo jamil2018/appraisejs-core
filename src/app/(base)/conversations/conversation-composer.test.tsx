@@ -921,3 +921,38 @@ it.each(['one-off', 'delegate', 'disable'])(
     else expect(chosen.routing).toMatchObject(edit === 'delegate' ? { delegate: true } : { primaryOnly: true })
   },
 )
+
+it('keeps deliberate model effort editable across modes without sending to an unavailable provider', async () => {
+  mocks.catalog
+    .mockResolvedValueOnce({
+      refreshing: false,
+      CHATGPT: { state: 'available', models: [{ value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }] },
+      CLAUDE_CODE: { state: 'install', models: [] },
+      CURSOR: { state: 'unsupported', models: [] },
+    })
+    .mockResolvedValueOnce({
+      refreshing: false,
+      CHATGPT: { state: 'unsupported', models: [] },
+      CLAUDE_CODE: { state: 'install', models: [] },
+      CURSOR: { state: 'unsupported', models: [] },
+    })
+  const user = userEvent.setup()
+  render(
+    <ComposerDraftProvider>
+      <SwitchingComposer configured />
+    </ComposerDraftProvider>,
+  )
+  async function editEffort(name: string) {
+    await user.click(screen.getByRole('button', { name: /Model and effort settings/ }))
+    await user.click(screen.getByRole('combobox', { name: 'Effort' }))
+    await user.click(await screen.findByRole('option', { name }))
+    await user.keyboard('{Escape}')
+  }
+  await editEffort('High')
+  await editEffort('Low')
+  expect(screen.getByText(/selected provider or model is unavailable/)).toBeVisible()
+  await user.type(screen.getByLabelText('Message the assistant'), 'check checkout{Enter}')
+  expect(mocks.submit).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Switch to Journey' }))
+  expect(screen.getByRole('button', { name: /6.2.*Low/i })).toBeVisible()
+})
