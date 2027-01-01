@@ -228,7 +228,9 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
             steps: [{ status: 'passed' }, { status: 'failed' }, { status: 'skipped' }],
           })
           for (const c of parsed.cases.slice(2)) {
-            expect(c.status, c.caseId + ' ' + JSON.stringify(c)).toBe('error')
+            expect(c.status, c.caseId + ' ' + JSON.stringify(c) + '\n' + result.stdout + '\n' + result.stderr).toBe(
+              'error',
+            )
             expect(
               c.steps.some(s => s.error?.includes('Managed native policy denied')),
               c.caseId + ' ' + JSON.stringify(c),
@@ -365,3 +367,55 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
   },
   360000,
 )
+
+it('survives actual denied CONNECT peer resets without an unhandled worker exception or external dispatch', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'selenium-policy-transport-'))
+  try {
+    await writeFile(path.join(root, 'managed-policy.cjs'), seleniumManagedPolicySource)
+    const { stdout, stderr } = await exec(
+      process.execPath,
+      [
+        '-e',
+        `
+      const net=require('node:net'),http=require('node:http')
+      const {createManagedPolicy}=require('./managed-policy.cjs')
+      ;(async()=>{
+        let hits=0
+        const target=http.createServer((req,res)=>{hits++;res.end('unexpected')})
+        await new Promise(r=>target.listen(0,'127.0.0.1',r))
+        const address=target.address().port
+        let proxyArg
+        const policy=await createManagedPolicy(new URL('http://127.0.0.1:'+address),{
+          enableBidi(){},addArguments(...args){proxyArg=args.find(arg=>arg.startsWith('--proxy-server='))}
+        })
+        const proxyPort=Number(new URL(proxyArg.split('=')[1]).port)
+        try{
+          await Promise.all(Array.from({length:64},(_,index)=>new Promise(resolve=>{
+            const socket=net.createConnection(proxyPort,'127.0.0.1')
+            socket.once('error',()=>{})
+            socket.once('close',resolve)
+            socket.once('connect',()=>{
+              socket.write('CONNECT 127.0.0.1:'+address+' HTTP/1.1\\r\\nHost: 127.0.0.1:'+address+'\\r\\n\\r\\n')
+              if(index%2)socket.resetAndDestroy()
+              else socket.once('data',()=>socket.resetAndDestroy())
+            })
+          })))
+          await new Promise(r=>setTimeout(r,50))
+          if(hits!==0)throw Error('Denied CONNECT reached owned upstream')
+          console.log(JSON.stringify({attempts:64,hits}))
+        }finally{await policy.close();await new Promise(r=>target.close(r))}
+      })().catch(e=>{console.error(e);process.exitCode=1})
+    `,
+      ],
+      {
+        cwd: root,
+        env: { ...process.env, APPRAISE_NATIVE_POLICY: '1', APPRAISE_NATIVE_ALLOW_MUTATIONS: '' },
+        timeout: 10000,
+      },
+    )
+    expect(stderr).toBe('')
+    expect(JSON.parse(stdout)).toEqual({ attempts: 64, hits: 0 })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
