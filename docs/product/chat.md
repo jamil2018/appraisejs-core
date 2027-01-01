@@ -3,8 +3,8 @@
 ## Start locally
 
 Select your project in **Chats**. On a blank start page, choose **Chat** or **Journey** at the top to
-switch composers in the same project. The switch carries your text, provider, model, effort and autonomy
-in either direction within the current tab, even before you type. Attachments stay specific to each mode. Reloading or switching projects clears the unsent draft and its choices.
+switch composers in the same project. The switch carries your text, autonomy and explicit model choices in the current tab.
+If you leave the model settings untouched, each mode uses its own [defaults](settings.md). Attachments stay specific to each mode. Reloading or switching projects clears the unsent draft and its choices.
 
 Codex is available only for Journeys. Chat shows its own provider when you switch from Codex. Return to
 Journey to resume with Codex, or pick a different provider or model in Chat to carry it back instead.

@@ -8,6 +8,7 @@ import type { TemplateTestCaseWithSteps } from './create-from-template-types'
 import type { getConvertedTemplateTestCaseData } from './create-from-template-conversion-helpers'
 
 type CreateFromTemplateFormProps = {
+  initialAuthoringView?: 'graph' | 'linear'
   resources: TestCaseFormRouteResources
   templateTestCases: TemplateTestCaseWithSteps[]
   selectedTemplateTestCase: TemplateTestCaseWithSteps | null
@@ -18,6 +19,7 @@ type CreateFromTemplateFormProps = {
 
 export function CreateFromTemplateForm({
   resources,
+  initialAuthoringView,
   templateTestCases,
   selectedTemplateTestCase,
   convertedTemplateData,
@@ -26,6 +28,7 @@ export function CreateFromTemplateForm({
 }: CreateFromTemplateFormProps) {
   return (
     <TestCaseForm
+      initialAuthoringView={initialAuthoringView}
       defaultNodesOrder={convertedTemplateData?.nodesOrder ?? {}}
       defaultFlowBlocks={convertedTemplateData?.flowBlocks ?? []}
       {...resources}

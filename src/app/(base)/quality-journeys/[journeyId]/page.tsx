@@ -1,3 +1,5 @@
+import { readJourneyTargets } from '@/services/workspace-defaults/journey-targets'
+import { environmentFirst } from '@/lib/workspace-defaults/defaults'
 import { ProjectCoverage } from '@/components/quality-journey/project-coverage'
 import { ProviderIcon } from '@/components/quality-journey/provider-icon'
 import { journeyConversationWhere } from '@/services/conversation/journey-conversation-thread-storage'
@@ -242,7 +244,7 @@ async function loadJourneyDetail(
     discovery,
     execution,
     triage,
-    environments,
+    targets,
     attempts,
     requirement,
     { discoverySetup, preparationRecovery, designCorrection },
@@ -252,11 +254,7 @@ async function loadJourneyDetail(
     designer ? null : loadActiveDiscovery(journey.journey.stage, journeyId, projectId),
     getQualityJourneyExecution({ journeyId, targetProjectId: projectId }),
     getQualityJourneyTriage({ journeyId, targetProjectId: projectId }),
-    prisma.environment.findMany({
-      where: { targetProjectId: projectId, archivedAt: null },
-      select: { id: true, name: true },
-      orderBy: { name: 'asc' },
-    }),
+    readJourneyTargets(projectId, journeyId, journey.journey.activeRevisionIds.journey),
     prisma.qualityJourneyWorkAttempt.findMany({
       where: { workItem: { journeyId, targetProjectId: projectId } },
       select: {
@@ -302,7 +300,9 @@ async function loadJourneyDetail(
     automation,
     execution,
     triage,
-    environments,
+    environments: targets.rows,
+    executionTargets: targets.execution,
+    discoveryPreference: targets.discoveryPreference,
     attempts,
     requirementSummary: requirement
       ? qualityJourneyRequirementSummary(requirement.contentJson)
@@ -558,6 +558,7 @@ function JourneyCurrentWork({
           stateHash={stateHash}
           stage={stage}
           environments={environments}
+          executionTargets={detail.executionTargets}
           capsuleIds={presentation.capsuleIds}
           scenarioTitles={scenarioTitles}
         />
@@ -599,7 +600,7 @@ function JourneyCurrentWork({
         </section>
       ) : null
     case 'DISCOVERY': {
-      const browser = discoveryBrowserView(discovery, environments)
+      const browser = discoveryBrowserView(discovery, environmentFirst(environments, detail.discoveryPreference))
       return (
         <section id="discovery" tabIndex={-1}>
           {journey.journey.status === 'ACTIVE' &&

@@ -51,6 +51,7 @@ type TestRunFormProps = {
   independentTargetReview?: boolean
   moduleId?: string
   defaultValues?: TestRun
+  initialSelection?: TestSelectionType
   successTitle: string
   successMessage: string
   testSuites: TestSuitePickerRow[]
@@ -85,6 +86,7 @@ const TestRunForm = ({
   independentTargetReview = false,
   moduleId,
   defaultValues,
+  initialSelection,
   successTitle,
   successMessage,
   testSuites,
@@ -96,7 +98,7 @@ const TestRunForm = ({
   const { push, refresh } = useRouter()
   const { debouncedNameValidation } = useTestRunNameValidation(id)
   const [testSelectionType, setTestSelectionType] = useState<TestSelectionType>(() =>
-    moduleId ? testSelectionTypes.TEST_SUITES : getInitialTestSelectionType(defaultValues),
+    moduleId ? testSelectionTypes.TEST_SUITES : (initialSelection ?? getInitialTestSelectionType(defaultValues)),
   )
   const testSelectionTypeRef = useRef<TestSelectionType>(testSelectionType)
 
@@ -440,13 +442,9 @@ const TestRunForm = ({
                 {field => {
                   return (
                     <div className="flex min-w-0 flex-col gap-2">
-                      <Label htmlFor={field.name}>Worker count</Label>
-                      <Input
-                        id={field.name}
-                        type="number"
-                        value={field.state.value}
-                        onChange={e => field.handleChange(Number(e.target.value))}
-                      />
+                      <Label htmlFor={field.name}>{id ? 'Requested workers' : 'Worker count'}</Label>
+                      <Input id={field.name} type="number" value={field.state.value} readOnly />
+                      <p className="text-xs text-muted-foreground">This runner uses one test worker.</p>
                       <TestRunFieldErrors errors={field.state.meta.errors} isTouched={field.state.meta.isTouched} />
                     </div>
                   )
@@ -458,6 +456,7 @@ const TestRunForm = ({
                     <div className="flex min-w-0 flex-col gap-2">
                       <Label htmlFor={field.name}>Browser Engine</Label>
                       <Select
+                        disabled={nativeReview}
                         items={getBrowserEngineOptions()}
                         value={field.state.value}
                         onValueChange={value => field.handleChange(value as BrowserEngine)}

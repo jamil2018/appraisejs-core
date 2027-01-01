@@ -1,4 +1,5 @@
 import { hasNativeScenarioBindings } from '@/lib/engine-native/native-scenario-bindings'
+import { readPersonalDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
 import Link from 'next/link'
 import { randomUUID } from 'node:crypto'
 import { notFound } from 'next/navigation'
@@ -173,6 +174,7 @@ export default async function ScenarioDraftPage({
           nativeFixtureProjectId={
             process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1' && project.automationFramework ? project.id : undefined
           }
+          initialAuthoringView={(await readPersonalDefaults()).scenarioEditor}
           key={draft?.id ?? requestedSuite ?? selectedModule?.id ?? query.offer ?? 'new'}
           {...resources}
           testSuites={availableSuites}

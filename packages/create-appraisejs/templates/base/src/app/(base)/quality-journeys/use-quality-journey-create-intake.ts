@@ -6,7 +6,7 @@ import { useReducer, useRef, useTransition } from 'react'
 import type { JourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import { withRegressions } from '@/lib/quality-journey/regression-scope'
 import { withProjectScope } from '@/lib/project-scope'
-import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
+import type { JourneyDefaultSelection } from '@/lib/workspace-defaults/defaults'
 import { type JourneyRecordContext } from '@/lib/quality-journey/record-context'
 import { hashQualityJourneyRequirementForBrowser } from '@/lib/quality-journey/requirement-browser'
 
@@ -75,7 +75,7 @@ export function useQualityJourneyCreateIntake({
   predecessorJourneyId?: string
   conversationHref?: string
   preferredProvider?: IntakeState['managedWorkerProvider']
-  defaultSelection?: ChatReplySelection
+  defaultSelection?: JourneyDefaultSelection
   defaultAutonomy?: JourneyAutonomy
   projectId: string
   push: (href: string) => void

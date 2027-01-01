@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const {
+  mockWorkspaceDefaults,
   mockEnvironmentCreate,
   mockEnvironmentFindFirst,
   mockEnvironmentFindMany,
@@ -14,6 +15,7 @@ const {
   mockTargetProjectFindUnique,
   mockTargetProjectUpdate,
 } = vi.hoisted(() => ({
+  mockWorkspaceDefaults: vi.fn().mockResolvedValue(null),
   mockEnvironmentCreate: vi.fn(),
   mockEnvironmentFindFirst: vi.fn(),
   mockEnvironmentFindMany: vi.fn(),
@@ -27,6 +29,7 @@ const {
 vi.mock('@/config/db-config', () => {
   const emptyCollection = { findFirst: vi.fn().mockResolvedValue(null) }
   const client = {
+    workspaceDefaults: { findUnique: mockWorkspaceDefaults },
     $transaction: (effect: (tx: unknown) => unknown) => effect(client),
     environment: {
       create: mockEnvironmentCreate,
@@ -70,6 +73,7 @@ const workspaces: string[] = []
 
 afterEach(async () => {
   vi.clearAllMocks()
+  mockWorkspaceDefaults.mockReset().mockResolvedValue(null)
   mockTargetProjectFindUnique.mockReset().mockResolvedValue(null)
   mockEnvironmentFindFirst.mockReset().mockResolvedValue(null)
   mockEnvironmentFindMany.mockReset().mockResolvedValue([])

@@ -1,3 +1,5 @@
+import { readEffectiveDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
+import { environmentFirst, preferredEnvironment } from '@/lib/workspace-defaults/defaults'
 import {
   listActionEditorsAction,
   listActionTryEnvironmentsAction,
@@ -36,10 +38,14 @@ export async function readActionEditorOptions() {
     readAgentSetup(),
     requireActiveProjectForMutation().catch(() => null),
   ])
+  const projectId = active?.id
+  const rows = (environments.data as ActionTryEnvironment[] | undefined) ?? []
+  const defaults = projectId ? await readEffectiveDefaults(projectId) : {}
   return {
     agent,
     automationFramework: active?.automationFramework,
-    environments: (environments.data as ActionTryEnvironment[] | undefined) ?? [],
+    editorKey: JSON.stringify([projectId, rows.map(row => row.id)]),
+    environments: environmentFirst(rows, preferredEnvironment(rows, defaults, 'actionTrialEnvironmentId')),
     editors: (editors.data as ActionEditor[] | undefined) ?? [],
   }
 }

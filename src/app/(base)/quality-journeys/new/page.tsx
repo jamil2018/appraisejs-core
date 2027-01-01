@@ -1,3 +1,5 @@
+import { readEffectiveDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
+import { preferredEnvironment } from '@/lib/workspace-defaults/defaults'
 import { listJourneyEnvironments } from '@/services/environment/environment-service'
 import { listJourneyTemplates } from '@/services/coordinator/journey-template-service'
 import type { Metadata } from 'next'
@@ -45,8 +47,11 @@ export default async function NewQualityJourneyPage({ searchParams }: { searchPa
   const initialProviderChoices = await readCurrentManagedJourneyProviderChoices(providerScope)
   const requestedProvider = managedWorkerProviderSchema.safeParse(params.assistant)
   const preferredProvider = requestedProvider.data
+  const defaults = await readEffectiveDefaults(project.id)
   const defaultSelection =
-    !preferredProvider && !isChatGptReviewMode() ? sharedTaskProviderDefault(initialProviderChoices) : undefined
+    !preferredProvider && !isChatGptReviewMode()
+      ? (defaults.journey ?? sharedTaskProviderDefault(initialProviderChoices))
+      : undefined
   const [environments, templates] = await Promise.all([
     listJourneyEnvironments(project.id),
     listJourneyTemplates(project.id),
@@ -68,6 +73,13 @@ export default async function NewQualityJourneyPage({ searchParams }: { searchPa
       predecessorJourneyId={params.predecessor}
       preferredProvider={preferredProvider}
       defaultSelection={defaultSelection}
+      savedModelDefault={!!defaults.journey && defaultSelection === defaults.journey}
+      defaultAutonomy={defaults.autonomy}
+      preferredEnvironmentId={preferredEnvironment(
+        environments.filter(env => env.browserScope),
+        defaults,
+        'journeyExplorationEnvironmentId',
+      )}
       projectId={project.id}
       projectName={project.displayName}
       projectSelector={<ProjectSelector projects={projects} cookieProjectId={project.id} composer className="h-8" />}

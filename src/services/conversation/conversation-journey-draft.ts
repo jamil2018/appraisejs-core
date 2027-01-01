@@ -1,5 +1,8 @@
 import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
 import type { Prisma } from '@prisma/client'
+import { journeyModelForChat, preferredEnvironment } from '@/lib/workspace-defaults/defaults'
+import { listJourneyEnvironments } from '@/services/environment/environment-service'
+import { readEffectiveDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
 import { createQualityJourneyDraft, getQualityJourneyDraft } from '@/services/coordinator/quality-journey-draft-service'
 import { ServiceError } from '@/services/shared/errors'
 
@@ -26,14 +29,22 @@ export async function prepareConversationJourneyDraft(
       draft: await getQualityJourneyDraft({ draftId: chat.journeyDraftId, targetProjectId }, tx),
     }
 
+  // Resolve only on first allocation, in the same transaction. Persist the suggested ID, never a browser grant.
+  const defaults = await readEffectiveDefaults(targetProjectId, tx)
+  const model = journeyModelForChat(input.selection, defaults.journey)
+  const environmentId = preferredEnvironment(
+    (await listJourneyEnvironments(targetProjectId, tx)).filter(env => env.browserScope),
+    defaults,
+    'journeyExplorationEnvironmentId',
+  )
   const result = await createQualityJourneyDraft(
     {
       targetProjectId,
       idempotencyKey: `chat-brief:${conversationId}:${input.idempotencyKey}`,
-      requirement: { objective: input.objective },
-      managedWorkerProvider: input.selection?.provider ?? 'CHATGPT',
-      managedWorkerModel: input.selection?.model,
-      managedWorkerEffort: input.selection?.effort,
+      requirement: { objective: input.objective, ...(environmentId && { environmentIds: [environmentId] }) },
+      managedWorkerProvider: model?.provider ?? 'CHATGPT',
+      managedWorkerModel: model?.model,
+      managedWorkerEffort: model?.effort,
     },
     tx,
   )

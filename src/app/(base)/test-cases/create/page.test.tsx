@@ -33,6 +33,10 @@ const {
   testCaseFormSpy: vi.fn(() => <div>Mock Test Case Form</div>),
 }))
 
+vi.mock('@/services/workspace-defaults/workspace-defaults-service', () => ({
+  readPersonalDefaults: async () => ({ scenarioEditor: 'linear' }),
+}))
+
 vi.mock('@/lib/active-project', () => ({ requireActiveProjectForMutation }))
 
 vi.mock('@/actions/step-definition/step-definition-actions', () => ({
@@ -107,6 +111,7 @@ describe('Create Test Case page', () => {
     expect(screen.getByText('Mock Test Case Form')).toBeInTheDocument()
     expect(testCaseFormSpy).toHaveBeenCalledWith(
       expect.objectContaining({
+        initialAuthoringView: 'linear',
         testCases: [{ id: 'case-1', title: 'Checkout case', steps: [], tags: [] }],
         moduleList: [{ id: 'module-1', name: 'Payments' }],
         environments: [{ id: 'env-1', name: 'Staging' }],

@@ -4,13 +4,10 @@ import { ArrowRight, CircleCheck, CircleHelp, CircleX, Pencil, Search, Trash2 } 
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 
-import {
-  deleteTargetProjectAction,
-  selectTargetProjectAction,
-  selectNativeProjectEngineAction,
-} from '@/actions/target-project/target-project-actions'
+import { deleteTargetProjectAction, selectTargetProjectAction } from '@/actions/target-project/target-project-actions'
 import { Button } from '@/components/ui/button'
 import { CollectionEmpty } from '@/components/data-state/collection-layout'
+import { ChooseNativeEngine } from '@/components/projects/choose-native-engine'
 import EditProjectDialog from '@/components/projects/edit-project-dialog'
 import RegisterProjectDialog from '@/components/projects/register-project-dialog'
 import { Badge } from '@/components/ui/badge'
@@ -281,60 +278,6 @@ function ProjectRow({
         </div>
       </TableCell>
     </TableRow>
-  )
-}
-
-function ChooseNativeEngine({ project }: { project: Project }) {
-  const [open, setOpen] = useState(false)
-  const [engine, setEngine] = useState<'PLAYWRIGHT' | 'SELENIUM'>('PLAYWRIGHT')
-  const [pending, startTransition] = useTransition()
-  const [error, setError] = useState('')
-  const { refresh } = useRouter()
-  function choose() {
-    setError('')
-    startTransition(async () => {
-      const result = await selectNativeProjectEngineAction({ targetProjectId: project.id, automationFramework: engine })
-      if (!result.success) {
-        setError(result.message ?? 'Could not choose the engine.')
-        return
-      }
-      setOpen(false)
-      refresh()
-    })
-  }
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button variant="outline" size="sm" />}>Choose native engine</DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Choose a native engine for {project.displayName}</DialogTitle>
-          <DialogDescription>
-            This sets the engine for newly reviewed test source. Existing saved tests and historical reports stay
-            intact. Switching later requires a separate reviewed migration.
-          </DialogDescription>
-        </DialogHeader>
-        <Label htmlFor={'native-engine-' + project.id}>Automation engine</Label>
-        <select
-          id={'native-engine-' + project.id}
-          className="rounded-md border bg-background p-2 text-sm"
-          value={engine}
-          onChange={e => setEngine(e.target.value as 'PLAYWRIGHT' | 'SELENIUM')}
-        >
-          <option value="PLAYWRIGHT">Playwright</option>
-          <option value="SELENIUM">Selenium WebDriver</option>
-        </select>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
-        <DialogFooter>
-          <Button disabled={pending} onClick={choose}>
-            Set selected engine
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   )
 }
 

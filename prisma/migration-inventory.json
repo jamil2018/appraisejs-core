@@ -590,6 +590,10 @@
       "checksum": "1ab9763544f1e716f43d15f6523267e8b64b2560a6ea99790b68fd18263a8de7"
     },
     {
+      "name": "20270101090000_workspace_defaults",
+      "checksum": "4848704e3c7c11df46716ce4ac2d3607e45cfe7b198661614baf0b9532688deb"
+    },
+    {
       "name": "20270101120000_native_reviewed_fixture",
       "checksum": "3794b1ccff9c4050b83300dba96da3ac905696525920ec2a7172cdf25d0e356f"
     },

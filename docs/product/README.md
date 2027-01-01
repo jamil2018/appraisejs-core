@@ -6,6 +6,7 @@ The npm default and [public site](https://appraisejs.dev/) can describe differen
 | I want to…                        | Start here                                                                                                      |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | Set up a local project            | [Installation](installation.md) · [Quick start](quick-start.md)                                                 |
+| Set personal and project defaults | [Settings](settings.md)                                                                                         |
 | Ask about my project              | [Chat and provider setup](chat.md)                                                                              |
 | Review work before authorizing it | [Quality Journey and approvals](journey.md)                                                                     |
 | Share tests with my team          | [Sharing tests through Git](collaboration.md)                                                                   |

@@ -179,6 +179,7 @@ export type CreateTestCaseFormStateInput = {
   defaultTagIds?: string[]
   defaultTemplateTestCaseId?: string
   initialWizardStep: number
+  initialAuthoringView?: AuthoringView
 }
 
 export function createTestCaseFormState({
@@ -192,6 +193,7 @@ export function createTestCaseFormState({
   defaultTagIds,
   defaultTemplateTestCaseId,
   initialWizardStep,
+  initialAuthoringView,
 }: CreateTestCaseFormStateInput): TestCaseFormState {
   const templateId = defaultTemplateTestCaseId ?? ''
 
@@ -210,7 +212,7 @@ export function createTestCaseFormState({
     isCreateSuiteDialogOpen: false,
     isCreateTagDialogOpen: false,
     isFlowImmersive: false,
-    authoringView: 'graph',
+    authoringView: initialAuthoringView ?? 'graph',
     errors: {},
   }
 }

@@ -1,3 +1,4 @@
+import { readPersonalDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
 import { BackLink } from '@/components/navigation/back-link'
 import prisma from '@/config/db-config'
 import { hasTestCaseEditCoverage } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
@@ -146,6 +147,7 @@ const ModifyTestCase = async ({
         nativeFixtureProjectId={
           process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1' ? testCase.targetProjectId : undefined
         }
+        initialAuthoringView={(await readPersonalDefaults()).scenarioEditor}
         onSubmitAction={updateTestCaseAction}
         id={id}
         defaultTitle={testCase.title}

@@ -39,6 +39,11 @@ vi.mock('@/actions/provider-connection/chatgpt-actions', () => ({
   cancelChatGptConnection: vi.fn(),
   disconnectChatGptConnection: vi.fn(),
 }))
+vi.mock('@/services/workspace-defaults/workspace-defaults-service', () => ({
+  readPersonalDefaults: async () => ({}),
+  readProjectDefaults: async () => ({}),
+}))
+vi.mock('../../settings/defaults-actions', () => ({ updatePersonalDefaults: vi.fn(), updateProjectDefaults: vi.fn() }))
 vi.mock('../../settings/appearance-settings', () => ({ AppearanceSettings: () => null }))
 
 import AiProvidersPage from './page'

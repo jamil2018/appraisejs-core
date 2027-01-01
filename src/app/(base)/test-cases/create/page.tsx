@@ -1,3 +1,4 @@
+import { readPersonalDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
 import AuthoringLoadError from '@/components/data-state/authoring-load-error'
 import PageHeader from '@/components/typography/page-header'
 import { Button } from '@/components/ui/button'
@@ -53,6 +54,7 @@ const CreateTestCase = async () => {
         nativeFixtureProjectId={
           process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1' && project.automationFramework ? project.id : undefined
         }
+        initialAuthoringView={(await readPersonalDefaults()).scenarioEditor}
         defaultNodesOrder={{}}
         {...resources}
         onSubmitAction={createTestCaseAction}

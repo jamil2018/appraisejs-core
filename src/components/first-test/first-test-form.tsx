@@ -4,6 +4,7 @@ import { ArrowRight, LoaderCircle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useId, useState, useTransition, type FormEvent } from 'react'
 
+import { useRegistrationEngine } from '@/components/projects/register-project-dialog'
 import { createFirstTestAction } from '@/actions/first-test/first-test-actions'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -21,7 +22,9 @@ export default function FirstTestForm({ projectId, defaultAddress = '', nativeRe
   const { push } = useRouter()
   const id = useId()
   const [address, setAddress] = useState(defaultAddress)
-  const [automationFramework, setAutomationFramework] = useState<'PLAYWRIGHT' | 'SELENIUM'>('PLAYWRIGHT')
+  const { value } = useRegistrationEngine()
+  const [override, setAutomationFramework] = useState<'PLAYWRIGHT' | 'SELENIUM'>()
+  const automationFramework = override ?? value
   const [error, setError] = useState('')
   const [isPending, startTransition] = useTransition()
 

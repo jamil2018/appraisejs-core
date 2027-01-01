@@ -268,7 +268,9 @@ describe('QualityJourneyCreateForm', () => {
     expect(screen.getByRole('combobox', { name: 'Effort' })).toHaveTextContent('High')
     await user.type(screen.getByLabelText('What do you want to validate?'), 'Check checkout.')
     await user.click(screen.getByRole('button', { name: 'Start journey' }))
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/drafts/draft-1/start?project=project-1'))
+    await waitFor(() =>
+      expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/drafts/draft-1/start?project=project-1'),
+    )
     expect(mocks.createDraft).toHaveBeenCalledWith(
       expect.objectContaining({
         managedWorkerProvider: 'CLAUDE_CODE',
@@ -674,4 +676,72 @@ it('requires a fresh decision after editing and restoring the objective', async 
   await user.type(objective, 'x{Backspace}{Enter}')
   expect(await screen.findByRole('checkbox', { name: /Apply coupon/ })).not.toBeChecked()
   expect(mocks.createDraft).not.toHaveBeenCalled()
+})
+
+it('clears a missing Settings model and snapshots the replacement with the reviewed autonomy', async () => {
+  const user = userEvent.setup()
+  render(
+    <QualityJourneyCreateForm
+      projectId="project-1"
+      savedModelDefault
+      defaultSelection={{ provider: 'CHATGPT', model: 'gpt-5-sol', effort: 'high' }}
+      defaultAutonomy="BALANCED"
+      initialProviderChoices={{
+        readiness: {},
+        refreshing: false,
+        availableModels: { CHATGPT: [{ value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }] },
+      }}
+    />,
+  )
+  const brief = screen.getByLabelText('What do you want to validate?')
+  await user.type(brief, 'Check checkout{Enter}')
+  expect(screen.getByRole('button', { name: 'Start journey' })).toBeDisabled()
+  expect(mocks.createDraft).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: /Choose a model/ })).toBeVisible()
+  await chooseOption(user, 'Model', 'GPT-6.2 Sol')
+  expect(screen.getByRole('combobox', { name: 'Effort' })).toHaveTextContent('Default')
+  await chooseOption(user, 'Effort', 'Low')
+  await user.keyboard('{Escape}')
+  await user.click(screen.getByRole('button', { name: 'Start journey' }))
+  await waitFor(() => expect(mocks.saveStart).toHaveBeenCalledOnce())
+  expect(mocks.createDraft.mock.calls[0][0]).toMatchObject({
+    managedWorkerProvider: 'CHATGPT',
+    managedWorkerModel: 'gpt-6.2-sol',
+    managedWorkerEffort: 'low',
+  })
+  expect(mocks.saveStart.mock.calls[0][0].input).toMatchObject({ autonomy: 'BALANCED' })
+})
+
+it('allows a suggested Chat environment to be changed before Start and keeps reviewed revisions scoped', async () => {
+  const environments = [
+    { id: 'local', name: 'Local' },
+    { id: 'staging', name: 'Staging' },
+  ].map(env => ({ ...env, browserScope: { ...browserScope, environmentId: env.id } }))
+  const draft = {
+    id: 'draft-1',
+    currentStep: 0,
+    version: 1,
+    draftHash: 'sha256:' + 'a'.repeat(64),
+    requirement: { objective: 'Test Explore route', environmentIds: ['staging'] },
+  }
+  const props = { projectId: 'project-1', conversationHref: '/conversations/chat', environments }
+  const user = userEvent.setup()
+  const view = render(<QualityJourneyCreateForm {...props} draft={draft} defaultAutonomy="FULL" />)
+  expect(screen.getByRole('radio', { name: 'Staging' })).toBeChecked()
+  await user.click(screen.getByRole('radio', { name: 'Local' }))
+  expect(mocks.saveDraft).not.toHaveBeenCalled()
+  expect(mocks.saveStart).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Start journey' }))
+  await waitFor(() => expect(mocks.saveStart).toHaveBeenCalledOnce())
+  expect(mocks.saveDraft.mock.calls[0][0].requirement.environmentIds).toEqual(['local'])
+  expect(mocks.saveStart.mock.calls[0][0].input).toMatchObject({
+    browserGrant: { environmentId: 'local', recheck: true },
+    autonomy: 'FULL',
+  })
+  view.unmount()
+  render(<QualityJourneyCreateForm {...props} draft={{ ...draft, version: 2 }} />)
+  expect(screen.queryByRole('radio', { name: 'Local' })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Start journey' }))
+  await waitFor(() => expect(mocks.saveStart).toHaveBeenCalledTimes(2))
+  expect(mocks.saveStart.mock.calls[1][0].input.browserGrant.environmentId).toBe('staging')
 })

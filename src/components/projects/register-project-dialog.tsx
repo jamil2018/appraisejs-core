@@ -2,7 +2,7 @@
 
 import { Plus } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useRef, useState, useTransition, type FormEvent } from 'react'
+import { createContext, useContext, type ReactNode, useRef, useState, useTransition, type FormEvent } from 'react'
 
 import { registerTargetProjectAction } from '@/actions/target-project/target-project-actions'
 import { Button } from '@/components/ui/button'
@@ -22,6 +22,33 @@ import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/hooks/use-toast'
 import { withProjectScope } from '@/lib/project-scope'
 
+import type { PersonalDefaults } from '@/lib/workspace-defaults/defaults'
+
+const Engine = createContext<{ nativeReview: boolean; value: NonNullable<PersonalDefaults['newProjectEngine']> }>({
+  nativeReview: false,
+  value: 'PLAYWRIGHT',
+})
+
+export function useRegistrationEngine() {
+  return useContext(Engine)
+}
+
+export function RegistrationEngine({
+  value,
+  nativeReview = false,
+  children,
+}: {
+  nativeReview?: boolean
+  value: PersonalDefaults['newProjectEngine']
+  children: ReactNode
+}) {
+  return (
+    <Engine.Provider value={{ nativeReview, value: nativeReview ? (value ?? 'PLAYWRIGHT') : 'PLAYWRIGHT' }}>
+      {children}
+    </Engine.Provider>
+  )
+}
+
 type TargetKind = 'LOCAL_APP' | 'REMOTE_BLACK_BOX'
 
 const targetKinds: Array<{ value: TargetKind; label: string }> = [
@@ -40,11 +67,15 @@ export default function RegisterProjectDialog(
   } = {},
 ) {
   const router = useRouter()
+  const registration = useRegistrationEngine()
+  const nativeReview = props.nativeReview ?? registration.nativeReview
+  const preferredEngine = registration.value
   const [internalOpen, setInternalOpen] = useState(false)
   const open = props.open ?? internalOpen
   const setOpen = props.onOpenChange ?? setInternalOpen
   const [targetKind, setTargetKind] = useState<TargetKind>('LOCAL_APP')
-  const [automationFramework, setAutomationFramework] = useState<'PLAYWRIGHT' | 'SELENIUM'>('PLAYWRIGHT')
+  const [override, setAutomationFramework] = useState<'PLAYWRIGHT' | 'SELENIUM'>()
+  const automationFramework = override ?? preferredEngine
   const [targetLocation, setTargetLocation] = useState('')
   const [environmentUrl, setEnvironmentUrl] = useState('')
   const [environmentName, setEnvironmentName] = useState('Local')
@@ -74,7 +105,7 @@ export default function RegisterProjectDialog(
       const project = {
         displayName: displayName.trim() || undefined,
         description,
-        automationFramework: props.nativeReview ? automationFramework : ('PLAYWRIGHT' as const),
+        automationFramework: nativeReview ? automationFramework : ('PLAYWRIGHT' as const),
       }
       const environment = environmentUrl.trim() ? { name: environmentName, baseUrl: environmentUrl } : undefined
       const response = await registerTargetProjectAction({
@@ -97,7 +128,7 @@ export default function RegisterProjectDialog(
       setDescription('')
       setEnvironmentUrl('')
       setEnvironmentName('Local')
-      setAutomationFramework('PLAYWRIGHT')
+      setAutomationFramework(undefined)
       managedWorkspaceId.current = null
       setOpen(false)
       toast({ title: 'Project registered' })
@@ -135,7 +166,7 @@ export default function RegisterProjectDialog(
         </DialogHeader>
         <form onSubmit={register} onChange={() => setRegistrationError('')}>
           <fieldset disabled={isPending} className="flex min-w-0 flex-col gap-4">
-            {props.nativeReview && (
+            {nativeReview && (
               <div className="flex flex-col gap-2">
                 <Label htmlFor="project-native-framework">Automation framework</Label>
                 <select
@@ -150,7 +181,8 @@ export default function RegisterProjectDialog(
                   <option value="SELENIUM">Selenium</option>
                 </select>
                 <p className="text-xs text-muted-foreground">
-                  Native source review is a development preview. Native managed runs are not yet available.
+                  Review the generated source before starting a native run. The selected engine is fixed for this
+                  project.
                 </p>
               </div>
             )}
@@ -245,23 +277,25 @@ export default function RegisterProjectDialog(
                 placeholder="What are you testing?"
               />
             </div>
-            <fieldset className="space-y-1.5 rounded-md border border-border/65 px-3 py-2 text-sm">
-              <legend className="px-1 font-medium">Automation framework</legend>
-              <RadioGroup
-                name="automation-framework"
-                defaultValue="PLAYWRIGHT"
-                disabled={isPending}
-                aria-label="Automation framework"
-              >
-                <label className="flex items-center gap-2">
-                  <RadioGroupItem value="PLAYWRIGHT" aria-label="Playwright" />
-                  Playwright
-                </label>
-              </RadioGroup>
-              <p className="text-xs text-muted-foreground">
-                Use Playwright for browser automation and standalone export for this project.
-              </p>
-            </fieldset>
+            {!nativeReview && (
+              <fieldset className="space-y-1.5 rounded-md border border-border/65 px-3 py-2 text-sm">
+                <legend className="px-1 font-medium">Automation framework</legend>
+                <RadioGroup
+                  name="automation-framework"
+                  defaultValue={automationFramework}
+                  disabled={isPending}
+                  aria-label="Automation framework"
+                >
+                  <label className="flex items-center gap-2">
+                    <RadioGroupItem value="PLAYWRIGHT" aria-label="Playwright" />
+                    Playwright
+                  </label>
+                </RadioGroup>
+                <p className="text-xs text-muted-foreground">
+                  Use Playwright for browser automation and standalone export for this project.
+                </p>
+              </fieldset>
+            )}
             {registrationError && (
               <p
                 id="registration-error"

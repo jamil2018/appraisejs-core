@@ -83,6 +83,7 @@ export function JourneyExecutionStatus({
   stage,
   capsuleIds,
   environments,
+  executionTargets = environments,
   scenarioTitles = {},
 }: {
   execution: Execution
@@ -92,6 +93,7 @@ export function JourneyExecutionStatus({
   stage: string
   capsuleIds: string[]
   environments: Array<{ id: string; name: string }>
+  executionTargets?: Array<{ id: string; name: string }>
   scenarioTitles?: Record<string, string>
 }) {
   return (
@@ -104,10 +106,11 @@ export function JourneyExecutionStatus({
       <CardContent className="space-y-5">
         {stage === 'AUTOMATION' ? (
           <JourneyExecutionStartForm
+            key={JSON.stringify([journeyId, stateHash, executionTargets.map(row => row.id)])}
             journeyId={journeyId}
             stateHash={stateHash}
             capsuleIds={capsuleIds}
-            environments={environments}
+            environments={executionTargets}
           />
         ) : null}
 

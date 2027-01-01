@@ -28,6 +28,9 @@ const shared = {
   effort: managedWorkerEffortSchema.optional(),
   routing: routingSchema.optional(),
   autonomy: journeyAutonomySchema.optional(),
+  // Only new, untouched Chat selections defer to a separately configured Journey model.
+  // Older saved chats lack provenance, so preserve their exact selection.
+  useJourneyDefaults: z.literal(true).optional(),
 }
 
 const openAiSelection = z

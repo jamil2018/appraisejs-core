@@ -115,7 +115,9 @@ export function FirstJourneyStart({
       <EvidenceDisclosure title="Or test one page without AI">
         <div className="space-y-3">
           <p className="max-w-prose text-sm text-muted-foreground">
-            AppraiseJS opens the page, saves a test for its heading and runs it. You can start a Journey afterwards.
+            AppraiseJS opens the page and saves a test for its heading.{' '}
+            {nativeReview ? 'Review the source before starting a run.' : 'The test runs automatically.'} You can start a
+            Journey afterwards.
           </p>
           <FirstTestForm nativeReview={nativeReview} />
         </div>

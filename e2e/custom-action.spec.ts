@@ -92,6 +92,19 @@ test('code saved in VS Code comes back to the draft and has to pass again', asyn
   await expect(review).toBeEnabled()
 })
 
+async function changeRunPreferences(page: Page, browser: 'WEBKIT' | 'FIREFOX', environmentId: string) {
+  await page.goto('/settings?project=' + seededIds.targetProject)
+  const project = page.getByRole('form', { name: 'Defaults for E2E AppraiseJS' })
+  await project.locator('summary').filter({ hasText: 'Execution' }).first().click()
+  await project.getByLabel('Browser').selectOption(browser)
+  await project.getByLabel('Run naming convention').fill('Scheduled {project}')
+  await project.getByLabel('Test selection').selectOption('testSuites')
+  await project.locator('summary').filter({ hasText: 'Project environments' }).click()
+  await project.getByLabel('Default environment').selectOption(environmentId)
+  await project.getByRole('button', { name: 'Save project defaults' }).click()
+  await expect(project.getByRole('status')).toHaveText('Defaults saved.')
+}
+
 // Keep this one last: a run it leaves behind can't be cleared before another test.
 test('a custom action is tried on a real page, published and used in a test run', async ({ page }) => {
   test.setTimeout(150_000)
@@ -147,7 +160,18 @@ test('a custom action is tried on a real page, published and used in a test run'
     },
   })
 
+  const staging = await prisma.environment.create({
+    data: { targetProjectId: seededIds.targetProject, name: 'Staging', baseUrl: 'http://127.0.0.1:9120' },
+  })
+  await changeRunPreferences(page, 'WEBKIT', staging.id)
   await page.goto('/test-runs/create')
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Scheduled E2E AppraiseJS')
+  await expect(page.getByLabel('Browser Engine')).toHaveText('WebKit')
+  await expect(page.getByLabel('Environment', { exact: true })).toHaveText('Staging')
+  await expect(page.getByRole('radio', { name: 'By Test Suites' })).toBeChecked()
+  await page.getByRole('radio', { name: 'By Tags' }).click()
+  await page.getByLabel('Browser Engine').click()
+  await page.getByRole('option', { name: 'Chromium' }).click()
   await page.getByLabel('Name').fill('Price run')
   await page.getByLabel('Environment').click()
   await page.getByRole('option', { name: 'E2E Local' }).click()
@@ -158,10 +182,22 @@ test('a custom action is tried on a real page, published and used in a test run'
   const findRun = () =>
     prisma.testRun.findFirst({
       where: { name: 'Price run', targetProjectId: seededIds.targetProject },
-      include: { testCases: true },
+      include: { testCases: true, tags: true },
     })
   await expect.poll(async () => (await findRun())?.status, { timeout: 60_000 }).toBe('COMPLETED')
   const run = (await findRun())!
+  expect(run).toMatchObject({
+    name: 'Price run',
+    environmentId: seededIds.environment,
+    browserEngine: 'CHROMIUM',
+    testWorkersCount: 1,
+    tags: [{ name: 'Price check' }],
+  })
+  await changeRunPreferences(page, 'FIREFOX', staging.id)
+  expect(await findRun()).toEqual(run)
+  expect(
+    await prisma.qualityJourneyExecutionConsent.count({ where: { targetProjectId: seededIds.targetProject } }),
+  ).toBe(0)
   const log = await prisma.testRunLog.findFirst({ where: { testRunId: run.runId } })
   expect(
     run.testCases.map(item => item.result),

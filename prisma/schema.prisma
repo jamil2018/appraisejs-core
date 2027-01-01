@@ -734,9 +734,24 @@ model EngineNativeRunArtifact {
   @@index([reportStepId])
 }
 
+model WorkspaceDefaults {
+  id        String   @id
+  payload   String
+  updatedAt DateTime @updatedAt
+}
+
+model ProjectDefaults {
+  targetProjectId String        @id
+  targetProject   TargetProject @relation(fields: [targetProjectId], references: [id], onDelete: Cascade)
+  payload         String
+  updatedAt       DateTime      @updatedAt
+}
+
 model TargetProject {
   engineNativeArtifacts                  EngineNativeArtifact[]
   engineNativeFixtures                   EngineNativeFixture[]
+  defaults ProjectDefaults?
+
   scenarioHelperReviewDecisions ScenarioHelperReviewDecision[]
 
   savedScenarioProposals                SavedScenarioProposal[]

@@ -126,7 +126,7 @@ export function TestRunDetails({ testRun: initialTestRun, initialRunningTraceVie
               <span className="min-w-0 break-words text-right text-sm">{testRun.browserEngine}</span>
             </div>
             <div className="grid grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] items-start gap-3">
-              <span className="text-sm font-medium">Workers</span>
+              <span className="text-sm font-medium">Requested test workers</span>
               <span className="min-w-0 break-words text-right text-sm">{testRun.testWorkersCount || 1}</span>
             </div>
           </CardContent>

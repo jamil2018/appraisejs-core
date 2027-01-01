@@ -59,8 +59,11 @@ export async function listActionTryEnvironments(targetProjectId: string) {
   })
 }
 
-export async function listJourneyEnvironments(targetProjectId: string) {
-  const environments = await prisma.environment.findMany({
+export async function listJourneyEnvironments(
+  targetProjectId: string,
+  client: Pick<Prisma.TransactionClient, 'environment'> = prisma,
+) {
+  const environments = await client.environment.findMany({
     where: { targetProjectId, archivedAt: null },
     select: { id: true, baseUrl: true, scopeVersion: true, name: true },
     orderBy: { name: 'asc' },

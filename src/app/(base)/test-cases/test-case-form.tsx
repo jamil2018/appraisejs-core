@@ -88,6 +88,7 @@ type DraftEditing = { projectId: string; moduleId?: string; suiteId?: string; re
 
 type TestCaseFormProps = {
   defaultNodesOrder: NodeOrderMap
+  initialAuthoringView?: AuthoringView
   stepDefinitions: StepDefinitionOption[]
   editorDefinitions?: StepDefinitionOption[]
   locators: Array<Pick<Locator, 'id' | 'name' | 'locatorGroupId'>>
@@ -1245,6 +1246,7 @@ function useWizardStepClick(
 
 const TestCaseForm = ({
   defaultNodesOrder,
+  initialAuthoringView,
   stepDefinitions,
   editorDefinitions = stepDefinitions,
   locators,
@@ -1288,6 +1290,7 @@ const TestCaseForm = ({
       defaultTestSuiteIds,
       defaultTagIds,
       defaultTemplateTestCaseId,
+      initialAuthoringView,
       initialWizardStep: getInitialWizardStep(hasTemplateSelectionStep, defaultTemplateTestCaseId, detailsStepIndex),
     },
     createTestCaseFormState,

@@ -45,6 +45,7 @@ const CreateStepDefinition = async ({
   ])
   return (
     <CreateActionEditor
+      key={options.editorKey}
       {...options}
       {...draft}
       proposal={proposal}

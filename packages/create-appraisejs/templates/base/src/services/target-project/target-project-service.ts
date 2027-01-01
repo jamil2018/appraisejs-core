@@ -1,3 +1,4 @@
+import { personalDefaultsSchema } from '@/lib/workspace-defaults/defaults'
 import { planDecisionCleanup } from '@/services/reconciliation/decision-retention'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
@@ -5,7 +6,7 @@ import { existsSync, promises as fs } from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
-import type { PrismaClient, TargetProject } from '@prisma/client'
+import type { Prisma, PrismaClient, TargetProject } from '@prisma/client'
 
 import prisma from '@/config/db-config'
 import { ServiceError } from '@/services/shared/errors'
@@ -223,6 +224,15 @@ export async function initializeTargetGitRepository(
   }
 }
 
+async function preferredNewProjectEngine(tx: Prisma.TransactionClient) {
+  const saved = await tx.workspaceDefaults.findUnique({ where: { id: 'personal' } })
+  try {
+    return saved ? personalDefaultsSchema.parse(JSON.parse(saved.payload)).newProjectEngine : undefined
+  } catch {
+    return undefined
+  }
+}
+
 function assertRegistrationFramework(
   existing: TargetProject | null,
   requested: TargetProject['automationFramework'] | undefined,
@@ -280,6 +290,8 @@ export async function registerTargetProject(
       }
       const id = existing?.id ?? randomUUID()
       if (!existing) await initializeNewTargetSharedResourceCoverage(tx, id)
+      const preferredFramework =
+        !existing && !input.automationFramework ? await preferredNewProjectEngine(tx) : undefined
       const targetProject = existing
         ? await tx.targetProject.update({ where: { id }, data: metadataUpdate })
         : await tx.targetProject.create({
@@ -288,7 +300,7 @@ export async function registerTargetProject(
               kind: 'LOCAL_WORKSPACE',
               canonicalIdentity,
               canonicalPath,
-              automationFramework: input.automationFramework,
+              automationFramework: input.automationFramework ?? preferredFramework,
               ...metadataUpdate,
             },
           })
@@ -313,6 +325,7 @@ export async function registerTargetProject(
     assertRegistrationFramework(existing, input.automationFramework)
     const id = existing?.id ?? randomUUID()
     if (!existing) await initializeNewTargetSharedResourceCoverage(tx, id)
+    const preferredFramework = !existing && !input.automationFramework ? await preferredNewProjectEngine(tx) : undefined
     const targetProject = existing
       ? await tx.targetProject.update({
           where: { id },
@@ -322,7 +335,7 @@ export async function registerTargetProject(
           data: {
             id,
             kind: 'REMOTE_BLACK_BOX',
-            automationFramework: input.automationFramework,
+            automationFramework: input.automationFramework ?? preferredFramework,
             canonicalIdentity,
             normalizedRemoteOrigin,
             displayName,

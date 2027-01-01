@@ -1,5 +1,6 @@
 import { readNativeAdvancedMetric } from '@/lib/engine-native/advanced-artifact-bundle'
 import { readNativeVariableDiagnostic } from '@/lib/engine-native/native-variable-diagnostic'
+import { readPersonalDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
 import { BackLink } from '@/components/navigation/back-link'
 import { TemplateProvenance } from '@/components/quality-journey/template-provenance'
 import { entityQuery } from '@/lib/entity-search'
@@ -80,6 +81,7 @@ const ViewReport = async ({
   searchParams: Promise<{
     step?: string | string[]
     view?: string
+    opening?: string
     back?: string
     project?: string
     module?: string
@@ -87,10 +89,12 @@ const ViewReport = async ({
     q?: string
   }>
 }) => {
-  const [{ id }, { step: selectedStepId, view, back: returnTo, project, module: moduleId, filter, q }] =
+  const [{ id }, { step: selectedStepId, view, opening, back: returnTo, project, module: moduleId, filter, q }] =
     await Promise.all([params, searchParams])
   const artifactView = view === journeyArtifactView
   const activeProject = await requireActiveProject(project)
+  const { reportView } = await readPersonalDefaults()
+  const detailed = (opening === 'overview' || opening === 'detail' ? opening : reportView) === 'detail'
   const selectedModule = await requireExecutionModule(activeProject.id, moduleId)
   if (selectedModule) await requireModuleReport(activeProject.id, selectedModule.id, id)
 
@@ -162,6 +166,74 @@ const ViewReport = async ({
   const featureData = getFeatureData(report)
   const durationData = getDurationData(report)
 
+  const checks = (
+    <section aria-labelledby="report-checks-heading" className="min-w-0">
+      <h2 id="report-checks-heading" className="mb-2 text-base font-semibold">
+        Check outcomes and evidence
+      </h2>
+      <ReportViewTable report={report} />
+    </section>
+  )
+  const charts = (
+    <div className="grid gap-4">
+      <Card className="flex min-w-0 flex-col shadow-none">
+        <CardHeader className="shrink-0 p-4">
+          <div className="flex items-center gap-2">
+            <ChartLine aria-hidden="true" className="size-4 text-muted-foreground" />
+            <CardTitle className="text-base font-semibold">Visualizations</CardTitle>
+          </div>
+        </CardHeader>
+        <CardContent className="flex min-h-[20rem] flex-1 flex-col overflow-hidden p-4 pt-0">
+          <Tabs defaultValue="overview" className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <TabsList className="grid w-full grid-cols-3 bg-secondary/60 p-1">
+              <TabsTrigger value="overview">Overview</TabsTrigger>
+              <TabsTrigger value="feature">Feature</TabsTrigger>
+              <TabsTrigger value="duration">Duration</TabsTrigger>
+            </TabsList>
+            <TabsContent value="overview" className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+              <OverviewChart config={overViewPieChartConfig} data={overviewData} />
+            </TabsContent>
+            <TabsContent value="feature" className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+              <FeatureChart config={resultByFeatureBarChartConfig} data={featureData} />
+            </TabsContent>
+            <TabsContent value="duration" className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+              <DurationChart config={durationByFeatureBarChartConfig} data={durationData} />
+            </TabsContent>
+          </Tabs>
+        </CardContent>
+      </Card>
+    </div>
+  )
+  const configuration = (
+    <EvidenceDisclosure title="Run configuration" key={String(detailed)} defaultOpen={detailed}>
+      <dl className="flex flex-col gap-3 text-sm text-muted-foreground">
+        {[
+          ['Environment Name', testRun.environment.name],
+          ['Environment Base URL', testRun.environment.baseUrl],
+          ['Environment API Base URL', testRun.environment.apiBaseUrl || '-'],
+          ['Requested test workers', testRun.testWorkersCount || 1],
+        ].map(([label, value]) => (
+          <div
+            key={label}
+            className="grid gap-1 border-b border-border pb-3 sm:grid-cols-[minmax(9rem,0.8fr)_minmax(0,1.2fr)] sm:gap-3"
+          >
+            <dt>{label}</dt>
+            <dd className="min-w-0 break-words font-medium text-foreground">{value}</dd>
+          </div>
+        ))}
+        <div className="grid gap-1 border-b border-border pb-3 sm:grid-cols-[minmax(9rem,0.8fr)_minmax(0,1.2fr)] sm:gap-3">
+          <dt>Browser Engine</dt>
+          <dd>{browserEngineToBadge(testRun.browserEngine)}</dd>
+        </div>
+        <div className="grid gap-1 sm:grid-cols-[minmax(9rem,0.8fr)_minmax(0,1.2fr)] sm:gap-3">
+          <dt>Test Run Status</dt>
+          <dd>
+            <TestRunStatusBadge status={testRun.status} />
+          </dd>
+        </div>
+      </dl>
+    </EvidenceDisclosure>
+  )
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <TemplateProvenance projectId={testRun.targetProjectId} testRunId={testRun.id} />
@@ -403,6 +475,25 @@ const ViewReport = async ({
         <ReportMetricCard title="Failed" value={failedTests.toString()} />
         <ReportMetricCard title="Untested" value={untestedTests.toString()} />
       </div>
+      {!artifactView && !selectedStep && (
+        <nav aria-label="Report view" className="flex gap-1">
+          {(['overview', 'detail'] as const).map(mode => {
+            const current = (mode === 'detail') === detailed
+            return (
+              <Link
+                key={mode}
+                prefetch={false}
+                scroll={false}
+                href={reportHref + '&opening=' + mode}
+                aria-current={current ? 'page' : undefined}
+                className="app-focus rounded-md px-3 py-2 text-sm aria-[current=page]:bg-muted aria-[current=page]:font-semibold"
+              >
+                {mode === 'detail' ? 'Detailed evidence' : 'Report overview'}
+              </Link>
+            )
+          })}
+        </nav>
+      )}
       <EvidenceDisclosure title="Run evidence and diagnostics" defaultOpen>
         <p className="mt-1 text-sm text-muted-foreground">
           Recorded evidence status: {testRun.evidenceHealth.replaceAll('_', ' ')}
@@ -455,68 +546,19 @@ const ViewReport = async ({
           )}
         </div>
       </EvidenceDisclosure>
-      <section aria-labelledby="report-checks-heading" className="min-w-0">
-        <h2 id="report-checks-heading" className="mb-2 text-base font-semibold">
-          Check outcomes and evidence
-        </h2>
-        <ReportViewTable report={report} />
-      </section>
-      <div className="grid gap-4">
-        <Card className="flex min-w-0 flex-col shadow-none">
-          <CardHeader className="shrink-0 p-4">
-            <div className="flex items-center gap-2">
-              <ChartLine aria-hidden="true" className="size-4 text-muted-foreground" />
-              <CardTitle className="text-base font-semibold">Visualizations</CardTitle>
-            </div>
-          </CardHeader>
-          <CardContent className="flex min-h-[20rem] flex-1 flex-col overflow-hidden p-4 pt-0">
-            <Tabs defaultValue="overview" className="flex min-w-0 flex-1 flex-col overflow-hidden">
-              <TabsList className="grid w-full grid-cols-3 bg-secondary/60 p-1">
-                <TabsTrigger value="overview">Overview</TabsTrigger>
-                <TabsTrigger value="feature">Feature</TabsTrigger>
-                <TabsTrigger value="duration">Duration</TabsTrigger>
-              </TabsList>
-              <TabsContent value="overview" className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
-                <OverviewChart config={overViewPieChartConfig} data={overviewData} />
-              </TabsContent>
-              <TabsContent value="feature" className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
-                <FeatureChart config={resultByFeatureBarChartConfig} data={featureData} />
-              </TabsContent>
-              <TabsContent value="duration" className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
-                <DurationChart config={durationByFeatureBarChartConfig} data={durationData} />
-              </TabsContent>
-            </Tabs>
-          </CardContent>
-        </Card>
-      </div>
-      <EvidenceDisclosure title="Run configuration">
-        <dl className="flex flex-col gap-3 text-sm text-muted-foreground">
-          {[
-            ['Environment Name', testRun.environment.name],
-            ['Environment Base URL', testRun.environment.baseUrl],
-            ['Environment API Base URL', testRun.environment.apiBaseUrl || '-'],
-            ['Test Workers Count', testRun.testWorkersCount || 1],
-          ].map(([label, value]) => (
-            <div
-              key={label}
-              className="grid gap-1 border-b border-border pb-3 sm:grid-cols-[minmax(9rem,0.8fr)_minmax(0,1.2fr)] sm:gap-3"
-            >
-              <dt>{label}</dt>
-              <dd className="min-w-0 break-words font-medium text-foreground">{value}</dd>
-            </div>
-          ))}
-          <div className="grid gap-1 border-b border-border pb-3 sm:grid-cols-[minmax(9rem,0.8fr)_minmax(0,1.2fr)] sm:gap-3">
-            <dt>Browser Engine</dt>
-            <dd>{browserEngineToBadge(testRun.browserEngine)}</dd>
-          </div>
-          <div className="grid gap-1 sm:grid-cols-[minmax(9rem,0.8fr)_minmax(0,1.2fr)] sm:gap-3">
-            <dt>Test Run Status</dt>
-            <dd>
-              <TestRunStatusBadge status={testRun.status} />
-            </dd>
-          </div>
-        </dl>
-      </EvidenceDisclosure>
+      {detailed ? (
+        <>
+          {configuration}
+          {checks}
+          {charts}
+        </>
+      ) : (
+        <>
+          {charts}
+          {checks}
+          {configuration}
+        </>
+      )}
     </div>
   )
 }
