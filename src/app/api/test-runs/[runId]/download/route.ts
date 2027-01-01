@@ -7,7 +7,10 @@ import { ServiceError } from '@/services/shared/errors'
 import { opaqueArtifactError } from '@/app/api/test-runs/artifact-route-error'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import { exportRetainedNativeArtifact } from '@/lib/engine-native/export'
-import { verifyNativeQualificationReceipt } from '@/services/engine-native/qualification-history'
+import {
+  verifyNativeQualificationArtifactLedger,
+  verifyNativeQualificationReceipt,
+} from '@/services/engine-native/qualification-history'
 import { ACTIVE_PROJECT_COOKIE } from '@/lib/active-project'
 
 export const runtime = 'nodejs'
@@ -125,8 +128,20 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       }
       const archive: ZipFile[] = []
       if (receipt.status === 'COMPLETED') {
-        verifyNativeQualificationReceipt(receipt, retained)
+        const result = verifyNativeQualificationReceipt(receipt, retained)
+        const artifacts = await verifyNativeQualificationArtifactLedger(prisma, receipt, retained, result)
         archive.push({ name: engine + '-native-report.json', bytes: Buffer.from(receipt.reportText!) })
+        if (artifacts.length) {
+          for (const artifact of artifacts)
+            archive.push({
+              name: 'native-artifacts/' + artifact.artifactId + '/' + artifact.fileName,
+              bytes: artifact.bytes,
+            })
+          archive.push({
+            name: 'native-artifacts/manifest.json',
+            bytes: Buffer.from(JSON.stringify(artifacts.map(({ bytes, ...descriptor }) => descriptor))),
+          })
+        }
       }
       archive.push({
         name: 'native-run-status.json',
@@ -138,11 +153,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
             result: testRun.result,
             reportHash: receipt.reportHash,
             policyScope: receipt.policyScope,
+            artifactManifestHash: receipt.artifactManifestHash,
             receiptHash: receipt.receiptHash,
           }),
         ),
       })
-      // Native report bytes are never relabelled Cucumber JSON. Runtime output attachments
+      // Native report and verified staged evidence remain native. Unbound runtime attachments
       // and historical executable export require their own reviewed custody.
       return createZipDownloadResponse(await zipBuffer(archive, { zlib: { level: 9 } }), runId)
     }

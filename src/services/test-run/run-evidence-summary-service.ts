@@ -67,7 +67,8 @@ export type RunEvidenceSummary = {
   logExcerpt: string[]
   completed: boolean
 }
-type EvidenceClient = Pick<PrismaClient, 'testRun' | 'testRunLog'> & Partial<Pick<PrismaClient, 'report'>>
+type EvidenceClient = Pick<PrismaClient, 'testRun' | 'testRunLog'> &
+  Partial<Pick<PrismaClient, 'report' | 'engineNativeRunArtifact' | '$queryRaw'>>
 
 type TestRunForEvidence = NonNullable<Awaited<ReturnType<typeof loadTestRunForEvidence>>>
 type ScenarioForEvidence = ParsedReport['features'][number]['scenarios'][number]
@@ -405,6 +406,22 @@ async function summarizeNativeRunEvidence(testRun: TestRunForEvidence, client: E
     )
       throw Error('Native source metadata changed.')
     const result = verifyNativeQualificationReceipt(receipt, retained)
+    if (
+      receipt.artifactManifestHash ||
+      retained.artifact.files.some(
+        f => f.path === 'actions.cjs' && f.source.includes('// appraise-native-artifact-custody: v1'),
+      )
+    ) {
+      if (!client.engineNativeRunArtifact || !client.$queryRaw)
+        throw Error('Native staged artifact custody unavailable.')
+      const { verifyNativeQualificationArtifactLedger } = await import('@/services/engine-native/qualification-history')
+      await verifyNativeQualificationArtifactLedger(
+        { engineNativeRunArtifact: client.engineNativeRunArtifact, $queryRaw: client.$queryRaw.bind(client) },
+        receipt,
+        retained,
+        result,
+      )
+    }
     const membership = new Map(testRun.testCases.map(c => [c.testCaseId, c]))
     if (result.cases.length !== membership.size || membership.size !== testRun.testCases.length)
       throw Error('Native membership changed.')

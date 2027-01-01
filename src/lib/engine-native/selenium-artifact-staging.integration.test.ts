@@ -1,13 +1,18 @@
 import { createServer } from 'node:http'
+import { createServer as createSocketServer } from 'node:net'
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile, link } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
 import { prepareSeleniumArtifact } from './selenium'
-import { parseSeleniumNativeResult } from './selenium-result'
+import {
+  parseSeleniumNativeArtifactEvidence,
+  parseSeleniumBrowserLifecycle,
+  parseSeleniumNativeResult,
+} from './selenium-result'
 const exec = promisify(execFile)
 const action = { id: 'action', version: '1', definitionHash: 'sha256:' + '1'.repeat(64) }
 const s = (stepId: string, operationId: string, inputs: Record<string, string | number | boolean> = {}) => ({
@@ -167,7 +172,50 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
         expect(downloadHits).toBe(label === 'managed' ? 0 : 5)
         const result = await run('1')
         expect(result.code, result.stdout + '\n' + result.stderr).toBe(1)
-        const parsed = parseSeleniumNativeResult({ reportText: result.stdout, exitCode: result.code, expectedCases })
+        const nativeInput = { reportText: result.stdout, exitCode: result.code, expectedCases }
+        const parsed = parseSeleniumNativeResult(nativeInput)
+        const producers = cases.flatMap(c =>
+          c.steps.flatMap<{ caseId: string; stepId: string; kind: 'screenshot' | 'download' }>(step => {
+            if (step.operationId.includes('screenshot'))
+              return [{ caseId: c.caseId, stepId: step.stepId, kind: 'screenshot' as const }]
+            if (
+              [
+                'browser.downloads.click.and.store.download',
+                'browser.downloads.click.and.wait.for.download',
+                'browser.downloads.wait.for.download.event',
+              ].includes(step.operationId)
+            )
+              return [{ caseId: c.caseId, stepId: step.stepId, kind: 'download' as const }]
+            return []
+          }),
+        )
+        const nativeArtifacts = parseSeleniumNativeArtifactEvidence({
+          ...nativeInput,
+          expectedArtifactSteps: producers,
+        })
+        expect(
+          nativeArtifacts.find(row => row.caseId === 'good')?.artifacts.map(item => [item.stepId, item.kind]),
+        ).toEqual([
+          ['page', 'screenshot'],
+          ['element', 'screenshot'],
+          ['download', 'download'],
+          ['store', 'download'],
+          ['future', 'download'],
+        ])
+        expect(
+          nativeArtifacts.find(row => row.caseId === 'wrong-filename')?.artifacts.map(item => item.stepId),
+        ).toEqual(['download'])
+        expect(nativeArtifacts.find(row => row.caseId === 'oversize-download')?.artifacts).toEqual([])
+        expect(nativeArtifacts.find(row => row.caseId === 'oversize-screenshot')?.artifacts).toEqual([])
+        expect(nativeArtifacts.find(row => row.caseId === 'isolation')?.artifacts).toEqual([])
+        expect(nativeArtifacts.find(row => row.caseId === 'external-download')?.artifacts).toEqual([])
+        for (const row of nativeArtifacts)
+          for (const receipt of row.artifacts) {
+            const bytes = await readFile(path.join(cwd, receipt.relativePath))
+            expect(bytes.length).toBe(receipt.size)
+            expect('sha256:' + createHash('sha256').update(bytes).digest('hex')).toBe(receipt.sha256)
+            expect(receipt.relativePath.split('/')[1]).toBe(receipt.artifactId)
+          }
         expect(parsed.cases[0], result.stdout + '\n' + result.stderr).toMatchObject({
           caseId: 'good',
           status: 'passed',
@@ -207,6 +255,18 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
             expectedCases: [expectedCases[5]],
           }).cases[0]?.status,
         ).toBe('passed')
+        const noPolicyArtifactEvidence = parseSeleniumNativeArtifactEvidence({
+          reportText: noPolicyScreens.stdout,
+          exitCode: 0,
+          expectedCases: [expectedCases[5]],
+          expectedArtifactSteps: producers.filter(item => item.caseId === 'screens-only'),
+        })
+        expect(noPolicyArtifactEvidence[0].artifacts).toHaveLength(2)
+        for (const item of noPolicyArtifactEvidence[0].artifacts) {
+          const actual = await readFile(path.join(cwd, item.relativePath))
+          expect('sha256:' + createHash('sha256').update(actual).digest('hex')).toBe(item.sha256)
+          expect(actual.length).toBe(item.size)
+        }
         const dirs = (await readdir(cwd)).filter(n => n.startsWith('native-artifacts-'))
         const receipts = []
         for (const dir of dirs) {
@@ -243,6 +303,37 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
         expect(png.readUInt32BE(20)).toBeGreaterThanOrEqual(1400)
         const el = await readFile(path.join(cwd, good.dir, element.id, element.filename))
         expect([el.readUInt32BE(16), el.readUInt32BE(20)]).toEqual([100, 80])
+        // Re-use actual captured bytes and the retained runtime verifier in
+        // an isolated helper invocation: a valid-looking metadata packet is
+        // insufficient when the file has changed or is multiply linked.
+        const captured = nativeArtifacts.find(row => row.caseId === 'good')!.artifacts[0]
+        const ownedFile = path.join(cwd, captured.relativePath),
+          original = await readFile(ownedFile)
+        const probe = async () =>
+          exec(
+            process.execPath,
+            [
+              '-e',
+              `
+          const actions=require('./actions.cjs'),path=require('node:path')
+          const item=JSON.parse(process.env.FIXTURE_ITEM)
+          const file=path.join(process.cwd(),item.relativePath)
+          const context={signal:new AbortController().signal,artifacts:{caseId:item.caseId,root:path.dirname(path.dirname(file)),activeStep:{stepId:item.stepId},items:new Map([[item.artifactId,{id:item.artifactId,filename:item.fileName,bytes:item.size,sha256:item.sha256.slice(7),file,type:'screenshot',stepId:item.stepId,committed:false}]])}}
+          actions.verifyArtifactStep(context,item.stepId).then(()=>{process.exitCode=9},()=>console.log('rejected'))
+        `,
+            ],
+            { cwd, env: { ...process.env, FIXTURE_ITEM: JSON.stringify(captured) }, timeout: 10000 },
+          )
+        const changed = Buffer.from(original)
+        changed[changed.length - 1] ^= 1
+        await writeFile(ownedFile, changed)
+        expect((await probe()).stdout.trim()).toBe('rejected')
+        await writeFile(ownedFile, original)
+        const hardlink = path.join(path.dirname(ownedFile), 'owned-hardlink.png')
+        await link(ownedFile, hardlink)
+        expect((await probe()).stdout.trim()).toBe('rejected')
+        await rm(hardlink)
+        expect(await readFile(ownedFile)).toEqual(original)
         for (const file of artifact.files) expect(await readFile(path.join(cwd, file.path), 'utf8')).toBe(file.source)
       }
     } finally {
@@ -256,4 +347,125 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
     }
   },
   360000,
+)
+
+it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.platform === 'win32')(
+  'retains only previously passed native staged artifact evidence after cooperative cancellation',
+  async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'selenium-artifact-cancel-'))
+    const lifecyclePath = path.join(root, 'life.sock'),
+      cancelPath = path.join(root, 'cancel')
+    let held = false,
+      nextHits = 0
+    const lifecycle: Array<{ type: string; id: string }> = []
+    const server = createServer((req, res) => {
+      if (req.url === '/hold') {
+        held = true
+        res.writeHead(200, { 'Content-Type': 'text/html' })
+        res.write('<!doctype html><title>Held response</title>')
+        return
+      }
+      if (req.url === '/next') nextHits++
+      res.setHeader('Content-Type', 'text/html')
+      res.end('<!doctype html><h1>Owned screenshot</h1>')
+    })
+    const life = createSocketServer(socket => {
+      let data = ''
+      socket.setEncoding('utf8')
+      socket.on('data', chunk => {
+        data += chunk
+        if (data.endsWith('\n')) {
+          const event = JSON.parse(data)
+          lifecycle.push(event)
+          socket.end(JSON.stringify({ type: 'ack', id: event.id }) + '\n')
+        }
+      })
+    })
+    try {
+      await Promise.all([
+        new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)),
+        new Promise<void>(resolve => life.listen(lifecyclePath, resolve)),
+      ])
+      const address = server.address()
+      if (!address || typeof address === 'string') throw Error('No owned fixture')
+      const artifact = prepareSeleniumArtifact({
+        cases: [
+          c('cancel-partial', [
+            open(),
+            s('before', 'browser.data.diagnostics.capture.page.screenshot', { variableName: 'before' }),
+            s('hold', 'browser.navigation.goto', { url: '/hold' }),
+            s('next', 'browser.navigation.goto', { url: '/next' }),
+            s('after', 'browser.data.diagnostics.capture.page.screenshot', { variableName: 'after' }),
+          ]),
+        ],
+      })
+      for (const file of artifact.files) {
+        const target = path.join(root, file.path)
+        await mkdir(path.dirname(target), { recursive: true })
+        await writeFile(target, file.source)
+      }
+      await exec('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: root, timeout: 120000 })
+      const pending = exec(process.execPath, artifact.entrypoint.slice(1), {
+        cwd: root,
+        env: {
+          ...process.env,
+          APPRAISE_BASE_URL: 'http://127.0.0.1:' + address.port,
+          APPRAISE_NATIVE_POLICY: '1',
+          APPRAISE_NATIVE_PERMISSION_MODE: '',
+          APPRAISE_NATIVE_LIFECYCLE_SOCKET: lifecyclePath,
+          APPRAISE_NATIVE_CANCEL_FILE: cancelPath,
+        },
+        timeout: 45000,
+      }).then(
+        r => ({ ...r, code: 0 }),
+        e => ({ code: e.code, stdout: String(e.stdout), stderr: String(e.stderr) }),
+      )
+      const deadline = Date.now() + 15000
+      while (!held && Date.now() < deadline) await new Promise(r => setTimeout(r, 20))
+      expect(held).toBe(true)
+      await writeFile(cancelPath, 'stop', { mode: 0o600 })
+      const result = await pending
+      expect(result.code, result.stdout + '\n' + result.stderr).toBe(1)
+      const input = {
+        reportText: result.stdout,
+        exitCode: result.code,
+        expectedCases: [{ caseId: 'cancel-partial', stepIds: ['open', 'before', 'hold', 'next', 'after'] }],
+        expectedArtifactSteps: [
+          { caseId: 'cancel-partial', stepId: 'before', kind: 'screenshot' as const },
+          { caseId: 'cancel-partial', stepId: 'after', kind: 'screenshot' as const },
+        ],
+      }
+      expect(parseSeleniumNativeResult(input).cases[0], result.stdout + '\n' + result.stderr).toMatchObject({
+        status: 'error',
+        steps: [
+          { status: 'passed' },
+          { status: 'passed' },
+          { status: 'error', error: expect.stringMatching(/cancel/i) },
+          { status: 'skipped' },
+          { status: 'skipped' },
+        ],
+      })
+      const [row] = parseSeleniumNativeArtifactEvidence(input)
+      expect(row.artifacts).toHaveLength(1)
+      expect(row.artifacts[0]).toMatchObject({ caseId: 'cancel-partial', stepId: 'before', kind: 'screenshot' })
+      const bytes = await readFile(path.join(root, row.artifacts[0].relativePath))
+      expect(bytes.length).toBe(row.artifacts[0].size)
+      expect('sha256:' + createHash('sha256').update(bytes).digest('hex')).toBe(row.artifacts[0].sha256)
+      expect(parseSeleniumBrowserLifecycle(input)[0].events).toEqual([
+        'launch-intent',
+        'session-created',
+        'driver-quit-completed',
+      ])
+      expect(lifecycle.map(e => e.type)).toEqual(['launch', 'closed'])
+      expect(lifecycle[0].id).toBe(lifecycle[1].id)
+      expect(nextHits).toBe(0)
+      for (const file of artifact.files) expect(await readFile(path.join(root, file.path), 'utf8')).toBe(file.source)
+    } finally {
+      server.closeAllConnections()
+      await new Promise<void>(resolve => server.close(() => resolve()))
+      if (life.listening) await new Promise<void>(resolve => life.close(() => resolve()))
+      await rm(root, { recursive: true, force: true })
+    }
+  },
+  180000,
 )

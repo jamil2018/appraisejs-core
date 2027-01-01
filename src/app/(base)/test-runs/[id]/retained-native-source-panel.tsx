@@ -1,6 +1,10 @@
 import prisma from '@/config/db-config'
 import { EvidenceDisclosure } from '@/components/data-state/evidence-disclosure'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
+import {
+  verifyNativeQualificationArtifactLedger,
+  verifyNativeQualificationReceipt,
+} from '@/services/engine-native/qualification-history'
 
 export async function RetainedNativeSourcePanel({
   projectId,
@@ -29,6 +33,17 @@ export async function RetainedNativeSourcePanel({
       /* historical source remains readable, never executable export */
     }
     const query = new URLSearchParams({ targetProjectId: projectId, artifact: 'native-source' })
+    let artifacts: Awaited<ReturnType<typeof verifyNativeQualificationArtifactLedger>> = []
+    let custodyUnavailable = false
+    if (receipt.status === 'COMPLETED' && receipt.artifactManifestHash) {
+      try {
+        const result = verifyNativeQualificationReceipt(receipt, retained)
+        artifacts = await verifyNativeQualificationArtifactLedger(prisma, receipt, retained, result)
+      } catch {
+        custodyUnavailable = true
+      }
+    }
+
     return (
       <section id="native-source" aria-label="Native source" className="space-y-3 rounded-lg border p-4">
         <h2 className="font-semibold">Native source</h2>
@@ -37,7 +52,9 @@ export async function RetainedNativeSourcePanel({
           regenerated
         </p>
         <p className="text-xs text-muted-foreground">
-          {receipt.policyScope ? 'Managed read-only policy' : 'Owned fixture preview without managed policy qualification'}
+          {receipt.policyScope
+            ? 'Managed read-only policy'
+            : 'Owned fixture preview without managed policy qualification'}
         </p>
         <p className="break-all font-mono text-xs">Source {retained.artifact.executableHash}</p>
         {active && run.intent === 'INDEPENDENT' && (
@@ -58,6 +75,36 @@ export async function RetainedNativeSourcePanel({
           <p className="text-xs text-muted-foreground">
             Historical source only. This revision is no longer eligible for executable download.
           </p>
+        )}
+        {custodyUnavailable && <p role="alert">Native staged artifact evidence could not be verified.</p>}
+        {artifacts.length > 0 && (
+          <section aria-label="Verified native artifacts" className="space-y-1">
+            <h3 className="text-sm font-medium">Verified native artifacts</h3>
+            <ul className="space-y-1 text-sm">
+              {artifacts.map(artifact => (
+                <li key={artifact.artifactId}>
+                  <a
+                    className="underline"
+                    href={
+                      '/api/test-runs/' +
+                      encodeURIComponent(runId) +
+                      '/native-artifacts/' +
+                      artifact.artifactId +
+                      '?targetProjectId=' +
+                      encodeURIComponent(projectId)
+                    }
+                    download={artifact.kind === 'download'}
+                  >
+                    {artifact.kind === 'screenshot' ? 'View' : 'Download'} {artifact.fileName}
+                  </a>
+                  <span className="text-xs text-muted-foreground">
+                    {' '}
+                    · {artifact.size.toLocaleString()} bytes · {artifact.stepId}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
         <EvidenceDisclosure title="Approved Action mapping">
           <ul className="list-disc pl-5 text-sm">

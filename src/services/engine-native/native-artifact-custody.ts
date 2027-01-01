@@ -1,3 +1,5 @@
+import { parsePlaywrightNativeArtifactEvidence } from '@/lib/engine-native/playwright-result'
+import { parseSeleniumNativeArtifactEvidence } from '@/lib/engine-native/selenium-result'
 import { promises as fs, constants as flags } from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
@@ -225,4 +227,37 @@ export async function captureNativeRunArtifacts(
     return captured
   })
   return { artifacts, manifestHash: nativeArtifactManifestHash(verified) }
+}
+
+export function hasNativeArtifactCustody(retained: SealedNativeArtifact) {
+  return retained.artifact.files.some(
+    file => file.path === 'actions.cjs' && file.source.includes('// appraise-native-artifact-custody: v1'),
+  )
+}
+
+/** The source marker only enables the receipt contract; the native report
+ * parser and root byte rehash, never the filename, prove each file. */
+export function readNativeArtifactDescriptors(
+  retained: SealedNativeArtifact,
+  raw: { engine: 'playwright' | 'selenium'; reportText: string; exitCode: number | null },
+): NativeArtifactDescriptor[] | undefined {
+  if (!hasNativeArtifactCustody(retained)) return undefined
+  if (retained.artifact.engine !== raw.engine) throw invalid()
+  const payload = {
+    reportText: raw.reportText,
+    exitCode: raw.exitCode,
+    expectedCases: retained.artifact.cases.map(c => ({
+      caseId: c.caseId,
+      stepIds: retained.artifact.stepMappings.filter(s => s.caseId === c.caseId).map(s => s.stepId),
+    })),
+    expectedArtifactSteps: expectedNativeArtifactSteps(retained),
+  }
+  const cases =
+    raw.engine === 'playwright'
+      ? parsePlaywrightNativeArtifactEvidence(payload).cases
+      : parseSeleniumNativeArtifactEvidence(payload)
+  return z
+    .array(artifactDescriptor)
+    .max(64)
+    .parse(cases.flatMap(c => c.artifacts))
 }

@@ -27,6 +27,15 @@ module.exports = async function*(source) {
         entry.lifecycle.push(JSON.parse(data.message.slice('APPRAISE_SELENIUM_LIFECYCLE '.length)))
       } catch { invalid.push('invalid lifecycle diagnostic') }
     }
+    if (type === 'test:diagnostic' && data.message.startsWith('APPRAISE_SELENIUM_ARTIFACT ')) {
+      try {
+        if (!data.file || data.nesting !== 0) throw Error('no originating test file')
+        const entry = row(data.file)
+        entry.artifacts ??= []
+        if(entry.artifacts.length>=16)throw Error('native artifact receipt count exceeded')
+        entry.artifacts.push(JSON.parse(data.message.slice('APPRAISE_SELENIUM_ARTIFACT '.length)))
+      } catch { invalid.push('invalid native artifact diagnostic') }
+    }
     if (type === 'test:diagnostic' && data.message.startsWith('APPRAISE_SELENIUM_POLICY ')) {
       try {
         if (!data.file || data.nesting !== 0) throw Error('no originating test file')
@@ -69,15 +78,68 @@ const stepSchema = z
   .strict()
 const lifecycleEvents = ['launch-intent', 'session-created', 'driver-quit-completed'] as const
 const lifecycleSchema = z.object({ caseId: identifier, event: z.enum(lifecycleEvents) }).strict()
-const policyReceipt = z
+const policyBase = z.object({
+  caseId: identifier,
+  continuedReadRequests: z.number().int().nonnegative(),
+  proxiedReadAttempts: z.number().int().nonnegative(),
+  unscopedWireDenials: z.number().int().nonnegative(),
+})
+const permissionId = z.string().uuid()
+const policyReceipt = z.union([
+  policyBase.extend({ scope: z.literal('http-loopback-get-head-v1') }).strict(),
+  policyBase
+    .extend({
+      scope: z.literal('http-loopback-per-request-v1'),
+      permissionMode: z.literal('per-request-v1'),
+      permissionRequests: z.number().int().nonnegative(),
+      permissionApprovals: z.number().int().nonnegative(),
+      permissionConsumes: z.number().int().nonnegative(),
+      permissionViolations: z.literal(0),
+      permissionRequestIds: z.array(permissionId).max(128),
+      permissionConsumedIds: z.array(permissionId).max(128),
+    })
+    .strict()
+    .refine(
+      row =>
+        row.permissionRequests === row.permissionApprovals &&
+        row.permissionApprovals === row.permissionConsumes &&
+        row.permissionRequestIds.length === row.permissionRequests &&
+        row.permissionConsumedIds.length === row.permissionConsumes &&
+        new Set(row.permissionRequestIds).size === row.permissionRequestIds.length &&
+        row.permissionRequestIds.every((id, index) => id === row.permissionConsumedIds[index]),
+      'Incoherent native permission receipt',
+    ),
+])
+const artifactId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+const artifactReceipt = z
   .object({
     caseId: identifier,
-    scope: z.literal('http-loopback-get-head-v1'),
-    continuedReadRequests: z.number().int().nonnegative(),
-    proxiedReadAttempts: z.number().int().nonnegative(),
-    unscopedWireDenials: z.number().int().nonnegative(),
+    stepId: identifier,
+    artifactId,
+    kind: z.enum(['screenshot', 'download']),
+    relativePath: z.string().min(1).max(240),
+    fileName: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/)
+      .refine(name => !name.endsWith('.') && !/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:[.]|$)/i.test(name)),
+    size: z
+      .number()
+      .int()
+      .min(0)
+      .max(16 * 1024 * 1024),
+    sha256: z.string().regex(/^sha256:[0-9a-f]{64}$/),
   })
   .strict()
+  .refine(item => {
+    const parts = item.relativePath.split('/')
+    return (
+      parts.length === 3 &&
+      /^native-artifacts-[A-Za-z0-9]{6}$/.test(parts[0]) &&
+      parts[1] === item.artifactId &&
+      parts[2] === item.fileName &&
+      (item.kind !== 'screenshot' || (item.fileName === 'screenshot.png' && item.size >= 24))
+    )
+  }, 'Invalid owned Selenium artifact receipt path or kind')
 const reportCase = z
   .object({
     caseId: identifier,
@@ -86,6 +148,7 @@ const reportCase = z
     steps: z.array(stepSchema).max(128),
     lifecycle: z.array(lifecycleSchema).max(3).optional(),
     policy: policyReceipt.optional(),
+    artifacts: z.array(artifactReceipt).max(16).optional(),
   })
   .strict()
 const counts = z
@@ -142,6 +205,31 @@ export function parseSeleniumNativeResult({
   const byId = new Map(report.cases.map(c => [c.caseId, c]))
   if (byId.size !== report.cases.length || byId.size !== expected.length || expected.some(c => !byId.has(c.caseId)))
     throw new Error('Missing, duplicate or unexpected native Selenium case')
+  const seenArtifactIds = new Set<string>(),
+    seenArtifactPaths = new Set<string>()
+  for (const actual of report.cases) {
+    let previous = -1,
+      caseBytes = 0
+    const caseArtifacts = actual.artifacts ?? []
+    for (const item of caseArtifacts) {
+      const index = actual.steps.findIndex(step => step.stepId === item.stepId && step.status === 'passed')
+      caseBytes += item.size
+      if (
+        item.caseId !== actual.caseId ||
+        index < 0 ||
+        index < previous ||
+        seenArtifactIds.has(item.artifactId) ||
+        seenArtifactPaths.has(item.relativePath) ||
+        caseBytes > 32 * 1024 * 1024
+      )
+        throw new Error('Unmatched, duplicate, unordered or oversized Selenium artifact evidence')
+      seenArtifactIds.add(item.artifactId)
+      seenArtifactPaths.add(item.relativePath)
+      previous = index
+    }
+    if (actual.outcome === 'skipped' && caseArtifacts.length)
+      throw new Error('Native skip contains contradictory artifact evidence')
+  }
   const totals = report.summary.counts
   const passes = report.cases.filter(c => c.outcome === 'passed').length
   const failures = report.cases.filter(c => c.outcome === 'failed').length
@@ -233,4 +321,56 @@ export function parseSeleniumNativePolicyEvidence(input: Parameters<typeof parse
   return reportSchema
     .parse(JSON.parse(input.reportText))
     .cases.map(({ caseId, policy }) => ({ caseId, policy: policy ?? null }))
+}
+
+/**
+ * Metadata only; supervisor independently opens exact owned paths and verifies
+ * byte count/hash. With an expected reviewed producer map, missing or unexpected
+ * receipts are errors, never silently filled from another case.
+ */
+export function parseSeleniumNativeArtifactEvidence(
+  input: Parameters<typeof parseSeleniumNativeResult>[0] & {
+    expectedArtifactSteps?: Array<{ caseId: string; stepId: string; kind: 'screenshot' | 'download' }>
+  },
+) {
+  const native = parseSeleniumNativeResult(input)
+  const report = reportSchema.parse(JSON.parse(input.reportText))
+  const rows = report.cases.map(({ caseId, artifacts }) => ({ caseId, artifacts: artifacts ?? [] }))
+  const all = rows.flatMap(row => row.artifacts)
+  if (all.length > 64 || all.reduce((sum, item) => sum + item.size, 0) > 64 * 1024 * 1024)
+    throw Error('Native Selenium run artifact receipt limit exceeded')
+  if (input.expectedArtifactSteps !== undefined) {
+    const expected = z
+      .array(z.object({ caseId: identifier, stepId: identifier, kind: z.enum(['screenshot', 'download']) }).strict())
+      .max(32768)
+      .parse(input.expectedArtifactSteps)
+    const reviewed = new Map<string, (typeof expected)[number]>()
+    const key = (caseId: string, stepId: string) => JSON.stringify([caseId, stepId])
+    const stepsByCase = new Map(
+      native.cases.map(c => [c.caseId, new Map(c.steps.map(step => [step.stepId, step.status]))]),
+    )
+    for (const item of expected) {
+      const id = key(item.caseId, item.stepId)
+      if (reviewed.has(id) || !stepsByCase.get(item.caseId)?.has(item.stepId))
+        throw Error('Invalid expected native Selenium artifact producer')
+      reviewed.set(id, item)
+    }
+    const found = new Set<string>()
+    for (const receipt of all) {
+      const id = key(receipt.caseId, receipt.stepId)
+      const expectedItem = reviewed.get(id)
+      if (
+        !expectedItem ||
+        expectedItem.kind !== receipt.kind ||
+        found.has(id) ||
+        stepsByCase.get(receipt.caseId)?.get(receipt.stepId) !== 'passed'
+      )
+        throw Error('Unexpected native Selenium artifact producer or kind')
+      found.add(id)
+    }
+    for (const [id, item] of reviewed)
+      if (stepsByCase.get(item.caseId)?.get(item.stepId) === 'passed' && !found.has(id))
+        throw Error('Missing native Selenium artifact receipt for passed producer')
+  }
+  return rows
 }

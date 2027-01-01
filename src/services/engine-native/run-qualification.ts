@@ -10,6 +10,7 @@ import { materializeRetainedNativeArtifact } from '@/lib/engine-native/materiali
 import { launchMaterializedNativeQualification, NativeQualificationCancelled } from '@/lib/engine-native/launch'
 import { nativePolicyScope, readNativeQualificationResult } from '@/lib/engine-native/result'
 import { persistNativeTestRunReport } from './native-test-run-report'
+import { captureNativeRunArtifacts, readNativeArtifactDescriptors } from './native-artifact-custody'
 import {
   registerNativeFixtureRunControl,
   unregisterNativeFixtureRunControl,
@@ -327,6 +328,11 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
         ? { policy: { scope: receipt.policyScope, requireNavigation: Boolean(receipt.journeyExecutionCycleId) } }
         : {}),
     })
+    const retained = await repository.read(scope)
+    const descriptors = readNativeArtifactDescriptors(retained, launched)
+    const custody = descriptors
+      ? await captureNativeRunArtifacts(materialized.root, retained, result, descriptors)
+      : undefined
     const receiptHash =
       'sha256:' +
       createHash('sha256')
@@ -341,6 +347,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
             environmentId: receipt.environmentId,
             fixtureOrigin: receipt.fixtureOrigin,
             ...(receipt.policyScope ? { policyScope: receipt.policyScope } : {}),
+            ...(custody ? { artifactManifestHash: custody.manifestHash } : {}),
             exitCode: launched.exitCode,
             reportHash: launched.reportHash,
             closure: launched.closure,
@@ -356,6 +363,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
           completedAt,
           resultJson: JSON.stringify(result),
           reportText: launched.reportText,
+          ...(custody ? { artifactManifestHash: custody.manifestHash } : {}),
           reportHash: launched.reportHash,
           closureJson: JSON.stringify(launched.closure),
           exitCode: launched.exitCode,
@@ -380,6 +388,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
           result,
           completedAt,
           journeyExecutionCycleId: receipt.journeyExecutionCycleId ?? undefined,
+          ...(custody ? { artifacts: custody.artifacts } : {}),
         })
       }
     })

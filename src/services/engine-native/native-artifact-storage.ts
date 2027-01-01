@@ -95,7 +95,7 @@ export async function verifyStoredNativeRunArtifacts(
   if (!receipt.artifactManifestHash) {
     // Historical artifacts without receipt capability cannot be relabelled as
     // verified staged evidence, nor can new unbound rows become valid.
-    if (rows.length || descriptors?.length) throw invalid()
+    if (rows.length || descriptors !== undefined) throw invalid()
     return [] as Array<NativeArtifactDescriptor & { bytes: Buffer; reportStepId: string }>
   }
   if (!descriptors) throw invalid()
