@@ -8,6 +8,7 @@ on:
         codex/engine-native-runtime-review,
         codex/native-full-action-parity-review,
         codex/native-advanced-automation-review,
+        codex/appraise-1.0-combined-review,
       ]
 permissions:
   contents: read

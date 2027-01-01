@@ -1,4 +1,5 @@
 import { readJourneyTargets } from '@/services/workspace-defaults/journey-targets'
+import { readReviewPlacement } from '@/services/coordinator/reviewed-placement'
 import { hasVerifiedPreparedIntent, preparedIntentRelations } from '@/services/coordinator/prepared-approved-intent'
 import Link from 'next/link'
 import { getOperatorTriageAvailable } from '@/services/coordinator/app-managed-triage-service'
@@ -323,7 +324,16 @@ export async function readJourneyChatFocus({
   }
   if (savedConversationId && stage === 'SCENARIO_REVIEW' && scenarios) {
     const portfolio = scenarios.portfolio
+    const placement = await readReviewPlacement(
+      prisma,
+      portfolio,
+      projectId,
+      journeyId,
+      stage,
+      journey.journey.hostingMode,
+    )
     const reviewed = chatScenarioReviewSchema.safeParse({
+      placementHash: placement?.hash,
       journeyId,
       portfolioId: portfolio.artifactId,
       portfolioRevisionId: portfolio.artifactRevisionId,
@@ -337,9 +347,10 @@ export async function readJourneyChatFocus({
     })
     return {
       observation,
-      scenarioReview: reviewed.success ? reviewed.data : undefined,
+      scenarioReview: placement !== null && !placement?.conflict && reviewed.success ? reviewed.data : undefined,
       card: (
         <ScenarioPortfolioReview
+          placement={placement}
           autonomy={observation.autonomy}
           key={portfolio.reviewHash ?? portfolio.artifactRevisionId}
           portfolio={portfolio}

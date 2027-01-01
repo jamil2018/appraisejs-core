@@ -14,6 +14,7 @@ import type { assessNativeJourneyCompatibility } from '@/lib/runtime-capsule/jou
 import { ScenarioFlow, type ScenarioFlowStep, type ScenarioOperation } from './scenario-flow'
 
 export type PreparedScenario = {
+  workspace?: { href: string; path: string; revisionId: string }
   directApproval?: boolean
   capsuleHash?: string
   capsuleId: string
@@ -298,6 +299,33 @@ function SourceExport({
   if (!scenario.directApproval)
     return <p>Source export requires a direct human approval of this exact scenario revision.</p>
   return scenario.capsuleHash ? <PreparedSourceExport scope={scope} scenario={scenario} /> : null
+}
+
+export function PreparedScenarioLinks({ scenarios }: { scenarios: PreparedScenario[] }) {
+  const linked = scenarios.filter(item => item.workspace)
+  if (!linked.length) return null
+  return (
+    <nav aria-label="Saved scenarios" className="space-y-2 text-sm">
+      {linked.map(
+        ({ workspace, title, capsuleId }) =>
+          workspace && (
+            <div key={capsuleId} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border p-3">
+              <div className="min-w-0 flex-1 break-words">
+                <p className="text-xs text-muted-foreground">{workspace.path}</p>
+                {title}
+                <p className="break-all text-xs text-muted-foreground">Revision {workspace.revisionId}</p>
+              </div>
+              <a className="app-focus underline" href={workspace.href}>
+                Open scenario
+              </a>
+              <a className="app-focus underline" href={workspace.href + '&view=flow'}>
+                View flow
+              </a>
+            </div>
+          ),
+      )}
+    </nav>
+  )
 }
 
 export function PreparedScenarioFlow({

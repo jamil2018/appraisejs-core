@@ -9,6 +9,7 @@ on:
         codex/engine-native-runtime-review,
         codex/native-full-action-parity-review,
         codex/native-advanced-automation-review,
+        codex/appraise-1.0-combined-review,
         codex/native-stock-integration-runtime-fixes,
       ]
 permissions:

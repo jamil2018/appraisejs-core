@@ -267,3 +267,33 @@ it('uses only the active requirement, then respects the verified design without 
   expect(started.execution[0].id).toBe(execute.id)
   expect(await db.qualityJourneyExecutionConsent.count()).toBe(0)
 })
+
+it('enables Selenium defaults only for native registration, preserving fixed engines and explicit overrides', async () => {
+  try {
+    const personal = { newProjectEngine: 'SELENIUM', scenarioEditor: 'linear' }
+    vi.stubEnv('APPRAISE_ENGINE_NATIVE_REVIEW', '0')
+    expect(await updatePersonalDefaults(personal)).toMatchObject({ success: false })
+    vi.stubEnv('APPRAISE_ENGINE_NATIVE_REVIEW', '1')
+    expect(await updatePersonalDefaults(personal)).toMatchObject({ success: true })
+    expect(await updateProjectDefaults('alpha', { newProjectEngine: 'PLAYWRIGHT' })).toMatchObject({ success: false })
+    const path = await mkdtemp(join(directory, 'native-'))
+    const project = await registerTargetProject({ path })
+    expect(project.automationFramework).toBe('SELENIUM')
+    const override = await registerTargetProject({
+      path: await mkdtemp(join(directory, 'explicit-')),
+      automationFramework: 'PLAYWRIGHT',
+    })
+    expect(override.automationFramework).toBe('PLAYWRIGHT')
+    await expect(registerTargetProject({ path, automationFramework: 'PLAYWRIGHT' })).rejects.toThrow(/already exists/)
+    vi.stubEnv('APPRAISE_ENGINE_NATIVE_REVIEW', '0')
+    expect((await readPersonalDefaults()).scenarioEditor).toBe('linear')
+    expect(
+      (await registerTargetProject({ path: await mkdtemp(join(directory, 'legacy-')) })).automationFramework,
+    ).toBeNull()
+    expect((await registerTargetProject({ path })).automationFramework).toBe('SELENIUM')
+    expect(await db.testRun.count()).toBe(0)
+    expect(await db.qualityJourneyExecutionConsent.count()).toBe(0)
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})

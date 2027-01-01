@@ -1,7 +1,7 @@
 name: Advanced native Action app integration
 on:
   push:
-    branches: [codex/native-advanced-automation-review, codex/native-advanced-automation-checkpoint]
+    branches: [codex/native-advanced-automation-review, codex/appraise-1.0-combined-review, codex/native-advanced-automation-checkpoint]
 permissions:
   contents: read
 jobs:
@@ -37,7 +37,7 @@ jobs:
       - name: Owned downloaded file assertion app and CI replay
         run: APPRAISE_E2E_NATIVE_ADVANCED=0 APPRAISE_E2E_NATIVE_FILE=1 npx --no-install playwright test --config=e2e/native-run-review.playwright.config.ts --workers=1
   combined-physical:
-    if: github.ref == 'refs/heads/codex/native-advanced-automation-review'
+    if: github.ref == 'refs/heads/codex/native-advanced-automation-review' || github.ref == 'refs/heads/codex/appraise-1.0-combined-review'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:

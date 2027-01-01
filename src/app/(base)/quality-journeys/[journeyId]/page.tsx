@@ -79,6 +79,7 @@ import { RequestRetryControl } from './request-retry-control'
 import { AnalysisRecoveryControl } from './analysis-recovery-control'
 import { getQualityJourneyStatusSnapshot } from '@/services/coordinator/quality-journey-query-service'
 import { JourneyStatusObservationProvider } from './journey-status-observation'
+import { readReviewPlacement } from '@/services/coordinator/reviewed-placement'
 import { ScenarioPortfolioReview } from './scenario-portfolio-review'
 import { DiscoveryBrowserPanel } from './discovery-browser-panel'
 import { JourneyBrowserPreview } from './journey-browser-preview'
@@ -117,7 +118,7 @@ import { JourneyFinalReport } from './journey-final-report'
 import { JourneyResultsReport } from './journey-results-report'
 import { openJourneyConversationAction } from './journey-conversation-action'
 import { allowsPreparedExport, preparedExportEnvironments } from '@/services/coordinator/prepared-native-export'
-import { PreparedScenarioFlow } from './prepared-scenario-flow'
+import { PreparedScenarioFlow, PreparedScenarioLinks } from './prepared-scenario-flow'
 import { readPreparedScenarioData } from './prepared-scenario-data'
 
 type PageProps = {
@@ -280,6 +281,14 @@ async function loadJourneyDetail(
     loadRunStageContext(journeyId, projectId, journey.journey.stage, journey.journey.stateHash, Boolean(designer)),
   ])
   return {
+    placement: await readReviewPlacement(
+      prisma,
+      scenarios?.portfolio,
+      projectId,
+      journeyId,
+      journey.journey.stage,
+      journey.journey.hostingMode,
+    ),
     designer,
     activeAnalysis,
     previousAnalyses: analysis.revisions
@@ -657,6 +666,7 @@ function JourneyCurrentWork({
             />
           ) : null}
           <ScenarioPortfolioReview
+            placement={detail.placement}
             coverageScope={
               activeAnalysis?.decision?.decision === 'APPROVED'
                 ? {
@@ -832,8 +842,10 @@ function currentAnalysisReview(detail: Detail) {
 function currentScenarioReview(detail: Detail) {
   const { journeyId, stage, stateHash } = detail.journey.journey
   const portfolio = detail.scenarios?.portfolio
-  if (stage !== 'SCENARIO_REVIEW' || !portfolio) return undefined
+  if (stage !== 'SCENARIO_REVIEW' || !portfolio || detail.placement === null || detail.placement?.conflict)
+    return undefined
   return chatScenarioReviewSchema.safeParse({
+    placementHash: detail.placement?.hash,
     journeyId,
     portfolioId: portfolio.artifactId,
     portfolioRevisionId: portfolio.artifactRevisionId,
@@ -1207,16 +1219,19 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       <JourneyRunCockpit projectId={project.id} runs={latestCycle.testRuns} />
     )
   const preparedPanel = prepared.length > 0 && (
-    <details className="space-y-3">
-      <summary className="app-focus w-fit cursor-pointer rounded-md text-xs text-muted-foreground">
-        Inspect prepared actions
-      </summary>
-      <PreparedScenarioFlow
-        key={JSON.stringify(prepared.map(scenario => scenario.capsuleId))}
-        scenarios={prepared}
-        exportScope={exportScope}
-      />
-    </details>
+    <>
+      <PreparedScenarioLinks scenarios={prepared} />
+      <details className="space-y-3">
+        <summary className="app-focus w-fit cursor-pointer rounded-md text-xs text-muted-foreground">
+          Inspect prepared actions
+        </summary>
+        <PreparedScenarioFlow
+          key={JSON.stringify(prepared.map(scenario => scenario.capsuleId))}
+          scenarios={prepared}
+          exportScope={exportScope}
+        />
+      </details>
+    </>
   )
   // Keep a single revision-bound set of controls, immediately after discussion.
   const reviewInDiscussion = Boolean(

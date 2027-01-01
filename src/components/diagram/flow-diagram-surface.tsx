@@ -26,6 +26,8 @@ import { cn } from '@/lib/utils'
 import type { FlowBlock } from '@/types/diagram/diagram'
 import type { StepDefinitionOption } from '@/types/step-definition-option'
 
+import { ActionInvocationSummary } from './action-invocation-summary'
+import type { DisplayedInvocation } from '@/lib/action-invocation-display'
 import type { AuthoredFlow } from './authored-flow-model'
 import { getFlowBlockBounds } from './flow-block-helpers'
 import { FlowDiagramBlockOverlays } from './flow-diagram-block-overlays'
@@ -34,7 +36,7 @@ import { StepDefinitionPicker } from './step-definition-picker'
 export type DiagramNodeData = {
   label: string
   gherkinStep?: string
-  parameters: Array<{ name: string; value: string }>
+  action: DisplayedInvocation
   onEdit: (nodeId: string) => void
   onInsert: (nodeId: string) => void
   onRemove: (nodeId: string) => void
@@ -106,23 +108,7 @@ function FlowStepNode({ id, data, selected }: NodeProps<Node<DiagramNodeData>>) 
               {data.gherkinStep}
             </p>
           ) : null}
-          <div aria-label={`${data.label} parameters`}>
-            <p className="mb-2 text-xs font-medium text-muted-foreground">Parameters</p>
-            {data.parameters.length > 0 ? (
-              <dl className="grid grid-cols-2 gap-2">
-                {data.parameters.map(parameter => (
-                  <div key={parameter.name} className="min-w-0 rounded-lg border border-border bg-background px-3 py-2">
-                    <dt className="truncate text-xs text-muted-foreground">{parameter.name}</dt>
-                    <dd className="mt-1 truncate font-mono text-xs font-medium text-foreground" title={parameter.value}>
-                      {parameter.value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            ) : (
-              <p className="text-xs text-muted-foreground">No parameters configured</p>
-            )}
-          </div>
+          <ActionInvocationSummary action={data.action} proposed={!data.action?.saved} />
         </CardContent>
       </Card>
       {data.hasOutgoingConnector ? (

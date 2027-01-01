@@ -16,6 +16,7 @@ import {
   automationTargetBindingSchema,
   hashAutomationMaterialization,
   hashAutomationTargetBinding,
+  targetHashes,
 } from '@/lib/quality-journey/automation-contracts'
 import {
   MaterializationSourceContractError,
@@ -309,11 +310,7 @@ function verifiedHistoryPacket(binding: HistoryBinding, source: HistorySource) {
     binding.stepHash !== hashAutomationMaterialization(packet.testCase.steps) ||
     binding.suiteHash !== hashAutomationMaterialization({ targetProjectId: packet.targetProjectId, moduleId: packet.moduleId, suite: packet.suite }) ||
     binding.testCaseHash !== hashAutomationTargetBinding(packet) ||
-    binding.semanticHash !== hashAutomationMaterialization({
-      schemaVersion: packet.schemaVersion, targetProjectId: packet.targetProjectId, moduleId: packet.moduleId,
-      suite: { name: packet.suite.name, description: packet.suite.description },
-      testCase: { title: packet.testCase.title, description: packet.testCase.description, steps: packet.testCase.steps },
-    })) return corrupt()
+    binding.semanticHash !== targetHashes(packet).semanticHash) return corrupt()
   return packet
 }
 

@@ -1,3 +1,4 @@
+import { automationTargetBindingSchema, targetHashes } from '@/lib/quality-journey/automation-contracts'
 import { seedHistoricalJourney } from '@/test/historical-journey-fixture'
 import type { PrismaClient } from '@prisma/client'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
@@ -275,7 +276,7 @@ async function seedFixtureTarget(
       id: fixtureId('suite-execution'),
       targetProjectId: fixtureId('target-execution'),
       moduleId: fixtureId('module-execution'),
-      name: 'suite',
+      name: fixtureId('suite'),
     },
   })
   await client.testCase.create({
@@ -532,6 +533,28 @@ async function seedFixtureDefinitions(
   return { definition, confirmationOperation, confirmationDefinition }
 }
 
+/** Seed the live authored target and hashes for the same immutable singleton packet as production. */
+async function seedCanonicalSteps(client: PrismaClient, binding: unknown) {
+  const parsed = automationTargetBindingSchema.safeParse(binding)
+  if (!parsed.success) {
+    // Some historical negative fixtures deliberately omit canonical step fields.
+    return {
+      semanticHash: hashQualityJourneyExecutionValue(binding),
+      suiteHash: digest('e'),
+      testCaseHash: digest('f'),
+      stepHash: digest('1'),
+    }
+  }
+  const { testCase } = parsed.data
+  await client.testCaseStep.createMany({
+    data: testCase.steps.map(step => ({
+      ...step,
+      icon: step.icon as import('@prisma/client').StepIcon,
+      testCaseId: testCase.id,
+    })),
+  })
+  return targetHashes(parsed.data)
+}
 async function seedFixtureBinding(
   client: PrismaClient,
   journeyId: string,
@@ -560,7 +583,7 @@ async function seedFixtureBinding(
     schemaVersion: 'appraise.quality-journey/v1',
     targetProjectId: fixtureId('target-execution'),
     moduleId: fixtureId('module-execution'),
-    suite: { id: fixtureId('suite-execution'), name: 'suite', description: null },
+    suite: { id: fixtureId('suite-execution'), name: fixtureId('suite'), description: null },
     testCase: {
       id: fixtureId('case-execution'),
       title: label === 'execution' ? 'case' : label,
@@ -629,16 +652,10 @@ async function seedFixtureBinding(
       id: fixtureId('binding-execution'),
       journeyId: journeyId,
       targetProjectId: fixtureId('target-execution'),
-      semanticHash:
-        fixtureId('binding-execution') !== 'binding-execution' && fixtureId('target-execution') === 'target-execution'
-          ? hashQualityJourneyExecutionValue(binding)
-          : digest('d'),
+      ...(await seedCanonicalSteps(client, binding)),
       suiteId: fixtureId('suite-execution'),
       testCaseId: fixtureId('case-execution'),
-      suiteHash: digest('e'),
-      testCaseHash: digest('f'),
-      stepHash: digest('1'),
-      bindingJson: json(binding),
+      bindingJson: canonicalContractJson(binding),
       resourceHashJson: json(resourceHashes),
     },
   })
@@ -979,8 +996,8 @@ async function seedSecondPreparedCapsule(
         id: bindingId,
         suiteId,
         testCaseId,
-        semanticHash: hashQualityJourneyExecutionValue(binding),
-        bindingJson: json(binding),
+        ...(await seedCanonicalSteps(client, binding)),
+        bindingJson: canonicalContractJson(binding),
       },
     })
   }

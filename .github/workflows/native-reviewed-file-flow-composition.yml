@@ -1,7 +1,7 @@
 name: Owned reviewed file flow and exact artifact custody
 on:
   push:
-    branches: [codex/native-advanced-automation-astra-final, codex/native-reviewed-file-flow-composition, codex/native-advanced-automation-review]
+    branches: [codex/native-advanced-automation-astra-final, codex/native-reviewed-file-flow-composition, codex/native-advanced-automation-review, codex/appraise-1.0-combined-review]
 permissions:
   contents: read
 jobs:

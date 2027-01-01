@@ -1,7 +1,7 @@
 name: Native direct HTTPS Journey admission
 on:
   push:
-    branches: [codex/engine-native-direct-https-app, codex/engine-native-runtime-review, codex/native-full-action-parity-review, codex/native-advanced-automation-review]
+    branches: [codex/engine-native-direct-https-app, codex/engine-native-runtime-review, codex/native-full-action-parity-review, codex/native-advanced-automation-review, codex/appraise-1.0-combined-review]
 permissions:
   contents: read
 jobs:

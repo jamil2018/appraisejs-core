@@ -11,7 +11,7 @@ import {
   computeStepReferenceHash,
 } from '../packages/cucumber-runtime/src/step-definitions/index.ts'
 import prisma from '../src/config/db-config'
-import { saveDraftedTests } from '../src/services/conversation/drafted-tests'
+import { proposeTests } from './helpers/chat-test-proposal'
 import { deleteTargetProject } from '../src/services/target-project/target-project-service'
 import { ensureBuiltInStepDefinitionReadiness } from '../src/services/step-definition/built-in-readiness-service'
 
@@ -299,28 +299,40 @@ test('tests that Chat drafts find their controls and wait for the page', async (
   await expect(register).toBeHidden()
   const { id } = await prisma.targetProject.findFirstOrThrow({ where: { displayName: 'Drafts' } })
   const none = { element: 'none', name: '', value: '' } as const
-  await saveDraftedTests(id, {
-    suite: 'Drafted',
-    tests: [
-      {
-        title: 'An order is confirmed',
-        steps: [
-          { ...none, do: 'open', value: '/shop' },
-          { ...none, do: 'not_see_text', value: 'Thank you' },
-          { do: 'click', element: 'button', name: 'Order', value: '' },
-          { ...none, do: 'see_text', value: 'Thank you' },
-          { ...none, do: 'path_is', value: '/shop' },
-        ],
-      },
-      {
-        title: 'A slow page shows its heading',
-        steps: [
-          { ...none, do: 'open', value: '/late' },
-          { do: 'see', element: 'heading', name: lateHeading, value: '' },
-        ],
-      },
-    ],
-  })
+  await proposeTests(page, id, [
+    {
+      module: 'Shopping',
+      suite: 'Drafted',
+      tests: [
+        {
+          title: 'An order is confirmed',
+          steps: [
+            { ...none, do: 'open', value: '/shop' },
+            { ...none, do: 'not_see_text', value: 'Thank you' },
+            { do: 'click', element: 'button', name: 'Order', value: '' },
+            { ...none, do: 'see_text', value: 'Thank you' },
+            { ...none, do: 'path_is', value: '/shop' },
+          ],
+        },
+        {
+          title: 'A slow page shows its heading',
+          steps: [
+            { ...none, do: 'open', value: '/late' },
+            { do: 'see', element: 'heading', name: lateHeading, value: '' },
+          ],
+        },
+      ],
+    },
+  ])
+  const review = page.getByRole('region', { name: 'Review drafted tests' })
+  const click = page
+    .getByRole('region', { name: 'Action function' })
+    .filter({ hasText: 'browser.mouse.click(target: locator)' })
+  await expect(review.locator(click).locator('dd')).toHaveText('“Order” button')
+  await review.getByRole('button', { name: 'Save tests' }).click()
+  const previews = page.getByRole('region', { name: 'Test preview' })
+  await expect(previews).toHaveCount(2)
+  await expect(previews.locator(click).locator('dd')).toHaveText('“Order” button')
   await page.goto(`/conversations/new?project=${id}`)
   const composer = page.getByRole('textbox', { name: 'Message the assistant' })
   await composer.fill('Run the drafted suite')

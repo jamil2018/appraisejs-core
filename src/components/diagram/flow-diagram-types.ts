@@ -4,6 +4,7 @@ import type { StepDefinitionOption } from '@/types/step-definition-option'
 import type { InlineLocatorSaveResult } from '@/app/(base)/locators/create/create-locator-workspace-helpers'
 
 export type FlowDiagramProps = {
+  savedNodes?: NodeOrderMap
   nodeOrder: NodeOrderMap | TemplateTestCaseNodeOrderMap
   stepDefinitions: StepDefinitionOption[]
   showReusableSteps?: boolean

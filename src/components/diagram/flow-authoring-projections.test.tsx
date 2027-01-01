@@ -2,7 +2,7 @@
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useCallback, useMemo, useState, type ComponentType, type ReactNode } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@xyflow/react', () => ({
   Handle: ({ type, ...props }: { type: string }) => <div data-handle-type={type} {...props} />,
@@ -118,6 +118,11 @@ function chooseStepDefinition(name = 'Set viewport') {
 }
 
 describe('flow authoring projections', () => {
+  // Warm the lazy module separately so transpiling the graph does not consume the UI assertion timeout.
+  beforeAll(async () => {
+    await import('./flow-diagram')
+  })
+
   it('carries the reviewed fixture scope into both native scenario authoring projections', async () => {
     const fixtureDefinition: StepDefinitionOption = {
       ...definition,
@@ -348,10 +353,19 @@ describe('flow authoring projections', () => {
     fireEvent.change(screen.getByLabelText('width'), { target: { value: '1280' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save step' }))
 
+    const assertBoundAction = () => {
+      const action = screen.getByRole('region', { name: 'Action function' })
+      expect(action).toHaveTextContent('browser.viewport.set(width: number)')
+      expect(action).toHaveTextContent('Proposed Action · version 1')
+      expect(action).toHaveTextContent('sha256:ready')
+      expect(action).toHaveTextContent('1280')
+    }
+    assertBoundAction()
     expect(screen.getByText('When I set the viewport to 1280')).toBeVisible()
     closeGraphDetails()
     fireEvent.click(screen.getByRole('button', { name: 'Linear' }))
     expect(screen.getByLabelText('Linear step editor')).toBeVisible()
+    assertBoundAction()
     expect(screen.getByText('When I set the viewport to 1280')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Graph' }))
     expect(screen.getByLabelText('Graph step editor')).toBeVisible()

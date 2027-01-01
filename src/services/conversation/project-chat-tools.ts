@@ -41,7 +41,7 @@ import { answerEntityLookup, answerWorkspaceRequest } from '@/services/workspace
 
 import { locatorEditorPrefill, moduleEditorPrefill, scenarioEditorPrefill, stepEditorPrefill } from './editor-handoff'
 import { insightTools, maxToolArguments } from './chat-catalogue'
-import { draftedTestsParameters, draftedTestsSchema, saveDraftedTests } from './drafted-tests'
+import { draftedTestsParameters, draftedTestsSchema, offerDraftedTests } from './drafted-tests'
 import { answerConversationReportRequest } from './conversation-report-requests'
 import { answerProjectRunStats } from './project-run-stats'
 import {
@@ -341,7 +341,7 @@ function defineTool<T extends z.ZodTypeAny>(tool: {
  * provider receives what each lookup read, without sign-in secrets, and writes the answer from it.
  * Otherwise the result stays local unless the policy enables a named minimal schema.
  * This module has no transport and does not approve, launch, publish, or edit records.
- * Its only write saves the tests Chat drafted as new tests.
+ * The person reviews the proposed steps and exact destinations before saving.
  */
 export function bindProjectChatTools(
   targetProjectId: string,
@@ -549,13 +549,13 @@ export function bindProjectChatTools(
     }),
     defineTool({
       name: 'save_drafted_tests',
-      kind: 'saved draft',
+      kind: 'editable draft',
       description:
-        'Save the tests you write for the user as new tests and show a preview. Use it whenever the user asks for a test. Nothing runs. Use the page paths, labels and results the user gave. If you would have to guess a page or its result, ask instead.',
+        'Offer tests for the user to review and save. Match the existing project taxonomy. Submit all groups together, one per feature module and suite. Use it whenever the user asks you to write a test. Nothing runs. Use the page paths, labels and results the user gave. If you would have to guess a page or its result, ask instead.',
       schema: draftedTestsSchema,
       parameters: draftedTestsParameters,
       async run(draft) {
-        const { content, records } = await saveDraftedTests(targetProjectId, draft, chatReplyCancellation.getStore())
+        const { content, records } = await offerDraftedTests(targetProjectId, draft, chatReplyCancellation.getStore())
         return { text: content, records }
       },
     }),

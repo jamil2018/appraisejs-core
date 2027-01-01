@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { appendFile, mkdtemp, readFile, rm, stat, symlink } from 'node:fs/promises'
+import { appendFile, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer, type RequestListener } from 'node:http'
@@ -220,8 +220,26 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
         const workspace = await mkdtemp(join(tmpdir(), 'native-journey-project-'))
         try {
           await project(id, workspace)
-          await prisma.targetProject.update({ where: { id }, data: { automationFramework: engine } })
-          await prisma.environment.create({ data: { targetProjectId: id, baseUrl: site.origin, name: 'Public' } })
+          const environment = await prisma.environment.create({
+            data: { targetProjectId: id, baseUrl: site.origin, name: 'Public' },
+          })
+          if (typedNative) {
+            await page.context().addCookies([{ name: 'appraise-active-project', value: id, url: baseURL! }])
+            await page.goto('/settings?project=' + id)
+            await page.getByRole('button', { name: 'Choose native engine' }).click()
+            const dialog = page.getByRole('dialog')
+            await dialog.getByLabel('Automation engine').selectOption(engine)
+            await dialog.getByRole('button', { name: 'Set selected engine' }).click()
+            await expect(page.getByText(/Changing engines requires a reviewed migration/)).toBeVisible()
+            const defaults = page.getByRole('form', { name: 'Defaults for Disposable Journey fixture' })
+            await defaults.getByText('Project environments', { exact: true }).click()
+            await defaults.getByLabel('Journey exploration').selectOption(environment.id)
+            await defaults.getByLabel('Journey execution').selectOption(environment.id)
+            await defaults.getByRole('button', { name: 'Save project defaults' }).click()
+            await expect(defaults.getByRole('status')).toHaveText('Defaults saved.')
+            expect((await prisma.targetProject.findUniqueOrThrow({ where: { id } })).automationFramework).toBe(engine)
+            expect(await prisma.testRun.count({ where: { targetProjectId: id } })).toBe(0)
+          } else await prisma.targetProject.update({ where: { id }, data: { automationFramework: engine } })
           const journeyId = await start(
             page,
             baseURL!,
@@ -231,12 +249,38 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
           const where = { journeyId, targetProjectId: id }
           await expect(page.getByRole('button', { name: 'Approve pending scenarios' })).toBeVisible()
           await verifyFresh(journeyId, id, 1)
+          expect(await prisma.testCase.count({ where: { targetProjectId: id } })).toBe(0)
           await page.getByRole('button', { name: 'Approve pending scenarios' }).click()
           await expect(page.getByText('Inspect prepared actions', { exact: true })).toBeVisible()
+          if (typedNative) await inspectGeneratedWorkspace(page, journeyId, id, 1)
           const panel = await openSourceExport(page)
           await panel.getByRole('button', { name: 'Prepare and review native source' }).click()
           await expect(panel.getByRole('link', { name: 'Download exact retained source' })).toBeVisible()
           const native = await prisma.engineNativeJourneyBinding.findFirstOrThrow({ where })
+          if (typedNative) {
+            const stored = await prisma.engineNativeArtifact.findUniqueOrThrow({
+              where: { targetProjectId_artifactHash: { targetProjectId: id, artifactHash: native.artifactHash } },
+            })
+            const files = JSON.parse(stored.artifactJson).files as Array<{ path: string; source: string }>
+            expect(stored.engine).toBe(engine.toLowerCase())
+            const reviewed = files.find(f => f.path.startsWith('tests/'))!
+            expect(await panel.getByLabel('Prepared native source code').textContent()).toBe(reviewed.source)
+            const href = await panel.getByRole('link', { name: 'Download exact retained source' }).getAttribute('href')
+            const response = await page.request.get(href!)
+            expect(response.status()).toBe(200)
+            expect(response.headers()['x-appraise-artifact-hash']).toBe(native.artifactHash)
+            const archive = join(workspace, 'reviewed.zip')
+            await writeFile(archive, await response.body())
+            const unpack = promisify(execFile)
+            const inventory = await unpack('unzip', ['-Z1', archive])
+            expect(inventory.stdout.trim().split('\n').sort()).toEqual(files.map(file => file.path).sort())
+            for (const file of files) {
+              const { stdout } = await unpack('unzip', ['-p', archive, file.path], { encoding: 'buffer' })
+              expect(stdout.equals(Buffer.from(file.source)), file.path).toBe(true)
+            }
+            expect(await prisma.engineNativeArtifact.findMany({ where: { targetProjectId: id } })).toEqual([stored])
+            expect(await prisma.testRun.count({ where: { targetProjectId: id } })).toBe(0)
+          }
           if (process.env.APPRAISE_E2E_NATIVE_PROJECT_FOLDER === '1') {
             const stored = await prisma.engineNativeArtifact.findUniqueOrThrow({
               where: { targetProjectId_artifactHash: { targetProjectId: id, artifactHash: native.artifactHash } },
@@ -444,6 +488,26 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
             expect(site.counts.explore).toBe(beforeNativeHits + 1)
             expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(1)
             expect(await prisma.qualityJourneyExecutionCycle.count({ where })).toBe(1)
+            const detail = await page.context().newPage()
+            try {
+              const receipt = run.engineNativeQualification!
+              await detail.goto(
+                '/test-cases/' + receipt.caseId + '?project=' + id + '&capsule=' + native.preparedCapsuleId,
+              )
+              const source = detail.getByRole('link', {
+                name: 'View verified ' + receipt.engine + ' source · ' + native.artifactHash,
+              })
+              await expect(source).toHaveAttribute('href', '/test-runs/' + run.id + '?project=' + id + '#native-source')
+              await source.click()
+              const artifact = await prisma.engineNativeArtifact.findUniqueOrThrow({
+                where: { targetProjectId_artifactHash: { targetProjectId: id, artifactHash: native.artifactHash } },
+              })
+              await expect(detail.getByRole('region', { name: 'Native source' })).toContainText(artifact.executableHash)
+              await detail.goto('/reports/' + run.reports[0].id + '?project=' + id)
+              await expect(detail.getByRole('main')).toContainText('Explore')
+            } finally {
+              await detail.close()
+            }
             await page.reload()
             await expect(page.getByRole('region', { name: 'Runs' }).getByRole('link')).toHaveAttribute(
               'href',
@@ -844,7 +908,63 @@ test('Blogen uses fresh evidence twice and asks about a missing header', async (
   }
 })
 
-async function prepare(page: Page, journeyId: string, count: number) {
+async function inspectGeneratedWorkspace(page: Page, journeyId: string, projectId: string, expectedCases = 4) {
+  const nav = page.getByRole('navigation', { name: 'Saved scenarios' })
+  const links = nav.getByRole('link', { name: 'Open scenario' })
+  const rows = await prisma.qualityJourneyAutomationMaterialization.findMany({
+    where: { journeyId, targetProjectId: projectId, status: 'MATERIALIZED' },
+    include: { preparedCapsule: { select: { id: true } } },
+  })
+  expect(rows).toHaveLength(expectedCases)
+  await expect(links).toHaveCount(rows.length)
+  await expect(nav.getByRole('link', { name: 'View flow' })).toHaveCount(rows.length)
+  const href = await links.first().getAttribute('href')
+  const matching = rows.find(
+    row =>
+      row.preparedCapsule &&
+      href === '/test-cases/' + row.testCaseId + '?project=' + projectId + '&capsule=' + row.preparedCapsule.id,
+  )
+  if (!href || !matching?.testCaseId) throw new Error('The saved scenario link must match a materialized test.')
+  const steps = await prisma.testCaseStep.findMany({
+    where: { testCaseId: matching.testCaseId },
+    orderBy: { order: 'asc' },
+  })
+  const invocation = JSON.parse(steps[0]!.invocationJson)
+  const inspector = page.getByText('Inspect prepared actions', { exact: true })
+  await inspector.click()
+  await expect(page.getByRole('region', { name: 'Step inspector' }).first()).toContainText(invocation.step.id)
+  await inspector.click()
+  const detail = await page.context().newPage()
+  try {
+    await detail.goto(href)
+    const lineage = detail.getByRole('region', { name: 'Journey preparation' })
+    await expect(lineage).toContainText(matching.scenarioRevisionId)
+    const list = detail.getByRole('list', { name: 'Saved test steps' })
+    const actions = list.getByRole('region', { name: 'Action function' })
+    await expect(actions).toHaveCount(steps.length)
+    for (const [index, step] of steps.entries()) {
+      const { id, definitionHash } = JSON.parse(step.invocationJson).step
+      await expect(actions.nth(index)).toContainText(id)
+      await expect(actions.nth(index)).toContainText(definitionHash)
+    }
+    await expect(detail.getByRole('link', { name: /Edit test scenario/ })).toHaveCount(0)
+    await detail.getByRole('link', { name: 'View flow' }).click()
+    const selected = detail.getByRole('region', { name: 'Selected saved step' })
+    await expect(selected).toContainText(invocation.step.id)
+    await detail.reload()
+    await expect(selected).toContainText(invocation.step.definitionHash)
+    await expect(lineage).toContainText(matching.scenarioRevisionId)
+    await detail.getByRole('link', { name: 'View steps' }).click()
+    await expect(detail).toHaveURL(new URL(href, page.url()).href)
+    await expect(lineage).toContainText(matching.scenarioRevisionId)
+  } finally {
+    await detail.close()
+  }
+  expect(await prisma.testCase.count({ where: { targetProjectId: projectId } })).toBe(expectedCases)
+  expect(await prisma.qualityJourneyExecutionConsent.count({ where: { journeyId } })).toBe(0)
+}
+
+async function prepare(page: Page, journeyId: string, count: number, inspectProjectId?: string) {
   const where = { journeyId }
   const verified = { ...where, status: 'VERIFIED' }
   const before = await prisma.journeyVerification.count({ where: verified })
@@ -864,6 +984,7 @@ async function prepare(page: Page, journeyId: string, count: number) {
   expect(await prisma.journeyVerification.count({ where: verified })).toBe(before + count)
   expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(0)
   expect(await prisma.qualityJourneyExecutionCycle.count({ where })).toBe(0)
+  if (inspectProjectId) await inspectGeneratedWorkspace(page, journeyId, inspectProjectId)
   await page.getByRole('button', { name: 'Review run permission' }).click()
   const allow = page.getByRole('button', { name: 'Allow and run these tests' })
   await expect(allow).toBeEnabled()
@@ -1188,7 +1309,9 @@ test('one Journey checks four pages of a shop, from its brief to its results and
     await photo('2-scenarios')
     await verifyFresh(journeyId, id, 4)
 
-    const { allow } = await prepare(page, journeyId, 4)
+    await expect(page.getByRole('region', { name: 'Proposed test placement' })).toBeVisible()
+    expect(await prisma.testCase.count({ where: { targetProjectId: id } })).toBe(0)
+    const { allow } = await prepare(page, journeyId, 4, id)
     await photo('3-run-permission')
     await allow.click()
     await expect

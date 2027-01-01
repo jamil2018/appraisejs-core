@@ -1,7 +1,7 @@
 name: Native flow resource contracts and composed physical proof
 on:
   push:
-    branches: [codex/native-flow-resource-contracts, codex/native-advanced-automation-review]
+    branches: [codex/native-flow-resource-contracts, codex/native-advanced-automation-review, codex/appraise-1.0-combined-review]
 permissions:
   contents: read
 jobs:

@@ -1,7 +1,7 @@
 name: Engine-native scenario architecture
 on:
   push:
-    branches: [codex/native-advanced-automation-astra-final, codex/native-advanced-automation-review, codex/native-scenario-architecture]
+    branches: [codex/native-advanced-automation-astra-final, codex/native-advanced-automation-review, codex/appraise-1.0-combined-review, codex/native-scenario-architecture]
 permissions:
   contents: read
 jobs:
@@ -70,3 +70,5 @@ jobs:
           echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
           echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
       - run: npx --no-install playwright test --config=e2e/native-scenario-flow.playwright.config.ts --workers=1
+      - name: Combined defaults, Chat draft, workspace, scoped run and exact native replay
+        run: npx --no-install playwright test --config=e2e/combined-native.playwright.config.ts --workers=1

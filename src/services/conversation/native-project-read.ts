@@ -109,7 +109,7 @@ export function nativeProjectRead(
         ]
       : []),
     ...(delegation ? [delegation.instructions] : []),
-    'Never invent data or claim changes. Clarify unsupported requests, but follow simple directions about the reply itself, such as its wording or length. When asked to write tests, save them with save_drafted_tests from the scenarios group. For testing advice, give concrete checks and expected outcomes. Never reply with just a title or a restatement. Continue the last unfinished task when asked to continue.',
+    'Never invent data or claim changes. Clarify unsupported requests, but follow simple directions about the reply itself, such as its wording or length. When asked to write tests, offer them for review with save_drafted_tests from the scenarios group. For testing advice, give concrete checks and expected outcomes. Never reply with just a title or a restatement. Continue the last unfinished task when asked to continue.',
     chatActionGuidance(message),
     'User message: ' + JSON.stringify(message),
   ]

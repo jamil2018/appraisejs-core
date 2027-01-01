@@ -323,6 +323,8 @@ function consentScope(input: {
   })
 }
 
+type FrozenRerun = { predecessorExecutionCycleId: string; frozen: FrozenPreparedCapsules }
+
 async function ensureConsent(
   input: {
     journeyId: string
@@ -331,6 +333,7 @@ async function ensureConsent(
     requestConsentOnly?: true
     approvalScopeHash?: string
     scope: ReturnType<typeof consentScope>
+    frozenRerun?: FrozenRerun
     executionCycleId: string
   },
   tx: Prisma.TransactionClient,
@@ -352,6 +355,7 @@ async function ensureConsent(
       tx,
       beforeWrite,
       json(input.scope),
+      input.frozenRerun,
     )
   if (!consent) return requestExecutionConsent(input, scopeHash, tx, beforeWrite)
   if (input.requestConsentOnly) return { required: true as const, executionConsentId: consent.id, scopeHash }
@@ -495,7 +499,11 @@ async function reserveExecution(
   if (chatOptions?.assertCurrentApproval) await chatOptions.assertCurrentApproval(tx)
   const { journey, source, requestHash, rerun } = prepared
   let { frozen } = prepared
-  await assertExecutionStageReady(input, { ids: input.preparedRuntimeCapsuleIds, frozen }, tx)
+  await assertExecutionStageReady(
+    input,
+    { ids: input.preparedRuntimeCapsuleIds, frozen, predecessorExecutionCycleId: source?.id },
+    tx,
+  )
   if (!extra.allowSubset) await assertInitialPreparedSelection(input, journey, frozen, tx)
   const [environment, target, design] = await Promise.all([
     tx.environment.findFirst({ where: { id: input.environmentId, targetProjectId: input.targetProjectId } }),
@@ -721,6 +729,7 @@ async function reserveExecution(
             extra.historicalPermission?.mode === 'CONFIRM'
               ? extra.historicalPermission.scopeHash
               : chatOptions?.approvalScopeHash,
+          frozenRerun: source ? { predecessorExecutionCycleId: source.id, frozen } : undefined,
           scope: consentScope({
             journeyId: input.journeyId,
             journeyCycleId: journey.activeCycleId,
@@ -1228,6 +1237,7 @@ async function grantExecutionConsentInTransaction(
   tx: Prisma.TransactionClient,
   beforeWrite: BeforeJourneyBusinessWrite,
   expectedScopeJson?: string,
+  frozenRerun?: FrozenRerun,
 ) {
   const consent = await mutableExecutionConsent(input, tx)
   if (
@@ -1244,7 +1254,7 @@ async function grantExecutionConsentInTransaction(
     throw conflict('Execution consent belongs to an earlier Journey state.')
   const granted = consent.status === 'GRANTED' && consent.expiresAt && consent.expiresAt > new Date()
   if (!granted && consent.status !== 'REQUESTED') throw conflict('Execution consent cannot be granted for this scope.')
-  await assertExecutionStageReady(input, { ids: scope.preparedRuntimeCapsuleIds }, tx)
+  await assertExecutionStageReady(input, { ids: scope.preparedRuntimeCapsuleIds, ...frozenRerun }, tx)
   if (granted) return consent
   await beforeWrite(tx, input)
   const changed = await tx.qualityJourneyExecutionConsent.updateMany({

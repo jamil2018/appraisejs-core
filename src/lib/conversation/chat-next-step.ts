@@ -64,7 +64,7 @@ export function chatNextStep(content: string) {
 
 export function chatActionGuidance(content: string): string {
   if (isTestDraftRequest(content))
-    return 'The user wants tests written. Save them with save_drafted_tests from the scenarios group. Do not write them out in the reply. If the page or the expected result is missing, ask for it in one short question.'
+    return 'The user wants tests written. Offer them for review with save_drafted_tests from the scenarios group. Do not write them out in the reply. If the page or the expected result is missing, ask for it in one short question.'
   const step = chatNextStep(content)
   if (step)
     return (

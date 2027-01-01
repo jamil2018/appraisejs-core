@@ -139,23 +139,36 @@ const frozenCapsule = z.object({
 })
 type Frozen = z.infer<typeof frozenCapsule>
 type CurrentJourney = Parameters<typeof matchesInitialPreparedScenarios>[0]
-type Preparation = { ids: readonly string[]; frozen?: readonly Frozen[] } | { journey: CurrentJourney }
-type SealedSelection = { preparedCapsulesJson: string; preparedCapsulesHash: string }
+type SelectedPreparation = {
+  ids: readonly string[]
+  frozen?: readonly Frozen[]
+  predecessorExecutionCycleId?: string | null
+}
+type Preparation = SelectedPreparation | { journey: CurrentJourney }
+type SealedSelection = {
+  preparedCapsulesJson: string
+  preparedCapsulesHash: string
+  predecessorExecutionCycleId: string | null
+}
 function sealedSelection(source: SealedSelection): Preparation {
   try {
     const raw: unknown = JSON.parse(source.preparedCapsulesJson)
     if (hashCanonical(raw) === source.preparedCapsulesHash) {
       const frozen = z.array(frozenCapsule).parse(raw)
-      return { ids: frozen.map(c => c.preparedCapsuleId), frozen }
+      return {
+        ids: frozen.map(c => c.preparedCapsuleId),
+        frozen,
+        predecessorExecutionCycleId: source.predecessorExecutionCycleId,
+      }
     }
   } catch {
     /* An unreadable selection cannot meet a required stage. */
   }
   return { ids: [] }
 }
-async function verifiedSelection(scope: Scope, ids: string[], tx: Db) {
+async function verifiedSelection(scope: Scope, selection: SelectedPreparation, tx: Db) {
   try {
-    await assertVerifiedPreparedIntent(scope, { ids }, tx)
+    await assertVerifiedPreparedIntent(scope, selection, tx)
     return true
   } catch (error) {
     if (!(error instanceof ServiceError && error.code === 'CONFLICT')) throw error
@@ -238,12 +251,7 @@ async function readiness(scope: Scope, selection: Preparation, tx: Db): Promise<
       )
     })
   const authentic =
-    prepared &&
-    (await verifiedSelection(
-      scope,
-      rows.map(row => row.id),
-      tx,
-    ))
+    prepared && (await verifiedSelection(scope, 'ids' in selection ? selection : { ids: rows.map(row => row.id) }, tx))
   const complete =
     authentic &&
     (!('journey' in selection) ||
@@ -255,11 +263,7 @@ async function readiness(scope: Scope, selection: Preparation, tx: Db): Promise<
   return { kind: 'READINESS', prepared: complete }
 }
 
-export async function assertExecutionStageReady(
-  scope: Scope,
-  source: { ids: readonly string[]; frozen?: readonly Frozen[] } | SealedSelection,
-  tx: Db,
-) {
+export async function assertExecutionStageReady(scope: Scope, source: SelectedPreparation | SealedSelection, tx: Db) {
   await assertVerifiedPreparedIntent(scope, source, tx)
   const version = await pin(scope, 'BEFORE_EXECUTION', tx)
   if (version?.definition.behavior.mode !== 'REQUIRE_READY') return
@@ -306,7 +310,7 @@ export async function readJourneyStageGateInTransaction(
       targetProjectId: scope.targetProjectId,
       ...(scope.executionCycleId ? { id: scope.executionCycleId } : { cycleId: journey.activeCycleId }),
     },
-    select: { id: true, preparedCapsulesJson: true, preparedCapsulesHash: true },
+    select: { id: true, preparedCapsulesJson: true, preparedCapsulesHash: true, predecessorExecutionCycleId: true },
     take: 2,
   })
   if (point === 'BEFORE_EXECUTION') {

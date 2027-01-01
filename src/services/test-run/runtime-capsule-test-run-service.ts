@@ -148,6 +148,7 @@ export class RuntimeCapsuleTestRunService {
             status: true,
             preparedCapsulesJson: true,
             preparedCapsulesHash: true,
+            predecessorExecutionCycleId: true,
             journey: { select: { id: true, status: true, version: true } },
           },
         },

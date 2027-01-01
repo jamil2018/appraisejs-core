@@ -41,6 +41,7 @@ export async function replayReviewedFlow(
   runId: string,
   prepared: { artifactJson: string; artifactHash: string },
   statuses: string[],
+  fixturePort = 43217,
 ) {
   const artifact: NativeArtifact = JSON.parse(prepared.artifactJson)
   const { engine, projectId } = artifact
@@ -86,7 +87,7 @@ export async function replayReviewedFlow(
       ...process.env,
       NODE_PATH: '',
       NODE_OPTIONS: '',
-      APPRAISE_BASE_URL: 'http://127.0.0.1:43217',
+      APPRAISE_BASE_URL: 'http://127.0.0.1:' + fixturePort,
       APPRAISE_ALLOW_CHANGES: 'true',
     }
     delete env.APPRAISE_NATIVE_POLICY
@@ -104,7 +105,9 @@ export async function replayReviewedFlow(
       expectedCases: artifact.cases.map(({ caseId, flow }) => ({
         caseId,
         flow,
-        stepIds: flow!.steps.map(s => s.stepId),
+        stepIds: flow
+          ? flow.steps.map(s => s.stepId)
+          : artifact.stepMappings.filter(s => s.caseId === caseId).map(s => s.stepId),
       })),
       expectedArtifactSteps: expectedNativeArtifactSteps(retained),
       expectedAdvancedMetricSteps: expectedAdvancedMetricSteps(retained),

@@ -1,3 +1,4 @@
+import { currentReviewedGroup } from './journey-suite-custody'
 import { verifyCurrentPreparedSavedLocators } from '@/lib/quality-journey/saved-locator-snapshot'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { z } from 'zod'
@@ -198,6 +199,8 @@ export async function readApprovedPreparedNativeSource(
     hashes.stepHash !== durable.stepHash
   )
     throw conflict('The referenced target binding has changed.')
+  if (binding.suite.membership && !(await currentReviewedGroup(tx, binding)))
+    throw conflict('The reviewed module, suite or saved steps changed. Review the affected group again.')
   const selection = reviewedJourneySelection(binding)
   const resolved = await resolveAuthoredDefinitions({
     invocations: selection[0].testCase.steps.map(step => step.invocation),
