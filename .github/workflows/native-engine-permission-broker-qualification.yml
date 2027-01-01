@@ -26,8 +26,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [Playwright, Selenium]
-        decision: [ALLOWED, REFUSED]
+        # Target the one unresolved native app case while collecting its actual report.
+        include:
+          - engine: Selenium
+            decision: ALLOWED
     env:
       E2E_PORT: '3219'
       APPRAISE_ENGINE_NATIVE_REVIEW: '1'

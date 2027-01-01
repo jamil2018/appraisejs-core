@@ -1257,14 +1257,24 @@ if (process.env.APPRAISE_E2E_NATIVE_MUTATION_PERMISSION === '1') {
             select: {
               status: true,
               result: true,
-              engineNativeQualification: { select: { status: true, errorMessage: true } },
+              engineNativeQualification: {
+                select: { status: true, errorMessage: true, resultJson: true, reportText: true },
+              },
             },
           })
           console.log(
             'Controlled native mutation failure',
             JSON.stringify({
               logs,
-              runs,
+              runs: runs.map(run => ({
+                ...run,
+                engineNativeQualification: run.engineNativeQualification
+                  ? {
+                      ...run.engineNativeQualification,
+                      reportText: run.engineNativeQualification.reportText?.slice(0, 3500),
+                    }
+                  : null,
+              })),
               changes: site.changes,
               alerts: await page.getByRole('alert').allTextContents(),
               view: (
