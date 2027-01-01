@@ -172,6 +172,28 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           expect(
             await source.getByText('actions.cjs', { exact: true }).locator('..').locator('pre').textContent(),
           ).toBe(actionSource.source)
+          if (independentHttps) {
+            await expect(source.getByText('Reviewed target:', { exact: false })).toContainText(fixtureUrl)
+            const allow = source.getByRole('checkbox', { name: /Allow these reviewed tests to change data/ })
+            if (independentMutation) {
+              await expect(offer.getByRole('button', { name: 'Start reviewed native run', exact: true })).toBeDisabled()
+              await allow.check()
+            }
+            const env = await prisma.environment.findFirstOrThrow({ where: { targetProjectId } })
+            await prisma.environment.update({ where: { id: env.id }, data: { scopeVersion: { increment: 1 } } })
+            await offer.getByRole('button', { name: 'Start reviewed native run', exact: true }).click()
+            await expect(offer.getByRole('button', { name: 'Review native source', exact: true })).toBeVisible({
+              timeout: 60000,
+            })
+            expect(await prisma.testRun.count({ where: { targetProjectId } })).toBe(0)
+            expect(writes).toBe(0)
+            await offer.getByRole('button', { name: 'Review native source', exact: true }).click()
+            await expect(source).toBeVisible()
+            if (independentMutation) {
+              await expect(allow).not.toBeChecked()
+              await allow.check()
+            }
+          }
           await offer.getByRole('button', { name: 'Start reviewed native run', exact: true }).click()
           await expect(page.getByRole('region', { name: 'Saved test run' })).toBeVisible({ timeout: 60000 })
           runName = 'Native checkout suite'

@@ -366,7 +366,11 @@ async function start(scope: MessageScope, offered: MessageOffer) {
 
 /** Review the exact saved case selection without starting a browser or invoking the legacy runner. */
 async function nativeCases(targetProjectId: string, review: MessageOffer['review']) {
-  if (!review.tests.length || review.tests.length > 50 || review.tests.some(test => test.mayChangeData))
+  if (
+    !review.tests.length ||
+    review.tests.length > 50 ||
+    (process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS !== '1' && review.tests.some(test => test.mayChangeData))
+  )
     throw new ServiceError(
       'The native preview admits 1–50 read-only saved tests. Review changing tests separately.',
       'CONFLICT',
@@ -399,7 +403,37 @@ export async function prepareReviewedNativeChatRun(scope: MessageScope, reviewHa
     tx => prepareSavedNativeSelectionInTransaction(tx, { projectId: scope.targetProjectId, cases }),
     { timeout: 30000 },
   )
+  let targetReview: { hash: string; baseUrl: string; changesData: boolean } | undefined
+  if (process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS === '1') {
+    const env = await prisma.environment.findFirst({
+      where: {
+        id: offered.review.environment.id,
+        targetProjectId: scope.targetProjectId,
+        archivedAt: null,
+        credentialState: 'NONE',
+        username: null,
+        passwordEnvironmentVariable: null,
+      },
+      select: { id: true, baseUrl: true, scopeVersion: true },
+    })
+    if (!env) throw new ServiceError('Select a registered anonymous environment.', 'CONFLICT', 409)
+    const { independentNativeTargetUrl, makeIndependentNativeTargetReview } =
+      await import('@/lib/engine-native/independent-target')
+    const baseUrl = independentNativeTargetUrl(env.baseUrl, true)
+    const sealed = makeIndependentNativeTargetReview({
+      version: 1,
+      projectId: scope.targetProjectId,
+      environmentId: env.id,
+      scopeVersion: env.scopeVersion,
+      baseUrl,
+      engine: prepared.artifact.engine,
+      artifactHash: prepared.artifactHash,
+      ...(prepared.changesData ? { allowDataChanges: true as const } : {}),
+    })
+    targetReview = { hash: sealed.hash, baseUrl, changesData: prepared.changesData }
+  }
   return {
+    targetReview,
     artifactHash: prepared.artifactHash,
     engine: prepared.artifact.engine,
     executableHash: prepared.artifact.executableHash,
@@ -407,8 +441,16 @@ export async function prepareReviewedNativeChatRun(scope: MessageScope, reviewHa
   }
 }
 
-async function startNativeChatRun(scope: MessageScope, offered: MessageOffer, artifactHash: string) {
+async function startNativeChatRun(
+  scope: MessageScope,
+  offered: MessageOffer,
+  artifactHash: string,
+  independentTargetHash?: string,
+  approveDataChanges?: boolean,
+) {
   const { review } = offered
+  if (process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS === '1' && !independentTargetHash)
+    throw new ServiceError('Review the exact native target before starting.', 'CONFLICT', 409)
   const cases = await nativeCases(scope.targetProjectId, review)
   const name = await nextRunName(scope.targetProjectId, review.name)
   const claimed = await claim(scope, offered, name)
@@ -422,6 +464,8 @@ async function startNativeChatRun(scope: MessageScope, offered: MessageOffer, ar
       ...cases[0]!,
       additionalCases: cases.slice(1),
       artifactHash,
+      independentTargetHash,
+      approveDataChanges,
       requestId: claimed.testRunId,
       managedRoot: defaultNativeQualificationRoot(),
       createQualificationTestRun: true,
@@ -451,7 +495,13 @@ async function startNativeChatRun(scope: MessageScope, offered: MessageOffer, ar
 }
 
 /** The person pressed Run on the exact list they were shown. */
-export async function startReviewedTestRun(scope: MessageScope, reviewHash: string, artifactHash?: string) {
+export async function startReviewedTestRun(
+  scope: MessageScope,
+  reviewHash: string,
+  artifactHash?: string,
+  independentTargetHash?: string,
+  approveDataChanges?: boolean,
+) {
   const offered = await readMessageOffer(scope)
   if (offered.savedRun.testRunId) return
   if (offered.review.hash !== reviewHash)
@@ -459,10 +509,11 @@ export async function startReviewedTestRun(scope: MessageScope, reviewHash: stri
   if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1') {
     if (!artifactHash)
       throw new ServiceError('Review the exact native source before starting this run.', 'CONFLICT', 409)
-    await startNativeChatRun(scope, offered, artifactHash)
+    await startNativeChatRun(scope, offered, artifactHash, independentTargetHash, approveDataChanges)
     return
   }
-  if (artifactHash) throw new ServiceError('Native source review is not enabled.', 'CONFLICT', 409)
+  if (artifactHash || independentTargetHash || approveDataChanges)
+    throw new ServiceError('Native source review is not enabled.', 'CONFLICT', 409)
   await start(scope, offered)
 }
 
