@@ -205,6 +205,7 @@ describe.skipIf(process.platform === 'win32' || process.env.APPRAISE_NATIVE_PLAY
                 APPRAISE_NATIVE_PERMISSION_MODE: managed ? 'per-request-v1' : '',
                 APPRAISE_NATIVE_PERMISSION_SOCKET: managed ? socketPath : '',
                 APPRAISE_NATIVE_PERMISSION_TOKEN: managed ? brokerToken : '',
+                APPRAISE_NATIVE_PERMISSION_WAIT_MS: '2000',
                 ...(caseId === 'cancel'
                   ? { APPRAISE_NATIVE_CANCEL_FILE: cancelFile, APPRAISE_NATIVE_LIFECYCLE_SOCKET: lifecyclePath }
                   : { APPRAISE_NATIVE_CANCEL_FILE: '', APPRAISE_NATIVE_LIFECYCLE_SOCKET: '' }),
@@ -235,6 +236,7 @@ describe.skipIf(process.platform === 'win32' || process.env.APPRAISE_NATIVE_PLAY
         const positive = await run('positive', 0)
         expect(positive.projected.status).toBe('passed')
         expect(positive.receipt).toMatchObject({
+          scope: 'http-loopback-per-request-v1',
           permissionMode: 'per-request-v1',
           permissionRequests: 1,
           permissionApprovals: 1,
@@ -251,6 +253,7 @@ describe.skipIf(process.platform === 'win32' || process.env.APPRAISE_NATIVE_PLAY
           const actual = await run(caseId, 1)
           expect(actual.projected.status).toBe('error')
           expect(actual.receipt).toMatchObject({
+            scope: 'http-loopback-per-request-v1',
             permissionMode: 'per-request-v1',
             permissionConsumes: 0,
             proxiedMutationAttempts: 0,
@@ -265,6 +268,7 @@ describe.skipIf(process.platform === 'win32' || process.env.APPRAISE_NATIVE_PLAY
         const redirect = await run('redirect', 1)
         expect(redirect.projected.status).toBe('error')
         expect(redirect.receipt).toMatchObject({
+          scope: 'http-loopback-per-request-v1',
           permissionMode: 'per-request-v1',
           permissionRequests: 1,
           permissionApprovals: 1,

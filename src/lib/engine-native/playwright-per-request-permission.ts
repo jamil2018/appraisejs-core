@@ -6,18 +6,18 @@ export const playwrightPermissionSource = `const { randomUUID: permissionUUID, c
 const { existsSync: permissionFileExists } = require('node:fs')
 const permissionNet = require('node:net')
 const GRANT_HEADER='x-appraise-native-permission-grant'
-const BROKER_TIMEOUT=2000
+const DEFAULT_BROKER_TIMEOUT=2000
 const WIRE_TIMEOUT=1500
 const MAX_PERMISSION_BODY=2048
 const isReadMethod=method=>['GET','HEAD'].includes(method)
 const bodyHash=bytes=>permissionHash('sha256').update(bytes).digest('hex')
 const cancelledPermissionRun=()=>!!process.env.APPRAISE_NATIVE_CANCEL_FILE&&permissionFileExists(process.env.APPRAISE_NATIVE_CANCEL_FILE)
 
-function requestBrokerPermission(socketPath,token,request,signal) {
+function requestBrokerPermission(socketPath,token,request,signal,brokerTimeout) {
   return new Promise(resolve=>{
     let settled=false,response=''
     const socket=permissionNet.createConnection({path:socketPath})
-    const timer=setTimeout(()=>finish(false),BROKER_TIMEOUT)
+    const timer=setTimeout(()=>finish(false),brokerTimeout)
     const poll=setInterval(()=>{if(cancelledPermissionRun())finish(false)},50)
     const abort=()=>finish(false)
     function finish(allowed){
@@ -52,6 +52,9 @@ function createPermissionGate(origin,allowChanges) {
   const token=process.env.APPRAISE_NATIVE_PERMISSION_TOKEN
   if(!socketPath||!token||!/^[A-Za-z0-9_-]{32,128}$/.test(token))
     throw Error('Native per-request permission broker is unavailable.')
+  const brokerTimeout=Number(process.env.APPRAISE_NATIVE_PERMISSION_WAIT_MS||DEFAULT_BROKER_TIMEOUT)
+  if(!Number.isSafeInteger(brokerTimeout)||brokerTimeout<200||brokerTimeout>600000)
+    throw Error('Native permission wait is outside its bounded interval.')
   let active,requests=0,approvals=0,consumes=0,violations=0
   function snapshot(){return {requests,approvals,consumes,violations}}
   function settle(state,ok){if(state?.settled)return;if(state){state.settled=true;state.settle?.(ok)}}
@@ -71,7 +74,7 @@ function createPermissionGate(origin,allowChanges) {
         if(state.pending){
           let timer
           try{
-            const done=await Promise.race([state.pending,new Promise(resolve=>{timer=setTimeout(()=>resolve(false),BROKER_TIMEOUT+WIRE_TIMEOUT+250)})])
+            const done=await Promise.race([state.pending,new Promise(resolve=>{timer=setTimeout(()=>resolve(false),brokerTimeout+WIRE_TIMEOUT+250)})])
             if(!done&&!state.denied)deny(state)
           }finally{clearTimeout(timer)}
         }
@@ -98,7 +101,7 @@ function createPermissionGate(origin,allowChanges) {
     if(!reviewableRequest(url,request.method(),body,headers)){deny(state);return undefined}
     const requestId=permissionUUID()
     requests++
-    const allowed=await requestBrokerPermission(socketPath,token,{requestId,caseId:state.caseId,stepId:state.stepId,origin,method:request.method(),path:url.pathname+url.search},state.controller.signal)
+    const allowed=await requestBrokerPermission(socketPath,token,{requestId,caseId:state.caseId,stepId:state.stepId,origin,method:request.method(),path:url.pathname+url.search},state.controller.signal,brokerTimeout)
     if(!allowed||active!==state||state.denied||cancelledPermissionRun()){if(!state.denied)deny(state);return undefined}
     approvals++
     const grant={value:permissionUUID(),url:url.href,method:request.method(),digest:bodyHash(body),state}

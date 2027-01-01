@@ -7,7 +7,7 @@ const policyCount = z.number().int().min(0).max(1_000_000)
 const policyReceiptSchema = z
   .object({
     version: z.literal('1'),
-    scope: z.literal('http-loopback-origin-method-v1'),
+    scope: z.enum(['http-loopback-origin-method-v1', 'http-loopback-per-request-v1']),
     caseId: z.string().min(1).max(1000),
     mutationAllowed: z.boolean(),
     continuedReadRequests: policyCount,
@@ -183,7 +183,8 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
         const p = policyReceipt
         if (p.permissionMode) {
           requireEvidence(
-            p.mutationAllowed &&
+            p.scope === 'http-loopback-per-request-v1' &&
+              p.mutationAllowed &&
               p.permissionRequests !== undefined &&
               p.permissionApprovals !== undefined &&
               p.permissionConsumes !== undefined &&
@@ -197,9 +198,10 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
           )
         } else
           requireEvidence(
-            [p.permissionRequests, p.permissionApprovals, p.permissionConsumes, p.permissionViolations].every(
-              v => v === undefined,
-            ),
+            p.scope === 'http-loopback-origin-method-v1' &&
+              [p.permissionRequests, p.permissionApprovals, p.permissionConsumes, p.permissionViolations].every(
+                v => v === undefined,
+              ),
             'unexpected permission count without scope',
           )
       }

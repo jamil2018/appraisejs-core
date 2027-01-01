@@ -336,7 +336,10 @@ module.exports = { environmentURL, ${credentialProtected ? 'assertCredentialRunt
     {
       path: 'playwright.config.cjs',
       source: `const { defineConfig } = require('@playwright/test')
-${credentialProtected ? "process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1'\n" : ''}module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, timeout: 60000,
+${credentialProtected ? "process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1'\n" : ''}const nativePermissionWait=process.env.APPRAISE_NATIVE_PERMISSION_MODE==='per-request-v1'?Number(process.env.APPRAISE_NATIVE_PERMISSION_WAIT_MS||2000):0
+if(nativePermissionWait!==0&&(!Number.isSafeInteger(nativePermissionWait)||nativePermissionWait<200||nativePermissionWait>600000))
+  throw Error('Native permission wait is outside its bounded interval.')
+module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, timeout: 60000+nativePermissionWait,
   use: { browserName: 'chromium', headless: true, ...(process.env.APPRAISE_NATIVE_POLICY === '1' ? {serviceWorkers:'block'} : {}) ${credentialProtected ? ", trace:'off', screenshot:'off', video:'off'" : ''} },
   reporter: ${credentialProtected ? "[['./credential-reporter.cjs']]" : "[['list'], ['json', { outputFile: 'test-results/report.json' }]]"} })
 `,

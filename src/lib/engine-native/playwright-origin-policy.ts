@@ -161,7 +161,7 @@ async function guardContext(context,policy,use,testInfo) {
     }:undefined
     if(permissionReceipt)deniedRequests+=permissionReceipt.permissionViolations
     testInfo.annotations.push({type:'appraise.policyReceipt',description:JSON.stringify({
-      version:'1',scope:'http-loopback-origin-method-v1',caseId,mutationAllowed:policy.mutationAllowed,
+      version:'1',scope:permissionReceipt?'http-loopback-per-request-v1':'http-loopback-origin-method-v1',caseId,mutationAllowed:policy.mutationAllowed,
       continuedReadRequests,continuedMutationRequests,deniedRequests,
       proxiedReadAttempts:after.proxiedReadAttempts-before.proxiedReadAttempts,
       proxiedMutationAttempts:after.proxiedMutationAttempts-before.proxiedMutationAttempts,
