@@ -19,6 +19,7 @@ export type TestRunDetailsTestCase = TestRunTestCase & {
 
 export type RunSummary = {
   ownershipUnconfirmed?: true
+  nativeSource?: { engine: string; artifactHash: string }
   target: string
   attempt: { id: string; state: string } | null
   neverStarted: boolean

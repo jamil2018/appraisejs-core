@@ -1,6 +1,7 @@
 import { readVerifiedAttemptPreflight } from '@/lib/runtime-capsule/command-receipt-contract'
 import type { Environment, TestRun, Prisma } from '@prisma/client'
 import { restoreJourneyExecutionEnvironment } from '@/lib/quality-journey/execution-environment'
+import { hasNativeFixtureRunOwnership } from '@/services/engine-native/native-test-run-stop'
 import { processManager } from '@/lib/test-run/process-manager'
 import { wasRefusedAtStart } from './test-run-helpers'
 import { verifiedStopObservation } from './runtime-capsule-stop-service'
@@ -25,6 +26,7 @@ export const nativeRunReceiptSelection = {
   select: {
     id: true,
     engine: true,
+    artifactHash: true,
     fixtureOrigin: true,
     status: true,
     startedAt: true,
@@ -52,7 +54,8 @@ export function hasUnknownJourneyExecutionOwnership(
   return (
     bindingStatus === 'OWNERSHIP_LOST' ||
     (active &&
-      (run.runtimeCapsuleExecutionAttempt?.failure === unverifiedTermination || !processManager.get(run.runId)))
+      (run.runtimeCapsuleExecutionAttempt?.failure === unverifiedTermination ||
+        (!processManager.get(run.runId) && !hasNativeFixtureRunOwnership(run.runId))))
   )
 }
 
@@ -90,6 +93,7 @@ export function withRunSummary<T extends SummarySource>(run: T) {
     ...record,
     runSummary: {
       target: historicalTarget(run),
+      ...(native ? { nativeSource: { engine: native.engine, artifactHash: native.artifactHash } } : {}),
       ...(run.intent === 'QUALITY_JOURNEY' &&
         binding &&
         hasUnknownJourneyExecutionOwnership(binding.executionCycle.status, binding.status, run) && {

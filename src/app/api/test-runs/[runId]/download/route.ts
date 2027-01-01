@@ -5,6 +5,9 @@ import { journeyReportSealInclude, verifyReportBytes } from '@/services/test-run
 import { TestRunArtifactAccessService } from '@/services/test-run/test-run-artifact-access-service'
 import { ServiceError } from '@/services/shared/errors'
 import { opaqueArtifactError } from '@/app/api/test-runs/artifact-route-error'
+import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
+import { exportRetainedNativeArtifact } from '@/lib/engine-native/export'
+import { verifyNativeQualificationReceipt } from '@/services/engine-native/qualification-history'
 import { ACTIVE_PROJECT_COOKIE } from '@/lib/active-project'
 
 export const runtime = 'nodejs'
@@ -17,6 +20,7 @@ async function getDownloadTestRun(runId: string, targetProjectId: string) {
     where: { runId, targetProjectId },
     include: {
       ...journeyReportSealInclude,
+      engineNativeQualification: true,
       testCases: { select: { id: true, testCaseId: true, tracePath: true } },
     },
   })
@@ -100,6 +104,47 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const testRun = await getDownloadTestRun(runId, targetProjectId)
     if (!testRun) return NextResponse.json({ error: 'Test run not found' }, { status: 404 })
 
+    if (testRun.engineNativeQualification) {
+      const receipt = testRun.engineNativeQualification
+      if (receipt.engine !== 'playwright' && receipt.engine !== 'selenium')
+        throw new ServiceError('Invalid retained native engine.', 'CONFLICT', 409)
+      const engine = receipt.engine
+      const repository = new EngineNativeArtifactRepository(prisma)
+      const scope = { repository, projectId: targetProjectId, engine, artifactHash: receipt.artifactHash }
+      const retained = await repository.readHistorical(scope)
+      if (request.nextUrl.searchParams.get('artifact') === 'native-source') {
+        if (testRun.intent === 'QUALITY_JOURNEY')
+          throw new ServiceError('Download executable Journey source from its approved Preparation.', 'CONFLICT', 409)
+        return new NextResponse(new Uint8Array(await exportRetainedNativeArtifact(scope)), {
+          headers: {
+            'Content-Type': 'application/zip',
+            'Content-Disposition': 'attachment;filename="appraise-' + engine + '-native.zip"',
+            'Cache-Control': 'no-store',
+          },
+        })
+      }
+      const archive: ZipFile[] = []
+      if (receipt.status === 'COMPLETED') {
+        verifyNativeQualificationReceipt(receipt, retained)
+        archive.push({ name: engine + '-native-report.json', bytes: Buffer.from(receipt.reportText!) })
+      }
+      archive.push({
+        name: 'native-run-status.json',
+        bytes: Buffer.from(
+          JSON.stringify({
+            engine,
+            artifactHash: receipt.artifactHash,
+            status: testRun.status,
+            result: testRun.result,
+            reportHash: receipt.reportHash,
+            receiptHash: receipt.receiptHash,
+          }),
+        ),
+      })
+      // Native report bytes are never relabelled Cucumber JSON. Runtime output attachments
+      // and historical executable export require their own reviewed custody.
+      return createZipDownloadResponse(await zipBuffer(archive, { zlib: { level: 9 } }), runId)
+    }
     if (request.nextUrl.searchParams.get('artifact') === 'native-source') {
       const native = await new TestRunArtifactAccessService().readNativeSource({
         runId,

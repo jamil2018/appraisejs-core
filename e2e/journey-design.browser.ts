@@ -236,6 +236,22 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
       expect(site.counts.denied).toBe(0)
       await page.goto('/reports/' + run.reports[0].id + '?project=' + id)
       await expect(page.getByText(/Explore/).first()).toBeVisible()
+    } catch (error) {
+      // This test owns the database and controlled provider; report only its synthetic
+      // stage, assignment statuses and visible blocking message, never provider credentials.
+      const records = await prisma.qualityJourney.findMany({
+        where: { targetProjectId: id },
+        select: { id: true, stage: true, status: true },
+      })
+      const work = await prisma.qualityJourneyWorkItem.findMany({
+        where: { targetProjectId: id },
+        select: { role: true, status: true, attempts: { select: { status: true, failureJson: true } } },
+      })
+      console.log('Controlled native Journey failure', JSON.stringify({
+        records, work, counts: site.counts,
+        view: (await page.locator('body').innerText().catch(() => '')).slice(-3500),
+      }).slice(0, 7000))
+      throw error
     } finally {
       site.close()
     }

@@ -517,9 +517,15 @@ async function collectEvidence(client: PrismaClient, executionCycleId: string, a
   if (!cycle.testRuns.length || cycle.testRuns.some(binding => !terminal(binding.testRun.status))) return null
   // A cancellation request is nonterminal until owned stop is observed.
   // Final output collection and process cleanup must precede evidence sealing.
-  const { hasNativeFixtureRunControl } = await import('@/services/engine-native/native-test-run-stop')
+  const { hasNativeFixtureRunControl, hasNativeFixtureRunOwnership } =
+    await import('@/services/engine-native/native-test-run-stop')
   if (
-    cycle.testRuns.some(binding => processManager.get(binding.runId) || hasNativeFixtureRunControl(binding.testRunId))
+    cycle.testRuns.some(
+      binding =>
+        processManager.get(binding.runId) ||
+        hasNativeFixtureRunControl(binding.testRunId) ||
+        hasNativeFixtureRunOwnership(binding.runId),
+    )
   )
     return null
   const selection = cycle.testRuns.flatMap(binding => verifyEvidencePreparedMembership(cycle, binding))

@@ -2,8 +2,24 @@ import type { PrismaClient } from '@prisma/client'
 import { processGroupHasLiveMembers } from '@/lib/process/owned-process-stop'
 
 type CancelControl = { requestCancellation: () => Promise<void> }
-const shared = globalThis as typeof globalThis & { appraiseNativeFixtureRunControls?: Map<string, CancelControl> }
+const shared = globalThis as typeof globalThis & {
+  appraiseNativeFixtureRunControls?: Map<string, CancelControl>
+  appraiseNativeFixtureOwners?: Map<string, { testRunId: string | null; runId: string | null }>
+}
 const controls = (shared.appraiseNativeFixtureRunControls ??= new Map<string, CancelControl>())
+const owners = (shared.appraiseNativeFixtureOwners ??= new Map<
+  string,
+  { testRunId: string | null; runId: string | null }
+>())
+export function beginNativeFixtureOwnership(receiptId: string, testRunId: string | null, runId: string | null) {
+  if (owners.has(receiptId) || (testRunId && [...owners.values()].some(o => o.testRunId === testRunId)))
+    throw Error('Native fixture already has a live execution owner.')
+  owners.set(receiptId, { testRunId, runId })
+}
+export const endNativeFixtureOwnership = (receiptId: string) => owners.delete(receiptId)
+export const hasNativeFixtureRunOwnership = (runId: string) =>
+  [...owners.values()].some(o => o.runId === runId || o.testRunId === runId)
+
 export function registerNativeFixtureRunControl(testRunId: string, control: CancelControl) {
   if (controls.has(testRunId)) throw Error('Native fixture execution is already owned.')
   controls.set(testRunId, control)
@@ -55,7 +71,7 @@ export async function requestNativeFixtureRunCancellation(
 /** Recovery never signals a restored PID. Empty group without a browser close acknowledgement is
  * infrastructure failure, not successful browser cleanup. No automatic retry/mutation. */
 export async function recoverInterruptedNativeFixtureRun(client: PrismaClient, testRunId: string, startedBefore: Date) {
-  if (controls.has(testRunId)) return false
+  if (controls.has(testRunId) || hasNativeFixtureRunOwnership(testRunId)) return false
   const row = await client.engineNativeQualificationReceipt.findUnique({
     where: { testRunId },
     include: { testRun: true },

@@ -1,0 +1,91 @@
+import prisma from '@/config/db-config'
+import { EvidenceDisclosure } from '@/components/data-state/evidence-disclosure'
+import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
+
+export async function RetainedNativeSourcePanel({
+  projectId,
+  testRunId,
+  runId,
+}: {
+  projectId: string
+  testRunId: string
+  runId: string
+}) {
+  const run = await prisma.testRun.findFirst({
+    where: { id: testRunId, runId, targetProjectId: projectId },
+    include: { engineNativeQualification: true },
+  })
+  const receipt = run?.engineNativeQualification
+  if (!receipt || (receipt.engine !== 'playwright' && receipt.engine !== 'selenium')) return null
+  const repository = new EngineNativeArtifactRepository(prisma)
+  const scope = { projectId, engine: receipt.engine as 'playwright' | 'selenium', artifactHash: receipt.artifactHash }
+  try {
+    const retained = await repository.readHistorical(scope)
+    let active = false
+    try {
+      await repository.read(scope)
+      active = true
+    } catch {
+      /* historical source remains readable, never executable export */
+    }
+    const query = new URLSearchParams({ targetProjectId: projectId, artifact: 'native-source' })
+    return (
+      <section id="native-source" aria-label="Native source" className="space-y-3 rounded-lg border p-4">
+        <h2 className="font-semibold">Native source</h2>
+        <p className="text-sm">
+          {receipt.engine === 'playwright' ? 'Native Playwright' : 'Native Selenium WebDriver'} · retained, not
+          regenerated
+        </p>
+        <p className="break-all font-mono text-xs">Source {retained.artifact.executableHash}</p>
+        {active && run.intent === 'INDEPENDENT' && (
+          <a
+            className="text-sm underline"
+            download
+            href={'/api/test-runs/' + encodeURIComponent(runId) + '/download?' + query}
+          >
+            Download exact native source
+          </a>
+        )}
+        {run.intent === 'QUALITY_JOURNEY' && (
+          <p className="text-xs text-muted-foreground">
+            Download executable Journey source from its current approved Preparation.
+          </p>
+        )}
+        {!active && (
+          <p className="text-xs text-muted-foreground">
+            Historical source only. This revision is no longer eligible for executable download.
+          </p>
+        )}
+        <EvidenceDisclosure title="Approved Action mapping">
+          <ul className="list-disc pl-5 text-sm">
+            {retained.artifact.stepMappings.map(step => (
+              <li key={step.caseId + ':' + step.stepId}>
+                <code>{step.action.id}</code> · {step.stepId}
+              </li>
+            ))}
+          </ul>
+        </EvidenceDisclosure>
+        <EvidenceDisclosure title="Preview native code">
+          {retained.artifact.files
+            .filter(
+              f => f.path.startsWith('tests/') || f.path.startsWith('actions.') || f.path.startsWith('extensions/'),
+            )
+            .map(f => (
+              <div key={f.path} className="mt-3 space-y-1">
+                <p className="font-mono text-xs">{f.path}</p>
+                <pre className="max-h-96 overflow-auto rounded bg-muted p-2 text-xs">
+                  <code>{f.source}</code>
+                </pre>
+              </div>
+            ))}
+        </EvidenceDisclosure>
+      </section>
+    )
+  } catch {
+    return (
+      <section aria-label="Native source" className="rounded border p-4">
+        The exact retained source could not be verified.
+      </section>
+    )
+  }
+}

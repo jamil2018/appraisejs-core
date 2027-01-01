@@ -10,7 +10,12 @@ import { materializeRetainedNativeArtifact } from '@/lib/engine-native/materiali
 import { launchMaterializedNativeQualification, NativeQualificationCancelled } from '@/lib/engine-native/launch'
 import { readNativeQualificationResult } from '@/lib/engine-native/result'
 import { persistNativeTestRunReport } from './native-test-run-report'
-import { registerNativeFixtureRunControl, unregisterNativeFixtureRunControl } from './native-test-run-stop'
+import {
+  registerNativeFixtureRunControl,
+  unregisterNativeFixtureRunControl,
+  beginNativeFixtureOwnership,
+  endNativeFixtureOwnership,
+} from './native-test-run-stop'
 import { readSavedNativeSelectionPlan } from './saved-scenario-source'
 
 const exec = promisify(execFile)
@@ -260,6 +265,10 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
   if (receipt.journeyExecutionCycleId && !input.enforceManagedPolicy)
     throw Error('Native Journey qualification requires managed origin policy.')
   const repository = new EngineNativeArtifactRepository(input.client)
+  const ownerRun = receipt.testRunId
+    ? await input.client.testRun.findUniqueOrThrow({ where: { id: receipt.testRunId }, select: { runId: true } })
+    : null
+  beginNativeFixtureOwnership(receipt.id, receipt.testRunId, ownerRun?.runId ?? null)
   const requested = async () =>
     receipt.testRunId
       ? (
@@ -417,6 +426,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
     throw Error(message)
   } finally {
     if (receipt.testRunId) unregisterNativeFixtureRunControl(receipt.testRunId)
+    endNativeFixtureOwnership(receipt.id)
   }
 }
 
