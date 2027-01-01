@@ -102,7 +102,8 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
   const origin=target.origin,signal=configuration.signal,permission=guard.permission
   const pending=new Set(),sockets=new Set(),upstreams=new Set()
   const seen=new Set(),violations=[]
-  let domain,contextApi,topContext,intercept,collector,currentStep,activeNavigation,lastCompletedNavigation
+  let domain,contextApi,topContext,intercept,collector,currentStep,activeNavigation,lastCompletedNavigation,cdpSocket,cdpListener,cdpClosed
+  let finishing=false
   let armed=false,wireDenials=0,directAuthorizedReadRequests=0,directAuthorizedMutationRequests=0,
     directUpstreamReadAttempts=0,directUpstreamMutationAttempts=0,directFulfilledResponses=0,
     directResponseBytes=0,tlsVerifiedRequests=0,tlsRejectedRequests=0,
@@ -229,12 +230,38 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
     permissionConsumes++;permissionConsumedIds.push(requestId)
     return result
   }
+  async function attachUnsupportedChannelObserver(driver){
+    // BiDi does not expose every WebSocket/worker attempt. Use the pinned
+    // Selenium native CDP connection solely to observe unsupported channels;
+    // it does not continue, dispatch, or authorize any browser request.
+    const connection=await driver.createCDPConnection('page')
+    cdpSocket=connection?._wsConnection
+    if(!cdpSocket||typeof cdpSocket.on!=='function'||typeof connection.send!=='function')throw failure()
+    const selected=value=>{try{return typeof value==='string'&&new URL(value).origin===origin}catch{return false}}
+    cdpListener=message=>{
+      try{
+        if(Buffer.byteLength(message)>4*1024*1024){violate('native channel observation bound');return}
+        const event=JSON.parse(message.toString()),params=event.params??{}
+        if(event.method==='Network.webSocketCreated'||event.method==='Network.webTransportCreated')violate('unsupported native browser socket')
+        if(event.method==='ServiceWorker.workerRegistrationUpdated'&&params.registrations?.some(item=>!item.isDeleted&&selected(item.scopeURL)))violate('unsupported native service worker registration')
+        if(event.method==='ServiceWorker.workerVersionUpdated'&&params.versions?.some(item=>selected(item.scriptURL)))violate('unsupported native service worker')
+        if(event.method==='Target.targetCreated'&&['worker','shared_worker','service_worker'].includes(params.targetInfo?.type)&&selected(params.targetInfo?.url))violate('unsupported native worker context')
+      }catch{violate('invalid native channel observation')}
+    }
+    cdpClosed=()=>{if(!finishing&&!signal?.aborted)violate('native channel observation disconnected')}
+    cdpSocket.on('message',cdpListener);cdpSocket.on('close',cdpClosed)
+    for(const [method,params] of [['Network.enable',{}],['ServiceWorker.enable',{}],['Target.setDiscoverTargets',{discover:true}]]){
+      const reply=await connection.send(method,params)
+      if(!reply||reply.error||!reply.result)throw failure()
+    }
+  }
   return {
     permissionMode:permission?'per-request-v1':null,
     async attach(driver){
       const {Network}=require('selenium-webdriver/bidi/generated/network')
       const {BrowsingContext}=require('selenium-webdriver/bidi/generated/browsing_context')
       domain=await Network.create(driver);contextApi=await BrowsingContext.create(driver);topContext=await driver.getWindowHandle()
+      await attachUnsupportedChannelObserver(driver)
       await domain.setCacheBehavior({cacheBehavior:'bypass'})
       if(permission){
         try{const data=await domain.addDataCollector({dataTypes:['request'],maxEncodedDataSize:MAX_BODY,collectorType:'blob'});collector=data?.collector}catch{}
@@ -314,6 +341,7 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
       if(directAuthorizedReadRequests!==directUpstreamReadAttempts||directAuthorizedMutationRequests!==directUpstreamMutationAttempts||
         directFulfilledResponses!==attempts||tlsVerifiedRequests!==attempts||tlsRejectedRequests||
         permission&&(permissionRequests!==permissionApprovals||permissionApprovals!==permissionConsumes||permissionConsumes!==directUpstreamMutationAttempts||permissionViolations))throw failure()
+      finishing=true
       return {scope:permission?'https-direct-authorized-per-request-v1':'https-direct-authorized-read-v1',
         mutationAllowed:!!permission,continuedReadRequests:0,continuedMutationRequests:0,proxiedReadAttempts:0,proxiedMutationAttempts:0,
         deniedRequests:0,unscopedWireDenials:wireDenials,directTrustHash:trust.directTrustHash,directTrustMode:trust.directTrustMode,
@@ -322,6 +350,7 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
         ...(permission?{permissionMode:'per-request-v1',permissionRequests,permissionApprovals,permissionConsumes,permissionViolations,permissionRequestIds,permissionConsumedIds}:{})}
     },
     async close(){
+      if(cdpSocket){if(cdpListener)cdpSocket.off('message',cdpListener);if(cdpClosed)cdpSocket.off('close',cdpClosed)}
       for(const request of upstreams)request.destroy()
       for(const socket of sockets)socket.destroy()
       proxy.closeAllConnections();await new Promise(resolve=>proxy.close(()=>resolve()))

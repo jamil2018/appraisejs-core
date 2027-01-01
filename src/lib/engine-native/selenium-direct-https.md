@@ -28,8 +28,11 @@ is required in the native test worker.
   disable direct DNS/QUIC and non-proxied WebRTC, and bypass native cache.
   Every approved top-level-context request is forwarded independently by
   verified Node HTTPS; unknown/background/worker/frame requests are not
-  forwarded. Browser traffic without interception cannot use the proxy to
-  escape. No browser certificate bypass flags.
+  forwarded. The pinned native Selenium CDP channel additionally observes
+  WebSocket/WebTransport creation and selected-origin service/worker targets
+  so unsupported attempts count as policy failures, not product assertions.
+  It is observational only, never a request-forwarding fallback. Browser
+  traffic without interception cannot use the proxy to escape. No browser certificate bypass flags.
 - GET/HEAD only, or exactly one explicitly reviewed, separately consented
   bounded POST. The actual native request body comes from BiDi, the exact
   selected origin/method/path scope is approved by the authenticated broker,
