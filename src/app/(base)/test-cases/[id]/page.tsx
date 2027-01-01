@@ -22,6 +22,7 @@ import { ServiceError } from '@/services/shared/errors'
 import { NativeSourceReview } from './native-source-review'
 import { NativeFlowEditor } from './native-flow-editor'
 import { NativeSessionResourceEditor } from './native-session-resource-editor'
+import { NativeApiClientResourceEditor } from './native-api-client-resource-editor'
 import { readLatestNativeQualification } from '@/services/engine-native/qualification-history'
 
 export const metadata = { title: 'Test Scenario' }
@@ -151,7 +152,7 @@ function TestCaseDetails({
         !testCase.collaborationManaged &&
         process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS === '1' && (
           <NativeFlowEditor
-            key={testCase.updatedAt.toISOString()}
+            key={'flow:' + testCase.updatedAt.toISOString()}
             projectId={projectId}
             caseId={testCase.id}
             expectedUpdatedAt={testCase.updatedAt.toISOString()}
@@ -161,7 +162,7 @@ function TestCaseDetails({
         )}
       {nativeReview && !embedded && canEdit && (
         <NativeSessionResourceEditor
-          key={testCase.updatedAt.toISOString()}
+          key={'session:' + testCase.updatedAt.toISOString()}
           projectId={projectId}
           caseId={testCase.id}
           expectedUpdatedAt={testCase.updatedAt.toISOString()}
@@ -171,13 +172,22 @@ function TestCaseDetails({
             .map(s => ({ id: s.id, label: s.label || s.gherkinStep }))}
         />
       )}
-      {nativeReview && !embedded && (
-        <NativeSourceReview
-          key={testCase.updatedAt.toISOString()}
+      {nativeReview && !embedded && canEdit && outsideJourneys && !testCase.collaborationManaged && (
+        <NativeApiClientResourceEditor
+          key={'api-client:' + testCase.updatedAt.toISOString()}
           projectId={projectId}
           caseId={testCase.id}
           expectedUpdatedAt={testCase.updatedAt.toISOString()}
-          runEnabled={nativeRunEnabled}
+          configuration={testCase.nativeApiClientResourceJson}
+        />
+      )}
+      {nativeReview && !embedded && (
+        <NativeSourceReview
+          key={'source:' + testCase.updatedAt.toISOString()}
+          projectId={projectId}
+          caseId={testCase.id}
+          expectedUpdatedAt={testCase.updatedAt.toISOString()}
+          runEnabled={nativeRunEnabled && !testCase.nativeApiClientResourceJson && !testCase.nativeSessionResourceJson}
           independentTargets={process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS === '1'}
           previousRun={previousNativeRun}
         />

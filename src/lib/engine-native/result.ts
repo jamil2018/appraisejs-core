@@ -41,8 +41,12 @@ function expectedNativeDiagnosticSteps(retained: SealedNativeArtifact) {
 
 export function expectedAdvancedMetricSteps(retained: SealedNativeArtifact) {
   return retained.artifact.stepMappings.flatMap(s => {
-    const kind = s.action.id === 'browser.visual.compare.baseline' ? 'visual' as const
-      : s.action.id === 'browser.accessibility.scan' ? 'accessibility' as const : undefined
+    const kind =
+      s.action.id === 'browser.visual.compare.baseline'
+        ? ('visual' as const)
+        : s.action.id === 'browser.accessibility.scan'
+          ? ('accessibility' as const)
+          : undefined
     return s.action.version === '1' && kind ? [{ caseId: s.caseId, stepId: s.stepId, kind }] : []
   })
 }

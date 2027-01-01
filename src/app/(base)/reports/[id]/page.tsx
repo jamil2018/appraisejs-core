@@ -293,16 +293,26 @@ const ViewReport = async ({
           {advancedMetric?.kind === 'visual' && (
             <div className="rounded-lg border bg-muted/30 p-3 text-sm" aria-label="Native visual comparison metric">
               <p className="font-medium">Reviewed PNG comparison</p>
-              <p>{advancedMetric.metrics.width} × {advancedMetric.metrics.height} pixels</p>
-              <p>{advancedMetric.metrics.changed} of {advancedMetric.metrics.pixels} pixels changed ({(100 * advancedMetric.metrics.changed / advancedMetric.metrics.pixels).toFixed(2)}%)</p>
+              <p>
+                {advancedMetric.metrics.width} × {advancedMetric.metrics.height} pixels
+              </p>
+              <p>
+                {advancedMetric.metrics.changed} of {advancedMetric.metrics.pixels} pixels changed (
+                {((100 * advancedMetric.metrics.changed) / advancedMetric.metrics.pixels).toFixed(2)}%)
+              </p>
             </div>
           )}
           {advancedMetric?.kind === 'accessibility' && (
             <div className="rounded-lg border bg-muted/30 p-3 text-sm" aria-label="Native accessibility scan metric">
               <p className="font-medium">Automated accessibility rules (not a conformance verdict)</p>
-              <p>{advancedMetric.metrics.violationCount} violating nodes, {advancedMetric.metrics.incompleteCount} needs review, {advancedMetric.metrics.passRules} passed rules</p>
+              <p>
+                {advancedMetric.metrics.violationCount} violating nodes, {advancedMetric.metrics.incompleteCount} needs
+                review, {advancedMetric.metrics.passRules} passed rules
+              </p>
               {[...advancedMetric.metrics.violations, ...advancedMetric.metrics.incomplete].map((rule, i) => (
-                <p key={i}>{rule.id}: {rule.count}</p>
+                <p key={i}>
+                  {rule.id}: {rule.count}
+                </p>
               ))}
             </div>
           )}

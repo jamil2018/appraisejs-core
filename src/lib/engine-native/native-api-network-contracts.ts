@@ -105,7 +105,15 @@ const pointer = z
           .every(part => !/~(?:[^01]|$)/.test(part) && !unsafeKey(part.replace(/~1/g, '/').replace(/~0/g, '~')))),
     'Supply a JSON pointer with no protected fields.',
   )
-const request = z.object({ path, queryJson: query, headersJson: headers, responseName: safeName }).strict()
+const request = z
+  .object({
+    path,
+    queryJson: query,
+    headersJson: headers,
+    responseName: safeName,
+    clientRef: z.union([z.literal(''), z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,31}$/)]).default(''),
+  })
+  .strict()
 const bodyRequest = request.extend({ bodyJson: boundedJson }).strict()
 const response = z.object({ responseName: safeName }).strict()
 const method = z.enum(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'])
@@ -309,7 +317,15 @@ const methodField = field('method', 'string', 'Exact intercepted HTTP method.', 
 const hitsField = field('hits', 'number', 'Required number of fulfilled or failed native requests.', {
   constraints: { minimum: 1, maximum: 16 },
 })
-const requestFields = [pathField, queryField, headerField, responseNameField]
+const requestFields = [
+  pathField,
+  queryField,
+  headerField,
+  responseNameField,
+  field('clientRef', 'string', 'Optional declared reviewed API credential client name; blank is anonymous.', {
+    defaultValue: '',
+  }),
+]
 const delayField = field('delayMs', 'number', 'Optional deterministic response or failure delay, in milliseconds.', {
   defaultValue: 0,
   constraints: { minimum: 0, maximum: 2000 },

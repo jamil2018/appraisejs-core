@@ -67,6 +67,15 @@ export async function RetainedNativeSourcePanel({
       }
     }
 
+    let apiClientEvidence: 'verified' | 'unavailable' | undefined
+    if (receipt.status === 'COMPLETED' && receipt.apiClientIdentityApprovalHash) {
+      try {
+        verifyNativeQualificationReceipt(receipt, retained)
+        apiClientEvidence = 'verified'
+      } catch {
+        apiClientEvidence = 'unavailable'
+      }
+    }
     return (
       <section id="native-source" aria-label="Native source" className="space-y-3 rounded-lg border p-4">
         <h2 className="font-semibold">Native source</h2>
@@ -98,6 +107,11 @@ export async function RetainedNativeSourcePanel({
                             : 'Owned fixture preview without managed policy qualification'}
         </p>
         <p className="break-all font-mono text-xs">Source {retained.artifact.executableHash}</p>
+        {apiClientEvidence && (
+          <p className="text-xs text-muted-foreground">
+            Private API client identity approval: {apiClientEvidence}. Credential values are not retained.
+          </p>
+        )}
         {active && run.intent === 'INDEPENDENT' && (
           <a
             className="text-sm underline"

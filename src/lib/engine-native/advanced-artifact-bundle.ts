@@ -107,5 +107,7 @@ export function readNativeAdvancedMetric(json: string | null | undefined) {
   try {
     const parsed = advancedMetricSchema.safeParse(JSON.parse(json))
     return parsed.success ? parsed.data : null
-  } catch { return null }
+  } catch {
+    return null
+  }
 }

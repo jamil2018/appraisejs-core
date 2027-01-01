@@ -83,14 +83,19 @@ export async function persistNativeTestRunReport(
     })
     const advancedMetrics = c.steps.map((step, i) => {
       const actionId = mappings[i].action.id
-      const expected = actionId === 'browser.visual.compare.baseline' ? 'visual'
-        : actionId === 'browser.accessibility.scan' ? 'accessibility' : undefined
+      const expected =
+        actionId === 'browser.visual.compare.baseline'
+          ? 'visual'
+          : actionId === 'browser.accessibility.scan'
+            ? 'accessibility'
+            : undefined
       if (!('advancedMetric' in step) || step.advancedMetric === undefined) {
         if (expected && step.status === 'passed') throw Error('Required native metric is missing.')
         return null
       }
       const metric = advancedMetricSchema.parse(step.advancedMetric)
-      if (step.status !== 'passed' || metric.kind !== expected) throw Error('Native metric does not match its reviewed Action.')
+      if (step.status !== 'passed' || metric.kind !== expected)
+        throw Error('Native metric does not match its reviewed Action.')
       return JSON.stringify(metric)
     })
     const scenario = await tx.reportScenario.create({

@@ -608,6 +608,10 @@
     {
       "name": "20270101121800_native_advanced_metrics",
       "checksum": "158374e9ec60a011ba5e3b4b2a86e47aef34d8a353281d3c924798b0aaf61919"
+    },
+    {
+      "name": "20270101134500_native_api_client_resources",
+      "checksum": "e459dfc1ab7c6d22d11e000a240441f9ab216d3e111a8443483eecda5eacaffc"
     }
   ]
 }

@@ -6,6 +6,7 @@ import {
   nativeVisualGroupsSchema,
   nativeFlowEvidenceSchema,
 } from './native-scenario-flow'
+import { nativeApiClientResourceListSchema } from './native-api-client-contract'
 import {
   isNativeCredentialLoginActionSequence,
   nativeCredentialLoginPath,
@@ -56,6 +57,7 @@ const caseSchema = z
     scenarioRevisionId: opaque,
     title: z.string().min(1).max(2000),
     sessions: nativeSessionResourceListSchema.optional(),
+    apiClients: nativeApiClientResourceListSchema.optional(),
     steps: z.array(stepSchema).min(1).max(128),
     flow: nativeScenarioFlowSchema.optional(),
     visualGroups: nativeVisualGroupsSchema.optional(),

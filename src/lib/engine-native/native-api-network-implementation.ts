@@ -1,4 +1,8 @@
 import { nativeApiNetworkActions } from './native-api-network-contracts'
+import { nativeApiClientRuntimeSource, apiClientPlaywrightFixture } from './native-api-client-runtime'
+import { credentialReporterSource } from './playwright-credential'
+import { seleniumCredentialReporter } from './selenium-credential'
+import { playwrightFixtureSource } from './playwright-lifecycle'
 import { nativeApiNetworkRuntime } from './native-api-network-runtime'
 import { playwrightApiNetworkFunctions, playwrightApiNetworkSource } from './playwright-api-network'
 import { seleniumApiNetworkOperations, seleniumApiNetworkSource } from './selenium-api-network'
@@ -17,8 +21,12 @@ export function nativeApiNetworkImplementationMaterial(id: string) {
   return {
     id,
     version: '1',
-    scope: 'anonymous-independent-reviewed-target-v1',
+    scope: 'independent-reviewed-target-api-client-v1',
     commonSource: nativeApiNetworkRuntime,
+    apiClientSource: nativeApiClientRuntimeSource,
+    protectedPlaywrightReporter: credentialReporterSource,
+    protectedPlaywrightFixture: apiClientPlaywrightFixture(playwrightFixtureSource),
+    protectedSeleniumReporter: seleniumCredentialReporter,
     playwright: {
       functionName: playwright.name,
       body: playwright.body,

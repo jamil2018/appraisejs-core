@@ -51,6 +51,7 @@ export default async function PlaywrightExportPage({ searchParams }: { searchPar
             targetReviewHash: true,
             credentialMode: true,
             sessionIdentityApprovalHash: true,
+            apiClientIdentityApprovalHash: true,
           },
         },
       },

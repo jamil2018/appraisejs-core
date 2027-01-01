@@ -1,4 +1,5 @@
 import { readSessionManifest, sessionIdentityApproval } from '@/lib/engine-native/native-session-artifact-support'
+import { readNativeApiClientManifest, apiClientIdentityApproval } from '@/lib/engine-native/native-api-client-contract'
 import {
   isNativeHttpsPolicyScope,
   isNativeJourneyPermissionScope,
@@ -125,6 +126,25 @@ export function verifyNativeQualificationReceipt(
     )
       throw Error('Historical native session identity approval changed.')
   } else if (row.sessionIdentityApprovalHash) throw Error('Unexpected native session identity approval.')
+  const apiClients = readNativeApiClientManifest(retained.artifact.files)
+  if (apiClients) {
+    if (
+      sessionResources ||
+      row.policyScope !== independentNativeTargetScope ||
+      !row.targetReviewJson ||
+      !row.targetReviewHash ||
+      row.apiClientIdentityApprovalHash !==
+        apiClientIdentityApproval(
+          {
+            projectId: row.targetProjectId,
+            artifactHash: row.artifactHash,
+            baseUrl: readIndependentNativeTargetReview(row.targetReviewJson, row.targetReviewHash).baseUrl,
+          },
+          apiClients,
+        ).hash
+    )
+      throw Error('Historical API client identity approval changed.')
+  } else if (row.apiClientIdentityApprovalHash) throw Error('Unexpected API client identity approval.')
   if (
     isNativeHttpsPolicyScope(row.policyScope) !== !!row.tlsTrustHash ||
     (row.tlsTrustHash && !row.journeyExecutionCycleId)
@@ -146,6 +166,9 @@ export function verifyNativeQualificationReceipt(
           ...(row.policyScope ? { policyScope: row.policyScope } : {}),
           ...(row.targetReviewHash ? { targetReviewHash: row.targetReviewHash } : {}),
           ...(row.sessionIdentityApprovalHash ? { sessionIdentityApprovalHash: row.sessionIdentityApprovalHash } : {}),
+          ...(row.apiClientIdentityApprovalHash
+            ? { apiClientIdentityApprovalHash: row.apiClientIdentityApprovalHash }
+            : {}),
           ...(row.tlsTrustHash ? { tlsTrustHash: row.tlsTrustHash } : {}),
           ...(row.artifactManifestHash ? { artifactManifestHash: row.artifactManifestHash } : {}),
           ...(row.credentialIssueHash

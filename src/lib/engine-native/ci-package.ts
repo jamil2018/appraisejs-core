@@ -1,5 +1,6 @@
 import { requiresReviewedDownloadScope } from './native-reviewed-download'
 import { readSessionManifest } from './native-session-artifact-support'
+import { readNativeApiClientManifest } from './native-api-client-contract'
 import { zipBuffer } from '@/lib/zip-buffer'
 import { nativeArtifactFiles, nativeArtifactJson, type SealedNativeArtifact } from './artifact'
 
@@ -14,6 +15,8 @@ export function nativeCiPackageFiles(
     throw Error(
       'Native authenticated session packages require explicit CI credential binding; export the exact standard native source instead.',
     )
+  if (readNativeApiClientManifest(artifact.files))
+    throw Error('Credential-bound API source requires a private per-run grant, not an automated CI package.')
   const suffix = artifactHash.slice(7)
   if (!/^[a-f0-9]{64}$/.test(suffix)) throw Error('Invalid retained native source.')
   const id = 'native-' + artifact.engine + '-' + suffix
@@ -78,9 +81,13 @@ ${
         run: test "$APPRAISE_ALLOW_CHANGES" = true
 `
     : ''
-}${ownedDownload ? `      - name: Require owned HTTP loopback download target
+}${
+    ownedDownload
+      ? `      - name: Require owned HTTP loopback download target
         run: node -e 'const u=new URL(process.env.APPRAISE_BASE_URL);if(u.protocol!=="http:"||u.hostname!=="127.0.0.1"||!u.port||u.pathname!=="/"||u.search||u.hash||u.username||u.password)process.exit(1)'
-` : ''}      - run: npm ci --include=dev --ignore-scripts
+`
+      : ''
+  }      - run: npm ci --include=dev --ignore-scripts
 ${
   selenium
     ? `      - name: Require native Chrome and ChromeDriver
@@ -121,8 +128,7 @@ The local CLI is the immediate pre-merge proof. GitHub manual dispatch requires 
 
 
 ${allowDataChanges ? 'This package includes a data-changing suite. Run it only on an explicitly authorized environment, and set the manual workflow input **allow_data_changes** to true only after reviewing the effects. The workflow fails rather than reporting skipped tests as a successful run if approval is absent.\n' : ''}
-${ownedDownload ? 'Reviewed file Assertions require a fixture you own on an explicit HTTP IPv4 loopback origin. The sealed native source activates the reviewed same-origin read-only policy and retains bounded staged bytes; arbitrary remote downloads are not admitted.
-' : ''}The workflow verifies the copied source bytes before installing the pinned dependencies and runs the standard engine command. A changed source file fails the identity check: prepare and review a new AppraiseJS revision rather than changing this manifest to conceal a modification.
+${ownedDownload ? 'Reviewed file Assertions require a fixture you own on an explicit HTTP IPv4 loopback origin. The sealed native source activates the reviewed same-origin read-only policy and retains bounded staged bytes; arbitrary remote downloads are not admitted.\n' : ''}The workflow verifies the copied source bytes before installing the pinned dependencies and runs the standard engine command. A changed source file fails the identity check: prepare and review a new AppraiseJS revision rather than changing this manifest to conceal a modification.
 `
   return [
     ...packagePaths,

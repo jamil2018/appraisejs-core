@@ -64,6 +64,12 @@ import {
   validateStatefulPlaywrightInputs,
   playwrightStatefulSource,
 } from './playwright-stateful'
+import {
+  nativeApiClientManifest,
+  validateNativeApiClientCases,
+  type NativeApiClientResource,
+} from './native-api-client-contract'
+import { nativeApiClientRuntimeSource, apiClientPlaywrightFixture } from './native-api-client-runtime'
 import { isNativeApiNetworkOperation, validateNativeApiNetworkInputs } from './native-api-network-contracts'
 import { playwrightApiNetworkFunctions, playwrightApiNetworkSource } from './playwright-api-network'
 import { nativeOperation, nativeContracts } from '@/lib/native-compiler/capabilities'
@@ -90,6 +96,7 @@ export type PlaywrightArtifactCase = {
   scenarioRevisionId: string
   title: string
   sessions?: NativeSessionResource[]
+  apiClients?: NativeApiClientResource[]
   steps: PlaywrightArtifactStep[]
   flow?: NativeScenarioFlow
   visualGroups?: NativeVisualGroups
@@ -167,12 +174,14 @@ const usesArtifactStaging = (id: string) => Object.hasOwn(artifactStagingFunctio
 const isStateful = (id: string) =>
   Object.hasOwn(statefulPlaywrightFunctions, id) ||
   Object.hasOwn(statefulParityFunctions, id) ||
-  usesArtifactStaging(id) || isNativeApiNetworkOperation(id)
+  usesArtifactStaging(id) ||
+  isNativeApiNetworkOperation(id)
 
 export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
   const reviewedDownloads = assertReviewedDownloadPlan(input.cases)
   if (validateNativeSessionCases(input.cases)) {
-    if (input.fixtures?.length || input.cases.some(c => c.flow || c.visualGroups?.length)) throw Error("Native sessions cannot mix unqualified fixture or flow resources.")
+    if (input.fixtures?.length || input.cases.some(c => c.flow || c.visualGroups?.length || c.apiClients?.length))
+      throw Error('Native sessions cannot mix unqualified fixture or flow resources.')
     return preparePlaywrightSessionArtifact(input, step => {
       const implementation = functions[step.operationId]
       const contract = journeyContract(step.operationId) ?? nativeContracts.get(step.operationId)
@@ -205,6 +214,8 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     )
   )
     throw Error('Generated password artifacts do not admit custom, structured, or file/media Actions.')
+  const apiClientProtected = validateNativeApiClientCases(input.cases)
+  if (apiClientProtected && !input.changesData) throw Error('Credential-bound API requires explicit changes approval.')
   const includesApiNetwork = input.cases.some(c =>
     c.steps.some(s => !s.reviewedExtension && isNativeApiNetworkOperation(s.operationId)),
   )
@@ -236,7 +247,7 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     input.cases.some(c => c.steps.some(s => s.reviewedExtension || usesArtifactStaging(s.operationId)))
   )
     throw Error('Credential-protected artifacts do not admit reviewed custom code or file/media capture.')
-  const sensitiveProtected = credentialProtected || generatedPasswordProtected
+  const sensitiveProtected = credentialProtected || generatedPasswordProtected || apiClientProtected
   const reviewedIndex = indexReviewedPlaywrightExtensions(input.reviewedExtensions)
   const structuredFunctions = new Map<string, PlaywrightNativeFunction & { stateful: boolean }>()
   const reviewedFunctions = new Map<string, { name: string; body: string; reviewed: true }>()
@@ -341,12 +352,12 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
         const validated = isAdvancedArtifact(step.operationId)
           ? validateAdvancedArtifactInputs(step.operationId, step.inputs)
           : isNativeApiNetworkOperation(step.operationId)
-          ? validateNativeApiNetworkInputs(step.operationId, step.inputs)
-          : stateful
-            ? validateStatefulPlaywrightInputs(step.operationId, step.inputs)
-            : expanded
-              ? validateNativeCatalogInputs(step.operationId, step.inputs)
-              : contract!.inputs.parse(step.inputs)
+            ? validateNativeApiNetworkInputs(step.operationId, step.inputs)
+            : stateful
+              ? validateStatefulPlaywrightInputs(step.operationId, step.inputs)
+              : expanded
+                ? validateNativeCatalogInputs(step.operationId, step.inputs)
+                : contract!.inputs.parse(step.inputs)
         if (step.operationId === 'browser.visual.compare.baseline') {
           const fixture = resolveFixtureReference((validated as Record<string, unknown>).baselineRef, fixtures)
           usedFixtures.set(fixture.name, fixture)
@@ -401,7 +412,9 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     )
     const usesArtifacts = testCase.steps.some(step => !step.reviewedExtension && usesArtifactStaging(step.operationId))
     const usesState =
-      !!preparedFlow.evidence || usesStructuredState || testCase.steps.some(step => !step.reviewedExtension && isStateful(step.operationId))
+      !!preparedFlow.evidence ||
+      usesStructuredState ||
+      testCase.steps.some(step => !step.reviewedExtension && isStateful(step.operationId))
     const usesApiNetwork = testCase.steps.some(
       step => !step.reviewedExtension && isNativeApiNetworkOperation(step.operationId),
     )
@@ -428,8 +441,16 @@ ${credentialProtected ? '  await actions.assertCredentialRuntime(test.info(),pag
                 : '') +
             ')\n' +
             (usesApiNetwork ? '  let apiFailed=false\n' : '') +
+            (apiClientProtected
+              ? '  actions.assertNativeApiClientReporter(test.info())\n  actions.configureNativeApiClientCase(state,' +
+                stringify(testCase.caseId) +
+                ')\n'
+              : '') +
             '  try {\n' +
-            rendered.split('\n').map(line => '  ' + line).join('\n') +
+            rendered
+              .split('\n')
+              .map(line => '  ' + line)
+              .join('\n') +
             (usesApiNetwork
               ? '\n  } catch(error) {apiFailed=true;throw error} finally { try { await actions.finishNativeApiNetwork(state,apiFailed) } finally { await actions.finishActionState(state) } }'
               : '\n  } finally { await actions.finishActionState(state) }')
@@ -467,6 +488,7 @@ ${includesDiagnostics ? diagnosticSource : ''}
 ${includesArtifacts ? artifactStagingSource : ''}
 ${includesAdvanced ? playwrightAdvancedArtifactSource : ''}
 ${credentialProtected ? credentialGuardSource : ''}
+${apiClientProtected ? "const apiClientResourceModule=require('./native-api-client-runtime.cjs')\n" : ''}
 ${includesApiNetwork ? playwrightApiNetworkSource : ''}
 ${
   generatedPasswordProtected
@@ -479,7 +501,7 @@ ${
 }
 ${definitions.map(({ name, body, reviewed, stateful }) => `async function ${name}(page, baseURL, input${reviewed ? ', locatorBindings' : stateful ? ', state, stepId' : name === credentialFunction.name ? ', stepId' : ''}) {\n  ${body}\n}`).join('\n\n')}
 
-module.exports = { environmentURL, ${includesApiNetwork ? 'assertApiNetworkRuntimeScope, finishNativeApiNetwork, ' : ''}${generatedPasswordProtected ? 'assertGeneratedPasswordRuntime, ' : ''}${credentialProtected ? 'assertCredentialRuntime, clearCredentialRuntime, ' : ''}${includesState ? 'createActionState, finishActionState, ' : ''}${definitions.map(({ name }) => name).join(', ')} }
+module.exports = { environmentURL, ${apiClientProtected ? 'assertNativeApiClientReporter:apiClientResourceModule.assertPlaywrightReporter, configureNativeApiClientCase:apiClientResourceModule.configureCase, ' : ''}${includesApiNetwork ? 'assertApiNetworkRuntimeScope, finishNativeApiNetwork, ' : ''}${generatedPasswordProtected ? 'assertGeneratedPasswordRuntime, ' : ''}${credentialProtected ? 'assertCredentialRuntime, clearCredentialRuntime, ' : ''}${includesState ? 'createActionState, finishActionState, ' : ''}${definitions.map(({ name }) => name).join(', ')} }
 `
   const files = [
     { path: 'actions.cjs', source: actionsSource },
@@ -502,14 +524,28 @@ module.exports = { environmentURL, ${includesApiNetwork ? 'assertApiNetworkRunti
           },
         ]
       : []),
+    ...(apiClientProtected
+      ? [
+          {
+            path: 'native-api-client-manifest.json',
+            source: JSON.stringify(nativeApiClientManifest(input.cases)) + '\n',
+          },
+          { path: 'native-api-client-runtime.cjs', source: nativeApiClientRuntimeSource },
+        ]
+      : []),
     {
       path: 'playwright-fixtures.cjs',
-      source: credentialProtected ? credentialFixtureSource(input.cases.length) : playwrightFixtureSource,
+      source: credentialProtected
+        ? credentialFixtureSource(input.cases.length)
+        : apiClientProtected
+          ? apiClientPlaywrightFixture(playwrightFixtureSource)
+          : playwrightFixtureSource,
     },
     {
       path: 'playwright.config.cjs',
       source: `${reviewedDownloads ? reviewedDownloadRuntime : ''}const { defineConfig } = require('@playwright/test')
 const directHttps=process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY==='authorized-request-v1'
+${apiClientProtected ? "require('./native-api-client-runtime.cjs').preflight()\n" : includesApiNetwork ? "if(Object.keys(process.env).some(key=>key.startsWith('APPRAISE_NATIVE_API_CLIENT_')))throw Error('Unexpected private API client credentials.')\n" : ''}
 if(process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY && (!directHttps || ${sensitiveProtected || containsStaging || usedFixtures.size > 0 || input.cases.some(c => c.steps.some(s => s.reviewedExtension)) || Boolean(input.reviewedExtensions?.length)}))
   throw Error('Managed direct HTTPS does not admit credential, custom, or staged artifact source.')
 if(directHttps)process.env.PLAYWRIGHT_NO_COPY_PROMPT='1'

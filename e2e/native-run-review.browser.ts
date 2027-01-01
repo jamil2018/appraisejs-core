@@ -42,11 +42,19 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
       let wrongVisual = false
       const respond: import('node:http').RequestListener = (request, response) => {
         if ((advanced || fileProof) && request.url === '/api/order') {
-          response.writeHead(200, { 'Content-Type': 'application/json', ...(fileProof ? {'Content-Disposition': 'attachment; filename="order.json"'} : {}) })
+          response.writeHead(200, {
+            'Content-Type': 'application/json',
+            ...(fileProof ? { 'Content-Disposition': 'attachment; filename="order.json"' } : {}),
+          })
           return response.end(JSON.stringify({ total: fileProof && wrongVisual ? 43 : 42 }))
         }
         response.writeHead(200, { 'Content-Type': 'text/html' })
-        if (advanced || fileProof) return response.end('<!doctype html><html lang="en"><head><title>Native checkout</title><style>body{background:#fff;color:#000}#picture{width:32px;height:24px;background:' + (wrongVisual ? 'rgb(100,0,0)' : 'rgb(20,40,60)') + '}</style></head><body><main><div id="picture"></div><button id="audit" style="background:white;color:black;font:16px Arial;border:1px solid black">Checkout</button><a id="download" href="/api/order" download>Order JSON</a></main></body></html>')
+        if (advanced || fileProof)
+          return response.end(
+            '<!doctype html><html lang="en"><head><title>Native checkout</title><style>body{background:#fff;color:#000}#picture{width:32px;height:24px;background:' +
+              (wrongVisual ? 'rgb(100,0,0)' : 'rgb(20,40,60)') +
+              '}</style></head><body><main><div id="picture"></div><button id="audit" style="background:white;color:black;font:16px Arial;border:1px solid black">Checkout</button><a id="download" href="/api/order" download>Order JSON</a></main></body></html>',
+          )
         if (independentMutation && request.method === 'POST' && request.url === '/checkout') {
           writes += 1
           request.resume()
@@ -123,18 +131,40 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           expect(fixtureReference).toMatch(/^fixture:owned-fixture\.txt:sha256:[a-f0-9]{64}$/)
           expect(await prisma.engineNativeFixture.count({ where: { targetProjectId } })).toBe(1)
         }
-        const advancedSteps: { order: number; label: string; gherkinStep: string; icon: 'VALIDATION'; parameters: []; invocation: ReturnType<typeof invocation> }[] = []
-        const add = (id: string, inputs: Record<string, string | number | boolean>) => advancedSteps.push({
-          order: 3 + advancedSteps.length, label: id, gherkinStep: 'When ' + id, icon: 'VALIDATION', parameters: [], invocation: invocation(id, inputs),
-        })
+        const advancedSteps: {
+          order: number
+          label: string
+          gherkinStep: string
+          icon: 'VALIDATION'
+          parameters: []
+          invocation: ReturnType<typeof invocation>
+        }[] = []
+        const add = (id: string, inputs: Record<string, string | number | boolean>) =>
+          advancedSteps.push({
+            order: 3 + advancedSteps.length,
+            label: id,
+            gherkinStep: 'When ' + id,
+            icon: 'VALIDATION',
+            parameters: [],
+            invocation: invocation(id, inputs),
+          })
         if (advanced) {
           await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
           await page.goto('/projects?project=' + targetProjectId)
           const registered = await page.evaluate(async targetProjectId => {
-            const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAACAAAAAYCAYAAACbU/80AAAAPklEQVR4AcXBAQEAIAyAME4GQxjC/rV8DLY5931CEpOYxCQmMYlJTGISk5jEJCYxiUlMYhKTmMQkJjGJSWwB4XoBp3i4kv8AAAAASUVORK5CYII='), c => c.charCodeAt(0))
+            const bytes = Uint8Array.from(
+              atob(
+                'iVBORw0KGgoAAAANSUhEUgAAACAAAAAYCAYAAACbU/80AAAAPklEQVR4AcXBAQEAIAyAME4GQxjC/rV8DLY5931CEpOYxCQmMYlJTGISk5jEJCYxiUlMYhKTmMQkJjGJSWwB4XoBp3i4kv8AAAAASUVORK5CYII=',
+              ),
+              c => c.charCodeAt(0),
+            )
             const params = new URLSearchParams({ project: targetProjectId, name: 'baseline.png' })
-            const result = await fetch('/api/authoring/native-fixture?' + params, { method: 'POST', headers: {'Content-Type':'application/octet-stream'}, body: bytes })
-            return {status: result.status, payload: await result.json()}
+            const result = await fetch('/api/authoring/native-fixture?' + params, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/octet-stream' },
+              body: bytes,
+            })
+            return { status: result.status, payload: await result.json() }
           }, targetProjectId)
           expect(registered.status, JSON.stringify(registered.payload)).toBe(200)
           const picture = await prisma.locator.create({ data: { targetProjectId, name: 'Picture', value: '#picture' } })
@@ -144,17 +174,33 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           add('browser.accessibility.scan', { elementName: audit.id, scanVariable: 'audit' })
           add('browser.accessibility.assert.scan', { scanVariable: 'audit', maxViolations: 0, maxIncomplete: 1000 })
           add('browser.viewport.set', { width: 800, height: 600 })
-          add('browser.visual.capture.stable', { elementName: picture.id, variableName: 'picture', viewportWidth: 800, viewportHeight: 600, settleMs: 200 })
-          add('browser.visual.compare.baseline', { variableName: 'picture', baselineRef: registered.payload.reference, comparisonVariable: 'comparison', diffVariable: 'diff', channelTolerance: 0 })
+          add('browser.visual.capture.stable', {
+            elementName: picture.id,
+            variableName: 'picture',
+            viewportWidth: 800,
+            viewportHeight: 600,
+            settleMs: 200,
+          })
+          add('browser.visual.compare.baseline', {
+            variableName: 'picture',
+            baselineRef: registered.payload.reference,
+            comparisonVariable: 'comparison',
+            diffVariable: 'diff',
+            channelTolerance: 0,
+          })
           add('browser.visual.assert.comparison', { comparisonVariable: 'comparison', maxDiffRatio: 0 })
         }
         if (fileProof) {
-          const download = await prisma.locator.create({ data: { targetProjectId, name: 'Order JSON download', value: '#download' } })
+          const download = await prisma.locator.create({
+            data: { targetProjectId, name: 'Order JSON download', value: '#download' },
+          })
           add('browser.downloads.click.and.store.download', { elementName: download.id, variableName: 'order' })
           add('artifact.file.assert.json.equals', { variableName: 'order', pointer: '/total', expectedJson: '42' })
         }
         function invocation(id: string, inputs: Record<string, string | number | boolean>) {
-          const definition = [...builtInStepDefinitions, ...nativeAdvancedActionDefinitions].find(d => d.identity.id === id)!
+          const definition = [...builtInStepDefinitions, ...nativeAdvancedActionDefinitions].find(
+            d => d.identity.id === id,
+          )!
           return {
             step: { id, version: definition.identity.version, definitionHash: computeStepReferenceHash(definition) },
             inputs,
@@ -461,8 +507,13 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           expect(await file.body()).toEqual(Buffer.from(captured[0].bytes))
         }
         if (advanced) {
-          for (const [name, label] of [['browser.visual.compare.baseline', 'Native visual comparison metric'], ['browser.accessibility.scan', 'Native accessibility scan metric']]) {
-            const metric = await prisma.reportStep.findFirstOrThrow({ where: { name, reportScenario: { reportFeature: { reportId: run.reports[0].id } } } })
+          for (const [name, label] of [
+            ['browser.visual.compare.baseline', 'Native visual comparison metric'],
+            ['browser.accessibility.scan', 'Native accessibility scan metric'],
+          ]) {
+            const metric = await prisma.reportStep.findFirstOrThrow({
+              where: { name, reportScenario: { reportFeature: { reportId: run.reports[0].id } } },
+            })
             expect(metric.nativeAdvancedMetricJson).not.toBeNull()
             await page.goto('/reports/' + run.reports[0].id + '?project=' + targetProjectId + '&step=' + metric.id)
             await expect(page.getByLabel(label)).toBeVisible()
@@ -472,11 +523,15 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           await page.goto('/test-runs/' + run.id + '?project=' + targetProjectId)
         }
         if (fileProof) {
-          const artifacts = await prisma.engineNativeRunArtifact.findMany({ where: { qualificationReceiptId: run.engineNativeQualification!.id } })
+          const artifacts = await prisma.engineNativeRunArtifact.findMany({
+            where: { qualificationReceiptId: run.engineNativeQualification!.id },
+          })
           expect(artifacts).toHaveLength(1)
           expect(artifacts[0].kind).toBe('download')
           expect(Buffer.from(artifacts[0].bytes).toString()).toBe('{"total":42}')
-          const link = page.getByRole('region', { name: 'Verified native artifacts' }).getByRole('link', { name: 'View order.json' })
+          const link = page
+            .getByRole('region', { name: 'Verified native artifacts' })
+            .getByRole('link', { name: 'View order.json' })
           await expect(link).toBeVisible()
           await page.reload()
           await expect(link).toBeVisible()
@@ -621,16 +676,38 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
             expect(result.cases).toHaveLength(1)
             expect(result.cases[0].status).toBe('passed')
             expect(result.cases[0].steps.map(step => step.status)).toEqual(
-              Array.from({ length: advanced ? 10 : fileProof ? 4 : fullActionParity ? 8 : independentMutation ? 3 : 2 }, () => 'passed'),
+              Array.from(
+                { length: advanced ? 10 : fileProof ? 4 : fullActionParity ? 8 : independentMutation ? 3 : 2 },
+                () => 'passed',
+              ),
             )
             if (advanced || fileProof) {
               wrongVisual = true
-              const counterexample = await promisify(execFile)('npm', ['test', '--silent'], { cwd: packageDir, env, timeout: 120000, encoding: 'utf8' })
-                .then(() => { throw Error('Changed fixture unexpectedly passed.') })
-                .catch(error => { if (typeof error.code !== 'number') throw error; return { stdout: String(error.stdout), code: error.code } })
-              const changedResult = engine === 'PLAYWRIGHT'
-                ? parsePlaywrightNativeResult({ reportText: await readFile(join(packageDir, 'test-results/report.json'), 'utf8'), exitCode: counterexample.code, expectedCases })
-                : parseSeleniumNativeResult({ reportText: counterexample.stdout, exitCode: counterexample.code, expectedCases })
+              const counterexample = await promisify(execFile)('npm', ['test', '--silent'], {
+                cwd: packageDir,
+                env,
+                timeout: 120000,
+                encoding: 'utf8',
+              })
+                .then(() => {
+                  throw Error('Changed fixture unexpectedly passed.')
+                })
+                .catch(error => {
+                  if (typeof error.code !== 'number') throw error
+                  return { stdout: String(error.stdout), code: error.code }
+                })
+              const changedResult =
+                engine === 'PLAYWRIGHT'
+                  ? parsePlaywrightNativeResult({
+                      reportText: await readFile(join(packageDir, 'test-results/report.json'), 'utf8'),
+                      exitCode: counterexample.code,
+                      expectedCases,
+                    })
+                  : parseSeleniumNativeResult({
+                      reportText: counterexample.stdout,
+                      exitCode: counterexample.code,
+                      expectedCases,
+                    })
               expect(changedResult.cases[0].status).toBe('failed')
               expect(changedResult.cases[0].steps.at(-1)?.status).toBe('failed')
             }

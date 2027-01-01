@@ -7,6 +7,7 @@ import {
 import { testRunSchema } from '@/constants/form-opts/test-run-form-opts'
 import { ActionResponse } from '@/types/form/actionHandler'
 import { z } from 'zod'
+import { nativeApiClientGrantSchema, type NativeApiClientGrant } from '@/lib/engine-native/native-api-client-contract'
 import { revalidatePath } from 'next/cache'
 import {
   cancelTestRunService,
@@ -160,6 +161,7 @@ export async function createNativeTestRunAction(
     approveDataChanges?: boolean
     credentialTargetHash?: string
     sessionIdentities?: NativeSessionIdentityGrant
+    apiClientIdentities?: NativeApiClientGrant
   },
 ): Promise<ActionResponse> {
   return runProjectAction(async () => {
@@ -177,6 +179,8 @@ export async function createNativeTestRunAction(
       .parse(scope.independentTargetHash)
     const sessionGrant = nativeSessionIdentityGrantSchema.optional().safeParse(scope.sessionIdentities)
     if (!sessionGrant.success) throw Error('Native session identity input is invalid.')
+    const grant = nativeApiClientGrantSchema.optional().safeParse(scope.apiClientIdentities)
+    if (!grant.success) throw new ServiceError('Invalid private API client approval.', 'VALIDATION', 400)
     const run = await startNativeFixtureRunFromValue(
       parsed,
       project.id,
@@ -191,6 +195,7 @@ export async function createNativeTestRunAction(
         .optional()
         .parse(scope.credentialTargetHash),
       sessionGrant.data,
+      grant.data,
     )
     revalidatePath('/test-runs')
     return { data: { testRunId: run.runId, id: run.id } }

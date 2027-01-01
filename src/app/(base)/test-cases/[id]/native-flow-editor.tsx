@@ -1,10 +1,16 @@
 'use client'
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import { saveNativeFlowAction } from '@/actions/engine-native/native-flow-actions'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+
+// Prevent input into an SSR-rendered controlled textarea before React can
+// receive the input event; hydration must never append to or replace a draft.
+const subscribeHydration = () => () => {}
+const hydrationReady = () => true
+const hydrationPending = () => false
 
 export function NativeFlowEditor({
   projectId,
@@ -20,6 +26,7 @@ export function NativeFlowEditor({
   steps: Array<{ id: string; label: string }>
 }) {
   const router = useRouter()
+  const hydrated = useSyncExternalStore(subscribeHydration, hydrationReady, hydrationPending)
   const [text, setText] = useState(() =>
     JSON.stringify(
       flowJson
@@ -37,7 +44,7 @@ export function NativeFlowEditor({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function save(flowText: string | null) {
-    if (busy) return
+    if (busy || !hydrated) return
     setBusy(true)
     setError('')
     try {
@@ -74,7 +81,7 @@ export function NativeFlowEditor({
           </ul>
           <p>
             Root: version 1, setup, body and teardown arrays. Nodes: action, group, if (condition, then, else), repeat
-            (count 1–16), foreach (binding, values, children), parameters (rows with id and values, children). Use
+            (count 1–16), foreach (binding, values, children), foreachStored (binding, source, maxItems, children), parameters (rows with id and values, children). Use
             literal and typed reference expressions, comparisons, transformations and JSON pointers.
           </p>
           <p>
@@ -88,15 +95,15 @@ export function NativeFlowEditor({
           aria-label="Native flow JSON"
           className="min-h-48 font-mono text-xs"
           value={text}
-          disabled={busy}
+          disabled={busy || !hydrated}
           onChange={e => setText(e.target.value)}
         />
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => save(text)}>
+          <Button type="button" variant="outline" size="sm" disabled={busy || !hydrated} onClick={() => save(text)}>
             Save executable flow
           </Button>
           {flowJson && (
-            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => save(null)}>
+            <Button type="button" variant="outline" size="sm" disabled={busy || !hydrated} onClick={() => save(null)}>
               Restore linear execution
             </Button>
           )}

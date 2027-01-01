@@ -127,7 +127,17 @@ for (const engine of engineList)
         expect(result.closure.runtimeBrowserCleanup).toBe('CLOSE_ACKNOWLEDGED')
         checkNoSecrets(result.reportText)
         const verdict = parse(result.reportText, result.exitCode)
-        expect(verdict.cases.map(c => c.status)).toEqual(['passed', 'passed'])
+        expect(
+          verdict.cases.map(c => c.status),
+          JSON.stringify({
+            cases: verdict.cases.map(c => ({
+              caseId: c.caseId,
+              status: c.status,
+              steps: c.steps.map(s => ({ stepId: s.stepId, status: s.status })),
+            })),
+            fixture: owned.hits,
+          }),
+        ).toEqual(['passed', 'passed'])
         expect(verdict.cases.every(c => c.steps.every(s => s.status === 'passed'))).toBe(true)
         expect(owned.hits).toMatchObject({ loginPosts: 2, anonymous: 1, rejected: 0 })
         expect(owned.hits.roleA).toBeGreaterThanOrEqual(2)

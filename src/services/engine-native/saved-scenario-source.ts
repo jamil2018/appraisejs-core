@@ -5,6 +5,11 @@ import {
 } from '@/lib/engine-native/native-scenario-flow'
 import { parseNativeSessionConfiguration } from '@/lib/engine-native/native-session-authoring'
 import { applyNativeSessionConfiguration } from './native-session-authoring-service'
+import {
+  parseNativeApiClientConfiguration,
+  applyNativeApiClientConfiguration,
+} from '@/lib/engine-native/native-api-client-authoring'
+import { validateNativeApiClientCases } from '@/lib/engine-native/native-api-client-contract'
 import { createHash } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
@@ -15,8 +20,16 @@ import type { StepDefinition, StepInvocation } from '../../../packages/cucumber-
 import { readReviewedNativeExtension } from './reviewed-native-extension'
 import type { ReviewedNativeExtension } from '@/lib/engine-native/artifact'
 import { prepareReviewedEngineSource } from '@/lib/engine-native/prepare'
-import { isNativePlaywrightMutating, nativePlaywrightOperationIds, nativePlaywrightAllOperationIds } from '@/lib/engine-native/playwright'
-import { isNativeSeleniumMutating, seleniumSupportedOperationIds, seleniumAllOperationIds } from '@/lib/engine-native/selenium'
+import {
+  isNativePlaywrightMutating,
+  nativePlaywrightOperationIds,
+  nativePlaywrightAllOperationIds,
+} from '@/lib/engine-native/playwright'
+import {
+  isNativeSeleniumMutating,
+  seleniumSupportedOperationIds,
+  seleniumAllOperationIds,
+} from '@/lib/engine-native/selenium'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import {
   engineNativePlanSchema,
@@ -60,7 +73,11 @@ export function normalizeStockNativeAction(input: {
 }) {
   const { definition, invocation, engine, locators, baseUrls } = input
   const execution = definition.execution
-  if ((execution.kind !== 'operation' && execution.kind !== 'native-operation') || execution.handlerVersion !== '1' || invocation.store)
+  if (
+    (execution.kind !== 'operation' && execution.kind !== 'native-operation') ||
+    execution.handlerVersion !== '1' ||
+    invocation.store
+  )
     throw new ServiceError(
       'This Action execution binding is not supported by the selected native engine.',
       'CONFLICT',
@@ -72,9 +89,14 @@ export function normalizeStockNativeAction(input: {
     if (input.surface === 'journey' && execution.admission !== 'independent-and-reviewed-journey')
       throw new ServiceError('This native Action requires independent reviewed execution.', 'CONFLICT', 409)
   }
-  const ids: readonly string[] = execution.kind === 'native-operation'
-    ? engine === 'playwright' ? nativePlaywrightAllOperationIds : seleniumAllOperationIds
-    : engine === 'playwright' ? nativePlaywrightOperationIds : seleniumSupportedOperationIds
+  const ids: readonly string[] =
+    execution.kind === 'native-operation'
+      ? engine === 'playwright'
+        ? nativePlaywrightAllOperationIds
+        : seleniumAllOperationIds
+      : engine === 'playwright'
+        ? nativePlaywrightOperationIds
+        : seleniumSupportedOperationIds
   if (!ids.includes(operationId))
     throw new ServiceError(
       'This Action is not supported by the selected native engine: ' + operationId,
@@ -187,6 +209,7 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
       id: true,
       title: true,
       nativeSessionResourceJson: true,
+      nativeApiClientResourceJson: true,
       updatedAt: true,
       nativeFlowJson: true,
       collaborationManaged: true,
@@ -281,7 +304,11 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
   })
   const sessionConfiguration = parseNativeSessionConfiguration(testCase.nativeSessionResourceJson)
   if (sessionConfiguration && (flow || visualGroups.length))
-    throw new ServiceError('Combined session resources and typed or visual flow require separate qualification.', 'CONFLICT', 409)
+    throw new ServiceError(
+      'Combined session resources and typed or visual flow require separate qualification.',
+      'CONFLICT',
+      409,
+    )
   const appliedSessions = sessionConfiguration
     ? applyNativeSessionConfiguration(
         testCase.id,
@@ -291,14 +318,32 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
     : undefined
   const steps = appliedSessions?.steps ?? stockSteps
   if (
+    testCase.nativeApiClientResourceJson &&
+    (testCase.collaborationManaged || sessionConfiguration || flow || visualGroups.length)
+  )
+    throw Error('API client resources require an independent flat scenario without session or flow configuration.')
+  const apiClients = applyNativeApiClientConfiguration({
+    caseId: testCase.id,
+    apiClients: parseNativeApiClientConfiguration(testCase.nativeApiClientResourceJson),
+    steps,
+  })
+  if (
     !flow &&
     !appliedSessions &&
-    !['browser.navigation.goto', 'browser.navigation.navigate.to.environment.base.url'].includes(steps[0]!.operationId) && !steps[0]!.operationId.startsWith('api.request.')
+    !['browser.navigation.goto', 'browser.navigation.navigate.to.environment.base.url'].includes(
+      steps[0]!.operationId,
+    ) &&
+    !steps[0]!.operationId.startsWith('api.request.')
   )
     throw new ServiceError('Native preparation requires a first Action opening the selected site.', 'VALIDATION', 400)
-  if (!appliedSessions) prepareNativeFlow({ steps, ...(flow ? { flow } : {}), ...(visualGroups.length ? { visualGroups } : {}) })
+  if (!appliedSessions)
+    prepareNativeFlow({ steps, ...(flow ? { flow } : {}), ...(visualGroups.length ? { visualGroups } : {}) })
   const isMutating = engine === 'playwright' ? isNativePlaywrightMutating : isNativeSeleniumMutating
-  const changesData = !!appliedSessions || reviewedExtensions.length > 0 || steps.some(s => isMutating(s.operationId))
+  const changesData =
+    Boolean(apiClients) ||
+    !!appliedSessions ||
+    reviewedExtensions.length > 0 ||
+    steps.some(s => isMutating(s.operationId))
   // Bounded qualification: source explicitly binds the single reviewed POST /login, never an export/run rewrite.
   const credentialSubmissionPath =
     !flow &&
@@ -322,6 +367,7 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
         ...(flow ? { flow } : {}),
         ...(visualGroups.length ? { visualGroups } : {}),
         ...(appliedSessions ? { sessions: appliedSessions.sessions } : {}),
+        ...(apiClients ? { apiClients } : {}),
         changesData,
         engine,
         ...(credentialSubmissionPath ? { credentialSubmissionPath, permissionMode: 'per-request-v1' } : {}),
@@ -348,6 +394,7 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
         ...(flow ? { flow } : {}),
         ...(visualGroups.length ? { visualGroups } : {}),
         ...(appliedSessions ? { sessions: appliedSessions.sessions } : {}),
+        ...(apiClients ? { apiClients } : {}),
       },
     ],
     changesData,
@@ -420,6 +467,7 @@ export async function readSavedNativeSelectionPlan(tx: Prisma.TransactionClient,
     changesData: individual.some(r => r.plan.changesData),
     ...(extensions.size ? { reviewedExtensions: [...extensions.values()] } : {}),
   })
+  validateNativeApiClientCases(plan.cases)
   return { engine, plan }
 }
 export async function prepareSavedNativeSelectionInTransaction(

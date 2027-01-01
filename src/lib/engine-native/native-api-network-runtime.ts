@@ -7,6 +7,7 @@ const apiResponseLimit=1024*1024
 const apiNameDenied=/pass(?:word|code)?|secret|token|credential|authorization|api[_-]?key|session[_-]?id|(?:^|[^a-z])(?:otp|pin)(?:$|[^a-z])/i
 const apiSecretPattern=/-----BEGIN [^-]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|sk_live_|sk-proj-|xox[baprs]-|AKIA)[A-Za-z0-9_-]{12,}|\bBearer\s+[\w.=-]{12,}/i
 function assertApiNetworkRuntimeScope(){
+  if(typeof apiClientResourceModule==='undefined'&&Object.keys(process.env).some(key=>key.startsWith('APPRAISE_NATIVE_API_CLIENT_')))throw Error('Unexpected private API client credentials.')
   if(process.env.APPRAISE_NATIVE_POLICY==='1'||process.env.APPRAISE_NATIVE_PERMISSION_MODE||
     process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY||process.env.APPRAISE_NATIVE_HTTPS_POLICY||
     process.env.APPRAISE_NATIVE_CREDENTIAL_MODE||process.env.APPRAISE_ENV_PASSWORD||process.env.APPRAISE_ENV_USERNAME)
