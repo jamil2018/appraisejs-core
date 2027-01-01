@@ -18,8 +18,11 @@ const launched = mode === 'launch'
 try {
   const observeStop = launched ? attachLauncher() : undefined
   const manifest = JSON.parse(readFileSync(path.join(process.cwd(), 'package.json'), 'utf8'))
-  if (manifest.appraiseNativeReviewOnly === true && process.env.APPRAISE_ENGINE_NATIVE_REVIEW !== '1')
-    throw Error('This native-only qualification installation cannot start the legacy test runner.')
+  if (manifest.appraiseNativeReviewOnly === true) {
+    process.env.APPRAISE_ENGINE_NATIVE_REVIEW = '1'
+    process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS = '1'
+    process.env.APPRAISE_NATIVE_PACKAGE_NO_CUCUMBER = '1'
+  }
   await assertDatabaseCompatibility()
   ensureOperationHandlerSourceCurrent()
   ensureSelectedRuntimeReadiness(process.platform === 'win32' ? 'npm.cmd' : 'npm')

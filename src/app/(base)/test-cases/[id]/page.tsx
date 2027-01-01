@@ -150,6 +150,7 @@ function TestCaseDetails({
           caseId={testCase.id}
           expectedUpdatedAt={testCase.updatedAt.toISOString()}
           runEnabled={nativeRunEnabled}
+          independentTargets={process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS === '1'}
           previousRun={previousNativeRun}
         />
       )}

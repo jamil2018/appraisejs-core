@@ -1,4 +1,14 @@
 import type { NextConfig } from 'next'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+
+// A packaged native-only workspace must never accidentally activate the absent legacy runner.
+const manifest = JSON.parse(readFileSync(path.resolve('package.json'), 'utf8'))
+if (manifest.appraiseNativeReviewOnly === true) {
+  process.env.APPRAISE_ENGINE_NATIVE_REVIEW = '1'
+  process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS = '1'
+  process.env.APPRAISE_NATIVE_PACKAGE_NO_CUCUMBER = '1'
+}
 
 const disableDevtools = process.env.DISABLE_DEVTOOLS === '1' || process.env.DISABLE_DEVTOOLS === 'true'
 

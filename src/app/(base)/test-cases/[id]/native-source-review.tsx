@@ -15,12 +15,14 @@ export function NativeSourceReview({
   caseId,
   expectedUpdatedAt,
   runEnabled,
+  independentTargets,
   previousRun,
 }: {
   projectId: string
   caseId: string
   expectedUpdatedAt: string
   runEnabled: boolean
+  independentTargets?: boolean
   previousRun?: {
     id: string
     status: string
@@ -81,8 +83,10 @@ export function NativeSourceReview({
       <CardContent className="space-y-3 p-4 pt-0">
         <p className="text-xs text-muted-foreground">
           Prepare and inspect the selected engine&apos;s executable source. Download copies this exact retained
-          revision. The native Run preview records a native TestRun for the explicitly configured owned fixture only; it
-          is not a production or Journey verdict.
+          revision.{' '}
+          {independentTargets
+            ? 'Choose a registered environment in Create run to execute the reviewed source.'
+            : 'The native Run preview records a native TestRun for the explicitly configured owned fixture only; it is not a production or Journey verdict.'}
         </p>
         <Button type="button" variant="outline" size="sm" onClick={prepare} disabled={pending || running}>
           {pending ? 'Preparing…' : 'Prepare native source'}
@@ -156,7 +160,17 @@ export function NativeSourceReview({
                   : 'Managed credential preview: fill the configured credential only on the owned fixture. The credential is resolved privately at runtime. Network writes are refused.'}
               </p>
             )}
-            {runEnabled && (
+            {independentTargets && (
+              <Button
+                nativeButton={false}
+                variant="outline"
+                size="sm"
+                render={
+                  <Link href={'/test-runs/create?project=' + encodeURIComponent(projectId)}>Start a reviewed run</Link>
+                }
+              />
+            )}
+            {runEnabled && !independentTargets && (
               <Button type="button" variant="outline" size="sm" onClick={qualify} disabled={running || pending}>
                 {running ? 'Running native qualification…' : 'Run native on configured fixture'}
               </Button>
