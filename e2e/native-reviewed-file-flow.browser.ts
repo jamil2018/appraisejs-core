@@ -1,24 +1,18 @@
+import { disposableFlowProject, flowAction as invoke, replayReviewedFlow } from './helpers/native-flow-replay'
 import { expect, test } from '@playwright/test'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import prisma from '../src/config/db-config'
 import { createTargetProjectFixture } from '../src/test/migrated-test-database'
 import { ensureBuiltInStepDefinitionReadiness } from '../src/services/step-definition/built-in-readiness-service'
 import { createTestCaseFromInputInTransaction } from '../src/services/test-case/test-case-service'
-import { builtInStepDefinitions, computeStepReferenceHash } from '../packages/cucumber-runtime/src/step-definitions'
-import { nativeAdvancedActionDefinitions } from '../src/lib/engine-native/native-action-catalog'
 
 for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
   test(
     'author reviewed owned file loop, authorize and retain downloaded occurrences in ' + engine,
     async ({ page, context, baseURL }) => {
       test.setTimeout(360000)
-      if (
-        !process.env.APPRAISE_E2E_CHAT_JOURNEY_DB ||
-        process.env.DATABASE_URL !== 'file:' + process.env.APPRAISE_E2E_CHAT_JOURNEY_DB
-      )
-        throw Error('Require disposable test database.')
-      const projectId = randomUUID()
+      const projectId = disposableFlowProject()
       let downloads = 0,
         cleanup = 0,
         wrong = false
@@ -59,17 +53,13 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
         await prisma.environment.create({
           data: { targetProjectId: projectId, name: 'Owned order file', baseUrl: 'http://127.0.0.1:43217' },
         })
-        const module = await prisma.module.create({ data: { targetProjectId: projectId, name: 'Orders' } })
+        const testModule = await prisma.module.create({ data: { targetProjectId: projectId, name: 'Orders' } })
         const suite = await prisma.testSuite.create({
-          data: { targetProjectId: projectId, moduleId: module.id, name: 'Owned file flow suite' },
+          data: { targetProjectId: projectId, moduleId: testModule.id, name: 'Owned file flow suite' },
         })
         const locator = await prisma.locator.create({
           data: { targetProjectId: projectId, name: 'Order download', value: '#download' },
         })
-        const invoke = (id: string, inputs: Record<string, string | number | boolean>) => {
-          const d = [...builtInStepDefinitions, ...nativeAdvancedActionDefinitions].find(d => d.identity.id === id)!
-          return { step: { id, version: d.identity.version, definitionHash: computeStepReferenceHash(d) }, inputs }
-        }
         const authored = await prisma.$transaction(tx =>
           createTestCaseFromInputInTransaction(
             tx,
@@ -249,6 +239,16 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
             page.getByLabel('Step evidence').getByText('Reviewed order file loop', { exact: true }),
           ).toBeVisible()
           expect(await prisma.engineNativeArtifact.count({ where: { targetProjectId: projectId } })).toBe(1)
+          if (!wrong) {
+            await replayReviewedFlow(
+              page,
+              run.id,
+              prepared,
+              rows.map(row => row.status),
+            )
+            expect(downloads).toBe(4)
+            expect(cleanup).toBe(2)
+          }
         }
       } finally {
         server.closeAllConnections()

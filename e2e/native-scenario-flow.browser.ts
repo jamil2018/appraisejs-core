@@ -1,12 +1,85 @@
-import { expect, test } from '@playwright/test'
+import { disposableFlowProject, flowAction as action, replayReviewedFlow } from './helpers/native-flow-replay'
+import { expect, type Page, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import prisma from '../src/config/db-config'
 import { createTargetProjectFixture } from '../src/test/migrated-test-database'
 import { ensureBuiltInStepDefinitionReadiness } from '../src/services/step-definition/built-in-readiness-service'
 import { createTestCaseFromInputInTransaction } from '../src/services/test-case/test-case-service'
-import { nativeAdvancedActionDefinitions } from '../src/lib/engine-native/native-action-catalog'
-import { builtInStepDefinitions, computeStepReferenceHash } from '../packages/cucumber-runtime/src/step-definitions'
+
+async function prepareMetricActions(page: Page, projectId: string, ids: string[]) {
+  const metrics: {
+    order: number
+    nodeId: string
+    label: string
+    gherkinStep: string
+    icon: 'VALIDATION'
+    parameters: []
+    invocation: ReturnType<typeof action>
+  }[] = []
+
+  await page.goto('/projects?project=' + projectId)
+  const fixture = await page.request.post('/api/authoring/native-fixture?project=' + projectId + '&name=baseline.png', {
+    headers: { 'Content-Type': 'application/octet-stream', Origin: new URL(page.url()).origin },
+    data: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAACAAAAAYCAYAAACbU/80AAAAPklEQVR4AcXBAQEAIAyAME4GQxjC/rV8DLY5931CEpOYxCQmMYlJTGISk5jEJCYxiUlMYhKTmMQkJjGJSWwB4XoBp3i4kv8AAAAASUVORK5CYII=',
+      'base64',
+    ),
+  })
+  expect(fixture.status(), await fixture.text()).toBe(200)
+  const picture = await prisma.locator.create({
+    data: { targetProjectId: projectId, name: 'Picture', value: '#picture' },
+  })
+  const audit = await prisma.locator.create({
+    data: { targetProjectId: projectId, name: 'Audit', value: '#audit' },
+  })
+  const add = (id: string, inputs: Record<string, string | number>) =>
+    metrics.push({
+      order: 7 + metrics.length,
+      nodeId: ids[7 + metrics.length],
+      label: id,
+      gherkinStep: 'When ' + id,
+      icon: 'VALIDATION',
+      parameters: [],
+      invocation: action(id, inputs),
+    })
+  add('browser.viewport.set', { width: 800, height: 600 })
+  add('browser.visual.capture.stable', {
+    elementName: picture.id,
+    variableName: 'picture',
+    viewportWidth: 800,
+    viewportHeight: 600,
+    settleMs: 200,
+  })
+  add('browser.visual.compare.baseline', {
+    variableName: 'picture',
+    baselineRef: (await fixture.json()).reference,
+    comparisonVariable: 'comparison',
+    diffVariable: 'diff',
+    channelTolerance: 0,
+  })
+  add('browser.visual.assert.comparison', { comparisonVariable: 'comparison', maxDiffRatio: 0 })
+  add('browser.accessibility.scan', { elementName: audit.id, scanVariable: 'audit' })
+  add('browser.accessibility.assert.scan', { scanVariable: 'audit', maxViolations: 0, maxIncomplete: 1000 })
+  return metrics
+}
+async function verifyCaptures(
+  qualificationReceiptId: string,
+  records: { id: string; matchLocation: string | null }[],
+  stepIds: string[],
+) {
+  const captures = await prisma.engineNativeRunArtifact.findMany({
+    where: { qualificationReceiptId },
+  })
+  expect(captures).toHaveLength(stepIds.length)
+  expect(new Set(captures.map(c => c.artifactId)).size).toBe(stepIds.length)
+  expect(new Set(captures.map(c => c.stepId))).toEqual(new Set(stepIds))
+  for (const capture of captures) {
+    expect(capture.kind).toBe('screenshot')
+    expect(capture.reportStepId).toBe(records.find(s => s.matchLocation === 'native:' + capture.stepId)?.id)
+    expect(Buffer.from(capture.bytes).subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+  }
+}
 
 for (const [engine, cross] of [
   ['PLAYWRIGHT', false],
@@ -14,15 +87,13 @@ for (const [engine, cross] of [
   ['SELENIUM', false],
   ['SELENIUM', true],
 ] as const) {
-  const title = 'author, review, execute and reopen typed ' + (cross ? 'API-to-browser flow in ' : 'flow in ') + engine
+  const title =
+    'author, review, execute and reopen typed ' +
+    (cross ? 'API-to-browser loop with visual and axe evidence in ' : 'flow in ') +
+    engine
   test(title, async ({ page, context, baseURL }) => {
-    test.setTimeout(240000)
-    if (
-      !process.env.APPRAISE_E2E_CHAT_JOURNEY_DB ||
-      process.env.DATABASE_URL !== 'file:' + process.env.APPRAISE_E2E_CHAT_JOURNEY_DB
-    )
-      throw Error('Require disposable test database.')
-    const projectId = randomUUID()
+    test.setTimeout(420000)
+    const projectId = disposableFlowProject()
     let cleanup = 0
     let apiWrites = 0
     const target = createServer((request, response) => {
@@ -41,7 +112,9 @@ for (const [engine, cross] of [
         response.statusCode = 204
         return response.end()
       }
-      response.end('<!doctype html><title>Flow sample</title><p id="mode">A</p><p id="shipping">Free</p>')
+      response.end(
+        '<!doctype html><html lang="en"><title>Flow sample</title><main><p id="mode">A</p><p id="shipping">Free</p><div id="picture" style="width:32px;height:24px;background:rgb(20,40,60)"></div><button id="audit" style="background:white;color:black;font:16px Arial;border:1px solid black">Checkout</button></main></html>',
+      )
     })
     try {
       await new Promise<void>((resolve, reject) => {
@@ -72,11 +145,9 @@ for (const [engine, cross] of [
       const shipping = await prisma.locator.create({
         data: { targetProjectId: projectId, name: 'Shipping status', value: '#shipping' },
       })
-      const action = (id: string, inputs: Record<string, string>) => {
-        const d = [...builtInStepDefinitions, ...nativeAdvancedActionDefinitions].find(d => d.identity.id === id)!
-        return { step: { id, version: d.identity.version, definitionHash: computeStepReferenceHash(d) }, inputs }
-      }
-      const ids = Array.from({ length: cross ? 7 : 6 }, () => randomUUID())
+      const ids = Array.from({ length: cross ? 13 : 6 }, () => randomUUID())
+      await context.addCookies([{ name: 'appraise-active-project', value: projectId, url: baseURL! }])
+      const metrics = cross ? await prepareMetricActions(page, projectId, ids) : []
       const authored = await prisma.$transaction(tx =>
         createTestCaseFromInputInTransaction(
           tx,
@@ -158,8 +229,9 @@ for (const [engine, cross] of [
                   variableName: 'loopShot',
                 }),
               },
+              ...metrics,
               {
-                order: cross ? 7 : 6,
+                order: cross ? 13 : 6,
                 nodeId: ids[5],
                 label: 'Cleanup',
                 gherkinStep: 'When navigate to cleanup',
@@ -199,13 +271,15 @@ for (const [engine, cross] of [
               left: { kind: 'reference', source: 'stored', name: 'mode', type: 'string' },
               right: { kind: 'literal', value: 'A' },
             },
-            then: [{ kind: 'repeat', id: 'repeat', count: 2, children: [n(2, 'checkFree'), n(4, 'capture')] }],
+            then: [
+              { kind: 'repeat', id: 'repeat', count: 2, children: [n(2, 'checkFree'), n(4, 'capture')] },
+              ...metrics.map((_, i) => n(7 + i, 'metric' + i)),
+            ],
             else: [n(3, 'checkPaid')],
           },
         ],
         teardown: [n(5, 'cleanup')],
       }
-      await context.addCookies([{ name: 'appraise-active-project', value: projectId, url: baseURL! }])
       await page.goto('/test-cases/' + authored.id + '?project=' + projectId)
       const editor = page.getByRole('textbox', { name: 'Native flow JSON' })
       await expect(editor).toBeVisible()
@@ -234,7 +308,7 @@ for (const [engine, cross] of [
       })
       const prepared = await prisma.engineNativeArtifact.findFirstOrThrow({ where: { targetProjectId: projectId } })
       const artifact = JSON.parse(prepared.artifactJson)
-      expect(artifact.cases[0].flow.steps).toHaveLength(cross ? 9 : 8)
+      expect(artifact.cases[0].flow.steps).toHaveLength(cross ? 15 : 8)
       expect(artifact.files.find((f: { path: string }) => f.path.startsWith('tests/')).source).toContain(
         'if (flowArm === "then")',
       )
@@ -293,28 +367,20 @@ for (const [engine, cross] of [
         'PASSED',
         'PASSED',
         'PASSED',
+        ...metrics.map(() => 'PASSED'),
         'SKIPPED',
         'PASSED',
       ])
-      const captures = await prisma.engineNativeRunArtifact.findMany({
-        where: { qualificationReceiptId: run.engineNativeQualification!.id },
-      })
-      expect(captures).toHaveLength(2)
-      expect(new Set(captures.map(c => c.artifactId)).size).toBe(2)
-      expect(new Set(captures.map(c => c.stepId))).toEqual(
-        new Set([
-          artifact.cases[0].flow.steps[cross ? 4 : 3].stepId,
-          artifact.cases[0].flow.steps[cross ? 6 : 5].stepId,
-        ]),
+      const evidence = artifact.cases[0].flow.steps
+      const producerIndexes = cross ? [4, 6, 8, 9] : [3, 5]
+      await verifyCaptures(
+        run.engineNativeQualification!.id,
+        records,
+        producerIndexes.map(i => evidence[i].stepId),
       )
-      for (const capture of captures) {
-        expect(capture.kind).toBe('screenshot')
-        expect(capture.reportStepId).toBe(records.find(s => s.matchLocation === 'native:' + capture.stepId)?.id)
-        expect(Buffer.from(capture.bytes).subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-      }
-      const skipped = records[cross ? 7 : 6]
+      const skipped = records.at(-2)!
       expect(skipped.nativeFlowSkipReason).toBe('branch')
-      expect(skipped.matchLocation).toBe('native:' + artifact.cases[0].flow.steps[cross ? 7 : 6].stepId)
+      expect(skipped.matchLocation).toBe('native:' + artifact.cases[0].flow.steps.at(-2).stepId)
       await page.goto('/reports/' + run.reports[0].id + '?project=' + projectId + '&step=' + skipped.id)
       await expect(
         page.getByLabel('Step evidence').getByText('Reviewed native flow scenario', { exact: true }),
@@ -325,6 +391,31 @@ for (const [engine, cross] of [
       await expect(page.getByLabel('Native flow skip reason')).toContainText('Not selected by the observed branch.')
       await page.reload()
       await expect(page.getByLabel('Native flow skip reason')).toContainText('Not selected by the observed branch.')
+      if (cross) {
+        for (const [index, label] of [
+          [9, 'Native visual comparison metric'],
+          [11, 'Native accessibility scan metric'],
+        ] as const) {
+          const metric = records[index]
+          expect(metric.matchLocation).toBe('native:' + artifact.cases[0].flow.steps[index].stepId)
+          expect(metric.nativeAdvancedMetricJson).not.toBeNull()
+          const query = new URLSearchParams({ project: projectId, step: metric.id })
+          await page.goto('/reports/' + run.reports[0].id + '?' + query)
+          const displayed = page.getByLabel(label)
+          await expect(displayed).toBeVisible()
+          const summary = await displayed.innerText()
+          await page.reload()
+          await expect(displayed).toHaveText(summary)
+        }
+        await replayReviewedFlow(
+          page,
+          run.id,
+          prepared,
+          records.map(r => r.status),
+        )
+        expect(apiWrites).toBe(2)
+        expect(cleanup).toBe(2)
+      }
     } finally {
       target.closeAllConnections()
       if (target.listening) await new Promise<void>(resolve => target.close(() => resolve()))
