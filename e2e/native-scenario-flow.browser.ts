@@ -160,9 +160,16 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
       await expect(editor).toBeVisible()
       await editor.fill(JSON.stringify(flow, null, 2))
       await page.getByRole('button', { name: 'Save executable flow', exact: true }).click()
-      await expect(page.getByRole('button', { name: 'Restore linear execution', exact: true })).toBeVisible({
-        timeout: 60000,
-      })
+      const restored = page.getByRole('button', { name: 'Restore linear execution', exact: true })
+      const authoringAlert = page.locator('main [role="alert"]')
+      await expect(restored.or(authoringAlert).first()).toBeVisible({ timeout: 60000 })
+      expect(await authoringAlert.allTextContents(), 'Flow authoring error').toEqual([])
+      await expect
+        .poll(async () => (await prisma.testCase.findUniqueOrThrow({ where: { id: authored.id } })).nativeFlowJson, {
+          timeout: 15000,
+        })
+        .not.toBeNull()
+      await expect(restored).toBeVisible({ timeout: 15000 })
       expect(await prisma.testRun.count({ where: { targetProjectId: projectId } })).toBe(0)
       const saved = await prisma.testCase.findUniqueOrThrow({ where: { id: authored.id } })
       expect(JSON.parse(saved.nativeFlowJson!)).toEqual(flow)
@@ -186,7 +193,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
       await page.getByRole('radio', { name: 'By Test Suites' }).click()
       await page.getByRole('button', { name: 'Select test suite(s)' }).click()
       const dialog = page.getByRole('dialog', { name: 'Select Test Suites' })
-      await dialog.getByRole('checkbox', { name: 'Select suite Flow fixture suite', exact: true }).check()
+      await expect(() => dialog.getByRole('checkbox', { name: 'Select suite Flow fixture suite', exact: true }).check({ timeout: 2000 })).toPass({ timeout: 15000 })
       await dialog.getByRole('button', { name: 'Save', exact: true }).click()
       await page.getByLabel('Environment', { exact: true }).click()
       await page.getByRole('option', { name: 'Owned flow target', exact: true }).click()

@@ -150,7 +150,7 @@ function TestCaseDetails({
         !testCase.collaborationManaged &&
         process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS === '1' && (
           <NativeFlowEditor
-            key={testCase.updatedAt.toISOString()}
+            key={'native-flow:' + testCase.updatedAt.toISOString()}
             projectId={projectId}
             caseId={testCase.id}
             expectedUpdatedAt={testCase.updatedAt.toISOString()}
@@ -160,7 +160,7 @@ function TestCaseDetails({
         )}
       {nativeReview && !embedded && (
         <NativeSourceReview
-          key={testCase.updatedAt.toISOString()}
+          key={'native-source:' + testCase.updatedAt.toISOString()}
           projectId={projectId}
           caseId={testCase.id}
           expectedUpdatedAt={testCase.updatedAt.toISOString()}

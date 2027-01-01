@@ -1,5 +1,6 @@
 'use server'
 import { z } from 'zod'
+import { revalidatePath } from 'next/cache'
 import prisma from '@/config/db-config'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
 import { saveIndependentNativeFlow } from '@/services/engine-native/native-scenario-flow-service'
@@ -29,6 +30,7 @@ export async function saveNativeFlowAction(input: unknown) {
         expectedUpdatedAt: new Date(value.expectedUpdatedAt),
       }),
     )
+    revalidatePath('/test-cases/' + value.caseId)
     return { ok: true as const, ...saved }
   } catch (error) {
     return { ok: false as const, message: error instanceof Error ? error.message : 'Native flow authoring failed.' }
