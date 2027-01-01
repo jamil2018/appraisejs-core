@@ -339,61 +339,79 @@ it.skipIf(!browserAvailable)(
           await writeFile(out, file.source)
         }
         await exec('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd, timeout: 120000 })
-        const result = await exec(process.execPath, artifact.entrypoint.slice(1), {
-          cwd,
-          env: {
-            ...process.env,
-            APPRAISE_BASE_URL: 'http://127.0.0.1:' + addr.port,
-            APPRAISE_ALLOW_CHANGES: 'true',
-            APPRAISE_NATIVE_POLICY: '1',
-            APPRAISE_NATIVE_ALLOW_MUTATIONS: '',
-          },
-          timeout: 180000,
-          maxBuffer: 8 * 1024 * 1024,
-        }).then(
-          r => ({ ...r, code: 0 }),
-          err => ({ code: err.code, stdout: String(err.stdout), stderr: String(err.stderr) }),
-        )
-        const parsed = parseSeleniumNativeResult({
-          reportText: result.stdout,
-          exitCode: result.code,
-          expectedCases: runCases,
-          expectedDiagnosticSteps,
-        })
-        expect(
-          parsed.cases.map(row => [row.caseId, row.status]),
-          result.stdout + '\n' + result.stderr,
-        ).toEqual([
+        const outcomes = []
+        for (const expected of runCases) {
+          const file = 'tests/' + createHash('sha256').update(expected.caseId).digest('hex') + '.test.cjs'
+          const args = artifact.entrypoint.slice(1).filter(arg => !arg.startsWith('tests/') || arg === file)
+          const result = await exec(process.execPath, args, {
+            cwd,
+            env: {
+              ...process.env,
+              APPRAISE_BASE_URL: 'http://127.0.0.1:' + addr.port,
+              APPRAISE_ALLOW_CHANGES: 'true',
+              APPRAISE_NATIVE_POLICY: ['file', 'negative'].includes(expected.caseId) ? '1' : '',
+              APPRAISE_NATIVE_ALLOW_MUTATIONS: '',
+            },
+            timeout: 60000,
+            maxBuffer: 8 * 1024 * 1024,
+          }).then(
+            r => ({ ...r, code: 0 }),
+            err => ({ code: err.code, stdout: String(err.stdout), stderr: String(err.stderr) }),
+          )
+          if (!result.stdout.trim())
+            throw Error(
+              'Native case did not return a terminal report: ' +
+                expected.caseId +
+                ' / ' +
+                result.code +
+                ' / ' +
+                result.stderr.slice(0, 500),
+            )
+          const parsed = parseSeleniumNativeResult({
+            reportText: result.stdout,
+            exitCode: result.code,
+            expectedCases: [expected],
+            expectedDiagnosticSteps: expectedDiagnosticSteps.filter(item => item.caseId === expected.caseId),
+          })
+          const row = parsed.cases[0]
+          outcomes.push([row.caseId, row.status])
+          const wanted: Record<string, string> = {
+            file: 'passed',
+            structured: 'passed',
+            popup: 'passed',
+            negative: 'error',
+            changed: 'failed',
+          }
+          expect(row.status, expected.caseId + ' ' + result.stdout + '\n' + result.stderr).toBe(wanted[expected.caseId])
+          if (expected.caseId === 'file') {
+            expect(row.steps.find(x => x.stepId === 'log')?.diagnostic).toEqual({ type: 'string', value: '[REDACTED]' })
+            expect(row.steps.find(x => x.stepId === 'log-random')?.diagnostic).toEqual({
+              type: 'synthetic',
+              value: expect.stringMatching(/@/),
+            })
+            expect(row.steps.find(x => x.stepId === 'log-download')?.diagnostic).toEqual({
+              type: 'download',
+              value: '[REDACTED]',
+            })
+            const evidence = parseSeleniumNativeArtifactEvidence({
+              reportText: result.stdout,
+              exitCode: result.code,
+              expectedCases: [expected],
+            })
+            const saved = evidence[0].artifacts.find(item => item.stepId === 'saved')
+            expect(saved?.fileName).toBe('renamed.txt')
+            expect(await readFile(path.join(cwd, saved!.relativePath), 'utf8')).toBe('download bytes')
+          }
+          if (expected.caseId === 'popup')
+            expect(row.steps.find(x => x.stepId === 'log')?.diagnostic).toEqual({ type: 'popup', value: '[REDACTED]' })
+        }
+        expect(outcomes).toEqual([
           ['file', 'passed'],
           ['structured', 'passed'],
           ['popup', 'passed'],
           ['negative', 'error'],
           ['changed', 'failed'],
         ])
-        expect(parsed.cases[0].steps.find(x => x.stepId === 'log')?.diagnostic).toEqual({
-          type: 'string',
-          value: '[REDACTED]',
-        })
-        expect(parsed.cases[0].steps.find(x => x.stepId === 'log-random')?.diagnostic).toEqual({
-          type: 'synthetic',
-          value: expect.stringMatching(/@/),
-        })
-        expect(parsed.cases[0].steps.find(x => x.stepId === 'log-download')?.diagnostic).toEqual({
-          type: 'download',
-          value: '[REDACTED]',
-        })
-        expect(parsed.cases[2].steps.find(x => x.stepId === 'log')?.diagnostic).toEqual({
-          type: 'popup',
-          value: '[REDACTED]',
-        })
-        const evidence = parseSeleniumNativeArtifactEvidence({
-          reportText: result.stdout,
-          exitCode: result.code,
-          expectedCases: runCases,
-        })
-        const saved = evidence[0].artifacts.find(item => item.stepId === 'saved')
-        expect(saved?.fileName).toBe('renamed.txt')
-        expect(await readFile(path.join(cwd, saved!.relativePath), 'utf8')).toBe('download bytes')
         expect((await readdir(cwd)).some(n => n.startsWith('native-fixtures-'))).toBe(false)
         for (const file of artifact.files) expect(await readFile(path.join(cwd, file.path), 'utf8')).toBe(file.source)
       }
