@@ -49,12 +49,13 @@ async function product(inventoryOnly = false, port = 0) {
     if (req.method === 'GET') {
       if (sessionFixture && req.url === '/session-proof') {
         const token = /visitor=([A-Za-z0-9_-]+)/.exec(req.headers.cookie ?? '')?.[1] ?? ''
-        if (!sessions.has(token)) {
-          counts.denied++
-          return res.writeHead(403).end('No session')
-        }
+        // Discovery is deliberately anonymous and must still observe the public
+        // heading. The native session run must additionally prove an authenticated
+        // resource hit (below and through the independent worker receipt).
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8')
+        if (!sessions.has(token)) return res.end('/* anonymous discovery */')
         counts.sessionProof++
-        return res.end(exploreHeading)
+        return res.end("document.documentElement.dataset.sessionProof='present'")
       }
       if (inventoryOnly && req.url === '/inventory') {
         counts.inventory++
@@ -73,11 +74,11 @@ async function product(inventoryOnly = false, port = 0) {
         }
         return res.end(`<!DOCTYPE html><title>Blogen</title>
         ${changed ? '' : '<header><input type="search" aria-label="Search posts"></header>'}
-        <main><h1>${sessionFixture ? '' : exploreHeading}</h1><form action="/explore">
+        <main><h1>${exploreHeading}</h1><form action="/explore">
           <input type="search" aria-label="Find a post" name="q"><button>Search</button>
         </form><section></section></main>
+        ${sessionFixture ? '<script src="/session-proof"></script>' : ''}
         <script>
-          ${sessionFixture ? "fetch('/session-proof').then(r=>{if(r.ok)return r.text();throw Error('No session')}).then(text=>document.querySelector('h1').textContent=text)" : ''}
           document.forms[0].onsubmit = event => {
             event.preventDefault()
             const query = event.target.q.value.trim()
