@@ -19,6 +19,7 @@ import {
 } from './action-draft-requests'
 import type { ActionChatDraft, ActionChatRequest } from '@/lib/step-definition/action-chat'
 import type { ActionChecks } from '@/types/action-try'
+import { draftSignature, functionName } from './action-function-display'
 import type { ActionTemplate } from './action-templates'
 import type { ActionTryEnvironment, ActionTryTarget } from './action-try-panel'
 import {
@@ -26,8 +27,11 @@ import {
   createHumanStepDraft,
   draftHandlerBoilerplate,
   reconcileNamedInputs,
-  sentenceProblem,
+  functionProblem,
+  withFunctionSignature,
   type DraftDefinition,
+  restoreExpectations,
+  type TrialExample,
 } from '@/lib/step-definition/action-draft-definition'
 
 export type StepDefinitionEditorDraft = {
@@ -36,11 +40,14 @@ export type StepDefinitionEditorDraft = {
   definition: DraftDefinition
   artifact?: {
     automationFramework?: 'PLAYWRIGHT' | 'SELENIUM' | null
+    examples?: TrialExample[]
     handlerSource?: string
     conformance?: { passed?: boolean } | null
   } | null
 }
 export type ActionDraftOptions = {
+  projectId?: string
+  reviewMode?: boolean
   automationFramework?: 'PLAYWRIGHT' | 'SELENIUM' | null
   /** Where an action that uses the page can be tried. */
   environments?: ActionTryEnvironment[]
@@ -58,11 +65,14 @@ const EDITOR_CHECK_MS = 1_500
 const untried: ActionChecks = { diagnostics: [], passed: false, tries: [] }
 
 function startingDefinition({ initialDraft, proposal }: ActionDraftOptions) {
-  if (initialDraft) return initialDraft.definition
+  if (initialDraft) return restoreExpectations(initialDraft.definition, initialDraft.artifact?.examples)
   const base = createHumanStepDraft()
   if (!proposal) return base
   const { title, description, signature } = proposal.prefill
-  return reconcileNamedInputs({ ...base, intent: { ...base.intent, title, description } }, signature)
+  const name = functionName({ title, reference: base.identity })
+  return withFunctionSignature(
+    reconcileNamedInputs({ ...base, intent: { ...base.intent, title: name, description } }, signature),
+  )
 }
 
 function startingTarget({ environments }: ActionDraftOptions): ActionTryTarget {
@@ -70,7 +80,7 @@ function startingTarget({ environments }: ActionDraftOptions): ActionTryTarget {
 }
 
 function starterCode(definition: DraftDefinition, options: ActionDraftOptions) {
-  const engine = options.initialDraft?.artifact?.automationFramework ?? options.automationFramework
+  const engine = draftEngine(options)
   if (
     engine === 'SELENIUM' &&
     definition.execution.kind === 'reviewed-extension' &&
@@ -87,7 +97,7 @@ function starting(options: ActionDraftOptions) {
   const artifact = draft?.artifact
   const source = artifact?.handlerSource ?? starter
   const saved: Saved = {
-    draft: draft ? { id: draft.id, revision: draft.revision, definition: draft.definition } : null,
+    draft: draft ? { id: draft.id, revision: draft.revision, definition } : null,
     fingerprint: draftFingerprint(applyManagedStepMetadata(definition), source),
     hasCode: Boolean(artifact),
   }
@@ -120,36 +130,86 @@ function workStatus(work: Work | null) {
   return work === 'agent' ? 'The agent is working…' : 'Working…'
 }
 
-const unboundStatus = (ownCode: boolean) => (ownCode ? 'Write the code' : 'Choose what it runs')
+const unboundStatus = (ownCode: boolean) => (ownCode ? 'Add an implementation' : 'Choose what it runs')
 
-const isUntouched = ({ human, intent }: DraftDefinition, written: string | null) =>
-  written === null && !intent.title && !human.signature
+const isUntouched = ({ human, intent, inputs, outputs }: DraftDefinition, written: string | null) =>
+  written === null && !intent.title && !intent.description && !human.signature && !inputs.length && !outputs.length
 
 /** What the draft still needs, and what to tell the person about it. */
+function missingValues(definition: DraftDefinition, ownCode: boolean) {
+  const needsExpected =
+    ownCode &&
+    definition.outputs.length > 0 &&
+    definition.agent.examples.some(example =>
+      definition.outputs.some(output => !Object.hasOwn(example.expected ?? {}, output.name)),
+    )
+  const missingInput =
+    ownCode &&
+    definition.agent.examples.some(example =>
+      definition.inputs.some(input => input.required && !Object.hasOwn(example.inputs, input.name)),
+    )
+  return { needsExpected, missingInput }
+}
+function draftEngine(options: ActionDraftOptions) {
+  return options.initialDraft?.artifact?.automationFramework ?? options.automationFramework
+}
+function runStatus(
+  ownCode: boolean,
+  bound: boolean,
+  checks: ActionChecks,
+  missingInput: boolean,
+  needsExpected: boolean,
+) {
+  if (missingInput) return 'Enter parameter values'
+  if (needsExpected) return 'Enter expected results'
+  return bound ? checkedStatus(checks) : unboundStatus(ownCode)
+}
+function inspectDefinition(definition: DraftDefinition, selenium: boolean, invalid: boolean, originalTitle?: string) {
+  const { execution, human, intent } = definition
+  const ownCode = execution.kind === 'reviewed-extension'
+  const usesPage = ownCode && execution.runtime === 'browser'
+  const seleniumBrowser = selenium && usesPage
+  const problem =
+    seleniumBrowser && (definition.outputs.length || definition.inputs.some(input => input.type === 'json'))
+      ? 'Selenium browser actions require a void return and do not accept JSON parameters. Choose Node.js or change the definition.'
+      : functionProblem(definition, originalTitle)
+
+  const missing = [
+    { when: !intent.title.trim() || !human.signature.trim(), say: 'Enter a function name' },
+    { when: Boolean(problem), say: 'Check the definition' },
+    { when: invalid, say: 'Fix the example' },
+  ].find(item => item.when)
+
+  return { ownCode, usesPage, seleniumBrowser, problem, missing }
+}
 function readDraft(
   definition: DraftDefinition,
   written: string | null,
   checks: ActionChecks,
-  { environmentId, invalid }: { environmentId: string; invalid: boolean },
+  { environmentId, invalid, selenium }: { environmentId: string; invalid: boolean; selenium: boolean },
+  originalTitle?: string,
 ) {
-  const { execution, human, intent } = definition
-  const ownCode = execution.kind === 'reviewed-extension'
-  const usesPage = ownCode && execution.runtime === 'browser'
-  const problem = sentenceProblem(human.signature)
+  const { ownCode, usesPage, seleniumBrowser, problem, missing } = inspectDefinition(
+    definition,
+    selenium,
+    invalid,
+    originalTitle,
+  )
   const bound = hasBinding(definition, written)
-  const missing = [
-    { when: !intent.title.trim() || !human.signature.trim(), say: 'Needs a name and a sentence' },
-    { when: Boolean(problem), say: 'Fix the sentence' },
-    { when: invalid, say: 'Fix the example' },
-  ].find(item => item.when)
+  const { needsExpected, missingInput } = missingValues(definition, ownCode)
   const place = !usesPage || Boolean(environmentId)
+  const canSave = !missing && !missingInput
+  const complete = canSave && !needsExpected
   return {
-    canSave: !missing,
-    canTry: !missing && bound && place,
+    canSave,
+    verified: checks.passed && complete,
+    canTry: complete && bound && place,
+    needsExpected,
     ownCode,
     problem,
-    status: missing?.say ?? (bound ? checkedStatus(checks) : unboundStatus(ownCode)),
+    status: missing?.say ?? runStatus(ownCode, bound, checks, missingInput, needsExpected),
     usesPage,
+    seleniumBrowser,
   }
 }
 
@@ -266,7 +326,7 @@ function usePublishing(draft: DraftRecord | null, during: ReturnType<typeof useW
       const receipt = draft && (await publishDraft(draft))
       if (!receipt) return
       const { step, definitionHash } = receipt
-      setPublished({ ...step, signature: draft.definition.human.signature })
+      setPublished({ ...step, signature: draftSignature(draft.definition) })
       const query = new URLSearchParams({ id: step.id, version: step.version, definitionHash })
       router.replace(`/actions/published?${query.toString()}`)
     })
@@ -284,13 +344,15 @@ function useExampleValidity() {
   }
 }
 
-/** Work that has no name or sentence yet, so it can't be saved. The agent still gets to see it. */
+/** An incomplete definition that cannot be saved yet. The agent still gets to see it. */
 function unsavedWork(definition: DraftDefinition, written: string | null) {
   if (isUntouched(definition, written)) return null
-  const { human, intent } = definition
+  const { inputs, outputs, intent } = definition
   return {
     title: intent.title,
-    sentence: human.signature,
+    description: intent.description,
+    inputs: inputs.map(({ name, type, required, description }) => ({ name, type, required, description })),
+    outputs: outputs.map(({ name, type }) => ({ name, type })),
     code: written ?? draftHandlerBoilerplate(definition),
   }
 }
@@ -306,14 +368,18 @@ function useAnnouncement(savedId: string | undefined, onCreated: ActionDraftOpti
 }
 
 /** The draft behind the create screen: its text, its code, what was saved, tried and opened in another editor. */
+function canPublish(verified: boolean, dirty: boolean, busy: boolean, saved: Saved) {
+  return verified && !dirty && !busy && saved.draft !== null
+}
 export function useActionDraft(options: ActionDraftOptions) {
   const offer = options.proposal?.scope
   const [start] = useState(() => starting(options))
   const [definition, setDefinition] = useState(start.definition)
-  // Starter code the person hasn't changed isn't stored, so it keeps up with the sentence and the settings.
+  // Starter code the person hasn't changed isn't stored, so it keeps up with the definition.
   const [written, setWritten] = useState(start.written)
   const [saved, setSaved] = useState(start.saved)
   const [checks, setChecks] = useState(start.checks)
+  const [adoptedRevision, setAdoptedRevision] = useState(0)
   const [target, setTarget] = useState(start.target)
   const examples = useExampleValidity()
   const { during, setAgentWorking, work } = useWork()
@@ -324,10 +390,17 @@ export function useActionDraft(options: ActionDraftOptions) {
   const source = written ?? starterCode(definition, options)
   const managed = useMemo(() => applyManagedStepMetadata(definition), [definition])
   const dirty = draftFingerprint(managed, source) !== saved.fingerprint
-  const reading = readDraft(definition, written, checks, {
-    environmentId: target.environmentId,
-    invalid: examples.invalid,
-  })
+  const reading = readDraft(
+    definition,
+    written,
+    checks,
+    {
+      environmentId: target.environmentId,
+      invalid: examples.invalid,
+      selenium: draftEngine(options) === 'SELENIUM',
+    },
+    saved.draft?.definition.intent.title,
+  )
 
   const change = (update: (current: DraftDefinition) => DraftDefinition) => {
     setChecks(untried)
@@ -342,15 +415,15 @@ export function useActionDraft(options: ActionDraftOptions) {
   /** Saves the code and starts its checks over. The result is the code that was stored. */
   const storeCode = async (draft: DraftRecord, handlerSource: string) => {
     const stored = await saveCode(draft, handlerSource)
-    const fingerprint = draftFingerprint(applyManagedStepMetadata(draft.definition), stored ?? '')
+    const fingerprint = draftFingerprint(applyManagedStepMetadata(draft.definition), stored?.handlerSource ?? '')
     setChecks(untried)
     // Keep the draft even when its code wasn't saved, or the next save would make a second one.
-    setSaved(current => ({ draft, fingerprint, hasCode: current.hasCode || stored !== null }))
+    setSaved(current => ({ draft: stored?.draft ?? draft, fingerprint, hasCode: current.hasCode || stored !== null }))
     return stored
   }
   const linked = useLinkedEditor(start.editor, saved.draft, work !== null, async (draft, handlerSource) => {
     const stored = await storeCode(draft, handlerSource)
-    if (stored !== null) setWritten(stored)
+    if (stored !== null) setWritten(stored.handlerSource)
     return stored !== null
   })
 
@@ -363,7 +436,7 @@ export function useActionDraft(options: ActionDraftOptions) {
       hasCode: saved.hasCode,
       linked: linked.editor !== null,
       ownCode: reading.ownCode,
-      written: written !== null,
+      written: written !== null || managed.agent.examples.some(example => Boolean(example.expected)),
     })
     if (!saveIt) {
       setSaved({ ...saved, draft, fingerprint: draftFingerprint(managed, source) })
@@ -371,8 +444,8 @@ export function useActionDraft(options: ActionDraftOptions) {
     }
     const stored = await storeCode(draft, source)
     if (stored === null) return null
-    if (stored !== source) setWritten(stored)
-    return draft
+    if (stored.handlerSource !== source) setWritten(stored.handlerSource)
+    return stored.draft
   }
 
   const save = async () => {
@@ -411,6 +484,7 @@ export function useActionDraft(options: ActionDraftOptions) {
   const adopt = ({ checks, draft, handlerSource, path }: ActionChatDraft) => {
     linked.closed()
     examples.reset()
+    setAdoptedRevision(draft.revision)
     setDefinition(draft.definition)
     setWritten(handlerSource)
     setSaved({
@@ -440,10 +514,12 @@ export function useActionDraft(options: ActionDraftOptions) {
 
   return {
     adopt,
+    adoptedRevision,
     attempt,
     broughtIn: linked.broughtIn,
     ...reading,
-    canPublish: checks.passed && reading.canSave && !dirty && !work && saved.draft !== null,
+    playwright: draftEngine(options) !== 'SELENIUM',
+    canPublish: canPublish(reading.verified, dirty, Boolean(work), saved),
     change,
     changeSource,
     checks,
@@ -461,7 +537,10 @@ export function useActionDraft(options: ActionDraftOptions) {
     savedDraft: saved.draft,
     setExampleValidity: examples.set,
     setAgentWorking,
-    setTarget,
+    setTarget: (next: Parameters<typeof setTarget>[0]) => {
+      setChecks(untried)
+      setTarget(next)
+    },
     source,
     startFrom,
     status: workStatus(work) ?? reading.status,

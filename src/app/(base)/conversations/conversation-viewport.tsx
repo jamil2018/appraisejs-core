@@ -232,22 +232,7 @@ export function ConversationViewport({
           <ArrowDown aria-hidden="true" />
         </Button>
       </div>
-      {empty && (
-        <div className="mx-auto flex w-full max-w-[50rem] flex-1 flex-col justify-end px-4 pb-4 sm:px-6">
-          {emptyContent}
-        </div>
-      )}
-      {composer != null && (
-        <div
-          className={
-            empty
-              ? 'mx-auto w-full max-w-[50rem] flex-1 px-4 pt-2 sm:px-6'
-              : 'shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 sm:px-6'
-          }
-        >
-          <div className="mx-auto w-full min-w-0 max-w-[50rem]">{composer}</div>
-        </div>
-      )}
+      <ConversationFooter {...{ empty, embedded, emptyContent, composer }} />
     </div>
   )
 
@@ -270,5 +255,46 @@ export function ConversationViewport({
         conversation
       )}
     </div>
+  )
+}
+
+function ConversationFooter({
+  empty,
+  embedded,
+  emptyContent,
+  composer,
+}: {
+  empty: boolean
+  embedded: boolean
+  emptyContent: ReactNode
+  composer: ReactNode
+}) {
+  return (
+    <>
+      {empty && (
+        <div
+          className={
+            embedded
+              ? 'mx-auto mt-auto w-full max-w-[50rem] shrink-0 pb-4 sm:px-6'
+              : 'mx-auto flex w-full max-w-[50rem] flex-1 flex-col justify-end px-4 pb-4 sm:px-6'
+          }
+        >
+          {emptyContent}
+        </div>
+      )}
+      {composer != null && (
+        <div
+          className={
+            empty
+              ? embedded
+                ? 'mx-auto mb-auto w-full max-w-[50rem] shrink-0 pb-4 pt-2 sm:px-6'
+                : 'mx-auto w-full max-w-[50rem] flex-1 px-4 pt-2 sm:px-6'
+              : 'shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 sm:px-6'
+          }
+        >
+          <div className="mx-auto w-full min-w-0 max-w-[50rem]">{composer}</div>
+        </div>
+      )}
+    </>
   )
 }

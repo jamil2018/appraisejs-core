@@ -9,6 +9,8 @@ import {
 } from '@/lib/step-definition/action-chat'
 import {
   createHumanStepDraft,
+  definitionOnly,
+  restoreExpectations,
   draftExamples,
   draftHandlerBoilerplate,
   type DraftDefinition,
@@ -19,12 +21,14 @@ import type { ActionTry } from '@/types/action-try'
 import { actionAgentPrompt, describeDraft, type ActionFinding } from './action-agent-prompt'
 import {
   actionAgentMoveSchema,
+  actionAgentRepairSchema,
   applyActionProposal,
   readActionAgentMove,
   type ActionAgentMove,
   type ActionProposal,
 } from './action-agent-proposal'
 import type { AskActionAgent } from './action-agent-provider'
+import { actionAttempt, actionResult, describeRepair, firstReason } from './action-agent-results'
 import { StepDefinitionExtensionService } from './step-definition-extension-service'
 import { StepDefinitionRegistryError, StepDefinitionRegistryService } from './step-definition-registry-service'
 
@@ -33,7 +37,13 @@ const MAX_TRIES = 5
 const changedElsewhere =
   'The action was changed somewhere else while I was working, so I stopped. Send your message again.'
 
-type Draft = { id: string; revision: number; definition: DraftDefinition; source: string }
+type Draft = {
+  id: string
+  revision: number
+  definition: DraftDefinition
+  source: string
+  artifact: { sourceHash: string; examplesJson: string } | null
+}
 type Site = { environment: string; address: string }
 type ActionAgentRun = {
   request: ActionChatRequest
@@ -42,18 +52,13 @@ type ActionAgentRun = {
   emit: (event: ActionChatEvent) => void
 }
 
-function firstReason(error = '') {
-  const read = (name: string) => new RegExp(`^${name}[^:\\n]*:\\s*(.+)$`, 'm').exec(error)?.[1]?.trim().slice(0, 120)
-  const [expected, received] = [read('Expected'), read('Received')]
-  if (expected && received) return `it expected ${expected}, but found ${received}`
-  return (error.split('\n').find(line => line.trim()) ?? 'it didn’t finish').trim().slice(0, 200)
-}
-
 function tryText(tries: readonly ActionTry[], diagnostics: readonly string[], again: boolean) {
   const tried = again ? 'Tried it again.' : 'Tried it.'
   if (diagnostics.length) return `The code has a problem. ${diagnostics[0]!.split('\n')[0]!.slice(0, 200)}`
   const failed = tries.find(item => !item.passed)
   if (failed) return `${tried} ${failed.name} failed: ${firstReason(failed.error)}`
+  if (tries.some(item => item.comparisons?.length))
+    return tried + ' ' + tries.length + (tries.length === 1 ? ' unit test passed' : ' unit tests passed')
   if (tries.length === 1) return `${tried} The example passed`
   return `${tried} ${tries.length === 2 ? 'Both' : `All ${tries.length}`} examples passed`
 }
@@ -80,7 +85,8 @@ class ActionAgentReply {
   private draft: Draft | null = null
   private site: Site = { environment: '', address: '' }
   private path: string
-  private tries = 0
+  private repairing = false
+  private readonly attempts: ReturnType<typeof actionAttempt>[] = []
 
   constructor(
     private readonly database: PrismaClient,
@@ -96,6 +102,11 @@ class ActionAgentReply {
   private async record(entries: ActionChatEntry[]) {
     this.entries = entries
     if (this.draft) await this.extensions.saveDraftChat(this.draft.id, entries)
+  }
+
+  private async safeReport(text: string) {
+    const safe = await projectDataForProvider(this.run.request.projectId, text, this.database)
+    return typeof safe === 'string' ? safe.slice(0, 8000) : 'See Test run for details.'
   }
 
   private async step(text: string, ok = true) {
@@ -136,19 +147,31 @@ class ActionAgentReply {
   }
 
   private async open() {
-    await this.findSite()
+    if (this.run.request.environmentId) await this.findSite()
     const { draftId } = this.run.request
     if (!draftId) return
     const [draft, artifact] = await Promise.all([
       this.registry.readDraft(draftId),
       this.extensions.readDraftArtifact(draftId),
     ])
-    const definition = draft.definition as DraftDefinition
+    const definition = restoreExpectations(draft.definition as DraftDefinition, artifact?.examples)
     if (definition.execution.kind !== 'reviewed-extension')
       throw new ServiceError('This action has no code of its own, so I can’t change it here.', 'VALIDATION')
-    this.draft = { id: draft.id, revision: draft.revision, definition, source: artifact?.handlerSource ?? '' }
+    this.draft = {
+      id: draft.id,
+      revision: draft.revision,
+      definition,
+      source: artifact?.handlerSource ?? '',
+      artifact: artifact ? { sourceHash: artifact.sourceHash, examplesJson: artifact.examplesJson } : null,
+    }
     await this.record(this.entries)
-    if (artifact?.conformance || artifact?.diagnostics.length)
+    await this.loadPreviousChecks(artifact)
+  }
+
+  private async loadPreviousChecks(artifact: Awaited<ReturnType<StepDefinitionExtensionService['readDraftArtifact']>>) {
+    if (!artifact) return
+    this.repairing = artifact.conformance?.passed === false || Boolean(artifact.diagnostics.length)
+    if (artifact.conformance || artifact.diagnostics.length)
       await this.learn('The last try before this message', {
         problems: artifact.diagnostics,
         checks: artifact.conformance?.checks,
@@ -161,15 +184,18 @@ class ActionAgentReply {
   }
 
   private async nextMove(mustFinish: boolean): Promise<ActionAgentMove | null> {
+    const current = this.current()
     const prompt = actionAgentPrompt({
       entries: this.entries,
-      current: this.current(),
+      current: current ? await projectDataForProvider(this.run.request.projectId, current, this.database) : null,
       place: { ...this.site, path: this.path },
       findings: this.findings,
+      repairing: this.repairing,
       mustFinish,
     })
     this.run.emit({ kind: 'doing', text: this.findings.length ? 'Deciding what to do next…' : 'Reading your message…' })
-    const move = readActionAgentMove(await this.run.ask(prompt, actionAgentMoveSchema, this.run.signal))
+    const schema = this.repairing ? actionAgentRepairSchema : actionAgentMoveSchema
+    const move = readActionAgentMove(await this.run.ask(prompt, schema, this.run.signal))
     this.run.signal.throwIfAborted()
     if (!('problem' in move)) return move
     await this.learn('Your last reply couldn’t be used', move.problem)
@@ -177,6 +203,18 @@ class ActionAgentReply {
   }
 
   private async look(path: string) {
+    if (
+      !this.site.environment ||
+      (this.draft &&
+        this.draft.definition.execution.kind === 'reviewed-extension' &&
+        this.draft.definition.execution.runtime !== 'browser')
+    ) {
+      await this.learn(
+        'Page unavailable',
+        'No browser target for this function. Use node for calculations or ask for a browser environment.',
+      )
+      return false
+    }
     this.path = path || this.path
     const place = `${this.path || '/'} on ${this.site.environment}`
     this.run.emit({ kind: 'doing', text: `Opening ${place}…` })
@@ -207,14 +245,23 @@ class ActionAgentReply {
   private async save(definition: DraftDefinition, source: string) {
     if (this.draft) await this.assertUntouched(this.draft)
     const { id, revision } = this.draft
-      ? await this.registry.updateDraft(this.draft.id, this.draft.revision, definition)
-      : await this.registry.createDraft(definition)
-    this.draft = { id, revision, definition, source: this.draft?.source ?? '' }
-    await this.extensions.saveDraftArtifact(id, revision, {
-      handlerSource: source,
-      examples: draftExamples(definition),
-    })
-    this.draft.source = source
+      ? await this.registry.updateDraft(
+          this.draft.id,
+          this.draft.revision,
+          definitionOnly(definition),
+          this.draft.artifact,
+        )
+      : await this.registry.createDraft(definitionOnly(definition))
+    const { sourceHash, examplesJson, handlerSource } = await this.extensions.saveDraftArtifact(
+      id,
+      revision,
+      {
+        handlerSource: source,
+        examples: draftExamples(definition),
+      },
+      { expectedArtifact: this.draft?.artifact ?? null },
+    )
+    this.draft = { id, revision, definition, source: handlerSource, artifact: { sourceHash, examplesJson } }
     this.show({ diagnostics: [], passed: false, tries: [] })
   }
 
@@ -230,20 +277,36 @@ class ActionAgentReply {
   }
 
   /** True when the reply is over: it passed, or the person has to allow a change first. */
-  private async tryIt(summary: string) {
+  private async tryIt(repair?: ReturnType<typeof describeRepair>) {
     const draft = this.draft!
-    const again = this.tries++ > 0
-    this.run.emit({ kind: 'doing', text: `Trying it on ${this.site.environment}…` })
-    const result = await this.extensions.tryDraftArtifact(draft.id, draft.revision, this.target(), this.run.signal, {
-      holdChanges: !this.run.request.allowChanges,
-      outline: true,
+    const again = this.attempts.length > 0
+    const browser =
+      draft.definition.execution.kind === 'reviewed-extension' && draft.definition.execution.runtime === 'browser'
+    this.run.emit({
+      kind: 'doing',
+      text: browser ? 'Trying it on ' + this.site.environment + '…' : 'Running unit tests…',
     })
+    const result = await this.extensions.tryDraftArtifact(
+      draft.id,
+      draft.revision,
+      browser ? this.target() : null,
+      this.run.signal,
+      {
+        holdChanges: !this.run.request.allowChanges,
+        outline: true,
+      },
+    )
     const checked = await this.registry.readDraft(draft.id)
-    this.draft = { ...draft, revision: result.revision, definition: checked.definition as DraftDefinition }
+    this.draft = {
+      ...draft,
+      revision: result.revision,
+      definition: restoreExpectations(checked.definition as DraftDefinition, draft.definition.agent.examples),
+    }
     const { conformance, diagnostics } = result
     const held = result.tries.flatMap(item => item.held ?? [])
     const tries = result.tries.map(
-      ({ durationMs, error, line, logs, name, passed, screenshot, url }): ActionTry => ({
+      ({ durationMs, error, line, logs, name, passed, screenshot, url, comparisons }): ActionTry => ({
+        comparisons,
         durationMs,
         error,
         line,
@@ -263,50 +326,92 @@ class ActionAgentReply {
         { asksToChange: true },
       )
     }
-    await this.step(tryText(tries, diagnostics, again), conformance.passed)
-    if (conformance.passed)
-      return this.say(summary || 'It passed. Read the code, then publish it when you’re happy with it.')
+    await this.step(await this.safeReport(tryText(tries, diagnostics, again)), conformance.passed)
+    this.attempts.push(
+      actionAttempt(
+        { diagnostics, passed: conformance.passed, tries },
+        draft.definition.agent.examples.length,
+        draft.definition.outputs.length > 0,
+        repair,
+      ),
+    )
+    if (conformance.passed) return this.say(await this.result())
+    this.repairing = true
     await this.learn('The last try', {
       problems: diagnostics,
-      examples: result.tries.map(({ error, line, logs, name, outline, passed, url }) => ({
+      examples: result.tries.map(({ error, line, logs, name, outline, passed, url, comparisons }) => ({
+        comparisons,
         ...{ name, passed, error, line, logs, url },
         page: outline,
       })),
     })
-    if (this.tries < MAX_TRIES) return false
+    if (this.attempts.length < MAX_TRIES) return false
     return this.say(
-      `It still doesn’t pass after ${MAX_TRIES} tries, so I stopped. Tell me what to do differently, or open Code to change it yourself.`,
+      (await this.result()) +
+        `\n\nI stopped after ${MAX_TRIES} attempts. You can edit the implementation or tell me what to change.`,
     )
   }
 
-  private async write(proposal: ActionProposal, { message, path, summary }: ActionAgentMove) {
-    this.path = path || this.path
+  private result() {
+    return this.safeReport(actionResult(this.draft!.definition.intent.title, this.attempts))
+  }
+
+  private changesRuntime(proposal: ActionProposal) {
+    const draft = this.draft
+    const existing = draft?.definition.execution
+    return draft?.source && existing?.kind === 'reviewed-extension' && existing.runtime !== proposal.runtime
+  }
+
+  private proposal(proposal: ActionProposal) {
+    if (this.changesRuntime(proposal))
+      return { problem: 'Keep the existing runtime. A repair cannot change where a saved function runs.' }
     const applied = applyActionProposal(this.draft?.definition ?? createHumanStepDraft(), proposal)
-    const untouched =
-      'definition' in applied && proposal.code.trim() === draftHandlerBoilerplate(applied.definition).trim()
-    if ('problem' in applied || untouched) {
-      await this.learn('The action couldn’t be saved', 'problem' in applied ? applied.problem : 'Write the code.')
+    if ('problem' in applied) return applied
+    if (proposal.code.trim() === draftHandlerBoilerplate(applied.definition).trim())
+      return { problem: 'Write the code.' }
+    return applied
+  }
+
+  private async write(proposal: ActionProposal, { message, path, repair }: ActionAgentMove) {
+    if (proposal.runtime === 'browser' && !this.site.environment) {
+      return this.say('This function needs a browser. Add or select an environment, then send your request again.')
+    }
+    const applied = this.proposal(proposal)
+    if ('problem' in applied) {
+      await this.learn('The action couldn’t be saved', applied.problem)
       return false
     }
+    this.path = path || this.path
     this.run.emit({ kind: 'doing', text: 'Saving the draft…' })
+    const previous = this.repairing ? this.draft?.source : undefined
     await this.save(applied.definition, proposal.code)
     await this.step(message.replace(/\.$/, ''))
-    return this.tryIt(summary)
+    return this.tryIt(previous ? describeRepair(previous, this.draft!.source, repair) : undefined)
   }
 
   /** Does what the agent asked for. True when the reply is over. */
   private async follow(move: ActionAgentMove) {
     if (move.next === 'look') return this.look(move.path)
     if (move.next === 'write') return this.write(move.action!, move)
-    return this.say(move.message, move.next === 'ask' && move.choices.length ? { choices: move.choices } : {})
+    if (move.next === 'answer') return this.say(this.attempts.length ? await this.result() : move.message)
+    const question = this.attempts.length ? (await this.result()) + '\n\n' + move.message : move.message
+    return this.say(question.slice(0, 8000), move.choices.length ? { choices: move.choices } : {})
   }
 
   /** The person just allowed the change that a try was held back for, so try the same code again. */
   private async tryAllowed() {
-    return this.run.request.allowChanges && this.draft?.source ? this.tryIt('') : false
+    return this.run.request.allowChanges && this.draft?.source ? this.tryIt() : false
   }
 
   private async work() {
+    const project = await this.database.targetProject.findUnique({
+      where: { id: this.run.request.projectId },
+      select: { automationFramework: true },
+    })
+    if (project?.automationFramework === 'SELENIUM')
+      return this.say(
+        'AI assistance is unavailable for Selenium. Open Implementation to write your code, then choose Try it.',
+      )
     await this.open()
     if (await this.tryAllowed()) return
     for (let request = 1; request <= MAX_REQUESTS; request++) {
@@ -316,6 +421,7 @@ class ActionAgentReply {
       const useful = move && (!last || move.next === 'ask' || move.next === 'answer')
       if (useful && (await this.follow(move))) return
     }
+    if (this.attempts.length) return this.say(await this.result())
     await this.say('I couldn’t finish this. Tell me a little more about what the action should do, then try again.')
   }
 
@@ -323,7 +429,9 @@ class ActionAgentReply {
     try {
       await this.work()
     } catch (error) {
-      await this.say(this.run.signal.aborted ? stoppedChatText : interruption(error))
+      const reason = this.run.signal.aborted ? stoppedChatText : interruption(error)
+      const report = !this.run.signal.aborted && this.attempts.length ? await this.result().catch(() => '') : ''
+      await this.say(report ? (report + '\n\n' + reason).slice(0, 8000) : reason)
     } finally {
       this.run.emit({ kind: 'done' })
     }

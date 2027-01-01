@@ -1,6 +1,6 @@
 import {
-  reconcileNamedInputs,
-  updateStepInputType,
+  newParameter,
+  withFunctionSignature,
   type DraftDefinition,
 } from '@/lib/step-definition/action-draft-definition'
 
@@ -13,10 +13,19 @@ export type ActionTemplate = {
 
 function describe(
   definition: DraftDefinition,
-  { title, signature, keyword }: { title: string; signature: string; keyword: 'When' | 'Then' },
+  {
+    title,
+    description,
+    inputs,
+    keyword,
+  }: { title: string; description: string; inputs: DraftDefinition['inputs']; keyword: 'When' | 'Then' },
 ) {
-  const described = reconcileNamedInputs({ ...definition, intent: { ...definition.intent, title } }, signature)
-  return { ...described, human: { ...described.human, keywordCompatibility: [keyword] } }
+  return withFunctionSignature({
+    ...definition,
+    inputs,
+    intent: { ...definition.intent, title, description },
+    human: { ...definition.human, keywordCompatibility: [keyword] },
+  })
 }
 
 function withExample(definition: DraftDefinition, inputs: DraftDefinition['agent']['examples'][number]['inputs']) {
@@ -42,11 +51,12 @@ export const handler: ActionHandler = async ({ product, price }, { page }) => {
 `,
     apply: definition => {
       const described = describe(definition, {
-        title: 'Check a product price',
-        signature: 'the price of {product} should be {price}',
+        title: 'checkProductPrice',
+        description: 'Check the displayed price of a product.',
+        inputs: [newParameter('product'), newParameter('price', 'number')],
         keyword: 'Then',
       })
-      return withExample(updateStepInputType(described, 'price', 'number'), { product: 'Desk lamp', price: 42 })
+      return withExample(described, { product: 'Desk lamp', price: 42 })
     },
   },
   {
@@ -64,8 +74,9 @@ export const handler: ActionHandler = async ({ product }, { page }) => {
     apply: definition =>
       withExample(
         describe(definition, {
-          title: 'Add a product to the cart',
-          signature: 'the product {product} is added to the cart',
+          title: 'addProductToCart',
+          description: 'Add a product to the cart from its listing.',
+          inputs: [newParameter('product')],
           keyword: 'When',
         }),
         { product: 'Desk lamp' },

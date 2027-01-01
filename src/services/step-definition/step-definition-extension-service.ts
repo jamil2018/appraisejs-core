@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import ts from 'typescript'
 import { z } from 'zod'
 
@@ -9,6 +10,7 @@ import {
   canonicalStepDefinitionJson,
   stepDefinitionContentHash,
   stepDefinitionSchema,
+  stepValueSchema,
   type StepDefinition,
 } from '../../../packages/cucumber-runtime/src/step-definitions/index.ts'
 import {
@@ -64,7 +66,15 @@ const stepDefinitionArtifactInputSchema = z.object({
     .string()
     .min(1)
     .refine(value => Buffer.byteLength(value) <= MAX_SOURCE_BYTES, 'Source is too large.'),
-  examples: z.array(z.object({ name: z.string().min(1).max(200), inputs: z.record(z.string(), z.unknown()) })).max(20),
+  examples: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(200),
+        inputs: z.record(z.string(), z.unknown()),
+        expected: z.record(z.string().regex(/^[a-z][a-zA-Z0-9-]*$/), stepValueSchema).optional(),
+      }),
+    )
+    .max(20),
 })
 
 const runtimeCapabilityImports: Record<string, readonly string[]> = {
@@ -197,18 +207,41 @@ async function stageArtifact(root: string, draftId: string, files: Record<string
 }
 
 function matchesOutputType(value: unknown, type: StepDefinition['outputs'][number]['type']) {
-  if (type === 'json') return true
+  if (type === 'json') return value !== undefined
   if (type === 'number') return typeof value === 'number'
   if (type === 'boolean') return typeof value === 'boolean'
   return typeof value === 'string'
 }
 
 type CompileResult = ReturnType<typeof compileSource>
-type DraftExample = { name: string; inputs: Record<string, unknown> }
+type DraftExample = z.infer<typeof stepDefinitionArtifactInputSchema>['examples'][number]
 type ExampleResult = { name: string; passed: boolean; error?: string }
 /** Where to try an action that uses the page: an environment of the project and a page on it. */
 export type ActionTryTarget = { projectId: string; environmentId: string; path: string }
-type ActionTryReport = Omit<ActionTryResult, 'ok'> & { passed: boolean }
+type ActionTryReport = Omit<ActionTryResult, 'ok'> & {
+  passed: boolean
+  comparisons?: ReturnType<typeof compareOutputs>
+}
+
+function displayValue(value: unknown) {
+  return value === undefined ? 'Missing' : JSON.stringify(value)
+}
+
+function compareOutputs(definition: StepDefinition, output: unknown, expected: Record<string, unknown>) {
+  return definition.outputs.map(({ name, type }) => {
+    const actual =
+      output && typeof output === 'object' && Object.hasOwn(output, name)
+        ? (output as Record<string, unknown>)[name]
+        : undefined
+    const wanted = Object.hasOwn(expected, name) ? expected[name] : undefined
+    return {
+      name,
+      expected: displayValue(wanted),
+      actual: displayValue(actual),
+      passed: wanted !== undefined && matchesOutputType(actual, type) && isDeepStrictEqual(actual, wanted),
+    }
+  })
+}
 
 function conformanceEvidence(
   result: CompileResult,
@@ -309,14 +342,35 @@ async function executeExamples(
           return { ...result, name, durationMs: Date.now() - started }
         }),
       )
-  return results.map(({ ok, ...result }) => {
-    const output = result.output as Record<string, unknown> | null
-    const matches = definition.outputs.every(item => matchesOutputType(output?.[item.name], item.type))
-    const passed = ok && (definition.outputs.length === 0 || matches)
+  return results.map(({ ok, ...result }, index) => {
+    const expected = examples[index]?.expected
+    if (ok && expected) {
+      const comparisons = compareOutputs(definition, result.output, expected)
+      const passed = comparisons.length === Object.keys(expected).length && comparisons.every(item => item.passed)
+      return {
+        ...result,
+        passed,
+        comparisons,
+        ...(passed ? {} : { error: 'The return value did not match the expected result.' }),
+      }
+    }
+    const passed = ok && matchesContract(definition, result.output)
     return { ...result, passed, ...(ok && !passed ? { error: 'Output does not match the contract.' } : {}) }
   })
 }
 
+type ArtifactVersion = { sourceHash: string; examplesJson: string }
+function assertCurrentArtifact(previous: ArtifactVersion | null, expectedArtifact?: ArtifactVersion | null) {
+  if (
+    expectedArtifact !== undefined &&
+    (previous?.sourceHash !== expectedArtifact?.sourceHash || previous?.examplesJson !== expectedArtifact?.examplesJson)
+  )
+    throw new ServiceError('Action code or tests changed elsewhere. Reopen the draft before saving.', 'CONFLICT')
+}
+function matchesContract(definition: StepDefinition, value: unknown) {
+  const output = value as Record<string, unknown> | null
+  return definition.outputs.every(item => matchesOutputType(output?.[item.name], item.type))
+}
 export class StepDefinitionExtensionService {
   constructor(
     private readonly database: PrismaClient,
@@ -331,17 +385,27 @@ export class StepDefinitionExtensionService {
    * Stores the code and examples, and clears every earlier check. While the draft is open in VS Code or Cursor, the
    * file on disk is the latest code, so it is saved instead of the code passed in. Use the code in the result.
    */
-  async saveDraftArtifact(draftId: string, expectedRevision: number, value: unknown) {
+  async saveDraftArtifact(
+    draftId: string,
+    expectedRevision: number,
+    value: unknown,
+    options: { expectedArtifact?: ArtifactVersion | null; editorSave?: boolean } = {},
+  ) {
+    const { expectedArtifact, editorSave } = options
+    const draft = await this.database.stepDefinitionDraft.findUnique({
+      where: { id: draftId },
+      include: { artifact: true },
+    })
     const linkedSource = await this.linkedSource(draftId)
     const input = stepDefinitionArtifactInputSchema.parse(
       linkedSource === null ? value : { ...(value as object), handlerSource: linkedSource },
     )
-    const draft = await this.database.stepDefinitionDraft.findUnique({ where: { id: draftId } })
     if (!draft) throw new ServiceError(`Action draft ${draftId} was not found.`, 'NOT_FOUND')
     if (draft.revision !== expectedRevision)
       throw new ServiceError(`Action draft ${draftId} revision is stale.`, 'CONFLICT')
     const definition = stepDefinitionSchema.parse(JSON.parse(draft.draftJson))
-    const previous = await this.database.stepDefinitionDraftArtifact.findUnique({ where: { draftId } })
+    const previous = draft.artifact
+    assertCurrentArtifact(previous, expectedArtifact)
     const browser = definition.execution.kind === 'reviewed-extension' && definition.execution.runtime === 'browser'
     const engine = browser ? (input.automationFramework ?? previous?.automationFramework ?? 'PLAYWRIGHT') : null
     if (previous?.automationFramework && previous.automationFramework !== engine)
@@ -355,39 +419,58 @@ export class StepDefinitionExtensionService {
       engine === 'SELENIUM' ? generateSeleniumActionContract(definition) : generateStepDefinitionContract(definition)
     const sourceHash = stepDefinitionContentHash(input.handlerSource)
     const manifest = artifactManifest(definition, sourceHash, stepDefinitionContentHash(contractSource), engine)
-    await stageArtifact(this.stagingRoot, draftId, {
-      'definition.json': canonicalStepDefinitionJson(definition),
-      'contract.ts': contractSource,
-      // Writing it back could undo a save made in the other editor a moment ago.
-      ...(linkedSource === null ? { 'handler.ts': input.handlerSource } : {}),
-      'examples.json': canonicalStepDefinitionJson(input.examples),
-      'manifest.json': canonicalStepDefinitionJson(manifest),
-    })
-    return this.database.stepDefinitionDraftArtifact.upsert({
-      where: { draftId },
-      create: {
-        draftId,
-        automationFramework: engine,
-        contractSource,
-        handlerSource: input.handlerSource,
-        examplesJson: canonicalStepDefinitionJson(input.examples),
-        manifestJson: canonicalStepDefinitionJson(manifest),
-        sourceHash,
-      },
-      update: {
-        automationFramework: engine,
-        contractSource,
-        handlerSource: input.handlerSource,
-        examplesJson: canonicalStepDefinitionJson(input.examples),
-        manifestJson: canonicalStepDefinitionJson(manifest),
-        sourceHash,
-        compiledSource: null,
-        compiledHash: null,
-        diagnosticsJson: null,
-        conformanceJson: null,
-        conformanceHash: null,
-        reviewedArtifactHash: null,
-      },
+    // Claim this exact revision and artifact before touching either the database or the editor files.
+    return this.database.$transaction(async tx => {
+      const claim = await tx.stepDefinitionDraft.updateMany({
+        where: {
+          id: draftId,
+          revision: expectedRevision,
+          artifact: {
+            is: previous
+              ? { sourceHash: previous.sourceHash, examplesJson: previous.examplesJson, updatedAt: previous.updatedAt }
+              : null,
+          },
+        },
+        // A later editor save must present the revision returned by this save, even for code-only edits.
+        data: { updatedAt: new Date(), ...(editorSave && { revision: { increment: 1 } }) },
+      })
+      if (!claim.count)
+        throw new ServiceError('Action code or tests changed elsewhere. Reopen the draft before saving.', 'CONFLICT')
+      const saved = await tx.stepDefinitionDraftArtifact.upsert({
+        where: { draftId },
+        create: {
+          draftId,
+          automationFramework: engine,
+          contractSource,
+          handlerSource: input.handlerSource,
+          examplesJson: canonicalStepDefinitionJson(input.examples),
+          manifestJson: canonicalStepDefinitionJson(manifest),
+          sourceHash,
+        },
+        update: {
+          automationFramework: engine,
+          contractSource,
+          handlerSource: input.handlerSource,
+          examplesJson: canonicalStepDefinitionJson(input.examples),
+          manifestJson: canonicalStepDefinitionJson(manifest),
+          sourceHash,
+          compiledSource: null,
+          compiledHash: null,
+          diagnosticsJson: null,
+          conformanceJson: null,
+          conformanceHash: null,
+          reviewedArtifactHash: null,
+        },
+      })
+      await stageArtifact(this.stagingRoot, draftId, {
+        'definition.json': canonicalStepDefinitionJson(definition),
+        'contract.ts': contractSource,
+        // Writing it back could undo a save made in the other editor a moment ago.
+        ...(linkedSource === null ? { 'handler.ts': input.handlerSource } : {}),
+        'examples.json': canonicalStepDefinitionJson(input.examples),
+        'manifest.json': canonicalStepDefinitionJson(manifest),
+      })
+      return editorSave ? { ...saved, revision: expectedRevision + 1 } : saved
     })
   }
 
@@ -575,7 +658,7 @@ export class StepDefinitionExtensionService {
             signal,
           )
         : []
-    const tries = selenium
+    const tries: ActionTryReport[] = selenium
       ? nativeTries.map(({ ok, ...item }) => ({ ...item, passed: ok }))
       : await executeExamples(
           result.compiledSource,

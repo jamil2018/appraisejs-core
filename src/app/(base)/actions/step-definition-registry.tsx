@@ -10,7 +10,6 @@ import {
   deprecateStepDefinitionAction,
 } from '@/actions/step-definition/step-definition-actions'
 import { CollectionEmpty } from '@/components/data-state/collection-layout'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import {
@@ -33,12 +32,12 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { withProjectScope } from '@/lib/project-scope'
-import { cn } from '@/lib/utils'
 import { toast } from '@/hooks/use-toast'
 import type { ActionResponse } from '@/types/form/actionHandler'
 import type { StepDefinitionDraftSummary, StepDefinitionOption } from '@/types/step-definition-option'
 
-import { ActionSentence } from './action-sentence'
+import { exampleUsage, functionSignature } from './action-function-display'
+import { ActionFunctionCard, categoryLabel } from './action-function-card'
 
 type DialogState =
   | { kind: 'version'; definition: StepDefinitionOption }
@@ -49,8 +48,6 @@ type DialogState =
 const madeByYou = 'made-by-you'
 const firstPage = 12
 const nextPage = 24
-
-const categoryLabel = (group: string) => group.charAt(0).toUpperCase() + group.slice(1)
 
 function actionError(response: ActionResponse) {
   return response.error ?? response.message ?? 'The action request failed.'
@@ -77,7 +74,7 @@ function DraftCard({
       <CardContent className="flex items-center justify-between gap-4 p-4">
         <div className="min-w-0">
           <h3 className="break-words text-sm font-semibold text-foreground">{draft.title}</h3>
-          {draft.signature && <ActionSentence signature={draft.signature} className="mt-0.5 text-muted-foreground" />}
+          <p className="mt-1 text-xs text-muted-foreground">Draft · Continue editing its definition</p>
         </div>
         <div className="flex shrink-0 gap-1.5">
           <Button size="sm" variant="outline" aria-label={`Continue ${draft.title}`} onClick={onResume}>
@@ -109,68 +106,27 @@ function PublishedAction({
   onDeprecate: () => void
   onVersion: () => void
 }) {
-  const inputs = definition.inputs.length
-  const keywords = definition.keywordCompatibility
   return (
-    <article
-      className={cn(
-        'flex min-w-0 flex-col rounded-2xl border border-border bg-card',
-        compact ? 'px-4 py-3' : 'gap-3 p-4',
-      )}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <h3 className="min-w-0 break-words text-[0.9375rem] font-semibold text-foreground first-letter:uppercase">
-          {definition.title}
-        </h3>
-        <div className="-my-1 -mr-1.5 flex shrink-0 items-center gap-1.5">
-          <Badge
-            variant={definition.sourceOwned ? 'secondary' : 'outline'}
-            className={definition.sourceOwned ? undefined : 'border-success-border bg-success-surface text-success'}
-          >
-            {definition.sourceOwned ? 'Built in' : `Version ${definition.reference.version}`}
-          </Badge>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button aria-label={`Options for ${definition.title}`} size="icon" variant="ghost" className="size-8">
-                  <MoreHorizontal aria-hidden="true" />
-                </Button>
-              }
-            />
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem disabled={definition.sourceOwned} onClick={onVersion}>
-                {definition.sourceOwned ? 'Built in, can’t change' : 'Make a new version'}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={onDeprecate}>
-                Retire
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </div>
-      {!compact && definition.description && (
-        <p className="text-pretty text-sm leading-6 text-muted-foreground first-letter:uppercase">
-          {definition.description.replace(/^Template step for /, '')}
-        </p>
-      )}
-      <ActionSentence
-        signature={definition.signature}
-        inputNames={definition.inputs.map(input => input.name)}
-        keyword={keywords.find(keyword => keyword !== 'And') ?? keywords[0]}
-        className={compact ? undefined : 'rounded-xl border border-border bg-secondary/40 px-3 py-1.5'}
-      />
-      {!compact && (
-        <div className="flex flex-wrap gap-1.5">
-          <Badge variant="secondary">
-            {definition.sourceOwned ? categoryLabel(definition.groupId) : 'Made by you'}
-          </Badge>
-          <Badge variant="secondary">
-            {inputs} input{inputs === 1 ? '' : 's'}
-          </Badge>
-        </div>
-      )}
-    </article>
+    <ActionFunctionCard definition={definition} compact={compact}>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button aria-label={`Options for ${definition.title}`} size="icon" variant="ghost" className="size-8">
+              <MoreHorizontal aria-hidden="true" />
+            </Button>
+          }
+        />
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem disabled={definition.sourceOwned} onClick={onVersion}>
+            {definition.sourceOwned ? 'Built in, can’t change' : 'Make a new version'}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={onDeprecate}>
+            Retire
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </ActionFunctionCard>
   )
 }
 
@@ -211,7 +167,9 @@ export function StepDefinitionRegistry({
             definition.reference.version,
             definition.title,
             definition.description,
-            definition.signature,
+            functionSignature(definition),
+            ...definition.inputs.flatMap(input => [input.name, input.type]),
+            ...(definition.outputs ?? []).flatMap(output => [output.name, output.type]),
             definition.groupId,
           ].some(candidate => candidate.toLowerCase().includes(normalizedQuery))),
     )
@@ -299,8 +257,11 @@ export function StepDefinitionRegistry({
           <p className="break-all font-mono text-xs">
             {selected.reference.id} · {selected.reference.definitionHash}
           </p>
-          <p className="break-words text-sm">{selected.description}</p>
-          <ActionSentence signature={selected.signature} inputNames={selected.inputs.map(input => input.name)} />
+          <p className="text-sm text-muted-foreground">{selected.description}</p>
+          <code className="block text-sm [overflow-wrap:anywhere]">{functionSignature(selected)}</code>
+          <pre className="whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm [overflow-wrap:anywhere]">
+            {exampleUsage(selected, true)}
+          </pre>
           {selected.sourceOwned ? (
             <p className="text-sm">This action is built in and can’t be changed.</p>
           ) : (
@@ -332,26 +293,28 @@ export function StepDefinitionRegistry({
       ) : null}
 
       <section aria-labelledby="ready-step-definitions-heading" className="space-y-4">
-        <div>
-          <h2 id="ready-step-definitions-heading" className="text-sm font-semibold text-foreground">
-            Published
-          </h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            A published version never changes. Make a new version to change what it does.
-          </p>
-        </div>
+        <h2 id="ready-step-definitions-heading" className="sr-only">
+          Published actions
+        </h2>
         <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_12rem] lg:flex-1">
-            <Input
-              type="search"
-              value={query}
-              onChange={event => {
-                setQuery(event.target.value)
-                setLimit(firstPage)
-              }}
-              placeholder="Search by name or sentence"
-              aria-label="Search actions"
-            />
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <Input
+                className="pl-9"
+                type="search"
+                value={query}
+                onChange={event => {
+                  setQuery(event.target.value)
+                  setLimit(firstPage)
+                }}
+                placeholder="Search by name, parameter or type"
+                aria-label="Search actions"
+              />
+            </div>
             <div>
               <Label className="sr-only" htmlFor="step-definition-category">
                 Category
@@ -416,7 +379,7 @@ export function StepDefinitionRegistry({
             </Button>
           </div>
         </div>
-        <p className="text-sm text-muted-foreground" role="status">
+        <p className="text-xs font-medium text-muted-foreground" role="status">
           {filteredDefinitions.length < definitions.length && `${filteredDefinitions.length} of `}
           {definitions.length} action{definitions.length === 1 ? '' : 's'}
         </p>
@@ -434,7 +397,13 @@ export function StepDefinitionRegistry({
             </Button>
           </CollectionEmpty>
         ) : (
-          <div className={view === 'cards' ? 'grid gap-3 lg:grid-cols-2' : 'space-y-2'}>
+          <div
+            className={
+              view === 'cards'
+                ? 'grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,27rem),1fr))]'
+                : 'space-y-2'
+            }
+          >
             {filteredDefinitions.slice(0, limit).map(definition => (
               <PublishedAction
                 key={`${definition.reference.id}@${definition.reference.version}`}

@@ -27,10 +27,12 @@ test.describe('Navigation @navigation', () => {
     { path: '/dashboard', heading: 'Dashboard' },
     { path: '/quality-journeys', heading: 'Search chats and Journeys' },
     { path: '/collaboration', heading: 'Git & CI' },
-    { path: '/settings', heading: 'Settings' },
+    { path: '/settings', heading: 'Personal defaults' },
     { path: '/modules', heading: 'Modules' },
     { path: '/environments', heading: 'Environments' },
-    { path: '/settings/environments', heading: 'Environments' },
+    { path: '/settings/appearance', heading: 'Appearance' },
+    { path: '/settings/project', heading: 'Project defaults' },
+    { path: '/settings/workspace', heading: 'Workspace links' },
     { path: '/tags', heading: 'Tags' },
     { path: '/locator-groups', heading: 'Locator Groups' },
     { path: '/locators', heading: 'Locators' },
@@ -49,7 +51,7 @@ test.describe('Navigation @navigation', () => {
     { path: '/tags/create', heading: 'Create Tag' },
     { path: '/locator-groups/create', heading: 'Create Locator Group' },
     { path: '/locators/create', heading: 'Create Locator' },
-    { path: '/actions/create', heading: 'Create action' },
+    { path: '/actions/create', heading: 'What should your action do?' },
     { path: '/template-test-cases/create', heading: 'Create Scenario Template' },
     { path: '/test-suites/create', heading: 'Create Test Suite' },
     { path: '/test-cases/create', heading: 'Create scenario manually' },
@@ -68,16 +70,16 @@ test.describe('Navigation @navigation', () => {
     await rail.getByRole('link', { name: 'Actions', exact: true }).click()
     await expectPageHeading(page, 'Actions')
     await expect(rail.getByRole('link', { name: 'Actions', exact: true })).toHaveAttribute('aria-current', 'true')
-    await page
-      .getByRole('navigation', { name: 'Section navigation' })
-      .getByRole('link', { name: 'Create action' })
-      .click()
-    await expectPageHeading(page, 'Create action')
+    await expect(
+      page.getByRole('navigation', { name: 'Section navigation' }).getByRole('link', { name: 'Create action' }),
+    ).toHaveCount(0)
+    await page.getByRole('main').getByRole('link', { name: 'Create action' }).click()
+    await expectPageHeading(page, 'What should your action do?')
 
     await page.goto(`/step-definitions?project=${project}&step=missing`)
     expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(`/actions?project=${project}&step=missing`)
     await page.goto(`/step-definitions/create?project=${project}`)
-    await expectPageHeading(page, 'Create action')
+    await expectPageHeading(page, 'What should your action do?')
   })
 
   test('home opens the project brief and Workspace opens the metrics dashboard', async ({ page }) => {
@@ -237,7 +239,7 @@ test.describe('Navigation @navigation', () => {
   test('appearance follows the saved theme across routes and reloads', async ({ page }) => {
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.message))
-    await page.goto('/settings')
+    await page.goto('/settings/appearance')
     const root = page.locator('html')
     await expect(root).toHaveClass(/\bdark\b/)
     await page.getByRole('button', { name: 'Light', exact: true }).click()
@@ -246,7 +248,7 @@ test.describe('Navigation @navigation', () => {
     await expect(root).toHaveClass(/\blight\b/)
     await expectPageHeading(page, 'Test scenarios')
     await expect(page.getByRole('button', { name: 'Switch to dark theme' })).toBeEnabled()
-    await page.goto('/settings')
+    await page.goto('/settings/appearance')
     await expect(page.getByRole('button', { name: 'Light', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await page.emulateMedia({ colorScheme: 'dark' })
     await expect(root).toHaveClass(/\blight\b/)
@@ -269,7 +271,7 @@ test.describe('Navigation @navigation', () => {
       { path: '/environments/create', heading: 'Create Environment' },
       { path: `/reports/${seededIds.report}`, heading: /Test Run Report:/ },
       { path: '/projects', heading: 'Projects' },
-      { path: '/settings', heading: 'Settings' },
+      { path: '/settings', heading: 'Personal defaults' },
       { path: '/help', heading: 'Help' },
     ]
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -462,7 +464,7 @@ test.describe('Navigation @navigation', () => {
     expect(initialTransition).toBe('initial')
     await page.getByRole('link', { name: 'Settings', exact: true }).click()
 
-    await expectPageHeading(page, 'Settings')
+    await expectPageHeading(page, 'Personal defaults')
     await expect(page.locator('[data-page-transition]')).not.toHaveAttribute('data-transition-instance', 'initial')
     await expect(page.locator('[data-page-transition]')).toHaveAttribute('data-page-transition-variant', 'fade')
     await expect(navigation).toHaveAttribute('data-navigation-instance', 'persistent')
@@ -487,7 +489,7 @@ test.describe('Navigation @navigation', () => {
     await page.goto('/')
 
     await page.getByRole('link', { name: 'Settings', exact: true }).click()
-    await expectPageHeading(page, 'Settings')
+    await expectPageHeading(page, 'Personal defaults')
 
     const transition = page.locator('[data-page-transition]')
     await expect(transition).toHaveCSS('opacity', '1')

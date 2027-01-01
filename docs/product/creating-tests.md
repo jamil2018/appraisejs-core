@@ -42,34 +42,87 @@ in each new test scenario and save it separately.
 Actions are the things AppraiseJS can do in your app, like clicking, typing or checking a price. Each step in a
 test scenario uses one. Earlier versions called them Step Definitions, and old links to that page still work.
 
-Open **Actions** in the side rail to see them all. Search by name or sentence, or filter by category. Choose
-**Made by you** for the ones you added. Built-in actions can't be changed.
+Open **Actions** in the side rail. Each card shows the function name, description, typed parameters,
+return type and an illustrative call. Choose **Signature** to see the full typed definition or **Example** to see an illustrative call.
+The copy button copies the selected snippet. Examples use synthetic values to keep saved trial values private.
+For actions marked **Native runs**, select that label to check where they can run.
+Search by function name, parameter or type, or filter by category. Choose **Made by you** for the ones
+you added. Built-in actions can't be changed.
 
 ### Make your own
 
-**Create action** opens on **Chat**. Describe what the action should do or check, and the agent makes it with you:
+Choose **Create action** on the Actions page. In a Playwright project, describe what you want in the chat.
+The agent can ask questions, write code and run tests. When the reply includes a draft, **Review action**
+opens with the definition, test results and conversation. The final reply reports how many tests passed
+and which errors the agent fixed during that request. The reply distinguishes the agent’s diagnosis from the
+test results and shows a code change or the first edited line, even when the diagnosis is missing. If the change still fails,
+the reply describes what the agent tried and lists the remaining errors. If the code fails to compile,
+the reply explains that no tests ran. You decide whether to publish.
 
-1. Pick the environment to try it on and the AI provider in the message box. Then describe the action, such as
-   "Check that a product shows the price I give it".
-2. Answer its questions. It opens the page, writes the action, tries it and fixes what fails. You see each step.
-3. If the action has to change something on the site, such as adding to a cart, the agent stops and asks first. The
-   site is only changed after you choose **Let it change** and the environment's name.
-4. Choose **Read the code**, ask for changes if you want any, then choose **Review and publish**. The agent can't
-   publish.
+Choose **Start with a blank function** to write the function yourself. The blank editor opens directly
+for Selenium projects and builds with AI disabled. Only browser actions need an environment.
 
-The provider receives the chat, the action's code and the text of the pages the agent opens. The chat stays with the
-draft, so you can close it and carry on later. Switch between **Chat** and **Code** at the top at any time. If a try
-fails in Code, choose **Ask the agent to fix it**.
+1. In **Function details**, give the function a name such as `checkProductPrice` and describe what it does.
+   Choose **Action** for an operation or **Assertion** for a check.
+2. Choose **Add parameter** for each input. For example, add `product` as a string and `price` as a number.
+   Clear **Required** for optional parameters.
+3. Choose a **Return type**. Use `void` for no result and return `{}` from the handler. For a typed result, name
+   each field and return an object containing those fields. Selenium browser actions support only `void`
+   and do not accept JSON parameters. Native scenarios currently accept only void custom actions.
+4. Check the signature and sample call in **Function preview**. Expand **Implementation** to write or
+   inspect the TypeScript handler. On an empty Playwright draft, you can start with an example.
+   Collapse the section to keep working on the definition and tests without losing code edits.
+5. Use **Test run** to test your code before publishing. For browser actions, choose an environment
+   and a starting page. For functions that only use their inputs, choose **Node.js** under **Runs in**.
+   This skips browser setup. For functions without a return value, **Runs in** is in **Advanced settings**.
+6. Choose **Review and publish**, confirm that you've read the code, and choose **Publish**.
 
-To write the action yourself:
+### Test a function's return value
 
-1. Choose **Create action**, then **Code**, and give it a name. You can start from an example.
-2. Open **Sentence and inputs** and write how it reads in a test. Put anything that changes in curly brackets, like
-   `the price of {product} should be {price}`.
-3. Open the **Code** tab and write what it does with [Playwright](https://playwright.dev/docs/api/class-page).
-4. Under **Try it**, choose an environment, a page and example values. Then choose **Try it**. You see whether each
-   example passed, the line that failed and a picture of the page.
-5. Choose **Review and publish**, confirm that you've read the code, and choose **Publish**.
+When you declare a return field, **Test run** builds a test case from the function signature.
+Enter the input values and the expected value of each return field. Choose **Add test case** to test
+other inputs. The expected values stay with the draft's test cases and are never passed to the function.
+
+Choose **Try it** to run your code for every case. Compare **Expected** and **Actual** for each field.
+Numbers, booleans and strings must match exactly. JSON object key order does not matter, but array order does.
+All cases must pass before publishing. Changing a value or the code clears the previous result.
+If another window saves the draft first, reopen it to review the latest code and tests before saving again.
+For actions without return fields, check the effects inside your code with assertions.
+
+### Create with AI
+
+Describe the function, its parameters, what it should return and any boundary cases. Choose **+** for
+example prompts. Selecting an example adds it to your message so you can edit it before sending.
+Choose a browser site if needed. Press **Enter** to send or **Shift+Enter** for a new line.
+You can also fill in **Function details** first and choose **Generate and test** with a connected model
+and an empty message box before starting a conversation.
+The assistant writes the handler and generates test cases with inputs and expected values.
+It runs functions that only need their inputs in **Node.js** without opening a page.
+For a browser action, select a project environment. The assistant can read the page and asks
+before making changes to the site. Actions without return values use assertions in the handler.
+
+If needed, choose **Open AI providers (new tab)** and sign in on the new tab. Return to the editor and
+choose an available model. Unsent prompts stay in the editor as you edit the function.
+The provider receives the chat, function definition, code, test values, failure details and text from pages it opens.
+
+In **Review action**, check the signature and expand **Implementation** to inspect the code.
+Compare each test’s inputs, **Expected** and **Actual** values. Use **Edit definition** or **Edit tests**
+to adjust the draft, or ask for changes in **Refine with AI**. Changes require another test run.
+The assistant can retry failed code
+up to five attempts in a reply. It keeps existing expected values during repairs. If an expectation
+is wrong, correct it in **Test run** and choose **Try it** again. Check that the cases cover what you meant
+before you publish. A passing test only verifies the cases you ran.
+
+### Code suggestions and imports
+
+In **Implementation**, open **Allowed imports** for the current runtime. Press **Ctrl+Space** for
+TypeScript suggestions. The editor uses the generated function contract and Playwright declarations.
+The runner checks imports when you choose **Try it**. Suggestions alone do not guarantee an import will run.
+Use types from `./contract.js` and define helpers in the handler file. Playwright functions can also
+import `expect` and types from `@playwright/test`. Node.js, API and database functions cannot import
+additional packages. Selenium trials support `node:assert/strict` and types from `selenium-webdriver`.
+
+### Edit locally
 
 If VS Code or Cursor is installed on the computer that runs AppraiseJS, **Open in VS Code** or **Open in Cursor**
 opens the code there. New copies of Cursor are called Grok Build, and so is the button. Each time you save there, the

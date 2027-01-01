@@ -55,19 +55,111 @@ export const handler: ActionHandler = async ({ product, price }, { page }) => {
 }
 `
 
+async function startFromBlank(page: Page) {
+  await page.goto('/actions/create')
+  const blank = page.getByRole('button', { name: 'Start with a blank function' })
+  const name = page.getByLabel('Function name')
+  await expect(blank.or(name)).toBeVisible()
+  if (await blank.isVisible()) await blank.click()
+  await expect(name).toBeVisible()
+}
+
 async function writeCode(page: Page, source: string) {
-  await page.getByRole('tab', { name: 'Code' }).click()
-  await page.locator('.view-lines').click()
-  await page.keyboard.press('ControlOrMeta+A')
+  const implementation = page.getByRole('button', { name: 'Implementation', exact: true })
+  if ((await implementation.getAttribute('aria-expanded')) === 'false') await implementation.click()
+  // Select the short fixture by line. The browser can emulate a different OS than the host.
+  const lines = page.locator('.view-lines .view-line')
+  await lines.first().click({ position: { x: 1, y: 5 } })
+  const count = await lines.count()
+  for (let index = 0; index < count; index++) await page.keyboard.press('Shift+ArrowDown')
+  await page.keyboard.press('Shift+End')
+  await page.keyboard.press('Backspace')
+  await expect(page.locator('.view-lines')).toHaveText('')
   await page.keyboard.insertText(source)
 }
+
+test('generated unit test runs user code, rejects a wrong number and restores saved cases', async ({ page }) => {
+  test.setTimeout(90_000)
+  await startFromBlank(page)
+  const choose = async (name: string, option: string) => {
+    await page.getByRole('combobox', { name, exact: true }).click()
+    await page.getByRole('option', { name: option, exact: true }).click()
+    await expect(page.getByRole('listbox')).toHaveCount(0)
+  }
+  await page.getByLabel('Function name').fill('total')
+  for (const [index, name] of ['a', 'b'].entries()) {
+    await page.getByRole('button', { name: 'Add parameter' }).click()
+    await page.getByLabel('Parameter ' + (index + 1) + ' name').fill(name)
+    await choose('Type of ' + name, 'number')
+  }
+  await choose('Return type', 'number')
+  await choose('Runs in', 'Node.js')
+  await expect(page.getByLabel('Page to open first')).toHaveCount(0)
+  const row = page.getByRole('group', { name: 'Test case 1', exact: true })
+  await row.getByRole('spinbutton', { name: 'a', exact: true }).fill('2')
+  await row.getByRole('spinbutton', { name: 'b', exact: true }).fill('3')
+  const expected = row.getByRole('spinbutton', { name: 'Expected result' })
+  const attempt = page.getByRole('button', { name: 'Try it', exact: true })
+  await writeCode(
+    page,
+    "import type { ActionHandler } from './contract.js'\nexport const handler: ActionHandler = async ({ a, b }) => ({ result: a + b })\n",
+  )
+  await expect(page.getByText('Contract types only')).toBeVisible()
+  const toggle = page.getByRole('button', { name: 'Implementation', exact: true })
+  await toggle.click()
+  await expect(page.locator('.view-lines')).toBeHidden()
+  await expect(row).toBeVisible()
+  await toggle.click()
+  await expect(page.locator('.view-lines')).toContainText('a + b')
+  await expect(attempt).toBeDisabled()
+  await expected.fill('6')
+  await attempt.click()
+  const result = page.getByRole('region', { name: 'Result of Test case 1' })
+  await expect(result.getByText('Test case 1 failed')).toBeVisible({ timeout: 30_000 })
+  await expect(result.getByText('6', { exact: true })).toBeVisible()
+  await expect(result.getByText('5', { exact: true })).toBeVisible()
+  const review = page.getByRole('button', { name: 'Review and publish' })
+  await expect(review).toBeDisabled()
+  await expected.fill('5')
+  await expect(result).toHaveCount(0)
+  await attempt.click()
+  await expect(result.getByText('Test case 1 passed')).toBeVisible({ timeout: 30_000 })
+  await expect(review).toBeEnabled()
+  await page.reload()
+  await expect(expected).toHaveValue('5')
+  await expect(row.getByRole('spinbutton', { name: 'a', exact: true })).toHaveValue('2')
+  const stale = await page.context().newPage()
+  await stale.goto(page.url())
+  await expect(stale.getByLabel('Expected result')).toHaveValue('5')
+  const edit = async (tab: Page, expression: string) => {
+    await writeCode(
+      tab,
+      "import type { ActionHandler } from './contract.js'\nexport const handler: ActionHandler = async ({ a, b }) => ({ result: " +
+        expression +
+        ' })\n',
+    )
+    await tab.getByRole('button', { name: 'Save draft', exact: true }).click()
+  }
+  await edit(page, 'b + a')
+  await expect(page.getByText('Draft saved', { exact: true }).first()).toBeVisible()
+  await edit(stale, 'a - b')
+  await expect(stale.getByText(/(?:Draft|Code) not saved/).first()).toBeVisible()
+  await stale.close()
+  await page.reload()
+  await toggle.click()
+  await expect(page.locator('.view-lines')).toContainText('b + a')
+  await expect(expected).toHaveValue('5')
+  await expected.fill('0')
+  await expect(review).toBeDisabled()
+})
 
 // The server finds a stand-in for VS Code (e2e/fixtures/editors), and this test saves the file as VS Code would.
 test('code saved in VS Code comes back to the draft and has to pass again', async ({ page }) => {
   test.skip(process.platform === 'win32', 'The stand-in is a shell script.')
   test.setTimeout(90_000)
-  await page.goto('/actions/create')
-  await page.getByRole('button', { name: 'Code', exact: true }).click()
+  await startFromBlank(page)
+  const implementation = page.getByRole('button', { name: 'Implementation', exact: true })
+  if ((await implementation.getAttribute('aria-expanded')) === 'false') await implementation.click()
   await page.getByRole('button', { name: 'Check a value on the page' }).click()
   const attempt = page.getByRole('button', { name: 'Try it', exact: true })
   await attempt.click()
@@ -93,7 +185,7 @@ test('code saved in VS Code comes back to the draft and has to pass again', asyn
 })
 
 async function changeRunPreferences(page: Page, browser: 'WEBKIT' | 'FIREFOX', environmentId: string) {
-  await page.goto('/settings?project=' + seededIds.targetProject)
+  await page.goto('/settings/project?project=' + seededIds.targetProject)
   const project = page.getByRole('form', { name: 'Defaults for E2E AppraiseJS' })
   await project.locator('summary').filter({ hasText: 'Execution' }).first().click()
   await project.getByLabel('Browser').selectOption(browser)
@@ -109,13 +201,16 @@ async function changeRunPreferences(page: Page, browser: 'WEBKIT' | 'FIREFOX', e
 test('a custom action is tried on a real page, published and used in a test run', async ({ page }) => {
   test.setTimeout(150_000)
   page.setDefaultTimeout(20_000)
-  await page.goto('/actions/create')
-  await page.getByRole('button', { name: 'Code', exact: true }).click()
-  await page.getByLabel('Action name').fill('Check a product price')
-  await page.getByRole('tab', { name: 'Sentence and inputs' }).click()
-  await page.getByLabel('How it reads in a test').fill('the price of {product} should be {price}')
+  await startFromBlank(page)
+  await page.getByLabel('Function name').fill('checkProductPrice')
+  await page.getByLabel('Description', { exact: true }).fill('Check a product price.')
+  await page.getByRole('button', { name: 'Add parameter' }).click()
+  await page.getByLabel('Parameter 1 name').fill('product')
+  await page.getByRole('button', { name: 'Add parameter' }).click()
+  await page.getByLabel('Parameter 2 name').fill('price')
   await page.getByRole('combobox', { name: 'Type of price' }).click()
-  await page.getByRole('option', { name: 'Number' }).click()
+  await page.getByRole('option', { name: 'number', exact: true }).click()
+  await expect(page.getByText('checkProductPrice(input: { product: string, price: number }): void')).toBeVisible()
   await writeCode(page, handler('shown'))
   const example = page.getByRole('group', { name: 'Example 1' })
   await example.getByLabel('product').fill('Desk lamp')
@@ -142,11 +237,11 @@ test('a custom action is tried on a real page, published and used in a test run'
   await page.goto('/test-cases/create')
   await fillTestCaseDetails(page, 'Lamp price')
   await addStepDefinitionToFlow(page)
-  await selectStepDefinitionForFlow(page, 'Check a product price')
+  await selectStepDefinitionForFlow(page, 'checkProductPrice')
   await page.getByRole('textbox', { name: 'product' }).fill('Desk lamp')
   await page.getByLabel('price', { exact: true }).fill('42')
   await page.getByRole('button', { name: 'Save step' }).dispatchEvent('click')
-  await expect(page.getByRole('button', { name: 'Remove Check a product price' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Remove checkProductPrice' })).toBeVisible()
   await saveTestCase(page)
   const saved = await prisma.testCase.findFirstOrThrow({
     where: { title: 'Lamp price', targetProjectId: seededIds.targetProject },

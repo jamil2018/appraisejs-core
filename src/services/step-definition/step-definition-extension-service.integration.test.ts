@@ -197,6 +197,121 @@ describe('StepDefinitionExtensionService', () => {
     }
   })
 
+  it('compares every expected result from a Node action and keeps the examples with its draft', async () => {
+    const step = definition()
+    step.outputs = [
+      { name: 'count', description: 'Item count.', type: 'number', storable: true },
+      { name: 'active', description: 'Active state.', type: 'boolean', storable: true },
+      { name: 'details', description: 'Item details.', type: 'json', storable: true },
+    ]
+    const draft = await registry.createDraft(step)
+    const handlerSource = [
+      "import type { StepHandler } from './contract.js'",
+      "export const handler: StepHandler = async ({ name }) => ({ count: 0, active: false, details: { name, tags: ['ok'] } })",
+    ].join('\n')
+    const matching = { count: 0, active: false, details: { name: 'Ada', tags: ['ok'] } }
+    const examples = [
+      { name: 'Ada', inputs: { name: 'Ada' }, expected: matching },
+      {
+        name: 'Bea',
+        inputs: { name: 'Bea' },
+        expected: { count: 1, active: false, details: { name: 'Bea', tags: ['ok'] } },
+      },
+    ]
+    await extensions.saveDraftArtifact(draft.id, draft.revision, { handlerSource, examples })
+    await expect(extensions.readDraftArtifact(draft.id)).resolves.toMatchObject({ examples })
+
+    const failed = await extensions.tryDraftArtifact(draft.id, draft.revision, null)
+    expect(failed.tries).toMatchObject([
+      { name: 'Ada', passed: true, output: matching },
+      { name: 'Bea', passed: false, output: { count: 0, active: false, details: { name: 'Bea', tags: ['ok'] } } },
+    ])
+    expect(failed.conformance.passed).toBe(false)
+    await expect(registry.issueHumanReviewReceipt(draft.id, failed.revision)).rejects.toThrow()
+
+    const corrected = [
+      { name: 'Ada', inputs: { name: 'Ada' }, expected: matching },
+      {
+        name: 'Bea',
+        inputs: { name: 'Bea' },
+        expected: { count: 0, active: false, details: { name: 'Bea', tags: ['ok'] } },
+      },
+    ]
+    await extensions.saveDraftArtifact(draft.id, failed.revision, { handlerSource, examples: corrected })
+    const passed = await extensions.tryDraftArtifact(draft.id, failed.revision, null)
+    expect(passed.tries).toMatchObject([
+      { name: 'Ada', passed: true, output: matching },
+      { name: 'Bea', passed: true, output: { count: 0, active: false, details: { name: 'Bea', tags: ['ok'] } } },
+    ])
+    expect(passed.conformance.passed).toBe(true)
+  })
+
+  it('compares a browser action result with the expected value after opening its page', async () => {
+    const { server, target } = await startShop()
+    try {
+      const draft = await registry.createDraft(browserDefinition())
+      const handlerSource = [
+        "import type { ActionHandler } from './contract.js'",
+        'export const handler: ActionHandler = async ({ name }, { page }) => ({',
+        "  message: (await page.getByRole('listitem').filter({ hasText: name }).textContent())?.trim() ?? ''",
+        '})',
+      ].join('\n')
+      const sample = { name: 'Lamp', inputs: { name: 'Desk lamp' } }
+      await extensions.saveDraftArtifact(draft.id, draft.revision, {
+        handlerSource,
+        examples: [{ ...sample, expected: { message: 'Desk lamp $18' } }],
+      })
+      const failed = await extensions.tryDraftArtifact(draft.id, draft.revision, target)
+      expect(failed.tries).toMatchObject([{ name: 'Lamp', passed: false, output: { message: 'Desk lamp $42' } }])
+      expect(failed.conformance.passed).toBe(false)
+      await expect(registry.issueHumanReviewReceipt(draft.id, failed.revision)).rejects.toThrow()
+
+      await extensions.saveDraftArtifact(draft.id, failed.revision, {
+        handlerSource,
+        examples: [{ ...sample, expected: { message: 'Desk lamp $42' } }],
+      })
+      const passed = await extensions.tryDraftArtifact(draft.id, failed.revision, target)
+      expect(passed.tries).toMatchObject([{ name: 'Lamp', passed: true, output: { message: 'Desk lamp $42' } }])
+      expect(passed.conformance.passed).toBe(true)
+    } finally {
+      server.close()
+    }
+  })
+
+  it('allows one competing save and preserves its code and expectations on disk', async () => {
+    const draft = await registry.createDraft(definition())
+    const save = (message: string) =>
+      extensions.saveDraftArtifact(draft.id, draft.revision, {
+        handlerSource: "export const handler = async () => ({message: '" + message + "'})",
+        examples: [{ name: 'Ada', inputs: { name: 'Ada' }, expected: { message } }],
+      })
+    const results = await Promise.allSettled([save('first'), save('second')])
+    const saved = results.find(item => item.status === 'fulfilled')!.value
+    expect(results.find(item => item.status === 'rejected')?.reason).toMatchObject({ code: 'CONFLICT' })
+    const folder = path.join(workspace, 'draft-artifacts', draft.id)
+    expect(await fs.readFile(path.join(folder, 'handler.ts'), 'utf8')).toEqual(saved.handlerSource)
+    expect(await fs.readFile(path.join(folder, 'examples.json'), 'utf8')).toEqual(saved.examplesJson)
+    await expect(
+      registry.updateDraft(draft.id, draft.revision, definition(), {
+        sourceHash: saved.sourceHash,
+        examplesJson: '[]',
+      }),
+    ).rejects.toThrow(/stale/)
+    expect(await extensions.readDraftArtifact(draft.id)).toMatchObject({
+      handlerSource: saved.handlerSource,
+      examplesJson: saved.examplesJson,
+    })
+  })
+
+  it('rejects a later code-only save from an editor still on the original revision', async () => {
+    const draft = await registry.createDraft(definition())
+    const save = (handlerSource: string) =>
+      extensions.saveDraftArtifact(draft.id, draft.revision, { handlerSource, examples: [] }, { editorSave: true })
+    await expect(save('first')).resolves.toMatchObject({ revision: draft.revision + 1 })
+    await expect(save('stale')).rejects.toMatchObject({ code: 'CONFLICT' })
+    expect(await extensions.readDraftArtifact(draft.id)).toMatchObject({ handlerSource: 'first' })
+  })
+
   it('drops the result of a try when the code changed while it ran', async () => {
     const { server, target } = await startShop()
     try {

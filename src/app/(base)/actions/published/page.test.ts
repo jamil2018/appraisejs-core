@@ -23,7 +23,12 @@ const receipt = stepPublicationReceiptSchema.parse({
 const reader = {
   read: vi.fn().mockResolvedValue({
     publicationReceipt: { receiptJson: JSON.stringify(receipt) },
-    definition: { human: { signature: 'I greet {recipientName}' } },
+    definition: {
+      intent: { title: 'greet' },
+      identity: receipt.step,
+      inputs: [{ name: 'recipientName', type: 'string', required: true }],
+      outputs: [],
+    },
   }),
 }
 
@@ -62,7 +67,7 @@ describe('resolvePublishedReceipt', () => {
     await expect(resolvePublishedReceipt(reader as never, 'custom.greeting', '1', definitionHash)).resolves.toEqual({
       id: 'custom.greeting',
       version: '1',
-      signature: 'I greet {recipientName}',
+      signature: 'greet(input: { recipientName: string }): void',
     })
   })
 

@@ -19,6 +19,8 @@ import type { ActionTryTarget } from './action-try-panel'
 import {
   canonicalDraftDefinitionJson,
   draftExamples,
+  definitionOnly,
+  restoreExpectations,
   type DraftDefinition,
 } from '@/lib/step-definition/action-draft-definition'
 
@@ -49,23 +51,30 @@ export async function saveDefinition(
   offer?: StepDraftOffer,
 ): Promise<DraftRecord | null> {
   if (draft && canonicalDraftDefinitionJson(draft.definition) === canonicalDraftDefinitionJson(definition)) return draft
+  const publicDefinition = definitionOnly(definition)
   const response = draft
-    ? await reviseStepDefinitionDraftAction({ draftId: draft.id, expectedRevision: draft.revision, definition })
-    : await createStepDefinitionDraftAction(definition, ...(offer ? [offer] : []))
+    ? await reviseStepDefinitionDraftAction({
+        draftId: draft.id,
+        expectedRevision: draft.revision,
+        definition: publicDefinition,
+      })
+    : await createStepDefinitionDraftAction(publicDefinition, ...(offer ? [offer] : []))
   if (!response.success) return failed('Draft not saved', response)
   const { id, revision } = response.data as { id: string; revision: number }
   return { id, revision, definition }
 }
 
 /** Saves the code. While the draft is open in another editor, what comes back is that editor's last save. */
-export async function saveCode(draft: DraftRecord, handlerSource: string): Promise<string | null> {
+export async function saveCode(draft: DraftRecord, handlerSource: string) {
   const response = await saveStepDefinitionDraftArtifactAction({
     draftId: draft.id,
     expectedRevision: draft.revision,
+    editorSave: true,
     artifact: { handlerSource, examples: draftExamples(draft.definition) },
   })
   if (!response.success) return failed('Code not saved', response)
-  return (response.data as { handlerSource?: string }).handlerSource ?? handlerSource
+  const saved = response.data as { handlerSource: string; revision: number }
+  return { draft: { ...draft, revision: saved.revision }, handlerSource: saved.handlerSource }
 }
 
 async function validateDraft(draftId: string): Promise<ActionChecks> {
@@ -97,7 +106,14 @@ export async function tryDraft(
   }
   const current = (await readStepDefinitionDraftAction(draft.id)).data as DraftRecord | undefined
   return {
-    draft: { id: draft.id, revision: result.revision, definition: current?.definition ?? draft.definition },
+    draft: {
+      id: draft.id,
+      revision: result.revision,
+      definition:
+        current && current.revision === result.revision
+          ? restoreExpectations(current.definition, draft.definition.agent.examples)
+          : draft.definition,
+    },
     checks: {
       diagnostics: result.diagnostics ?? [],
       passed: result.conformance?.passed === true,

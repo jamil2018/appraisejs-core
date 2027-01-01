@@ -17,6 +17,7 @@ export function toStepDefinitionOption(definition: StepDefinition): StepDefiniti
     keywordCompatibility: definition.human.keywordCompatibility,
     groupId: definition.human.groupId,
     sourceOwned: definition.provenance.creationMethod === 'built-in-source',
+    outputs: definition.outputs.map(({ name, type, description }) => ({ name, type, description })),
     inputs: definition.inputs.map(input => ({
       name: input.name,
       type: input.type,

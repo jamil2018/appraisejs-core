@@ -24,6 +24,7 @@ export type StepDefinitionOption = {
   keywordCompatibility: Array<'Given' | 'When' | 'Then' | 'And'>
   groupId: string
   inputs: StepDefinitionInputOption[]
+  outputs?: { name: string; type: StepDefinitionInputOption['type']; description?: string }[]
   sourceOwned?: boolean
 }
 

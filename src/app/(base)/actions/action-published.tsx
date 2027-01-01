@@ -33,7 +33,7 @@ export function PublishedStepSuccess({
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-muted-foreground">Sentence</dt>
+            <dt className="text-xs text-muted-foreground">Function signature</dt>
             <dd className="mt-1 break-words text-foreground">{published.signature}</dd>
           </div>
         </dl>

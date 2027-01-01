@@ -201,14 +201,25 @@ export async function saveStepDefinitionDraftArtifactAction(input: {
   draftId: string
   expectedRevision: number
   artifact: unknown
+  editorSave?: boolean
 }): Promise<ActionResponse> {
-  return respond(() =>
-    extensions.saveDraftArtifact(
-      draftIdSchema.parse(input.draftId),
+  return respond(async () => {
+    const draftId = draftIdSchema.parse(input.draftId)
+    const row = await prisma.stepDefinitionDraft.findUniqueOrThrow({ where: { id: draftId } })
+    const definition = stepDefinitionSchema.parse(JSON.parse(row.draftJson))
+    const browser = definition.execution.kind === 'reviewed-extension' && definition.execution.runtime === 'browser'
+    const project = browser ? await requireActiveProjectForMutation().catch(() => null) : null
+    const engine = project?.automationFramework
+    return extensions.saveDraftArtifact(
+      draftId,
       revisionSchema.parse(input.expectedRevision),
-      input.artifact,
-    ),
-  )
+      {
+        ...(input.artifact as object),
+        ...(engine ? { automationFramework: engine } : {}),
+      },
+      { editorSave: input.editorSave === true },
+    )
+  })
 }
 
 export async function compileStepDefinitionDraftArtifactAction(input: {

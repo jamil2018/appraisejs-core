@@ -1,4 +1,4 @@
-import { ExternalLink } from 'lucide-react'
+import { BookOpen, ExternalLink } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import type { ActionEditor } from '@/types/action-editor'
@@ -30,7 +30,7 @@ export function OpenInEditorButtons({ draft, editors }: { draft: ActionDraft; ed
         size="sm"
         variant="outline"
         disabled={Boolean(draft.work) || !draft.canSave}
-        title={draft.canSave ? undefined : 'Give the action a name and a sentence first'}
+        title={draft.canSave ? undefined : 'Complete the function definition first'}
         onClick={() => void draft.openIn(editor)}
       >
         <ExternalLink aria-hidden="true" /> Open in {editor.name}
@@ -66,13 +66,14 @@ function LinkedEditorNotice({ draft, editor }: { draft: ActionDraft; editor: Act
 function Templates({ draft }: { draft: ActionDraft }) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <span className="text-muted-foreground">Start from an example:</span>
+      <span className="text-muted-foreground">Start from an example</span>
       {actionTemplates.map(template => (
         <Button
           key={template.label}
           type="button"
           size="sm"
           variant="outline"
+          disabled={Boolean(draft.work)}
           onClick={() => draft.startFrom(template)}
         >
           {template.label}
@@ -95,13 +96,55 @@ function Problems({ diagnostics }: { diagnostics: string[] }) {
   )
 }
 
+function ImportHelp({ draft }: { draft: ActionDraft }) {
+  return (
+    <details className="rounded-lg border border-border bg-background/40 px-3 text-xs text-muted-foreground">
+      <summary className="app-focus flex cursor-pointer list-none flex-wrap items-center gap-2 py-2.5">
+        <BookOpen className="size-4 text-info" aria-hidden="true" />
+        <span className="font-medium text-foreground">Allowed imports</span>
+        <span>
+          {draft.usesPage
+            ? draft.playwright
+              ? 'Contract types · Playwright expect and types'
+              : 'Contract types · Selenium types · Node assertions'
+            : 'Contract types only'}
+        </span>
+        <kbd className="ml-auto rounded border border-border px-1.5 py-0.5">Ctrl + Space</kbd>
+        Suggestions
+      </summary>
+      <div className="space-y-2 border-t border-border py-3 leading-5 [overflow-wrap:anywhere]">
+        <p>
+          Import types such as <code>ActionHandler</code> from <code>./contract.js</code>. Type <code>input.</code> for
+          your parameters, or use your handler’s parameter name.
+        </p>
+        {draft.usesPage &&
+          (draft.playwright ? (
+            <p>
+              Use the supplied <code>page</code>. For assertions, use{' '}
+              <code>{"import { expect } from '@playwright/test'"}</code>. Other Playwright imports must be types.
+            </p>
+          ) : (
+            <p>
+              Use the supplied driver. For trials, import assertions from <code>node:assert/strict</code> and types from{' '}
+              <code>selenium-webdriver</code>.
+            </p>
+          ))}
+        <p>
+          Define helpers in this file. Other project files and arbitrary packages are unavailable. Suggestions can
+          include unsupported imports. Choose <strong>Try it</strong> to check your code.
+        </p>
+      </div>
+    </details>
+  )
+}
+
 export function ActionCodePanel({ draft }: { draft: ActionDraft }) {
   if (!draft.ownCode)
     return (
       <div className="space-y-2.5">
         <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
           This action has no code of its own, because it reuses something that already exists. To change what it runs,
-          open <strong className="font-medium text-foreground">Advanced settings</strong> under Sentence and inputs.
+          open <strong className="font-medium text-foreground">Advanced settings</strong> in Function details.
         </p>
         <Problems diagnostics={draft.checks.diagnostics} />
       </div>
@@ -109,7 +152,8 @@ export function ActionCodePanel({ draft }: { draft: ActionDraft }) {
   return (
     <div className="space-y-2.5">
       {draft.editor && <LinkedEditorNotice draft={draft} editor={draft.editor} />}
-      {draft.isNew && <Templates draft={draft} />}
+      {draft.isNew && draft.playwright && <Templates draft={draft} />}
+      <ImportHelp draft={draft} />
       <StepDefinitionCodeEditor
         contractSource={draftContractSource(draft.definition)}
         problems={codeProblems(draft.checks)}

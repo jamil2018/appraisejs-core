@@ -1,3 +1,4 @@
+import { draftSignature } from '../action-function-display'
 import type { StepDefinitionRegistryService } from '@/services/step-definition/step-definition-registry-service'
 import { stepPublicationReceiptSchema } from '../../../../../packages/cucumber-runtime/src/step-definitions/contracts'
 
@@ -30,6 +31,6 @@ export async function resolvePublishedReceipt(
   return {
     id: receipt.step.id,
     version: receipt.step.version,
-    signature: persisted.definition.human.signature,
+    signature: draftSignature(persisted.definition),
   }
 }

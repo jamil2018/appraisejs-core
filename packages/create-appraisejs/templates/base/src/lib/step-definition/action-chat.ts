@@ -28,15 +28,31 @@ export const actionChatRequestSchema = z.object({
   replyId: z.guid(),
   projectId: z.string().min(1).max(200),
   draftId: z.guid().nullable(),
-  environmentId: z.string().min(1).max(200),
+  // Empty means no page is available. Only non-browser functions can run in that case.
+  environmentId: z.string().max(200),
   path: z.string().max(2_000),
   selection: chatReplySelectionSchema,
   entries: z.array(actionChatEntrySchema).min(1).max(MAX_CHAT_ENTRIES),
   /** The person pressed the button that lets this reply's tries change the site. */
   allowChanges: z.boolean(),
-  /** Work in the Code tab that can't be saved yet, because it has no name or sentence. */
+  /** An incomplete function definition that can't be saved yet. */
   unsaved: z
-    .object({ title: z.string().max(200), sentence: z.string().max(2_000), code: z.string().max(65_536) })
+    .object({
+      title: z.string().max(200),
+      description: z.string().max(2_000),
+      inputs: z
+        .array(
+          z.object({
+            name: z.string().max(200),
+            type: z.string().max(40),
+            required: z.boolean(),
+            description: z.string().max(1000),
+          }),
+        )
+        .max(30),
+      outputs: z.array(z.object({ name: z.string().max(200), type: z.string().max(40) })).max(20),
+      code: z.string().max(65_536),
+    })
     .nullable(),
 })
 export type ActionChatRequest = z.infer<typeof actionChatRequestSchema>

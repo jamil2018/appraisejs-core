@@ -50,7 +50,7 @@ const definitions: StepDefinitionOption[] = [
 describe('StepDefinitionRegistry', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('filters actions by title, ID, sentence or category', async () => {
+  it('filters actions by title, ID, parameter type or category', async () => {
     const user = userEvent.setup()
     render(<StepDefinitionRegistry definitions={definitions} drafts={[]} />)
 
@@ -62,6 +62,24 @@ describe('StepDefinitionRegistry', () => {
     expect(screen.queryByText('Open a page')).not.toBeInTheDocument()
     expect(screen.getByText('Check visibility')).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('1 of 2 actions')
+  })
+
+  it('finds actions by parameter and return types', async () => {
+    const user = userEvent.setup()
+    render(
+      <StepDefinitionRegistry
+        definitions={[definitions[0]!, { ...definitions[1]!, outputs: [{ name: 'matched', type: 'boolean' }] }]}
+        drafts={[]}
+      />,
+    )
+    const search = screen.getByRole('searchbox', { name: 'Search actions' })
+    await user.type(search, 'locator')
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText('Check visibility')).toBeInTheDocument()
+    await user.clear(search)
+    await user.type(search, 'matched')
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText('Check visibility')).toBeInTheDocument()
   })
 
   it('shows a useful zero-result state', async () => {
@@ -104,13 +122,15 @@ describe('StepDefinitionRegistry', () => {
     expect(screen.queryByText('Open a page')).not.toBeInTheDocument()
   })
 
-  it('names the inputs of a built-in sentence that only gives their types', () => {
+  it('switches from the example to a typed signature and copies only the chosen snippet', async () => {
+    const user = userEvent.setup()
     render(
       <StepDefinitionRegistry
         definitions={[
           {
             ...definitions[0]!,
             signature: 'the {string} element should be active {boolean}',
+            outputs: [{ name: 'active', type: 'boolean' }],
             inputs: [
               { name: 'elementName', type: 'locator', required: true },
               { name: 'isActive', type: 'boolean', required: true },
@@ -121,7 +141,45 @@ describe('StepDefinitionRegistry', () => {
       />,
     )
 
-    expect(screen.getByRole('article')).toHaveTextContent('the element name element should be active is active')
+    const card = screen.getByRole('article')
+    expect(card).toHaveTextContent('Parameters')
+    expect(card).toHaveTextContent('Returns')
+    expect(card).toHaveTextContent('const result = await openAPage({ elementName: "Submit button", isActive: true })')
+    await user.click(within(card).getByRole('button', { name: 'Copy example for Open a page' }))
+    expect(await navigator.clipboard.readText()).toContain('await openAPage(')
+    await user.click(within(card).getByRole('button', { name: 'Signature' }))
+    const signature = 'openAPage(input: { elementName: locator, isActive: boolean }): { active: boolean }'
+    expect(card).toHaveTextContent(signature)
+    await user.click(within(card).getByRole('button', { name: 'Copy signature for Open a page' }))
+    expect(await navigator.clipboard.readText()).toBe(signature)
+    expect(card).not.toHaveTextContent('When')
+    expect(card).not.toHaveTextContent('the element name element')
+  })
+
+  it('shows native run limits on demand and marks optional parameters', async () => {
+    const user = userEvent.setup()
+    const note =
+      'Available in reviewed independent native runs; managed Journey admission requires separate qualification.'
+    const action = {
+      ...definitions[0]!,
+      reference: { ...definitions[0]!.reference, id: 'api.request.get' },
+      title: 'Send API GET',
+      groupId: 'api.request',
+      description: 'Read items. ' + note,
+      inputs: [{ name: 'queryJson', type: 'string' as const, required: false }],
+    }
+    render(<StepDefinitionRegistry definitions={[action]} drafts={[]} />)
+    expect(screen.getByText('API request')).toBeVisible()
+    expect(screen.getByText('Read items.')).toBeVisible()
+    expect(screen.getByRole('article')).toHaveTextContent('queryJson?: string')
+    expect(screen.queryByText(note)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Run support for Send API GET' }))
+    expect(await screen.findByText(note)).toBeVisible()
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('button', { name: 'Run support for Send API GET' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
   })
 
   it('shows the library in pages and starts over when the search changes', async () => {
@@ -148,6 +206,7 @@ describe('StepDefinitionRegistry', () => {
     const review = screen.getByRole('region', { name: 'Review this version' })
     expect(within(review).getByRole('heading')).toHaveFocus()
     expect(within(review).getByText('Check visibility v1')).toBeInTheDocument()
+    expect(within(review).getByText('checkVisibility(input: { locator: locator }): void')).toBeInTheDocument()
     const start = within(review).getByRole('button', { name: 'Make a new version' })
     expect(mocks.createVersion).not.toHaveBeenCalled()
     await user.click(start)
