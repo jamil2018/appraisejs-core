@@ -129,7 +129,47 @@ const coherentDirect = (row: z.infer<typeof directPolicy>) =>
   row.directAuthorizedMutationRequests === row.directUpstreamMutationAttempts &&
   row.directFulfilledResponses === row.directUpstreamReadAttempts + row.directUpstreamMutationAttempts &&
   row.tlsVerifiedRequests === row.directFulfilledResponses
+const directSessionPolicy = directPolicy.extend({
+  directSessionPolicy: z.literal('ephemeral-exact-origin-cookie-v1'),
+  directSessionAcceptedCookies: z.literal(1),
+  directSessionCookieRequests: z.number().int().min(1).max(127),
+  directSessionStrippedCookieResponses: z.literal(1),
+  directSessionRejectedCookies: z.literal(0),
+})
+const coherentDirectSession = (row: z.infer<typeof directSessionPolicy>) =>
+  coherentDirect(row) &&
+  row.directSessionAcceptedCookies === row.directSessionStrippedCookieResponses &&
+  row.directSessionCookieRequests <= row.directFulfilledResponses - row.directSessionAcceptedCookies
 const policyReceipt = z.union([
+  directSessionPolicy
+    .extend({
+      scope: z.literal('https-direct-session-authorized-read-v1'),
+      mutationAllowed: z.literal(false),
+      directAuthorizedMutationRequests: z.literal(0),
+      directUpstreamMutationAttempts: z.literal(0),
+    })
+    .strict()
+    .refine(coherentDirectSession, 'Incoherent direct HTTPS session read evidence'),
+  directSessionPolicy
+    .extend({
+      scope: z.literal('https-direct-session-authorized-per-request-v1'),
+      mutationAllowed: z.literal(true),
+      permissionMode: z.literal('per-request-v1'),
+      permissionRequests: z.number().int().min(0).max(1),
+      permissionApprovals: z.number().int().min(0).max(1),
+      permissionConsumes: z.number().int().min(0).max(1),
+      permissionViolations: z.literal(0),
+      permissionRequestIds: z.array(permissionId).max(1),
+      permissionConsumedIds: z.array(permissionId).max(1),
+    })
+    .strict()
+    .refine(
+      row =>
+        coherentDirectSession(row) &&
+        coherentPermission(row) &&
+        row.permissionConsumes === row.directUpstreamMutationAttempts,
+      'Incoherent direct HTTPS session permission evidence',
+    ),
   directPolicy
     .extend({
       scope: z.literal('https-direct-authorized-read-v1'),
@@ -308,17 +348,24 @@ export function parseSeleniumNativeResult({
   expectedCases,
   expectedHttpsTrustHash,
   expectedDirectHttpsTrustHash,
+  expectedDirectHttpsSessionPolicy,
 }: {
   reportText: string
   exitCode: number | null
   expectedCases: Array<{ caseId: string; stepIds: string[] }>
   expectedHttpsTrustHash?: string
   expectedDirectHttpsTrustHash?: string
+  expectedDirectHttpsSessionPolicy?: 'ephemeral-exact-origin-cookie-v1' | null
 }): SeleniumNativeResult {
   const admittedTrust = expectedHttpsTrustHash === undefined ? undefined : tlsTrustHash.parse(expectedHttpsTrustHash)
   const admittedDirectTrust =
     expectedDirectHttpsTrustHash === undefined ? undefined : tlsTrustHash.parse(expectedDirectHttpsTrustHash)
   if (admittedTrust && admittedDirectTrust) throw Error('Ambiguous native Selenium HTTPS trust modes')
+  if (
+    expectedDirectHttpsSessionPolicy !== undefined &&
+    (!admittedDirectTrust || ![null, 'ephemeral-exact-origin-cookie-v1'].includes(expectedDirectHttpsSessionPolicy))
+  )
+    throw Error('Invalid direct HTTPS session admission')
   if (Buffer.byteLength(reportText) > 8 * 1024 * 1024) throw new Error('Native Selenium report too large')
   const expected = z
     .array(z.object({ caseId: identifier, stepIds: z.array(identifier).min(1).max(128) }))
@@ -430,6 +477,14 @@ export function parseSeleniumNativeResult({
           actual.policy.directTrustHash !== admittedDirectTrust)
       )
         throw Error('Managed Selenium direct HTTPS policy receipt differs from admitted trust.')
+      if (
+        expectedDirectHttpsSessionPolicy !== undefined &&
+        (status === 'passed' || status === 'failed' || actual.policy) &&
+        (!actual.policy ||
+          ('directSessionPolicy' in actual.policy ? actual.policy.directSessionPolicy : null) !==
+            expectedDirectHttpsSessionPolicy)
+      )
+        throw Error('Managed Selenium HTTPS session policy differs from admitted mode.')
       return {
         caseId,
         status,

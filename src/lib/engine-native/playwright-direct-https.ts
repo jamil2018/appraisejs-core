@@ -96,6 +96,8 @@ async function startDirectHttpsTransport(baseUrl,allowChanges){
      process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY||process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH||
      process.env.APPRAISE_NATIVE_CREDENTIAL_MODE||process.env.APPRAISE_ENV_PASSWORD||process.env.APPRAISE_ENV_USERNAME)
     throw Error('Managed direct HTTPS requires its distinct anonymous authorized-request scope.')
+  const sessionMode=process.env.APPRAISE_NATIVE_DIRECT_HTTPS_SESSION_POLICY
+  if(sessionMode&&sessionMode!=='ephemeral-exact-origin-cookie-v1')throw Error('Managed direct HTTPS session scope invalid.')
   const target=new URL(baseUrl)
   if(target.protocol!=='https:'||target.username||target.password||target.search||target.hash||
      !/^[a-z0-9.-]{1,253}$/.test(target.hostname)||target.hostname.startsWith('.')||target.hostname.endsWith('.')||target.hostname.includes('..'))
@@ -114,7 +116,7 @@ async function startDirectHttpsTransport(baseUrl,allowChanges){
   server.on('upgrade',(_request,socket)=>{egressDenials++;socket.destroy()})
   server.on('clientError',(_error,socket)=>{egressDenials++;socket.destroy()})
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)})
-  return {directMode:true,target,trust,deployment,permission,mutationAllowed:allowChanges,egressDenials:()=>egressDenials,
+  return {directMode:true,sessionMode,target,trust,deployment,permission,mutationAllowed:allowChanges,egressDenials:()=>egressDenials,
     args:['--proxy-server=http://127.0.0.1:'+server.address().port,'--proxy-bypass-list=<-loopback>','--disable-quic','--disable-http2','--disable-background-networking','--dns-prefetch-disable','--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1','--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
     close:async()=>{permission?.close();for(const socket of sockets)socket.destroy();await new Promise(resolve=>server.close(resolve))}
   }
@@ -157,6 +159,8 @@ async function guardDirectHttpsContext(context,policy,use,testInfo){
   const ids=testInfo.annotations.filter(a=>a.type==='appraise.caseId')
   if(ids.length!==1||typeof ids[0].description!=='string'||!ids[0].description)throw Error('Direct HTTPS case identity missing.')
   const caseId=ids[0].description,beforeWire=policy.egressDenials(),permissionBefore=policy.permission?.snapshot()
+  const session=policy.sessionMode?require('./direct-session.cjs').createDirectSession({origin:policy.target.origin}):null
+  let serial=Promise.resolve()
   const active=new Set(),work=new Set(),observed=new Set(),routed=new WeakSet()
   let closing=false,anonymousViolation=false,totalRequests=0,bytes=0,denied=0,tlsVerified=0,tlsRejected=0,authorizedReads=0,authorizedWrites=0,upstreamReads=0,upstreamWrites=0,fulfilled=0,droppedCookies=0
   const deny=()=>{denied++;policy.permission?.deny()}
@@ -189,7 +193,7 @@ async function guardDirectHttpsContext(context,policy,use,testInfo){
             (declared!==undefined&&(!/^\\d+$/.test(declared)||Number(declared)>DIRECT_RESOURCE_BYTES))){
             response.destroy();finish(true);return
           }
-          if(Object.hasOwn(h,'set-cookie')||Object.hasOwn(h,'set-cookie2')){
+          if(!session&&(Object.hasOwn(h,'set-cookie')||Object.hasOwn(h,'set-cookie2'))){
             // Anonymous scope cannot silently turn a session-bearing response
             // into a different page. Stop immediately; never fulfill its body.
             droppedCookies++;anonymousViolation=true
@@ -205,13 +209,21 @@ async function guardDirectHttpsContext(context,policy,use,testInfo){
           response.on('error',()=>finish(true))
           response.on('aborted',()=>finish(true))
           response.on('end',()=>{
-            const headers={'content-type':typeof h['content-type']==='string'&&h['content-type'].length<=240?h['content-type']:'application/octet-stream',
-              'cache-control':'no-store','x-content-type-options':'nosniff'}
-            // Restrict response metadata. No Location, Set-Cookie, Link, Alt-Svc,
-            // Reporting, connection headers, or arbitrary upstream instructions.
-            for(const name of ['content-security-policy','content-language','x-frame-options','referrer-policy'])
-              if(typeof h[name]==='string'&&h[name].length<=4096)headers[name]=h[name]
-            finish(false,{status,headers,body:method==='HEAD'?Buffer.alloc(0):Buffer.concat(chunks)})
+            try{
+              if(!response.complete||cancelled())throw Error('Managed direct HTTPS response incomplete.')
+              const body=method==='HEAD'?Buffer.alloc(0):Buffer.concat(chunks)
+              const sessionResponse=session?.prepareResponse({url:url.href,statusCode:status,rawHeaders:response.rawHeaders,body})
+              // Use the helper's sanitized metadata before reapplying this
+              // engine's narrow response-header allowlist.
+              const safeRaw=sessionResponse?.rawHeaders||response.rawHeaders
+              const available=new Set()
+              for(let i=0;i<safeRaw.length;i+=2)available.add(safeRaw[i].toLowerCase())
+              const headers={'content-type':available.has('content-type')&&typeof h['content-type']==='string'&&h['content-type'].length<=240?h['content-type']:'application/octet-stream',
+                'cache-control':'no-store','x-content-type-options':'nosniff'}
+              for(const name of ['content-security-policy','content-language','x-frame-options','referrer-policy'])
+                if(available.has(name)&&typeof h[name]==='string'&&h[name].length<=4096)headers[name]=h[name]
+              finish(false,{response:{status,headers,body},commitSession:()=>sessionResponse?.commit()})
+            }catch{if(session)anonymousViolation=true;finish(true)}
           })
         })
         req.on('error',()=>finish(true))
@@ -232,23 +244,36 @@ async function guardDirectHttpsContext(context,policy,use,testInfo){
       const originalHeaders=await request.allHeaders(),body=request.postDataBuffer()||Buffer.alloc(0),method=request.method()
       if(cancelled()||(method!=='POST'&&body.length))throw Error('Unreviewed body')
       const headers=directRequestHeaders(request,originalHeaders,body,policy.target)
+      // Never let a session value appear in an external permission request path.
+      session?.assertNoExposedCookie(url.href)
+      let grant
       if(method==='POST'){
-        const grant=policy.permission&&await policy.permission.authorize(request,originalHeaders)
+        grant=policy.permission&&await policy.permission.authorize(request,originalHeaders)
         if(!grant||cancelled())throw Error('Reviewed permission unavailable')
         authorizedWrites++
+      }else authorizedReads++
+      // The grant and cookie exist only in this worker. No browser-originated
+      // cookie, token, or identity can be used as session authority.
+      const cookie=session?.prepareRequest(url.href,{headers:originalHeaders,body})
+      if(cookie)headers.cookie=cookie
+      if(method==='POST'){
         if(!policy.permission.consumeDirect(grant,url,method,body))throw Error('Reviewed permission not consumed')
         upstreamWrites++
-      }else{authorizedReads++;upstreamReads++}
-      // The grant was consumed in this worker, never sent to Chromium or to the target.
-      const response=await forward(url,method,headers,body,controller)
+      }else upstreamReads++
+      const result=await forward(url,method,headers,body,controller)
       if(cancelled())throw Error('Managed direct HTTPS cancelled.')
-      await route.fulfill(response)
+      await route.fulfill(result.response)
+      result.commitSession?.()
       fulfilled++
-    }catch{await rejectRoute(route)}
+    }catch{if(session)anonymousViolation=true;await rejectRoute(route)}
     finally{active.delete(controller)}
   }
   await context.route('**/*',route=>{
-    const job=handle(route)
+    let job
+    if(session){
+      if(work.size>=DIRECT_CONCURRENCY){anonymousViolation=true;job=rejectRoute(route)}
+      else {job=serial.then(()=>handle(route));serial=job.catch(()=>{})}
+    }else job=handle(route)
     work.add(job);void job.finally(()=>work.delete(job)).catch(()=>{})
     return job
   })
@@ -274,16 +299,19 @@ async function guardDirectHttpsContext(context,policy,use,testInfo){
       permissionConsumedIds:after.consumedIds.slice(permissionBefore.consumedIds.length)
     }:undefined
     if(permissionReceipt)denied+=permissionReceipt.permissionViolations
-    if(!tlsVerified||fulfilled!==tlsVerified||tlsVerified!==upstreamReads+upstreamWrites||tlsRejected||closeFailure)denied++
+    const sessionReceipt=session?.receipt()
+    session?.close()
+    if(!tlsVerified||fulfilled!==tlsVerified||tlsVerified!==upstreamReads+upstreamWrites||tlsRejected||closeFailure||
+       (sessionReceipt&&(sessionReceipt.directSessionAcceptedCookies!==1||sessionReceipt.directSessionStrippedCookieResponses!==1||!sessionReceipt.directSessionCookieRequests||sessionReceipt.directSessionRejectedCookies)))denied++
     testInfo.annotations.push({type:'appraise.policyReceipt',description:JSON.stringify({
-      version:'1',scope:permissionReceipt?'https-direct-authorized-per-request-v1':'https-direct-authorized-read-v1',caseId,mutationAllowed:policy.mutationAllowed,
+      version:'1',scope:sessionReceipt?(permissionReceipt?'https-direct-session-authorized-per-request-v1':'https-direct-session-authorized-read-v1'):(permissionReceipt?'https-direct-authorized-per-request-v1':'https-direct-authorized-read-v1'),caseId,mutationAllowed:policy.mutationAllowed,
       continuedReadRequests:0,continuedMutationRequests:0,proxiedReadAttempts:0,proxiedMutationAttempts:0,
       deniedRequests:denied,unscopedWireDenials:policy.egressDenials()-beforeWire,
       directTrustHash:policy.trust.trustHash,directTrustMode:policy.trust.trustMode,
       directAuthorizedReadRequests:authorizedReads,directAuthorizedMutationRequests:authorizedWrites,
       directUpstreamReadAttempts:upstreamReads,directUpstreamMutationAttempts:upstreamWrites,
       directFulfilledResponses:fulfilled,directResponseBytes:bytes,directDroppedCookieResponses:droppedCookies,
-      tlsVerifiedRequests:tlsVerified,tlsRejectedRequests:tlsRejected,...permissionReceipt
+      tlsVerifiedRequests:tlsVerified,tlsRejectedRequests:tlsRejected,...permissionReceipt,...sessionReceipt
     })})
     if(denied){
       testInfo.annotations.push({type:'appraise.policyDenied',description:'managed-origin-method'})

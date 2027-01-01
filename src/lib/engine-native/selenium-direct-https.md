@@ -64,3 +64,42 @@ all required direct trust evidence agrees; an infrastructure or policy
 denial cannot become a product pass. No claim of general production
 authorization or implicit application admission follows from this engine
 qualification.
+
+## Explicit ephemeral session scope
+
+Anonymous direct mode stays cookie-denying. Separately admitting
+`APPRAISE_NATIVE_DIRECT_HTTPS_SESSION_POLICY=ephemeral-exact-origin-cookie-v1`
+allows exactly one opaque, host-only session cookie created by the selected
+origin's independently verified, bounded HTTPS response. Secure, HttpOnly
+and explicit Path=/ are mandatory; Domain, expiry, rotation, duplicates and
+unsupported attributes fail closed. The cookie is retained only in the worker
+for this case, never browser storage, child environment, source, export,
+permission metadata or receipt. Session upstream dispatch is serialized.
+Subsequent exact-origin requests may carry this private cookie; browser
+Cookie/Set-Cookie input remains forbidden. Header stripping and exact
+known raw/URI token checks refuse a reflected value before browser fulfillment
+or upstream/browser-supplied request authorization. A hostile origin may
+transform its own token in arbitrary ways: this is not generic information-flow
+protection against a hostile origin. No credential filling, general login,
+SSO, cookie rotation, browser-cookie equivalence or cross-origin session
+propagation is qualified. The one-write-per-case permission and no-redirect
+boundary remains unchanged.
+
+Distinct `https-direct-session-authorized-read-v1` and
+`https-direct-session-authorized-per-request-v1` receipts add only bounded
+`directSessionPolicy`, `directSessionAcceptedCookies`,
+`directSessionCookieRequests`, `directSessionStrippedCookieResponses` and
+`directSessionRejectedCookies` counters. Explicit admitted mode and trust hash
+are checked by the parser; no raw cookie/token or header appears in evidence.
+Any validation failure closes the ephemeral jar and fails the case.
+Managed direct-only ChromeDriver uses page-load strategy `none` to avoid a
+classic element command holding the driver queue while native BiDi must fulfill
+a paused navigation request. This does not admit incomplete navigation: the
+worker binds each bounded top-context navigation ID to its actual native start,
+exact verified document response fulfillment, native load, and current context
+URL; mismatched, duplicate, aborted or incomplete navigation fails closed.
+A bounded post-pointer settlement barrier handles immediate script navigation,
+and a read assertion/wait crossing a new navigation epoch is not treated as
+valid evidence of the new document. A browser-originated request still never
+uses direct network access. This scope does not promise that a future delayed
+script will initiate navigation after the bounded observation window.

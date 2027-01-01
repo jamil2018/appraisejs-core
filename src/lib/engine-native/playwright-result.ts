@@ -14,6 +14,8 @@ const policyReceiptSchema = z
       'https-loopback-per-request-v1',
       'https-direct-authorized-read-v1',
       'https-direct-authorized-per-request-v1',
+      'https-direct-session-authorized-read-v1',
+      'https-direct-session-authorized-per-request-v1',
     ]),
     caseId: z.string().min(1).max(1000),
     mutationAllowed: z.boolean(),
@@ -46,6 +48,11 @@ const policyReceiptSchema = z
       .max(16 * 1024 * 1024)
       .optional(),
     directDroppedCookieResponses: policyCount.optional(),
+    directSessionPolicy: z.literal('ephemeral-exact-origin-cookie-v1').optional(),
+    directSessionAcceptedCookies: z.number().int().min(0).max(1).optional(),
+    directSessionCookieRequests: policyCount.optional(),
+    directSessionStrippedCookieResponses: z.number().int().min(0).max(1).optional(),
+    directSessionRejectedCookies: policyCount.optional(),
 
     permissionMode: z.literal('per-request-v1').optional(),
     permissionRequests: policyCount.optional(),
@@ -85,6 +92,8 @@ type PlaywrightNativeReportInput = {
   requireManagedHttpsPolicy?: boolean
   expectedHttpsTrustHash?: string
   requireManagedDirectHttpsPolicy?: boolean
+  requireManagedDirectHttpsSessionPolicy?: boolean
+  expectedDirectHttpsSessionPolicy?: 'ephemeral-exact-origin-cookie-v1' | null
   expectedDirectHttpsTrustHash?: string
   requireManagedCredentials?: boolean
   expectedCredentialEnvironmentId?: string
@@ -162,7 +171,12 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
       typeof input.expectedHttpsTrustHash === 'string' && /^sha256:[a-f0-9]{64}$/.test(input.expectedHttpsTrustHash),
       'expected HTTPS public trust identity is required',
     )
-  const requireDirectHttps = Boolean(input.requireManagedDirectHttpsPolicy || input.expectedDirectHttpsTrustHash)
+  const expectedSession=input.expectedDirectHttpsSessionPolicy
+  requireEvidence(expectedSession===undefined||expectedSession===null||expectedSession==='ephemeral-exact-origin-cookie-v1','unknown expected direct HTTPS session policy')
+  if(expectedSession!==undefined&&input.requireManagedDirectHttpsSessionPolicy!==undefined)
+    requireEvidence(Boolean(expectedSession)===input.requireManagedDirectHttpsSessionPolicy,'contradictory expected direct HTTPS session policy')
+  const requireDirectSession=expectedSession!==undefined?Boolean(expectedSession):Boolean(input.requireManagedDirectHttpsSessionPolicy)
+  const requireDirectHttps=Boolean(input.requireManagedDirectHttpsPolicy || input.expectedDirectHttpsTrustHash || requireDirectSession || expectedSession!==undefined)
   if (requireDirectHttps)
     requireEvidence(
       !requireHttps &&
@@ -278,8 +292,18 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
         )
         const p = policyReceipt
         const httpsScope = p.scope === 'https-loopback-origin-method-v1' || p.scope === 'https-loopback-per-request-v1'
-        const directScope =
-          p.scope === 'https-direct-authorized-read-v1' || p.scope === 'https-direct-authorized-per-request-v1'
+        const sessionScope = p.scope === 'https-direct-session-authorized-read-v1' || p.scope === 'https-direct-session-authorized-per-request-v1'
+        const directScope = sessionScope || p.scope === 'https-direct-authorized-read-v1' || p.scope === 'https-direct-authorized-per-request-v1'
+        const sessionFields = [p.directSessionPolicy,p.directSessionAcceptedCookies,p.directSessionCookieRequests,p.directSessionStrippedCookieResponses,p.directSessionRejectedCookies]
+        requireEvidence(
+          sessionScope ? sessionFields.every(value=>value!==undefined) && p.directDroppedCookieResponses===0 &&
+            p.directSessionAcceptedCookies===p.directSessionStrippedCookieResponses &&
+            p.directSessionCookieRequests! <= p.directUpstreamReadAttempts!+p.directUpstreamMutationAttempts! &&
+            (p.directSessionCookieRequests===0 || p.directSessionAcceptedCookies===1) &&
+            (p.directSessionRejectedCookies===0 || p.deniedRequests>0) : sessionFields.every(value=>value===undefined),
+          'contradictory ephemeral exact-origin session receipt',
+        )
+        if(requireDirectHttps)requireEvidence(sessionScope===requireDirectSession,'unexpected managed direct HTTPS session scope')
         const directFields = [
           p.directTrustHash,
           p.directTrustMode,
@@ -339,7 +363,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
           requireEvidence(
             (p.scope === 'http-loopback-per-request-v1' ||
               p.scope === 'https-loopback-per-request-v1' ||
-              p.scope === 'https-direct-authorized-per-request-v1') &&
+              p.scope === 'https-direct-authorized-per-request-v1' || p.scope === 'https-direct-session-authorized-per-request-v1') &&
               p.mutationAllowed &&
               p.permissionRequests !== undefined &&
               p.permissionApprovals !== undefined &&
@@ -372,7 +396,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
           requireEvidence(
             (p.scope === 'http-loopback-origin-method-v1' ||
               p.scope === 'https-loopback-origin-method-v1' ||
-              (p.scope === 'https-direct-authorized-read-v1' && !p.mutationAllowed)) &&
+              ((p.scope === 'https-direct-authorized-read-v1'||p.scope === 'https-direct-session-authorized-read-v1') && !p.mutationAllowed)) &&
               [
                 p.permissionRequests,
                 p.permissionApprovals,
@@ -459,6 +483,9 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
         (policyReceipt.tlsVerifiedRequests ?? 0) > 0 &&
         policyReceipt.tlsRejectedRequests === 0 &&
         policyReceipt.directDroppedCookieResponses === 0 &&
+        (!policyReceipt.scope.startsWith('https-direct-session-') || (
+          policyReceipt.directSessionAcceptedCookies===1 && policyReceipt.directSessionStrippedCookieResponses===1 &&
+          (policyReceipt.directSessionCookieRequests??0)>0 && policyReceipt.directSessionRejectedCookies===0)) &&
         policyReceipt.directAuthorizedReadRequests === policyReceipt.directUpstreamReadAttempts &&
         policyReceipt.directAuthorizedMutationRequests === policyReceipt.directUpstreamMutationAttempts &&
         policyReceipt.directFulfilledResponses === policyReceipt.tlsVerifiedRequests &&
