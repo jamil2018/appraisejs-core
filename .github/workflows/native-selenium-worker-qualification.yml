@@ -1,7 +1,7 @@
-name: Selenium worker direct HTTPS activation compatibility
+name: Selenium worker direct HTTPS follow-on navigation qualification
 on:
   push:
-    branches: [codex/engine-native-selenium-direct-activation]
+    branches: [codex/engine-native-selenium-direct-navigation]
 permissions:
   contents: read
 jobs:
