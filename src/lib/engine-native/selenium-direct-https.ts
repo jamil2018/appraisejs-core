@@ -43,18 +43,20 @@ function trustConfiguration(){
 const publicIPv4=address=>{
   if(!net.isIPv4(address))return false
   const [a,b,c]=address.split('.').map(Number)
-  return a>0&&a<224&&a!==10&&a!==127&&!(a===100&&b>=64&&b<=127)&&!(a===169&&b===254)&&!(a===172&&b>=16&&b<=31)&&!(a===192&&(b===168||b===0||b===2))&&!(a===198&&(b===18||b===19||b===51&&c===100))&&!(a===203&&b===0&&c===113)
+  return a>0&&a<224&&a!==10&&a!==127&&!(a===100&&b>=64&&b<=127)&&!(a===169&&b===254)&&!(a===172&&b>=16&&b<=31)&&!(a===192&&(b===168||b===0||b===2||b===88&&c===99))&&!(a===198&&(b===18||b===19||b===51&&c===100))&&!(a===203&&b===0&&c===113)
 }
-async function pinnedTarget(target){
+async function pinnedTarget(target,trust){
   if(target.protocol!=='https:'||target.username||target.password||target.search||target.hash||
     !/^[a-z0-9.-]{1,253}$/.test(target.hostname)||target.hostname.startsWith('.')||target.hostname.endsWith('.')||target.hostname.includes('..'))throw failure()
   const host=target.hostname,port=Number(target.port||443)
-  if(host==='127.0.0.1'){if(!target.port)throw failure();return {host,port,address:host}}
+  const ownedLoopback=process.env.APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK
+  if(host==='127.0.0.1'){if(ownedLoopback!=='1'||trust.directTrustMode!=='custom-public-ca'||!target.port)throw failure();return {host,port,address:host}}
+  if(ownedLoopback)throw failure()
   // Pin validated public IPv4 for the whole case; no private/metadata,
   // mixed private DNS answers, DNS rebinding or ambient upstream proxy.
   if(net.isIP(host)){if(!publicIPv4(host))throw failure();return {host,port,address:host}}
-  const addresses=await dns.lookup(host,{family:4,all:true,verbatim:true})
-  if(!addresses.length||addresses.some(value=>!publicIPv4(value.address)))throw failure()
+  const addresses=await dns.lookup(host,{all:true,verbatim:true})
+  if(!addresses.length||addresses.some(value=>value.family!==4||!publicIPv4(value.address)))throw failure()
   return {host,port,address:addresses[0].address}
 }
 const requestHeaders=(request,origin,method)=>{
@@ -99,7 +101,7 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
     process.env.APPRAISE_NATIVE_ALLOW_MUTATIONS==='true'||process.env.SELENIUM_REMOTE_URL||!process.env.CHROME_BIN||!process.env.CHROMEDRIVER_PATH||
     process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY||process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH)
     throw failure()
-  const trust=trustConfiguration(),deployment=await pinnedTarget(target)
+  const trust=trustConfiguration(),deployment=await pinnedTarget(target,trust)
   const origin=target.origin,signal=configuration.signal,permission=guard.permission
   const pending=new Set(),sockets=new Set(),upstreams=new Set()
   const seen=new Set(),violations=[]

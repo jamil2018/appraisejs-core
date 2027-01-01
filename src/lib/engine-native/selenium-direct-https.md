@@ -19,8 +19,10 @@ is required in the native test worker.
 - Exact selected HTTPS origin, normal CA chain/hostname or IP verification
   in Node, isolated explicit agent, no redirects or automatic retries. DNS
   host resolution is pinned to a validated public IPv4 address for the case;
-  private/mixed/reserved answers fail closed except the separately qualified
-  literal IPv4 loopback fixture with explicit port. The actual native
+  private/mixed/reserved or IPv6 answers fail closed. A literal 127.0.0.1
+  fixture requires explicit port, a custom public CA and separate
+  `APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK=1`. The owned flag is
+  refused for any other hostname (including localhost). The actual native
   qualification exercises only the disposable loopback fixture, not arbitrary
   real websites.
 - Before any browser navigation, install global native network interception
