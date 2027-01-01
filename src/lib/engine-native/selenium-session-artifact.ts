@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { prepareNativeFlow, renderNativeFlow } from './native-scenario-flow'
 import {
   isNativeSessionOperation,
   nativeSessionOperation,
@@ -42,7 +43,8 @@ export function prepareSeleniumSessionArtifact(
     seenCases.add(c.caseId)
     const seenSteps = new Set<string>()
     const calls = []
-    for (const [i, s] of c.steps.entries()) {
+    const prepared = prepareNativeFlow(c)
+    for (const [i, s] of prepared.steps.entries()) {
       if (
         seenSteps.has(s.stepId) ||
         s.version !== '1' ||
@@ -101,7 +103,7 @@ export function prepareSeleniumSessionArtifact(
     cancellation.check()
     sessions=createSessions(${json(c.sessions)},cancellation,${json(refs)})
     recordLifecycle('launch-intent')
-${calls.join('\n')}
+${prepared.evidence ? renderNativeFlow(prepared, calls, 'selenium', { caseId: c.caseId }) : calls.join('\n')}
   }finally{
     try{if(sessions)await sessions.finish();if(launched)recordLifecycle('driver-quit-completed');cancellation.check()}
     catch{throw Error(custody.SAFE)}

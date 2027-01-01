@@ -1,7 +1,15 @@
+import { verifyNativeFlowEvidence } from './native-flow-result'
+import type { NativeFlowEvidence } from './native-scenario-flow'
 import { z } from 'zod'
 
 type Status = 'passed' | 'failed' | 'skipped' | 'error'
-type StepResult = { stepId: string; status: Status; durationMs?: number; error?: string }
+type StepResult = {
+  stepId: string
+  status: Status
+  durationMs?: number
+  error?: string
+  skipReason?: 'branch' | 'blocked' | 'missing'
+}
 type CaseResult = { caseId: string; status: Status; steps: StepResult[] }
 const policyCount = z.number().int().min(0).max(1_000_000)
 const policyReceiptSchema = z
@@ -86,7 +94,7 @@ export type PlaywrightNativeCredentialFill = z.infer<typeof credentialFillSchema
 type PlaywrightNativeReportInput = {
   reportText: string
   exitCode: number | null
-  expectedCases: Array<{ caseId: string; stepIds: string[] }>
+  expectedCases: Array<{ caseId: string; stepIds: string[]; flow?: NativeFlowEvidence }>
   requireManagedPolicy?: boolean
   requireManagedPermission?: boolean
   requireManagedHttpsPolicy?: boolean
@@ -171,12 +179,24 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
       typeof input.expectedHttpsTrustHash === 'string' && /^sha256:[a-f0-9]{64}$/.test(input.expectedHttpsTrustHash),
       'expected HTTPS public trust identity is required',
     )
-  const expectedSession=input.expectedDirectHttpsSessionPolicy
-  requireEvidence(expectedSession===undefined||expectedSession===null||expectedSession==='ephemeral-exact-origin-cookie-v1','unknown expected direct HTTPS session policy')
-  if(expectedSession!==undefined&&input.requireManagedDirectHttpsSessionPolicy!==undefined)
-    requireEvidence(Boolean(expectedSession)===input.requireManagedDirectHttpsSessionPolicy,'contradictory expected direct HTTPS session policy')
-  const requireDirectSession=expectedSession!==undefined?Boolean(expectedSession):Boolean(input.requireManagedDirectHttpsSessionPolicy)
-  const requireDirectHttps=Boolean(input.requireManagedDirectHttpsPolicy || input.expectedDirectHttpsTrustHash || requireDirectSession || expectedSession!==undefined)
+  const expectedSession = input.expectedDirectHttpsSessionPolicy
+  requireEvidence(
+    expectedSession === undefined || expectedSession === null || expectedSession === 'ephemeral-exact-origin-cookie-v1',
+    'unknown expected direct HTTPS session policy',
+  )
+  if (expectedSession !== undefined && input.requireManagedDirectHttpsSessionPolicy !== undefined)
+    requireEvidence(
+      Boolean(expectedSession) === input.requireManagedDirectHttpsSessionPolicy,
+      'contradictory expected direct HTTPS session policy',
+    )
+  const requireDirectSession =
+    expectedSession !== undefined ? Boolean(expectedSession) : Boolean(input.requireManagedDirectHttpsSessionPolicy)
+  const requireDirectHttps = Boolean(
+    input.requireManagedDirectHttpsPolicy ||
+    input.expectedDirectHttpsTrustHash ||
+    requireDirectSession ||
+    expectedSession !== undefined,
+  )
   if (requireDirectHttps)
     requireEvidence(
       !requireHttps &&
@@ -186,6 +206,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
     )
 
   const expected = new Map<string, string[]>()
+  const expectedFlows = new Map(input.expectedCases.flatMap(c => (c.flow ? [[c.caseId, c.flow] as const] : [])))
   for (const { caseId, stepIds } of input.expectedCases) {
     requireEvidence(!!caseId && !expected.has(caseId), 'duplicate or empty expected case ID')
     requireEvidence(
@@ -232,17 +253,36 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
       const expectedSteps = expected.get(caseId)
       requireEvidence(expectedSteps && !projected.has(caseId), 'unexpected or duplicate case')
       const observed = attempt.steps ?? []
+      const receiptRows = (annotations: z.infer<typeof annotation>[], type: string) =>
+        annotations.filter(a => a.type === type).map(a => a.description)
+      const skipRows = receiptRows(attempt.annotations, 'appraise.flowSkip')
+      const decisionRows = receiptRows(attempt.annotations, 'appraise.flowDecision')
       requireEvidence(
-        observed.length <= expectedSteps.length && observed.every((item, index) => item.title === expectedSteps[index]),
-        'step IDs differ from the reviewed order',
+        JSON.stringify(skipRows) === JSON.stringify(receiptRows(test.annotations, 'appraise.flowSkip')) &&
+          JSON.stringify(decisionRows) === JSON.stringify(receiptRows(test.annotations, 'appraise.flowDecision')),
+        'contradictory flow receipts',
       )
+      const flow = verifyNativeFlowEvidence({
+        expectedStepIds: expectedSteps,
+        flow: expectedFlows.get(caseId),
+        observed: observed.map(o => ({ stepId: o.title, failed: !!o.error || o.duration < 0 })),
+        skips: skipRows.map(r => JSON.parse(r ?? '')),
+        decisions: decisionRows.map(r => JSON.parse(r ?? '')),
+        outcome: attempt.status === 'timedOut' || attempt.status === 'interrupted' ? 'interrupted' : attempt.status,
+      })
+      if (!flow)
+        requireEvidence(
+          observed.length <= expectedSteps.length &&
+            observed.every((item, index) => item.title === expectedSteps[index]),
+          'step IDs differ from the reviewed order',
+        )
       const markerIDs = (annotations: z.infer<typeof annotation>[]) =>
         annotations.filter(a => a.type === 'appraise.assertionFailure').map(a => a.description)
       const markers = markerIDs(attempt.annotations)
       requireEvidence(
         JSON.stringify(markerIDs(test.annotations)) === JSON.stringify(markers) &&
           new Set(markers).size === markers.length &&
-          markers.length <= 1 &&
+          (flow ? markers.length <= observed.length : markers.length <= 1) &&
           markers.every(id => observed.some(s => s.title === id && s.error)),
         'contradictory assertion marker',
       )
@@ -292,18 +332,33 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
         )
         const p = policyReceipt
         const httpsScope = p.scope === 'https-loopback-origin-method-v1' || p.scope === 'https-loopback-per-request-v1'
-        const sessionScope = p.scope === 'https-direct-session-authorized-read-v1' || p.scope === 'https-direct-session-authorized-per-request-v1'
-        const directScope = sessionScope || p.scope === 'https-direct-authorized-read-v1' || p.scope === 'https-direct-authorized-per-request-v1'
-        const sessionFields = [p.directSessionPolicy,p.directSessionAcceptedCookies,p.directSessionCookieRequests,p.directSessionStrippedCookieResponses,p.directSessionRejectedCookies]
+        const sessionScope =
+          p.scope === 'https-direct-session-authorized-read-v1' ||
+          p.scope === 'https-direct-session-authorized-per-request-v1'
+        const directScope =
+          sessionScope ||
+          p.scope === 'https-direct-authorized-read-v1' ||
+          p.scope === 'https-direct-authorized-per-request-v1'
+        const sessionFields = [
+          p.directSessionPolicy,
+          p.directSessionAcceptedCookies,
+          p.directSessionCookieRequests,
+          p.directSessionStrippedCookieResponses,
+          p.directSessionRejectedCookies,
+        ]
         requireEvidence(
-          sessionScope ? sessionFields.every(value=>value!==undefined) && p.directDroppedCookieResponses===0 &&
-            p.directSessionAcceptedCookies===p.directSessionStrippedCookieResponses &&
-            p.directSessionCookieRequests! <= p.directUpstreamReadAttempts!+p.directUpstreamMutationAttempts! &&
-            (p.directSessionCookieRequests===0 || p.directSessionAcceptedCookies===1) &&
-            (p.directSessionRejectedCookies===0 || p.deniedRequests>0) : sessionFields.every(value=>value===undefined),
+          sessionScope
+            ? sessionFields.every(value => value !== undefined) &&
+                p.directDroppedCookieResponses === 0 &&
+                p.directSessionAcceptedCookies === p.directSessionStrippedCookieResponses &&
+                p.directSessionCookieRequests! <= p.directUpstreamReadAttempts! + p.directUpstreamMutationAttempts! &&
+                (p.directSessionCookieRequests === 0 || p.directSessionAcceptedCookies === 1) &&
+                (p.directSessionRejectedCookies === 0 || p.deniedRequests > 0)
+            : sessionFields.every(value => value === undefined),
           'contradictory ephemeral exact-origin session receipt',
         )
-        if(requireDirectHttps)requireEvidence(sessionScope===requireDirectSession,'unexpected managed direct HTTPS session scope')
+        if (requireDirectHttps)
+          requireEvidence(sessionScope === requireDirectSession, 'unexpected managed direct HTTPS session scope')
         const directFields = [
           p.directTrustHash,
           p.directTrustMode,
@@ -363,7 +418,8 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
           requireEvidence(
             (p.scope === 'http-loopback-per-request-v1' ||
               p.scope === 'https-loopback-per-request-v1' ||
-              p.scope === 'https-direct-authorized-per-request-v1' || p.scope === 'https-direct-session-authorized-per-request-v1') &&
+              p.scope === 'https-direct-authorized-per-request-v1' ||
+              p.scope === 'https-direct-session-authorized-per-request-v1') &&
               p.mutationAllowed &&
               p.permissionRequests !== undefined &&
               p.permissionApprovals !== undefined &&
@@ -396,7 +452,9 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
           requireEvidence(
             (p.scope === 'http-loopback-origin-method-v1' ||
               p.scope === 'https-loopback-origin-method-v1' ||
-              ((p.scope === 'https-direct-authorized-read-v1'||p.scope === 'https-direct-session-authorized-read-v1') && !p.mutationAllowed)) &&
+              ((p.scope === 'https-direct-authorized-read-v1' ||
+                p.scope === 'https-direct-session-authorized-read-v1') &&
+                !p.mutationAllowed)) &&
               [
                 p.permissionRequests,
                 p.permissionApprovals,
@@ -483,9 +541,11 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
         (policyReceipt.tlsVerifiedRequests ?? 0) > 0 &&
         policyReceipt.tlsRejectedRequests === 0 &&
         policyReceipt.directDroppedCookieResponses === 0 &&
-        (!policyReceipt.scope.startsWith('https-direct-session-') || (
-          policyReceipt.directSessionAcceptedCookies===1 && policyReceipt.directSessionStrippedCookieResponses===1 &&
-          (policyReceipt.directSessionCookieRequests??0)>0 && policyReceipt.directSessionRejectedCookies===0)) &&
+        (!policyReceipt.scope.startsWith('https-direct-session-') ||
+          (policyReceipt.directSessionAcceptedCookies === 1 &&
+            policyReceipt.directSessionStrippedCookieResponses === 1 &&
+            (policyReceipt.directSessionCookieRequests ?? 0) > 0 &&
+            policyReceipt.directSessionRejectedCookies === 0)) &&
         policyReceipt.directAuthorizedReadRequests === policyReceipt.directUpstreamReadAttempts &&
         policyReceipt.directAuthorizedMutationRequests === policyReceipt.directUpstreamMutationAttempts &&
         policyReceipt.directFulfilledResponses === policyReceipt.tlsVerifiedRequests &&
@@ -498,7 +558,8 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
         )
       const unhandledDialogs = dialogIntents.filter(id => !handledDialogs.includes(id))
       const stoppedAt = observed.findIndex(s => s.error || s.duration < 0)
-      requireEvidence(stoppedAt < 0 || stoppedAt === observed.length - 1, 'steps recorded after an Action error')
+      if (!flow)
+        requireEvidence(stoppedAt < 0 || stoppedAt === observed.length - 1, 'steps recorded after an Action error')
 
       let status: Status
       if (attempt.status === 'passed') {
@@ -521,7 +582,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
                 policyReceipt.permissionApprovals === policyReceipt.permissionConsumes &&
                 JSON.stringify(policyReceipt.permissionRequestIds) ===
                   JSON.stringify(policyReceipt.permissionConsumedIds))) &&
-            observed.length === expectedSteps.length &&
+            (flow ? flow.complete : observed.length === expectedSteps.length) &&
             stoppedAt === -1,
           'incomplete or contradictory passing case',
         )
@@ -556,6 +617,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
           )
           status =
             markers.length === 1 &&
+            (!flow || (!!flow.failedMain && !flow.cleanupFailed)) &&
             stoppedAt >= 0 &&
             observed[stoppedAt].title === markers[0] &&
             !!observed[stoppedAt].error &&
@@ -577,10 +639,15 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
         }
       }
       const steps: StepResult[] = expectedSteps.map((stepId, index) => {
-        const action = observed[index]
-        if (!action) return { stepId, status: 'skipped' }
+        const action = flow ? observed.find(s => s.title === stepId) : observed[index]
+        if (!action)
+          return {
+            stepId,
+            status: 'skipped',
+            ...(flow ? { skipReason: flow.skips.get(stepId)?.reason ?? 'missing' } : {}),
+          }
         const durationMs = action.duration >= 0 ? action.duration : undefined
-        const uncertainTail = ['timedOut', 'interrupted'].includes(attempt.status) && index === observed.length - 1
+        const uncertainTail = ['timedOut', 'interrupted'].includes(attempt.status) && action === observed.at(-1)
         const status: Status =
           action.error || action.duration < 0 || uncertainTail || unhandledDialogs.includes(stepId)
             ? markers.includes(stepId) && !policyDenied

@@ -7,7 +7,7 @@ import { PrismaClient } from '@prisma/client'
 import { expect, it } from 'vitest'
 import { copyMigratedTestDatabase } from '@/test/migrated-test-database'
 import { nativeSessionFixture } from '@/test/native-session-fixture'
-import { nativeSessionTestPlan } from './native-session-test-plans'
+import { nativeSessionTestPlan, nativeSessionFlowTestPlan } from './native-session-test-plans'
 import { prepareReviewedEngineSource } from './prepare'
 import { EngineNativeArtifactRepository } from './repository'
 import { materializeRetainedNativeArtifact } from './materialize'
@@ -20,10 +20,11 @@ import {
   sessionIdentityApproval,
   sessionIdentityEnvironment,
 } from './native-session-artifact-support'
-import type { NativeEngine } from './artifact'
+import type { NativeEngine, EngineNativePlan } from './artifact'
 
 const exec = promisify(execFile)
 const enabled = process.env.APPRAISE_NATIVE_SESSION_BROWSER_PROOF === '1'
+const composed = process.env.APPRAISE_NATIVE_SESSION_FLOW_PROOF === '1'
 const selected = process.env.APPRAISE_NATIVE_SESSION_ENGINE as NativeEngine | undefined
 const engineList: NativeEngine[] = selected ? [selected] : ['playwright', 'selenium']
 const scopedEnvironment = () =>
@@ -61,7 +62,7 @@ for (const engine of engineList)
           },
         })
         const repository = new EngineNativeArtifactRepository(prisma)
-        const plan = nativeSessionTestPlan()
+        const plan: EngineNativePlan = composed ? nativeSessionFlowTestPlan() : nativeSessionTestPlan()
         const retained = await prepareReviewedEngineSource({ repository, projectId, engine, plan })
         const scope = { repository, projectId, engine, artifactHash: retained.artifactHash }
         const manifest = readSessionManifest(retained.artifact.files)!
@@ -78,7 +79,11 @@ for (const engine of engineList)
           env: scopedEnvironment(),
           timeout: 120000,
         })
-        const cases = plan.cases.map(c => ({ caseId: c.caseId, stepIds: c.steps.map(s => s.stepId) }))
+        const cases = retained.artifact.cases.map(c => ({
+          caseId: c.caseId,
+          ...(c.flow ? { flow: c.flow } : {}),
+          stepIds: retained.artifact.stepMappings.filter(s => s.caseId === c.caseId).map(s => s.stepId),
+        }))
         const parse = (reportText: string, exitCode: number | null) =>
           engine === 'playwright'
             ? parsePlaywrightNativeResult({ reportText, exitCode, expectedCases: cases })
@@ -138,7 +143,14 @@ for (const engine of engineList)
             fixture: owned.hits,
           }),
         ).toEqual(['passed', 'passed'])
-        expect(verdict.cases.every(c => c.steps.every(s => s.status === 'passed'))).toBe(true)
+        if (composed) {
+          expect(verdict.cases[0].steps.filter(s => s.status === 'skipped')).toHaveLength(2)
+          expect(verdict.cases[0].steps.filter(s => s.status === 'skipped').every(s => s.skipReason === 'branch')).toBe(
+            true,
+          )
+          expect(verdict.cases[0].steps.every(s => s.status === 'passed' || s.status === 'skipped')).toBe(true)
+          expect(verdict.cases[1].steps.every(s => s.status === 'passed')).toBe(true)
+        } else expect(verdict.cases.every(c => c.steps.every(s => s.status === 'passed'))).toBe(true)
         expect(owned.hits).toMatchObject({ loginPosts: 2, anonymous: 1, rejected: 0 })
         expect(owned.hits.roleA).toBeGreaterThanOrEqual(2)
         expect(owned.hits.roleB).toBeGreaterThanOrEqual(2)
@@ -211,8 +223,18 @@ for (const engine of engineList)
         const changed = await launch()
         const changedVerdict = parse(changed.reportText, changed.exitCode)
         expect(changedVerdict.cases[0].status).toBe('failed')
-        expect(changedVerdict.cases[0].steps.find(s => s.stepId === 'check-a')?.status).toBe('failed')
-        expect(changedVerdict.cases[0].steps.find(s => s.stepId === 'open-b')?.status).toBe('skipped')
+        const firstMismatch = cases[0].flow?.steps.find(s => s.templateStepId === 'check-primary')?.stepId ?? 'check-a'
+        const blocked = cases[0].flow?.steps.find(s => s.templateStepId === 'switch-current-bob')?.stepId ?? 'open-b'
+        expect(changedVerdict.cases[0].steps.find(s => s.stepId === firstMismatch)?.status).toBe('failed')
+        expect(changedVerdict.cases[0].steps.find(s => s.stepId === blocked)?.status).toBe('skipped')
+        if (composed) {
+          const cleanup = new Set(cases[0].flow!.steps.filter(s => s.phase === 'teardown').map(s => s.stepId))
+          expect(changedVerdict.cases[0].steps.filter(s => cleanup.has(s.stepId)).map(s => s.status)).toEqual([
+            'passed',
+            'passed',
+            'passed',
+          ])
+        }
         expect(changed.closure.runtimeBrowserCleanup).toBe('CLOSE_ACKNOWLEDGED')
         checkNoSecrets(changed.reportText)
         owned.change(false)

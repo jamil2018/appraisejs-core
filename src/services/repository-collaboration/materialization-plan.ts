@@ -10,7 +10,7 @@ import { createCollisionChecker, entityKindByRecordKind } from './materializatio
 type Tx = Prisma.TransactionClient
 type Kind = CollaborationRecord['kind']
 type Existing = { id: string; targetProjectId: string; archivedAt: Date | null; collaborationManaged: boolean;
-  parentId?: string | null; moduleId?: string; locatorGroupId?: string | null }
+  parentId?: string | null; moduleId?: string; locatorGroupId?: string | null; nativeFlowJson?: string | null }
 type ChildIds = { steps: string[]; parameters: string[][]; blocks: string[]; nodes: string[][] }
 export type MaterializationPlan = {
   localIdByKey: Map<string, string | null>
@@ -38,7 +38,7 @@ async function readRoot(tx: Tx, kind: Kind, id: string): Promise<Existing | null
     case 'module': return tx.module.findUnique({ where: { id }, select: { ...rootSelect, parentId: true } })
     case 'locator-group': return tx.locatorGroup.findUnique({ where: { id }, select: { ...rootSelect, moduleId: true } })
     case 'locator': return tx.locator.findUnique({ where: { id }, select: { ...rootSelect, locatorGroupId: true } })
-    case 'test-case': return tx.testCase.findUnique({ where: { id }, select: rootSelect })
+    case 'test-case': return tx.testCase.findUnique({ where: { id }, select: { ...rootSelect, nativeFlowJson: true } })
     case 'test-suite': return tx.testSuite.findUnique({ where: { id }, select: { ...rootSelect, moduleId: true } })
     case 'tag': return tx.tag.findUnique({ where: { id }, select: rootSelect })
     case 'template': return tx.templateTestCase.findUnique({ where: { id }, select: rootSelect })
@@ -243,6 +243,7 @@ export async function planCollaborationMaterialization(
   for (const record of records) {
     const key = recordKey(record), id = local(record.kind, record.portableId)
     const existing = await get(record.kind, id)
+    if (existing?.nativeFlowJson) refuse('EXECUTABLE_NATIVE_FLOW_NOT_QUALIFIED_FOR_SCENARIO_EXCHANGE')
     plan.existingByKey.set(key, existing)
     const domain = domainByKind[record.kind]
     if (domain && existing) add(domain, id)

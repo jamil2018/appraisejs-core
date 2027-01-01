@@ -98,6 +98,7 @@ export async function persistNativeTestRunReport(
                     ? 'SKIPPED'
                     : 'UNDEFINED',
             duration: String(Math.round((s.durationMs ?? 0) * 1e6)),
+            ...(s.status === 'skipped' && s.skipReason ? { nativeFlowSkipReason: s.skipReason } : {}),
             errorMessage:
               s.status === 'failed'
                 ? 'Native assertion failed.'

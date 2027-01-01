@@ -839,9 +839,15 @@ export async function updateTestCaseFromInput(
   const input = snapshot(value, targetProjectId)
   if (!isSharedResourceId(id)) missing()
   return prisma.$transaction(async tx => {
-    const current = await tx.testCase.findFirst({ where: { id }, select: caseSelect })
+    const current = await tx.testCase.findFirst({ where: { id }, select: { ...caseSelect, nativeFlowJson: true } })
     if (!current || current.id !== id || current.targetProjectId !== targetProjectId || current.archivedAt !== null)
       missing()
+    if (current.nativeFlowJson)
+      throw new ServiceError(
+        'Remove the executable native flow before changing its pinned Action templates. Historical reviewed source is preserved.',
+        'CONFLICT',
+        409,
+      )
     const editVersion = authoringEditVersion(current.updatedAt, expectedUpdatedAt)
     const budget = { count: 0 }
     examined([current], budget)

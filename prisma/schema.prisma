@@ -301,6 +301,7 @@ model TestCase {
   TestRunTestCase      TestRunTestCase[]
   tags                 Tag[]
   metrics              TestCaseMetrics?
+  nativeFlowJson       String?
   flowBlocks           TestCaseFlowBlock[]
   targetProjectId      String
   targetProject        TargetProject       @relation(fields: [targetProjectId], references: [id], onDelete: Restrict)
@@ -2928,6 +2929,7 @@ model ReportStep {
   status           StepStatus
   duration         String
   errorMessage     String?
+  nativeFlowSkipReason String?
   errorTrace       String?
   screenshotPath   String?
   hidden           Boolean        @default(false)

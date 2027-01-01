@@ -1,3 +1,10 @@
+import {
+  prepareNativeFlow,
+  renderNativeFlow,
+  nativeFlowInputSource,
+  type NativeScenarioFlow,
+  type NativeVisualGroups,
+} from './native-scenario-flow'
 import { createHash } from 'node:crypto'
 import playwrightPackageLock from './playwright-package-lock.json'
 import playwrightFakerPackageLock from './playwright-faker-package-lock.json'
@@ -66,6 +73,8 @@ export type PlaywrightArtifactCase = {
   title: string
   sessions?: NativeSessionResource[]
   steps: PlaywrightArtifactStep[]
+  flow?: NativeScenarioFlow
+  visualGroups?: NativeVisualGroups
 }
 export type PlaywrightArtifactInput = {
   cases: PlaywrightArtifactCase[]
@@ -183,7 +192,9 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     action: PlaywrightActionIdentity
   }> = []
   const specs: Array<{ path: string; source: string }> = []
-  for (const [index, testCase] of input.cases.entries()) {
+  for (const [index, originalCase] of input.cases.entries()) {
+    const preparedFlow = prepareNativeFlow(originalCase)
+    const testCase = { ...originalCase, steps: preparedFlow.steps }
     if (
       !testCase.caseId ||
       !testCase.scenarioRevisionId ||
@@ -257,7 +268,9 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
           'await actions.' +
           implementation.name +
           '(activePage, baseURL, ' +
-          stringify(validated) +
+          (preparedFlow.dynamicInputSources.has(step.stepId)
+            ? nativeFlowInputSource(validated, preparedFlow.dynamicInputSources.get(step.stepId))
+            : stringify(validated)) +
           (stateful
             ? ', state, ' + stringify(step.stepId)
             : step.operationId === credentialOperationId
@@ -277,7 +290,7 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     try { ${call} }
     catch (error) {
       if (error?.constructor?.name === 'ExpectError' && typeof error.matcherResult?.pass === 'boolean') test.info().annotations.push({ type: 'appraise.assertionFailure', description: ${stringify(step.stepId)} })
-      ${credentialProtected ? "throw Error('Credential-protected native action or runner error.')" : "if (process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY === 'authorized-request-v1') throw Error('Managed direct HTTPS native action or runner error.'); throw error"}
+      ${preparedFlow.redactedInputSteps.has(step.stepId) ? "throw Error('Native observed-value assertion failed.')" : credentialProtected ? "throw Error('Credential-protected native action or runner error.')" : "if (process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY === 'authorized-request-v1') throw Error('Managed direct HTTPS native action or runner error.'); throw error"}
     } finally { await finishPermissionAction(permission) }
   })`
     })
@@ -296,7 +309,12 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     const usesArtifacts = testCase.steps.some(
       step => !step.reviewedExtension && Object.hasOwn(artifactStagingFunctions, step.operationId),
     )
-    const usesState = testCase.steps.some(step => !step.reviewedExtension && isStateful(step.operationId))
+    const usesState =
+      !!preparedFlow.evidence || testCase.steps.some(step => !step.reviewedExtension && isStateful(step.operationId))
+    const rendered =
+      preparedFlow.evidence || preparedFlow.visualGroups.size
+        ? renderNativeFlow(preparedFlow, calls, 'playwright')
+        : calls.join('\n')
     specs.push({
       path: `tests/case-${index + 1}.spec.cjs`,
       source: `const { test, beginPermissionAction, finishPermissionAction } = require('../playwright-fixtures.cjs')
@@ -315,16 +333,12 @@ ${credentialProtected ? '  await actions.assertCredentialRuntime(test.info(),pag
                 ? ', page'
                 : '') +
             ')\n  try {\n' +
-            calls
-              .map(call =>
-                call
-                  .split('\n')
-                  .map(line => '  ' + line)
-                  .join('\n'),
-              )
+            rendered
+              .split('\n')
+              .map(line => '  ' + line)
               .join('\n') +
             '\n  } finally { await actions.finishActionState(state) }'
-          : calls.join('\n')
+          : rendered
       }
 ${credentialProtected ? '  } finally { actions.clearCredentialRuntime(page) }\n' : "  } catch (error) {\n    if (process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY === 'authorized-request-v1') throw Error('Managed direct HTTPS native action or runner error.')\n    throw error\n  }\n"}})
 `,
@@ -339,7 +353,7 @@ ${credentialProtected ? '  } finally { actions.clearCredentialRuntime(page) }\n'
         .map(item => ({ ...item, reviewed: false, stateful: false })),
     )
     .concat([...reviewedFunctions.values()].map(item => ({ ...item, reviewed: true, stateful: false })))
-  const includesState = definitions.some(item => item.stateful)
+  const includesState = input.cases.some(c => !!c.flow) || definitions.some(item => item.stateful)
   const includesDiagnostics = [...used].some(id => diagnosticOperationIds.has(id))
   const includesArtifacts = [...used].some(id => Object.hasOwn(artifactStagingFunctions, id))
   const includesFaker = [...used].some(id => Object.hasOwn(randomParityFunctions, id))

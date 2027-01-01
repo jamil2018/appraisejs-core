@@ -67,6 +67,8 @@ async function readJourneyNativePlan(tx: Prisma.TransactionClient, input: Reques
     },
   })
   const selected = source.selection[0].testCase
+  if ((await tx.testCase.findUnique({ where: { id: selected.id }, select: { nativeFlowJson: true } }))?.nativeFlowJson)
+    throw Error('Executable native flow is not yet qualified for managed Journey execution.')
   const changesData =
     source.changesData ||
     steps.some(s => (engine === 'playwright' ? isNativePlaywrightMutating : isNativeSeleniumMutating)(s.operationId))

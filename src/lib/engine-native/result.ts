@@ -154,6 +154,7 @@ export function readNativePermissionProofs(
       : {}),
     expectedCases: retained.artifact.cases.map(c => ({
       caseId: c.caseId,
+      ...(c.flow ? { flow: c.flow } : {}),
       stepIds: retained.artifact.stepMappings.filter(s => s.caseId === c.caseId).map(s => s.stepId),
     })),
   }
@@ -230,6 +231,7 @@ export function readNativeCredentialProof(
     throw Error('Native credential login source scope is unavailable.')
   const expectedCases = retained.artifact.cases.map(c => ({
     caseId: c.caseId,
+    ...(c.flow ? { flow: c.flow } : {}),
     stepIds: retained.artifact.stepMappings.filter(s => s.caseId === c.caseId).map(s => s.stepId),
   }))
   const expectedCredentialSteps = retained.artifact.stepMappings
@@ -354,6 +356,7 @@ export function verifyHistoricalNativeResult(
     throw Error('Native execution evidence does not match the retained artifact.')
   const expectedCases = retained.artifact.cases.map(c => ({
     caseId: c.caseId,
+    ...(c.flow ? { flow: c.flow } : {}),
     stepIds: retained.artifact.stepMappings.filter(s => s.caseId === c.caseId).map(s => s.stepId),
   }))
   const payload = { reportText: result.reportText, exitCode: result.exitCode, expectedCases }
