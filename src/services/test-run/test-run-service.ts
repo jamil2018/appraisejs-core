@@ -1,3 +1,8 @@
+import {
+  readSessionManifest,
+  sessionIdentityApproval,
+  type NativeSessionIdentityGrant,
+} from '@/lib/engine-native/native-session-artifact-support'
 import { requireCompatibleProjectAutomation } from '@/lib/quality-journey/project-automation-framework'
 import { entityQuery } from '@/lib/entity-search'
 import { moduleRunWhere } from '@/services/module/module-execution-scope'
@@ -1037,6 +1042,20 @@ export async function prepareNativeFixtureRunSource(
     })
     targetReview = { hash: sealed.hash, baseUrl, changesData: prepared.changesData }
   }
+  const sessionManifest = readSessionManifest(prepared.artifact.files)
+  if (sessionManifest && (!targetReview || !targetReview.changesData))
+    throw Error('Native identity resources require ordinary independent reviewed fixture execution.')
+  const sessionReview =
+    sessionManifest && targetReview
+      ? {
+          hash: sessionIdentityApproval(
+            { projectId: targetProjectId, artifactHash: prepared.artifactHash, baseUrl: targetReview.baseUrl },
+            sessionManifest,
+          ).hash,
+          refs: sessionManifest.identityRefs,
+          baseUrl: targetReview.baseUrl,
+        }
+      : undefined
   return {
     artifactHash: prepared.artifactHash,
     engine: prepared.artifact.engine,
@@ -1045,6 +1064,7 @@ export async function prepareNativeFixtureRunSource(
     caseCount: prepared.artifact.cases.length,
     targetReview,
     credentialReview,
+    sessionReview,
   }
 }
 export async function startNativeFixtureRunFromValue(
@@ -1056,6 +1076,7 @@ export async function startNativeFixtureRunFromValue(
   independentTargetHash?: string,
   approveDataChanges?: boolean,
   credentialTargetHash?: string,
+  sessionIdentities?: NativeSessionIdentityGrant,
 ) {
   const selection = await resolveNativeFixtureSelection(value, targetProjectId, moduleId)
   const { startSavedNativeQualification, defaultNativeQualificationRoot } =
@@ -1071,6 +1092,7 @@ export async function startNativeFixtureRunFromValue(
     approveDataChanges,
     credentialTargetHash,
     requireCredentialTargetReview: true,
+    sessionIdentities,
     managedRoot: defaultNativeQualificationRoot(),
     createQualificationTestRun: true,
     runSelection: {

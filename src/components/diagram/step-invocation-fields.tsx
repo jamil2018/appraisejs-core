@@ -367,8 +367,8 @@ export function StepInvocationFields({ definition, values, errors, onChange, res
         return (
           <div key={input.name} className="space-y-1">
             {input.type === 'locator' || input.type === 'boolean' ? null : <Label htmlFor={id}>{input.name}</Label>}
-            {definition.reference.id === 'browser.forms.upload.file' &&
-            input.name === 'filePath' &&
+            {((definition.reference.id === 'browser.forms.upload.file' && input.name === 'filePath') ||
+              (definition.reference.id === 'browser.visual.compare.baseline' && input.name === 'baselineRef')) &&
             resources?.nativeFixtureProjectId ? (
               <NativeFixtureField
                 projectId={resources.nativeFixtureProjectId}

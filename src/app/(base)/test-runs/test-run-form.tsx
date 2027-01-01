@@ -1,4 +1,6 @@
 'use client'
+import { NativeSessionIdentityApproval, type NativeSessionReview } from './native-session-identity-grant'
+import type { NativeSessionIdentityGrant } from '@/lib/engine-native/native-session-artifact-support'
 
 import { Button } from '@/components/ui/button'
 import ErrorMessage from '@/components/form/error-message'
@@ -107,10 +109,12 @@ const TestRunForm = ({
     caseCount: number
     targetReview?: { hash: string; baseUrl: string; changesData: boolean }
     credentialReview?: { hash: string; baseUrl: string; scopeVersion: number }
+    sessionReview?: NativeSessionReview
   }
   const [nativePrepared, setNativePrepared] = useState<NativePrepared | null>(null)
   const [nativeFile, setNativeFile] = useState('')
   const [approvedNativeChanges, setApprovedNativeChanges] = useState<string | null>(null)
+  const [sessionGrant, setSessionGrant] = useState<NativeSessionIdentityGrant | null>(null)
 
   function requiredAccount(values: TestRun) {
     if (nativeReview) return
@@ -144,6 +148,7 @@ const TestRunForm = ({
       if (nativeReview && (!nativePrepared || nativePrepared.fingerprint !== fingerprint)) {
         setNativePrepared(null)
         setApprovedNativeChanges(null)
+        setSessionGrant(null)
         const prepared = await prepareNativeTestRunAction(submitValue, {
           projectId,
           moduleId,
@@ -164,6 +169,7 @@ const TestRunForm = ({
       }
       if (nativePrepared?.targetReview?.changesData && approvedNativeChanges !== nativePrepared.targetReview.hash)
         return
+      if (nativePrepared?.sessionReview && sessionGrant?.approvalHash !== nativePrepared.sessionReview.hash) return
       const res =
         nativeReview && nativePrepared
           ? await createNativeTestRunAction(submitValue, nativePrepared.artifactHash, nativePrepared.requestId, {
@@ -171,11 +177,13 @@ const TestRunForm = ({
               moduleId,
               independentTargetHash: nativePrepared.targetReview?.hash,
               credentialTargetHash: nativePrepared.credentialReview?.hash,
+              sessionIdentities: nativePrepared.sessionReview ? (sessionGrant ?? undefined) : undefined,
               approveDataChanges:
                 !!nativePrepared.targetReview?.changesData &&
                 approvedNativeChanges === nativePrepared.targetReview.hash,
             })
           : await onSubmitAction(undefined, submitValue, id)
+      setSessionGrant(null)
       if (res.status === 200) {
         toast({
           title: successTitle,
@@ -504,17 +512,26 @@ const TestRunForm = ({
                                 <input
                                   type="checkbox"
                                   checked={approvedNativeChanges === currentNative.targetReview.hash}
-                                  onChange={event =>
+                                  onChange={event => {
                                     setApprovedNativeChanges(
                                       event.target.checked ? currentNative.targetReview!.hash : null,
                                     )
-                                  }
+                                    if (!event.target.checked) setSessionGrant(null)
+                                  }}
                                 />
                                 <span>
                                   Allow these reviewed tests to change data on this exact environment. Independent
                                   native runs do not stop for each browser request.
                                 </span>
                               </label>
+                            )}
+                            {currentNative.sessionReview && (
+                              <NativeSessionIdentityApproval
+                                key={currentNative.sessionReview.hash}
+                                review={currentNative.sessionReview}
+                                approved={sessionGrant?.approvalHash === currentNative.sessionReview.hash}
+                                onGrant={setSessionGrant}
+                              />
                             )}
                             <p className="text-xs text-muted-foreground">
                               {currentNative.engine} · {currentNative.caseCount} scenarios ·{' '}
@@ -586,7 +603,9 @@ const TestRunForm = ({
                         !canSubmit ||
                         (!!account && readyAccount !== account.identity) ||
                         (!!currentNative?.targetReview?.changesData &&
-                          approvedNativeChanges !== currentNative.targetReview.hash)
+                          approvedNativeChanges !== currentNative.targetReview.hash) ||
+                        (!!currentNative?.sessionReview &&
+                          sessionGrant?.approvalHash !== currentNative.sessionReview.hash)
                       }
                     >
                       <Play className="size-4" />

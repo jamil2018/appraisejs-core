@@ -1,3 +1,11 @@
+import { nativeSessionResourceListSchema, validateNativeSessionCases } from './native-session-contract'
+import { readSessionManifest, sessionManifest } from './native-session-artifact-support'
+import {
+  prepareNativeFlow,
+  nativeScenarioFlowSchema,
+  nativeVisualGroupsSchema,
+  nativeFlowEvidenceSchema,
+} from './native-scenario-flow'
 import {
   isNativeCredentialLoginActionSequence,
   nativeCredentialLoginPath,
@@ -16,7 +24,7 @@ import { stepDefinitionSchema } from '../../../packages/cucumber-runtime/src/ste
 
 export type NativeEngine = 'playwright' | 'selenium'
 /** Explicit preparation version: old sealed source remains readable; new code is a reviewable successor. */
-export const ENGINE_NATIVE_COMPILER_REVISION = 'native-v19-full-action-contracts'
+export const ENGINE_NATIVE_COMPILER_REVISION = 'native-v20-advanced-native-actions'
 const engineSchema = z.enum(['playwright', 'selenium'])
 const opaque = z
   .string()
@@ -47,7 +55,10 @@ const caseSchema = z
     caseId: opaque,
     scenarioRevisionId: opaque,
     title: z.string().min(1).max(2000),
+    sessions: nativeSessionResourceListSchema.optional(),
     steps: z.array(stepSchema).min(1).max(128),
+    flow: nativeScenarioFlowSchema.optional(),
+    visualGroups: nativeVisualGroupsSchema.optional(),
   })
   .strict()
 const reviewedExtensionSchema = z
@@ -78,7 +89,8 @@ export const engineNativePlanSchema = z
   .refine(
     plan =>
       !plan.permissionMode ||
-      (plan.changesData === true &&
+      (!plan.cases.some(c => c.flow !== undefined) &&
+        plan.changesData === true &&
         !plan.reviewedExtensions?.length &&
         plan.cases.length === 1 &&
         (plan.credentialSubmissionPath
@@ -145,7 +157,12 @@ const artifactSchema = z
     cases: z
       .array(
         z
-          .object({ caseId: opaque, scenarioRevisionId: opaque, title: z.string().min(1).max(2000).optional() })
+          .object({
+            caseId: opaque,
+            scenarioRevisionId: opaque,
+            title: z.string().min(1).max(2000).optional(),
+            flow: nativeFlowEvidenceSchema.optional(),
+          })
           .strict(),
       )
       .min(1)
@@ -270,6 +287,19 @@ export function sealNativeArtifact(input: {
   const engine = engineSchema.parse(input.engine)
   const plan = engineNativePlanSchema.parse(input.plan)
   const generated = generatedArtifactSchema.parse(input.generated)
+  const hasSessions = validateNativeSessionCases(plan.cases)
+  const sessionResourceManifest = readSessionManifest(generated.files)
+  if (hasSessions) {
+    if (
+      !sessionResourceManifest ||
+      plan.changesData !== true ||
+      plan.permissionMode ||
+      plan.credentialSubmissionPath ||
+      plan.reviewedExtensions?.length ||
+      canonical(sessionResourceManifest) !== canonical(sessionManifest(plan.cases))
+    )
+      throw Error('Generated native session resource scope differs from the reviewed plan.')
+  } else if (sessionResourceManifest) throw Error('Unexpected native session resource manifest.')
   if (engine !== generated.engine) throw new Error('Generated engine differs from the project engine.')
   if (plan.credentialSubmissionPath && (engine !== 'selenium' || !hasNativeCredentialLoginSource(generated)))
     throw Error('Native credential submission source does not match its reviewed scope.')
@@ -282,8 +312,9 @@ export function sealNativeArtifact(input: {
       c.steps.map(s => s.stepId),
       'Repeated step IDs within a case.',
     )
-  const mapping = plan.cases.flatMap(({ caseId, scenarioRevisionId, steps }) =>
-    steps.map(({ stepId, action }) => ({ caseId, scenarioRevisionId, stepId, action })),
+  const expandedCases = plan.cases.map(c => ({ ...c, prepared: prepareNativeFlow(c) }))
+  const mapping = expandedCases.flatMap(({ caseId, scenarioRevisionId, prepared }) =>
+    prepared.steps.map(({ stepId, action }) => ({ caseId, scenarioRevisionId, stepId, action })),
   )
   if (canonical(mapping) !== canonical(generated.stepMappings))
     throw new Error('Generated source mappings differ from the reviewed Action identities or order.')
@@ -347,10 +378,11 @@ export function sealNativeArtifact(input: {
     engine,
     planHash: hashReviewedNativePlan(engine, plan),
     executableHash: executableHash(files),
-    cases: plan.cases.map(({ caseId, scenarioRevisionId, title }) => ({
+    cases: expandedCases.map(({ caseId, scenarioRevisionId, title, prepared }) => ({
       caseId,
       scenarioRevisionId,
       ...(plan.cases.length > 1 ? { title } : {}),
+      ...(prepared.evidence ? { flow: prepared.evidence } : {}),
     })),
     stepMappings: mapping,
     entrypoint: generated.entrypoint,

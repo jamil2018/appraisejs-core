@@ -1,4 +1,7 @@
+import { verifyNativeFlowEvidence } from './native-flow-result'
+import type { NativeFlowEvidence } from './native-scenario-flow'
 import { z } from 'zod'
+import { advancedMetricSchema, validateAdvancedMetricReceiptSet } from './advanced-artifact-bundle'
 
 type Status = 'passed' | 'failed' | 'skipped' | 'error'
 const variableDiagnostic = z.discriminatedUnion('type', [
@@ -19,6 +22,8 @@ type StepResult = {
   durationMs?: number
   error?: string
   diagnostic?: z.infer<typeof variableDiagnostic>
+  advancedMetric?: z.infer<typeof advancedMetricSchema>
+  skipReason?: 'branch' | 'blocked' | 'missing'
 }
 type CaseResult = { caseId: string; status: Status; steps: StepResult[] }
 const policyCount = z.number().int().min(0).max(1_000_000)
@@ -104,7 +109,7 @@ export type PlaywrightNativeCredentialFill = z.infer<typeof credentialFillSchema
 type PlaywrightNativeReportInput = {
   reportText: string
   exitCode: number | null
-  expectedCases: Array<{ caseId: string; stepIds: string[] }>
+  expectedCases: Array<{ caseId: string; stepIds: string[]; flow?: NativeFlowEvidence }>
   requireManagedPolicy?: boolean
   requireManagedPermission?: boolean
   requireManagedHttpsPolicy?: boolean
@@ -117,6 +122,7 @@ type PlaywrightNativeReportInput = {
   expectedCredentialEnvironmentId?: string
   expectedCredentialSteps?: Array<{ caseId: string; stepId: string }>
   expectedDiagnosticSteps?: Array<{ caseId: string; stepId: string }>
+  expectedAdvancedMetricSteps?: Array<{ caseId: string; stepId: string; kind: 'visual' | 'accessibility' }>
 }
 
 const annotation = z.object({ type: z.string(), description: z.string().optional() })
@@ -217,6 +223,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
     )
 
   const expected = new Map<string, string[]>()
+  const expectedFlows = new Map(input.expectedCases.flatMap(c => (c.flow ? [[c.caseId, c.flow] as const] : [])))
   for (const { caseId, stepIds } of input.expectedCases) {
     requireEvidence(!!caseId && !expected.has(caseId), 'duplicate or empty expected case ID')
     requireEvidence(
@@ -263,17 +270,36 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
       const expectedSteps = expected.get(caseId)
       requireEvidence(expectedSteps && !projected.has(caseId), 'unexpected or duplicate case')
       const observed = attempt.steps ?? []
+      const receiptRows = (annotations: z.infer<typeof annotation>[], type: string) =>
+        annotations.filter(a => a.type === type).map(a => a.description)
+      const skipRows = receiptRows(attempt.annotations, 'appraise.flowSkip')
+      const decisionRows = receiptRows(attempt.annotations, 'appraise.flowDecision')
       requireEvidence(
-        observed.length <= expectedSteps.length && observed.every((item, index) => item.title === expectedSteps[index]),
-        'step IDs differ from the reviewed order',
+        JSON.stringify(skipRows) === JSON.stringify(receiptRows(test.annotations, 'appraise.flowSkip')) &&
+          JSON.stringify(decisionRows) === JSON.stringify(receiptRows(test.annotations, 'appraise.flowDecision')),
+        'contradictory flow receipts',
       )
+      const flow = verifyNativeFlowEvidence({
+        expectedStepIds: expectedSteps,
+        flow: expectedFlows.get(caseId),
+        observed: observed.map(o => ({ stepId: o.title, failed: !!o.error || o.duration < 0 })),
+        skips: skipRows.map(r => JSON.parse(r ?? '')),
+        decisions: decisionRows.map(r => JSON.parse(r ?? '')),
+        outcome: attempt.status === 'timedOut' || attempt.status === 'interrupted' ? 'interrupted' : attempt.status,
+      })
+      if (!flow)
+        requireEvidence(
+          observed.length <= expectedSteps.length &&
+            observed.every((item, index) => item.title === expectedSteps[index]),
+          'step IDs differ from the reviewed order',
+        )
       const markerIDs = (annotations: z.infer<typeof annotation>[]) =>
         annotations.filter(a => a.type === 'appraise.assertionFailure').map(a => a.description)
       const markers = markerIDs(attempt.annotations)
       requireEvidence(
         JSON.stringify(markerIDs(test.annotations)) === JSON.stringify(markers) &&
           new Set(markers).size === markers.length &&
-          markers.length <= 1 &&
+          (flow ? markers.length <= observed.length : markers.length <= 1) &&
           markers.every(id => observed.some(s => s.title === id && s.error)),
         'contradictory assertion marker',
       )
@@ -549,7 +575,8 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
         )
       const unhandledDialogs = dialogIntents.filter(id => !handledDialogs.includes(id))
       const stoppedAt = observed.findIndex(s => s.error || s.duration < 0)
-      requireEvidence(stoppedAt < 0 || stoppedAt === observed.length - 1, 'steps recorded after an Action error')
+      if (!flow)
+        requireEvidence(stoppedAt < 0 || stoppedAt === observed.length - 1, 'steps recorded after an Action error')
 
       let status: Status
       if (attempt.status === 'passed') {
@@ -572,7 +599,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
                 policyReceipt.permissionApprovals === policyReceipt.permissionConsumes &&
                 JSON.stringify(policyReceipt.permissionRequestIds) ===
                   JSON.stringify(policyReceipt.permissionConsumedIds))) &&
-            observed.length === expectedSteps.length &&
+            (flow ? flow.complete : observed.length === expectedSteps.length) &&
             stoppedAt === -1,
           'incomplete or contradictory passing case',
         )
@@ -607,6 +634,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
           )
           status =
             markers.length === 1 &&
+            (!flow || (!!flow.failedMain && !flow.cleanupFailed)) &&
             stoppedAt >= 0 &&
             observed[stoppedAt].title === markers[0] &&
             !!observed[stoppedAt].error &&
@@ -660,11 +688,31 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
           observed.some(s => s.title === id && !s.error && s.duration >= 0) === diagnostics.has(id),
           'missing reviewed diagnostic receipt',
         )
+      const metricsDescriptors = dialogIDs(attempt.annotations, 'appraise.advancedMetrics')
+      requireEvidence(
+        JSON.stringify(dialogIDs(test.annotations, 'appraise.advancedMetrics')) ===
+          JSON.stringify(metricsDescriptors) &&
+          metricsDescriptors.length <= 128 &&
+          metricsDescriptors.every(s => typeof s === 'string' && s.length <= 130000),
+        'contradictory advanced metric receipt',
+      )
+      const metrics = validateAdvancedMetricReceiptSet(
+        caseId,
+        expectedSteps,
+        observed.filter(s => !s.error && s.duration >= 0).map(s => s.title),
+        metricsDescriptors.map(s => JSON.parse(s!)),
+        input.expectedAdvancedMetricSteps,
+      )
       const steps: StepResult[] = expectedSteps.map((stepId, index) => {
-        const action = observed[index]
-        if (!action) return { stepId, status: 'skipped' }
+        const action = flow ? observed.find(s => s.title === stepId) : observed[index]
+        if (!action)
+          return {
+            stepId,
+            status: 'skipped',
+            ...(flow ? { skipReason: flow.skips.get(stepId)?.reason ?? 'missing' } : {}),
+          }
         const durationMs = action.duration >= 0 ? action.duration : undefined
-        const uncertainTail = ['timedOut', 'interrupted'].includes(attempt.status) && index === observed.length - 1
+        const uncertainTail = ['timedOut', 'interrupted'].includes(attempt.status) && action === observed.at(-1)
         const status: Status =
           action.error || action.duration < 0 || uncertainTail || unhandledDialogs.includes(stepId)
             ? markers.includes(stepId) && !policyDenied
@@ -676,6 +724,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
           status,
           ...(durationMs === undefined ? {} : { durationMs }),
           ...(status === 'passed' && diagnostics.has(stepId) ? { diagnostic: diagnostics.get(stepId)! } : {}),
+          ...(status === 'passed' && metrics.has(stepId) ? { advancedMetric: metrics.get(stepId)! } : {}),
           ...(action.error
             ? {
                 error: policyDenied

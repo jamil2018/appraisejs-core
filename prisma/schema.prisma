@@ -231,6 +231,7 @@ enum StepDefinitionStatus {
 
 enum StepExecutionKind {
   operation
+  native_operation
   composition
   reviewed_extension
 }
@@ -301,12 +302,14 @@ model TestCase {
   TestRunTestCase      TestRunTestCase[]
   tags                 Tag[]
   metrics              TestCaseMetrics?
+  nativeFlowJson       String?
   flowBlocks           TestCaseFlowBlock[]
   targetProjectId      String
   targetProject        TargetProject       @relation(fields: [targetProjectId], references: [id], onDelete: Restrict)
   archivedAt           DateTime?
   collaborationManaged Boolean             @default(false)
   archiveVersion       Int                 @default(0)
+  nativeSessionResourceJson String?
 
   @@index([targetProjectId])
 }
@@ -649,6 +652,7 @@ model EngineNativeQualificationReceipt {
   artifactManifestHash String?
   targetReviewJson String?
   targetReviewHash String?
+  sessionIdentityApprovalHash String?
   tlsTrustHash String?
   credentialMode String?
   credentialScopeVersion Int?
@@ -2939,6 +2943,7 @@ model ReportStep {
   status           StepStatus
   duration         String
   errorMessage     String?
+  nativeFlowSkipReason String?
   errorTrace       String?
   nativeDiagnosticJson String?
   screenshotPath   String?

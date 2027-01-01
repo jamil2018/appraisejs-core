@@ -1,4 +1,7 @@
+import { verifyNativeFlowEvidence, flowSkipReceiptSchema, flowDecisionReceiptSchema } from './native-flow-result'
+import { nativeFlowEvidenceSchema, type NativeFlowEvidence } from './native-scenario-flow'
 import { z } from 'zod'
+import { advancedMetricSchema, validateAdvancedMetricReceiptSet } from './advanced-artifact-bundle'
 
 /** A normal Node.js test reporter; it consumes the native runner's event stream, not browser state. */
 export const seleniumNativeReporter = `// Native node:test reporter for AppraiseJS. No execution or replay.
@@ -18,6 +21,14 @@ module.exports = async function*(source) {
         if (!data.file || data.nesting !== 0) throw Error('no originating test file')
         row(data.file).steps.push(JSON.parse(data.message.slice('APPRAISE_SELENIUM_STEP '.length)))
       } catch { invalid.push('invalid step diagnostic') }
+    }
+    for (const [prefix,key] of [['APPRAISE_SELENIUM_FLOW_SKIP ','flowSkips'],['APPRAISE_SELENIUM_FLOW_DECISION ','flowDecisions']]) {
+      if(type==='test:diagnostic' && data.message.startsWith(prefix)) {
+        try {if(!data.file||data.nesting!==0)throw Error('no originating test file')
+          const entry=row(data.file);entry[key]??=[];if(entry[key].length>=128)throw Error('flow receipt count exceeded')
+          entry[key].push(JSON.parse(data.message.slice(prefix.length)))
+        } catch {invalid.push('invalid flow diagnostic')}
+      }
     }
     if (type === 'test:diagnostic' && data.message.startsWith('APPRAISE_SELENIUM_LIFECYCLE ')) {
       try {
@@ -74,6 +85,7 @@ const stepSchema = z
     status: stepStatus,
     durationMs: z.number().finite().nonnegative(),
     error: z.string().max(4000).optional(),
+    advancedMetric: advancedMetricSchema.optional(),
     diagnostic: z
       .union([
         z.object({ type: z.literal('synthetic'), value: z.string().max(1024) }).strict(),
@@ -318,6 +330,8 @@ const reportCase = z
     outcome: z.enum(['passed', 'failed', 'skipped']),
     error: z.string().max(4000).optional(),
     steps: z.array(stepSchema).max(128),
+    flowSkips: z.array(flowSkipReceiptSchema).max(128).optional(),
+    flowDecisions: z.array(flowDecisionReceiptSchema).max(128).optional(),
     lifecycle: z.array(lifecycleSchema).max(3).optional(),
     policy: policyReceipt.optional(),
     artifacts: z.array(artifactReceipt).max(16).optional(),
@@ -354,6 +368,8 @@ export type SeleniumNativeResult = {
       durationMs?: number
       error?: string
       diagnostic?: z.infer<typeof stepSchema>['diagnostic']
+      advancedMetric?: z.infer<typeof advancedMetricSchema>
+      skipReason?: 'branch' | 'blocked' | 'missing'
     }>
   }>
 }
@@ -367,11 +383,14 @@ export function parseSeleniumNativeResult({
   expectedDirectHttpsTrustHash,
   expectedDirectHttpsSessionPolicy,
   expectedDiagnosticSteps,
+  expectedAdvancedMetricSteps,
 }: {
   reportText: string
   exitCode: number | null
   expectedCases: Array<{ caseId: string; stepIds: string[] }>
   expectedDiagnosticSteps?: Array<{ caseId: string; stepId: string }>
+  expectedAdvancedMetricSteps?: Array<{ caseId: string; stepId: string; kind: 'visual' | 'accessibility' }>
+  expectedCases: Array<{ caseId: string; stepIds: string[]; flow?: NativeFlowEvidence }>
   expectedHttpsTrustHash?: string
   expectedDirectHttpsTrustHash?: string
   expectedDirectHttpsSessionPolicy?: 'ephemeral-exact-origin-cookie-v1' | null
@@ -387,7 +406,13 @@ export function parseSeleniumNativeResult({
     throw Error('Invalid direct HTTPS session admission')
   if (Buffer.byteLength(reportText) > 8 * 1024 * 1024) throw new Error('Native Selenium report too large')
   const expected = z
-    .array(z.object({ caseId: identifier, stepIds: z.array(identifier).min(1).max(128) }))
+    .array(
+      z.object({
+        caseId: identifier,
+        stepIds: z.array(identifier).min(1).max(128),
+        flow: nativeFlowEvidenceSchema.optional(),
+      }),
+    )
     .min(1)
     .max(256)
     .parse(expectedCases)
@@ -456,9 +481,17 @@ export function parseSeleniumNativeResult({
   )
     throw new Error('Native Selenium summary/exit mismatch')
   return {
-    cases: expected.map(({ caseId, stepIds }) => {
+    cases: expected.map(({ caseId, stepIds, flow: expectedFlow }) => {
       const actual = byId.get(caseId)!
       const seen = actual.steps
+      const flow = verifyNativeFlowEvidence({
+        expectedStepIds: stepIds,
+        flow: expectedFlow,
+        observed: seen.map(s => ({ stepId: s.stepId, failed: s.status !== 'passed' })),
+        skips: actual.flowSkips ?? [],
+        decisions: actual.flowDecisions ?? [],
+        outcome: actual.outcome,
+      })
       if (actual.policy && actual.policy.caseId !== caseId)
         throw new Error('Managed Selenium policy receipt identity mismatch')
       if (actual.outcome === 'skipped' && actual.policy)
@@ -470,8 +503,7 @@ export function parseSeleniumNativeResult({
         seen.some(
           (s, i) =>
             s.caseId !== caseId ||
-            s.stepId !== stepIds[i] ||
-            (s.status !== 'passed' && i !== seen.length - 1) ||
+            (!flow && (s.stepId !== stepIds[i] || (s.status !== 'passed' && i !== seen.length - 1))) ||
             (s.status === 'passed' ? s.error !== undefined : !s.error),
         )
       )
@@ -479,22 +511,25 @@ export function parseSeleniumNativeResult({
       const last = seen[seen.length - 1]
       if (
         actual.outcome === 'passed' &&
-        (seen.length !== stepIds.length || last?.status !== 'passed' || actual.error !== undefined)
+        ((flow ? !flow.complete : seen.length !== stepIds.length || last?.status !== 'passed') ||
+          actual.error !== undefined)
       )
         throw new Error('Native pass lacks passing step evidence')
       if (actual.outcome === 'skipped' && (seen.length !== 0 || actual.error !== undefined || actual.lifecycle?.length))
         throw new Error('Native skip contains contradictory execution evidence')
       if (actual.outcome === 'failed' && !actual.error) throw new Error('Native failure lacks terminal error')
-      if (actual.outcome === 'failed' && last?.status === 'passed' && actual.error?.startsWith('Step '))
+      if (!flow && actual.outcome === 'failed' && last?.status === 'passed' && actual.error?.startsWith('Step '))
         throw new Error('Native failed step missing diagnostic')
       if (actual.outcome === 'failed' && !last && actual.error?.startsWith('Step '))
         throw new Error('Native failed step missing diagnostic')
       // A failed assertion is only an assertion verdict if the native failure agrees; setup/teardown/driver
       // errors are infrastructure errors. A failure in teardown cannot launder a prior step result.
+      const firstFailure = flow ? seen.find(s => s.stepId === flow.failedMain?.stepId) : last
       const assertionConfirmed =
         actual.outcome === 'failed' &&
-        last?.status === 'failed' &&
-        actual.error?.startsWith('Step ' + last.stepId + ' failed: ')
+        (!flow || !flow.cleanupFailed) &&
+        firstFailure?.status === 'failed' &&
+        actual.error?.startsWith('Step ' + firstFailure.stepId + ' failed: ')
       const status: SeleniumCaseStatus =
         actual.outcome === 'failed' ? (assertionConfirmed ? 'failed' : 'error') : actual.outcome
       if (
@@ -519,11 +554,18 @@ export function parseSeleniumNativeResult({
             expectedDirectHttpsSessionPolicy)
       )
         throw Error('Managed Selenium HTTPS session policy differs from admitted mode.')
+      const metrics = validateAdvancedMetricReceiptSet(
+        caseId,
+        stepIds,
+        seen.filter(s => s.status === 'passed').map(s => s.stepId),
+        seen.filter(s => s.advancedMetric).map(s => ({ caseId, stepId: s.stepId, ...s.advancedMetric! })),
+        expectedAdvancedMetricSteps,
+      )
       return {
         caseId,
         status,
         steps: stepIds.map((stepId, index) => {
-          const item = seen[index]
+          const item = flow ? seen.find(s => s.stepId === stepId) : seen[index]
           return item
             ? {
                 stepId,
@@ -531,8 +573,13 @@ export function parseSeleniumNativeResult({
                 durationMs: item.durationMs,
                 ...(item.error !== undefined && { error: item.error }),
                 ...(item.diagnostic !== undefined && { diagnostic: item.diagnostic }),
+                ...(metrics.has(stepId) && { advancedMetric: metrics.get(stepId)! }),
               }
-            : { stepId, status: 'skipped' as const }
+            : {
+                stepId,
+                status: 'skipped' as const,
+                ...(flow ? { skipReason: flow.skips.get(stepId)?.reason ?? 'missing' } : {}),
+              }
         }),
       }
     }),

@@ -1,3 +1,4 @@
+import { nativeAdvancedActionIds, trustedNativeActionConformance } from '@/lib/engine-native/native-action-catalog'
 import { generateSeleniumActionContract, seleniumDraftDefinitionHash } from '@/lib/engine-native/selenium-custom-action'
 import { randomUUID } from 'node:crypto'
 
@@ -96,10 +97,20 @@ function reviewReceipt(draft: { id: string; revision: number; draftHash: string 
 }
 
 function executionKind(kind: Exclude<StepDefinition['execution']['kind'], 'unbound'>): StepExecutionKind {
-  return kind === 'reviewed-extension' ? 'reviewed_extension' : kind
+  return kind === 'reviewed-extension' ? 'reviewed_extension' : kind === 'native-operation' ? 'native_operation' : kind
 }
 
 function trustedOperationConformance(definition: StepDefinition) {
+  if (definition.execution.kind === 'native-operation') {
+    try {
+      return trustedNativeActionConformance(definition)
+    } catch (error) {
+      throw new StepDefinitionRegistryError(
+        'validation_failed',
+        error instanceof Error ? error.message : 'Native Action source verification failed.',
+      )
+    }
+  }
   if (definition.execution.kind !== 'operation') return null
   if (definition.execution.runtime !== 'browser')
     throw new StepDefinitionRegistryError(
@@ -355,12 +366,21 @@ function upgradedPublicationReceipt(
 }
 
 function assertDraftCreationIsAllowed(definition: DraftDefinition, options: CreateDraftOptions) {
-  if (definition.provenance.creationMethod === 'built-in-source' && !options.sourceRegistration)
+  const nativeClaim =
+    typeof definition.execution === 'object' &&
+    definition.execution !== null &&
+    'kind' in definition.execution &&
+    definition.execution.kind === 'native-operation'
+  if ((definition.provenance.creationMethod === 'built-in-source' || nativeClaim) && !options.sourceRegistration)
     throw new StepDefinitionRegistryError(
       'invalid_transition',
       'Built-in actions may only be registered by the source-owned synchronization path.',
     )
-  if (builtInStepDefinitions.some(item => item.identity.id === definition.identity.id) && !options.sourceRegistration)
+  if (
+    (builtInStepDefinitions.some(item => item.identity.id === definition.identity.id) ||
+      nativeAdvancedActionIds.includes(definition.identity.id)) &&
+    !options.sourceRegistration
+  )
     throw new StepDefinitionRegistryError(
       'invalid_transition',
       `Action ID ${definition.identity.id} is reserved for source-owned registration.`,

@@ -104,7 +104,8 @@ function starting(options: ActionDraftOptions) {
 function hasBinding({ execution }: DraftDefinition, written: string | null) {
   if (execution.kind === 'unbound') return false
   if (execution.kind === 'reviewed-extension') return Boolean(written?.trim())
-  if (execution.kind === 'operation') return Boolean(execution.handlerId.trim() && execution.handlerVersion.trim())
+  if (execution.kind === 'operation' || execution.kind === 'native-operation')
+    return Boolean(execution.handlerId.trim() && execution.handlerVersion.trim())
   return execution.steps.length > 0
 }
 

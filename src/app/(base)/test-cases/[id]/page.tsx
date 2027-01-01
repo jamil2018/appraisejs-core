@@ -20,6 +20,8 @@ import {
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { ServiceError } from '@/services/shared/errors'
 import { NativeSourceReview } from './native-source-review'
+import { NativeFlowEditor } from './native-flow-editor'
+import { NativeSessionResourceEditor } from './native-session-resource-editor'
 import { readLatestNativeQualification } from '@/services/engine-native/qualification-history'
 
 export const metadata = { title: 'Test Scenario' }
@@ -98,7 +100,7 @@ function TestCaseDetails({
               }
         }
       >
-        {!embedded && canEdit && (
+        {!embedded && canEdit && !testCase.nativeFlowJson && (
           <div className="flex flex-wrap gap-2">
             <Button
               nativeButton={false}
@@ -144,8 +146,34 @@ function TestCaseDetails({
           <TestCaseSteps steps={testCase.steps} locatorNames={locatorNames} />
         </CardContent>
       </Card>
+      {nativeReview &&
+        !embedded &&
+        !testCase.collaborationManaged &&
+        process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS === '1' && (
+          <NativeFlowEditor
+            key={testCase.updatedAt.toISOString()}
+            projectId={projectId}
+            caseId={testCase.id}
+            expectedUpdatedAt={testCase.updatedAt.toISOString()}
+            flowJson={testCase.nativeFlowJson}
+            steps={testCase.steps.toSorted((a, b) => a.order - b.order).map(s => ({ id: s.id, label: s.label }))}
+          />
+        )}
+      {nativeReview && !embedded && canEdit && (
+        <NativeSessionResourceEditor
+          key={testCase.updatedAt.toISOString()}
+          projectId={projectId}
+          caseId={testCase.id}
+          expectedUpdatedAt={testCase.updatedAt.toISOString()}
+          configuration={testCase.nativeSessionResourceJson}
+          steps={testCase.steps
+            .toSorted((a, b) => a.order - b.order)
+            .map(s => ({ id: s.id, label: s.label || s.gherkinStep }))}
+        />
+      )}
       {nativeReview && !embedded && (
         <NativeSourceReview
+          key={testCase.updatedAt.toISOString()}
           projectId={projectId}
           caseId={testCase.id}
           expectedUpdatedAt={testCase.updatedAt.toISOString()}

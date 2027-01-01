@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.build.json",
+  "include": [
+    "src/lib/engine-native/native-scenario-flow.ts",
+    "src/lib/engine-native/native-flow-result.ts",
+    "src/lib/engine-native/playwright.ts",
+    "src/lib/engine-native/selenium.ts",
+    "src/lib/engine-native/artifact.ts",
+    "src/lib/engine-native/result.ts",
+    "src/services/engine-native/native-scenario-flow-service.ts",
+    "src/services/engine-native/saved-scenario-source.ts",
+    "src/actions/engine-native/native-flow-actions.ts",
+    "src/app/(base)/test-cases/[id]/page.tsx"
+  ],
+  "compilerOptions": { "incremental": false, "noEmit": true, "skipLibCheck": true }
+}

@@ -1,3 +1,4 @@
+import { readSessionManifest, sessionIdentityApproval } from '@/lib/engine-native/native-session-artifact-support'
 import {
   isNativeHttpsPolicyScope,
   isNativeJourneyPermissionScope,
@@ -106,6 +107,24 @@ export function verifyNativeQualificationReceipt(
     )
       throw Error('Historical independent target review changed.')
   } else if (row.targetReviewJson || row.targetReviewHash) throw Error('Unexpected native independent target review.')
+  const sessionResources = readSessionManifest(retained.artifact.files)
+  if (sessionResources) {
+    if (
+      row.policyScope !== independentNativeTargetScope ||
+      !row.targetReviewJson ||
+      !row.targetReviewHash ||
+      row.sessionIdentityApprovalHash !==
+        sessionIdentityApproval(
+          {
+            projectId: row.targetProjectId,
+            artifactHash: row.artifactHash,
+            baseUrl: readIndependentNativeTargetReview(row.targetReviewJson, row.targetReviewHash).baseUrl,
+          },
+          sessionResources,
+        ).hash
+    )
+      throw Error('Historical native session identity approval changed.')
+  } else if (row.sessionIdentityApprovalHash) throw Error('Unexpected native session identity approval.')
   if (
     isNativeHttpsPolicyScope(row.policyScope) !== !!row.tlsTrustHash ||
     (row.tlsTrustHash && !row.journeyExecutionCycleId)
@@ -126,6 +145,7 @@ export function verifyNativeQualificationReceipt(
           fixtureOrigin: row.fixtureOrigin,
           ...(row.policyScope ? { policyScope: row.policyScope } : {}),
           ...(row.targetReviewHash ? { targetReviewHash: row.targetReviewHash } : {}),
+          ...(row.sessionIdentityApprovalHash ? { sessionIdentityApprovalHash: row.sessionIdentityApprovalHash } : {}),
           ...(row.tlsTrustHash ? { tlsTrustHash: row.tlsTrustHash } : {}),
           ...(row.artifactManifestHash ? { artifactManifestHash: row.artifactManifestHash } : {}),
           ...(row.credentialIssueHash

@@ -369,6 +369,7 @@ function stored({variables},name) {
  const value=variables.get(name)
  if(typeof value==='string')return value
  if(value?.type==='synthetic'&&value.marker===syntheticValueMarker)return value.value
+ if(value?.type==='string'&&value.sensitivity==='observed'&&typeof value.value==='string'&&value.value.length<=4096)return value.value
  throw new Error('Missing stored string '+name)
 }
 async function storeElementText(context,{elementName,variableName}) {store(context,variableName,(await (await one(context.driver,elementName)).getProperty('textContent'))??'')}

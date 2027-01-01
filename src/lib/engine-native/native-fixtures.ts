@@ -62,6 +62,7 @@ export function nativeFixtureReferences(
     if (step.reviewedExtension) continue
     let values: unknown[]
     if (step.operationId === nativeFixtureUploadOperation) values = [step.inputs.filePath]
+    else if (step.operationId === 'browser.visual.compare.baseline') values = [step.inputs.baselineRef]
     else if (
       step.operationId === 'browser.structured.operations.run.structured.locator.operation' &&
       step.inputs.operation === 'setInputFiles'

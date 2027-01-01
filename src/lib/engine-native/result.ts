@@ -38,6 +38,14 @@ function expectedNativeDiagnosticSteps(retained: SealedNativeArtifact) {
     .map(({ caseId, stepId }) => ({ caseId, stepId }))
 }
 
+export function expectedAdvancedMetricSteps(retained: SealedNativeArtifact) {
+  return retained.artifact.stepMappings.flatMap(s => {
+    const kind = s.action.id === 'browser.visual.compare.baseline' ? 'visual' as const
+      : s.action.id === 'browser.accessibility.scan' ? 'accessibility' as const : undefined
+    return s.action.version === '1' && kind ? [{ caseId: s.caseId, stepId: s.stepId, kind }] : []
+  })
+}
+
 export function nativePolicyScope(engine: 'playwright' | 'selenium') {
   return engine === 'playwright' ? 'http-loopback-origin-method-v1' : 'http-loopback-get-head-v1'
 }
@@ -160,8 +168,10 @@ export function readNativePermissionProofs(
         : { expectedHttpsTrustHash: tlsTrustHash }
       : {}),
     expectedDiagnosticSteps: expectedNativeDiagnosticSteps(retained),
+    expectedAdvancedMetricSteps: expectedAdvancedMetricSteps(retained),
     expectedCases: retained.artifact.cases.map(c => ({
       caseId: c.caseId,
+      ...(c.flow ? { flow: c.flow } : {}),
       stepIds: retained.artifact.stepMappings.filter(s => s.caseId === c.caseId).map(s => s.stepId),
     })),
   }
@@ -238,6 +248,7 @@ export function readNativeCredentialProof(
     throw Error('Native credential login source scope is unavailable.')
   const expectedCases = retained.artifact.cases.map(c => ({
     caseId: c.caseId,
+    ...(c.flow ? { flow: c.flow } : {}),
     stepIds: retained.artifact.stepMappings.filter(s => s.caseId === c.caseId).map(s => s.stepId),
   }))
   const expectedCredentialSteps = retained.artifact.stepMappings
@@ -249,6 +260,7 @@ export function readNativeCredentialProof(
     exitCode: result.exitCode,
     expectedCases,
     expectedDiagnosticSteps: expectedNativeDiagnosticSteps(retained),
+    expectedAdvancedMetricSteps: expectedAdvancedMetricSteps(retained),
     expectedCredentialSteps,
     expectedCredentialEnvironmentId: environmentId,
     requireManagedPolicy: true,
@@ -363,6 +375,7 @@ export function verifyHistoricalNativeResult(
     throw Error('Native execution evidence does not match the retained artifact.')
   const expectedCases = retained.artifact.cases.map(c => ({
     caseId: c.caseId,
+    ...(c.flow ? { flow: c.flow } : {}),
     stepIds: retained.artifact.stepMappings.filter(s => s.caseId === c.caseId).map(s => s.stepId),
   }))
   const payload = {
@@ -370,6 +383,7 @@ export function verifyHistoricalNativeResult(
     exitCode: result.exitCode,
     expectedCases,
     expectedDiagnosticSteps: expectedNativeDiagnosticSteps(retained),
+    expectedAdvancedMetricSteps: expectedAdvancedMetricSteps(retained),
   }
   if (!policy || policy.scope === independentNativeTargetScope)
     return result.engine === 'playwright' ? parsePlaywrightNativeResult(payload) : parseSeleniumNativeResult(payload)

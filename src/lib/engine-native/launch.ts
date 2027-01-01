@@ -1,3 +1,8 @@
+import {
+  readSessionManifest,
+  sessionIdentityEnvironment,
+  type NativeSessionIdentityGrant,
+} from './native-session-artifact-support'
 import { DIRECT_SESSION_POLICY } from './direct-session'
 import { nativeHttpsOwnedPolicy, nativeDirectHttpsPolicy } from './managed-policy-scope'
 import { ownedNativeTargetScope } from '@/services/engine-native/managed-https-admission'
@@ -80,6 +85,8 @@ export async function launchMaterializedNativeQualification(input: {
   enforceManagedPolicy?: boolean
   permission?: { socketPath: string; token: string; waitMs: number }
   credential?: { socketPath: string; token: string; environmentId: string; login?: boolean }
+  /** Explicit approval of exact retained identity references by the owning independent-run UI. */
+  sessionIdentities?: NativeSessionIdentityGrant
   onControl?: (control: NativeCancellationControl) => Promise<void>
 }) {
   const windows = process.platform === 'win32'
@@ -158,6 +165,21 @@ export async function launchMaterializedNativeQualification(input: {
     throw Error('Native credential execution requires exact owned fixture admission.')
   const retained = await input.repository.read(input)
   const { artifact } = retained
+  const sessionResources = readSessionManifest(artifact.files)
+  if (
+    sessionResources &&
+    (!input.sessionIdentities ||
+      windows ||
+      !input.approvedIndependentTarget ||
+      !input.allowIndependentChanges ||
+      input.enforceManagedPolicy ||
+      input.permission ||
+      input.credential)
+  )
+    throw Error(
+      'Native session resources require separately approved identities on their exact ordinary independent fixture.',
+    )
+  if (!sessionResources && input.sessionIdentities) throw Error('Unexpected native session identity grant.')
   if (
     input.enforceManagedPolicy &&
     (!hasManagedNativePolicy(artifact) ||
@@ -201,6 +223,15 @@ export async function launchMaterializedNativeQualification(input: {
   const cli = input.engine === 'playwright' ? path.join(path.dirname(packagePath), 'cli.js') : undefined
   const argv = cli ? [cli, ...artifact.entrypoint.slice(1)] : artifact.entrypoint.slice(1)
   const env: Record<string, string> = { APPRAISE_BASE_URL: target.href }
+  if (sessionResources)
+    Object.assign(
+      env,
+      sessionIdentityEnvironment(
+        { projectId: input.projectId, artifactHash: input.artifactHash, baseUrl: target.href },
+        sessionResources,
+        input.sessionIdentities!,
+      ),
+    )
   if (input.allowFixtureChanges === true || input.allowIndependentChanges === true) env.APPRAISE_ALLOW_CHANGES = 'true'
   if (input.enforceManagedPolicy) env.APPRAISE_NATIVE_POLICY = '1'
   if (input.directHttps) {

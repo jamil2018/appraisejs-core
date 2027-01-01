@@ -1,4 +1,19 @@
+import {
+  prepareNativeFlow,
+  renderNativeFlow,
+  nativeFlowInputSource,
+  type NativeScenarioFlow,
+  type NativeVisualGroups,
+} from './native-scenario-flow'
 import { createHash } from 'node:crypto'
+import {
+  advancedArtifactDependencyVersions,
+  assertAdvancedArtifactPairs,
+  validateAdvancedArtifactInputs,
+  type AdvancedArtifactOperation,
+} from './advanced-artifact-contracts'
+import { advancedArtifactFiles, mergeAdvancedArtifactLock } from './advanced-artifact-bundle'
+import { playwrightAdvancedArtifactFunctions, playwrightAdvancedArtifactSource } from './playwright-advanced-artifacts'
 import playwrightPackageLock from './playwright-package-lock.json'
 import playwrightFakerPackageLock from './playwright-faker-package-lock.json'
 import {
@@ -48,8 +63,16 @@ import {
   validateStatefulPlaywrightInputs,
   playwrightStatefulSource,
 } from './playwright-stateful'
+import { isNativeApiNetworkOperation, validateNativeApiNetworkInputs } from './native-api-network-contracts'
+import { playwrightApiNetworkFunctions, playwrightApiNetworkSource } from './playwright-api-network'
 import { nativeOperation, nativeContracts } from '@/lib/native-compiler/capabilities'
 import { journeyOperation, journeyContract } from '@/lib/native-compiler/journey-steps'
+import {
+  type NativeSessionResource,
+  validateNativeSessionCases,
+  isNativeSessionOperation,
+} from './native-session-contract'
+import { preparePlaywrightSessionArtifact } from './playwright-session-artifact'
 
 export type PlaywrightActionIdentity = { id: string; version: string; definitionHash: string }
 export type PlaywrightArtifactStep = {
@@ -65,7 +88,10 @@ export type PlaywrightArtifactCase = {
   caseId: string
   scenarioRevisionId: string
   title: string
+  sessions?: NativeSessionResource[]
   steps: PlaywrightArtifactStep[]
+  flow?: NativeScenarioFlow
+  visualGroups?: NativeVisualGroups
 }
 export type PlaywrightArtifactInput = {
   cases: PlaywrightArtifactCase[]
@@ -90,6 +116,8 @@ const functions: Record<string, PlaywrightNativeFunction> = {
   ...simpleParityFunctions,
   ...statefulParityFunctions,
   ...artifactStagingFunctions,
+  ...playwrightAdvancedArtifactFunctions,
+  ...playwrightApiNetworkFunctions,
   [credentialOperationId]: credentialFunction,
   [native.navigate]: { name: 'openEnvironment', body: 'await page.goto(baseURL)' },
   [native.reload]: { name: 'reloadPage', body: 'await page.reload()' },
@@ -132,12 +160,33 @@ const functions: Record<string, PlaywrightNativeFunction> = {
   },
 }
 
+const isAdvancedArtifact = (id: string): id is AdvancedArtifactOperation =>
+  Object.hasOwn(playwrightAdvancedArtifactFunctions, id)
+const usesArtifactStaging = (id: string) => Object.hasOwn(artifactStagingFunctions, id) || isAdvancedArtifact(id)
 const isStateful = (id: string) =>
   Object.hasOwn(statefulPlaywrightFunctions, id) ||
   Object.hasOwn(statefulParityFunctions, id) ||
-  Object.hasOwn(artifactStagingFunctions, id)
+  usesArtifactStaging(id) || isNativeApiNetworkOperation(id)
 
 export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
+  if (validateNativeSessionCases(input.cases)) {
+    if (input.fixtures?.length || input.cases.some(c => c.flow || c.visualGroups?.length)) throw Error("Native sessions cannot mix unqualified fixture or flow resources.")
+    return preparePlaywrightSessionArtifact(input, step => {
+      const implementation = functions[step.operationId]
+      const contract = journeyContract(step.operationId) ?? nativeContracts.get(step.operationId)
+      const expanded =
+        Object.hasOwn(expandedPlaywrightFunctions, step.operationId) ||
+        Object.hasOwn(simpleParityFunctions, step.operationId)
+      if (!implementation || isStateful(step.operationId) || (!contract && !expanded))
+        throw Error('Unsupported native session stock Action: ' + step.stepId)
+      return {
+        implementation,
+        inputs: expanded
+          ? validateNativeCatalogInputs(step.operationId, step.inputs)
+          : contract!.inputs.parse(step.inputs),
+      }
+    })
+  }
   if (!input.cases.length || input.cases.length > 256) throw Error('Expected one to 256 cases.')
   const fixtures = validateFixtureBindings(input.fixtures)
   const usedFixtures = new Map<string, PlaywrightFixtureBinding>()
@@ -149,15 +198,31 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     input.cases.some(c =>
       c.steps.some(
         s =>
-          s.reviewedExtension ||
-          isStructuredPlaywrightOperation(s.operationId) ||
-          Object.hasOwn(artifactStagingFunctions, s.operationId),
+          s.reviewedExtension || isStructuredPlaywrightOperation(s.operationId) || usesArtifactStaging(s.operationId),
       ),
     )
   )
     throw Error('Generated password artifacts do not admit custom, structured, or file/media Actions.')
+  const includesApiNetwork = input.cases.some(c =>
+    c.steps.some(s => !s.reviewedExtension && isNativeApiNetworkOperation(s.operationId)),
+  )
+  if (
+    includesApiNetwork &&
+    input.cases.some(c =>
+      c.steps.some(
+        s =>
+          s.reviewedExtension ||
+          s.operationId === credentialOperationId ||
+          s.operationId === 'browser.random.data.generate.random.password.and.save.in.variable' ||
+          s.locatorMode === 'journey',
+      ),
+    )
+  )
+    throw Error(
+      'Advanced native API and browser mocks require anonymous independent source, without reviewed extensions.',
+    )
   const containsStaging = input.cases.some(c =>
-    c.steps.some(s => !s.reviewedExtension && Object.hasOwn(artifactStagingFunctions, s.operationId)),
+    c.steps.some(s => !s.reviewedExtension && usesArtifactStaging(s.operationId)),
   )
   if (containsStaging && input.cases.some(c => c.steps.some(s => s.reviewedExtension)))
     throw Error('Native staged artifacts do not admit reviewed custom code in the same artifact.')
@@ -166,9 +231,7 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
   )
   if (
     credentialProtected &&
-    input.cases.some(c =>
-      c.steps.some(s => s.reviewedExtension || Object.hasOwn(artifactStagingFunctions, s.operationId)),
-    )
+    input.cases.some(c => c.steps.some(s => s.reviewedExtension || usesArtifactStaging(s.operationId)))
   )
     throw Error('Credential-protected artifacts do not admit reviewed custom code or file/media capture.')
   const sensitiveProtected = credentialProtected || generatedPasswordProtected
@@ -185,7 +248,9 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     action: PlaywrightActionIdentity
   }> = []
   const specs: Array<{ path: string; source: string }> = []
-  for (const [index, testCase] of input.cases.entries()) {
+  for (const [index, originalCase] of input.cases.entries()) {
+    const preparedFlow = prepareNativeFlow(originalCase)
+    const testCase = { ...originalCase, steps: preparedFlow.steps }
     if (
       !testCase.caseId ||
       !testCase.scenarioRevisionId ||
@@ -194,8 +259,15 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
       testCase.steps.length > 128
     )
       throw Error('Invalid or duplicate case, or unsupported step count.')
+    assertAdvancedArtifactPairs(testCase.steps)
     caseIds.add(testCase.caseId)
-    if (![native.navigate, op.goto].includes(testCase.steps[0].operationId as typeof native.navigate | typeof op.goto))
+    if (
+      ![native.navigate, op.goto].includes(testCase.steps[0].operationId as typeof native.navigate | typeof op.goto) &&
+      !(
+        isNativeApiNetworkOperation(testCase.steps[0].operationId) &&
+        testCase.steps[0].operationId.startsWith('api.request.')
+      )
+    )
       throw Error('The first native step must open the environment.')
     let usesStructuredState = false,
       usesTouch = false
@@ -248,6 +320,8 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
           (specialized.stateful ? ', state, ' + stringify(step.stepId) : '') +
           ')'
       } else {
+        if (isAdvancedArtifact(step.operationId) && step.locatorMode)
+          throw Error('Advanced native artifacts require an independent ordinary scenario.')
         const implementation = functions[step.operationId]
         // The previous strict native projection has a different locator semantic.
         const contract =
@@ -262,13 +336,21 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
         const stateful = isStateful(step.operationId) && step.locatorMode !== 'strict'
         if (!implementation || (!contract && !expanded && !stateful))
           throw Error('Unsupported native Playwright step: ' + step.stepId + ' (' + step.operationId + ').')
-        const validated = stateful
-          ? validateStatefulPlaywrightInputs(step.operationId, step.inputs)
-          : expanded
-            ? validateNativeCatalogInputs(step.operationId, step.inputs)
-            : contract!.inputs.parse(step.inputs)
+        const validated = isAdvancedArtifact(step.operationId)
+          ? validateAdvancedArtifactInputs(step.operationId, step.inputs)
+          : isNativeApiNetworkOperation(step.operationId)
+          ? validateNativeApiNetworkInputs(step.operationId, step.inputs)
+          : stateful
+            ? validateStatefulPlaywrightInputs(step.operationId, step.inputs)
+            : expanded
+              ? validateNativeCatalogInputs(step.operationId, step.inputs)
+              : contract!.inputs.parse(step.inputs)
+        if (step.operationId === 'browser.visual.compare.baseline') {
+          const fixture = resolveFixtureReference((validated as Record<string, unknown>).baselineRef, fixtures)
+          usedFixtures.set(fixture.name, fixture)
+        }
         if (step.operationId === 'browser.forms.upload.file') {
-          const fixture = resolveFixtureReference(validated.filePath, fixtures)
+          const fixture = resolveFixtureReference((validated as Record<string, unknown>).filePath, fixtures)
           usedFixtures.set(fixture.name, fixture)
         }
         used.add(step.operationId)
@@ -277,7 +359,9 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
           'await actions.' +
           implementation.name +
           '(activePage, baseURL, ' +
-          stringify(validated) +
+          (preparedFlow.dynamicInputSources.has(step.stepId)
+            ? nativeFlowInputSource(validated, preparedFlow.dynamicInputSources.get(step.stepId))
+            : stringify(validated)) +
           (stateful
             ? ', state, ' + stringify(step.stepId)
             : step.operationId === credentialOperationId
@@ -296,8 +380,8 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     const permission = beginPermissionAction(activePage,${stringify(testCase.caseId)},${stringify(step.stepId)},${stringify(step.action)})
     try { ${call} }
     catch (error) {
-      if (error?.constructor?.name === 'ExpectError' && typeof error.matcherResult?.pass === 'boolean') test.info().annotations.push({ type: 'appraise.assertionFailure', description: ${stringify(step.stepId)} })
-      ${sensitiveProtected ? "throw Error('Credential-protected native action or runner error.')" : "if (process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY === 'authorized-request-v1') throw Error('Managed direct HTTPS native action or runner error.'); throw error"}
+      if ((error?.constructor?.name === 'ExpectError' && typeof error.matcherResult?.pass === 'boolean') || (${isNativeApiNetworkOperation(step.operationId)} && error?.code==='ERR_ASSERTION')) test.info().annotations.push({ type: 'appraise.assertionFailure', description: ${stringify(step.stepId)} })
+      ${preparedFlow.redactedInputSteps.has(step.stepId) ? "throw Error('Native observed-value assertion failed.')" : sensitiveProtected ? "throw Error('Credential-protected native action or runner error.')" : "if (process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY === 'authorized-request-v1') throw Error('Managed direct HTTPS native action or runner error.'); throw error"}
     } finally { await finishPermissionAction(permission) }
   })`
     })
@@ -313,11 +397,16 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     const observesDiagnostics = testCase.steps.some(
       step => !step.reviewedExtension && diagnosticOperationIds.has(step.operationId),
     )
-    const usesArtifacts = testCase.steps.some(
-      step => !step.reviewedExtension && Object.hasOwn(artifactStagingFunctions, step.operationId),
-    )
+    const usesArtifacts = testCase.steps.some(step => !step.reviewedExtension && usesArtifactStaging(step.operationId))
     const usesState =
-      usesStructuredState || testCase.steps.some(step => !step.reviewedExtension && isStateful(step.operationId))
+      !!preparedFlow.evidence || usesStructuredState || testCase.steps.some(step => !step.reviewedExtension && isStateful(step.operationId))
+    const usesApiNetwork = testCase.steps.some(
+      step => !step.reviewedExtension && isNativeApiNetworkOperation(step.operationId),
+    )
+    const rendered =
+      preparedFlow.evidence || preparedFlow.visualGroups.size
+        ? renderNativeFlow(preparedFlow, calls, 'playwright')
+        : calls.join('\n')
     specs.push({
       path: `tests/case-${index + 1}.spec.cjs`,
       source: `const { test, beginPermissionAction, finishPermissionAction } = require('../playwright-fixtures.cjs')
@@ -325,7 +414,7 @@ const actions = require('../actions.cjs')
 ${usesTouch ? 'test.use({hasTouch:true})\n' : ''}
 test(${stringify(testCase.caseId + ': ' + testCase.title)}, { annotation: { type: 'appraise.caseId', description: ${stringify(testCase.caseId)} } }, async ({ page }) => {
 ${requiresChanges ? "  test.skip(process.env.APPRAISE_ALLOW_CHANGES !== 'true', 'This test may change the target; set APPRAISE_ALLOW_CHANGES=true.')\n" : ''}${testCase.steps.some(step => step.reviewedExtension) ? "  if (process.env.APPRAISE_NATIVE_POLICY === '1') throw Error('Managed origin policy does not admit reviewed extension browser code.')\n" : ''}${credentialProtected ? '' : '  try {\n'}  const baseURL = actions.environmentURL()
-  let activePage = page
+${usesApiNetwork ? '  actions.assertApiNetworkRuntimeScope()\n' : ''}  let activePage = page
 ${credentialProtected ? '  await actions.assertCredentialRuntime(test.info(),page,baseURL)\n  try {\n' : generatedPasswordProtected ? '  actions.assertGeneratedPasswordRuntime(test.info())\n' : ''}${
         usesState
           ? '  const state = actions.createActionState(test.info().annotations' +
@@ -335,17 +424,14 @@ ${credentialProtected ? '  await actions.assertCredentialRuntime(test.info(),pag
               : observesDiagnostics
                 ? ', page'
                 : '') +
-            ')\n  try {\n' +
-            calls
-              .map(call =>
-                call
-                  .split('\n')
-                  .map(line => '  ' + line)
-                  .join('\n'),
-              )
-              .join('\n') +
-            '\n  } finally { await actions.finishActionState(state) }'
-          : calls.join('\n')
+            ')\n' +
+            (usesApiNetwork ? '  let apiFailed=false\n' : '') +
+            '  try {\n' +
+            rendered.split('\n').map(line => '  ' + line).join('\n') +
+            (usesApiNetwork
+              ? '\n  } catch(error) {apiFailed=true;throw error} finally { try { await actions.finishNativeApiNetwork(state,apiFailed) } finally { await actions.finishActionState(state) } }'
+              : '\n  } finally { await actions.finishActionState(state) }')
+          : rendered
       }
 ${credentialProtected ? '  } finally { actions.clearCredentialRuntime(page) }\n' : "  } catch (error) {\n    if (process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY === 'authorized-request-v1') throw Error('Managed direct HTTPS native action or runner error.')\n    throw error\n  }\n"}})
 `,
@@ -360,9 +446,10 @@ ${credentialProtected ? '  } finally { actions.clearCredentialRuntime(page) }\n'
         .map(item => ({ ...item, reviewed: false })),
     )
     .concat([...reviewedFunctions.values()].map(item => ({ ...item, reviewed: true, stateful: false })))
-  const includesState = definitions.some(item => item.stateful)
+  const includesState = input.cases.some(c => !!c.flow) || definitions.some(item => item.stateful)
   const includesDiagnostics = [...used].some(id => diagnosticOperationIds.has(id))
-  const includesArtifacts = usedFixtures.size > 0 || [...used].some(id => Object.hasOwn(artifactStagingFunctions, id))
+  const includesArtifacts = usedFixtures.size > 0 || [...used].some(id => usesArtifactStaging(id))
+  const includesAdvanced = [...used].some(isAdvancedArtifact)
   const includesFaker = [...used].some(id => Object.hasOwn(randomParityFunctions, id))
   const actionsSource = `const { expect } = require('@playwright/test')
 
@@ -376,7 +463,9 @@ function environmentURL() {
 ${includesState ? playwrightStatefulSource : ''}
 ${includesDiagnostics ? diagnosticSource : ''}
 ${includesArtifacts ? artifactStagingSource : ''}
+${includesAdvanced ? playwrightAdvancedArtifactSource : ''}
 ${credentialProtected ? credentialGuardSource : ''}
+${includesApiNetwork ? playwrightApiNetworkSource : ''}
 ${
   generatedPasswordProtected
     ? `function assertGeneratedPasswordRuntime(info){
@@ -388,10 +477,11 @@ ${
 }
 ${definitions.map(({ name, body, reviewed, stateful }) => `async function ${name}(page, baseURL, input${reviewed ? ', locatorBindings' : stateful ? ', state, stepId' : name === credentialFunction.name ? ', stepId' : ''}) {\n  ${body}\n}`).join('\n\n')}
 
-module.exports = { environmentURL, ${generatedPasswordProtected ? 'assertGeneratedPasswordRuntime, ' : ''}${credentialProtected ? 'assertCredentialRuntime, clearCredentialRuntime, ' : ''}${includesState ? 'createActionState, finishActionState, ' : ''}${definitions.map(({ name }) => name).join(', ')} }
+module.exports = { environmentURL, ${includesApiNetwork ? 'assertApiNetworkRuntimeScope, finishNativeApiNetwork, ' : ''}${generatedPasswordProtected ? 'assertGeneratedPasswordRuntime, ' : ''}${credentialProtected ? 'assertCredentialRuntime, clearCredentialRuntime, ' : ''}${includesState ? 'createActionState, finishActionState, ' : ''}${definitions.map(({ name }) => name).join(', ')} }
 `
   const files = [
     { path: 'actions.cjs', source: actionsSource },
+    ...(includesAdvanced ? advancedArtifactFiles : []),
     { path: 'lifecycle.cjs', source: playwrightLifecycleSource },
     { path: 'managed-policy.cjs', source: playwrightOriginPolicySource },
     { path: 'direct-session.cjs', source: directSessionSource },
@@ -426,7 +516,7 @@ ${sensitiveProtected ? "process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1'\n" : ''}cons
 if(nativePermissionWait!==0&&(!Number.isSafeInteger(nativePermissionWait)||nativePermissionWait<200||nativePermissionWait>600000))
   throw Error('Native permission wait is outside its bounded interval.')
 module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, timeout: 60000+nativePermissionWait,
-  use: { browserName: 'chromium', headless: true, ...(process.env.APPRAISE_NATIVE_POLICY === '1' ? {serviceWorkers:'block'} : {}) ${sensitiveProtected ? ", trace:'off', screenshot:'off', video:'off'" : ", ...(directHttps?{trace:'off',screenshot:'off',video:'off'}:{})"} },
+  use: { browserName: 'chromium', headless: true, ...(process.env.APPRAISE_NATIVE_POLICY === '1' ? {serviceWorkers:'block'} : {})${includesApiNetwork ? ", serviceWorkers:'block'" : ''} ${sensitiveProtected ? ", trace:'off', screenshot:'off', video:'off'" : ", ...(directHttps?{trace:'off',screenshot:'off',video:'off'}:{})"} },
   reporter: ${sensitiveProtected ? "[['./credential-reporter.cjs']]" : "directHttps?[['./direct-https-reporter.cjs']]:[['list'], ['json', { outputFile: 'test-results/report.json' }]]"} })
 `,
     },
@@ -440,6 +530,9 @@ module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, time
             type: 'commonjs',
             scripts: { test: 'playwright test' },
             dependencies: { '@playwright/test': '1.61.1', ...(includesFaker ? { '@faker-js/faker': '10.5.0' } : {}) },
+            ...(includesAdvanced
+              ? { engines: { node: '>=22.13.0' }, devDependencies: advancedArtifactDependencyVersions }
+              : {}),
           },
           null,
           2,
@@ -447,7 +540,16 @@ module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, time
     },
     {
       path: 'package-lock.json',
-      source: JSON.stringify(includesFaker ? playwrightFakerPackageLock : playwrightPackageLock, null, 2) + '\n',
+      source:
+        JSON.stringify(
+          includesAdvanced
+            ? mergeAdvancedArtifactLock(includesFaker ? playwrightFakerPackageLock : playwrightPackageLock)
+            : includesFaker
+              ? playwrightFakerPackageLock
+              : playwrightPackageLock,
+          null,
+          2,
+        ) + '\n',
     },
     ...reviewedFiles.values(),
     ...specs,
@@ -456,8 +558,15 @@ module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, time
   return { engine: 'playwright' as const, files, stepMappings, entrypoint: ['playwright', 'test'], sourceHash }
 }
 
-export const nativePlaywrightOperationIds = Object.freeze(
+export const nativePlaywrightAllOperationIds = Object.freeze(
   [...Object.keys(functions), structuredLocatorId, structuredPageId].sort(),
 )
+export const nativePlaywrightOperationIds = Object.freeze(
+  nativePlaywrightAllOperationIds.filter(id => !isAdvancedArtifact(id) && !isNativeApiNetworkOperation(id)),
+)
 export const isNativePlaywrightMutating = (id: string) =>
-  mutating.has(id) || functions[id]?.mutates === true || id === structuredLocatorId || id === structuredPageId
+  isNativeSessionOperation(id) ||
+  mutating.has(id) ||
+  functions[id]?.mutates === true ||
+  id === structuredLocatorId ||
+  id === structuredPageId

@@ -50,6 +50,7 @@ export default async function PlaywrightExportPage({ searchParams }: { searchPar
             targetReviewJson: true,
             targetReviewHash: true,
             credentialMode: true,
+            sessionIdentityApprovalHash: true,
           },
         },
       },

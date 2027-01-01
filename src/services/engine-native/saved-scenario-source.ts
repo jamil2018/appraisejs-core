@@ -1,3 +1,10 @@
+import {
+  nativeScenarioFlowSchema,
+  prepareNativeFlow,
+  type NativeScenarioFlow,
+} from '@/lib/engine-native/native-scenario-flow'
+import { parseNativeSessionConfiguration } from '@/lib/engine-native/native-session-authoring'
+import { applyNativeSessionConfiguration } from './native-session-authoring-service'
 import { createHash } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
@@ -8,8 +15,8 @@ import type { StepDefinition, StepInvocation } from '../../../packages/cucumber-
 import { readReviewedNativeExtension } from './reviewed-native-extension'
 import type { ReviewedNativeExtension } from '@/lib/engine-native/artifact'
 import { prepareReviewedEngineSource } from '@/lib/engine-native/prepare'
-import { isNativePlaywrightMutating, nativePlaywrightOperationIds } from '@/lib/engine-native/playwright'
-import { isNativeSeleniumMutating, seleniumSupportedOperationIds } from '@/lib/engine-native/selenium'
+import { isNativePlaywrightMutating, nativePlaywrightOperationIds, nativePlaywrightAllOperationIds } from '@/lib/engine-native/playwright'
+import { isNativeSeleniumMutating, seleniumSupportedOperationIds, seleniumAllOperationIds } from '@/lib/engine-native/selenium'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import {
   engineNativePlanSchema,
@@ -30,6 +37,8 @@ import {
 import { resolveNativeFixtureBindings } from './native-fixture-service'
 import { isIndependentNativePreview } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 
+import { trustedNativeActionConformance } from '@/lib/engine-native/native-action-catalog'
+
 function selectedEngine(framework: string | null): NativeEngine {
   if (framework === 'PLAYWRIGHT') return 'playwright'
   if (framework === 'SELENIUM') return 'selenium'
@@ -47,17 +56,25 @@ export function normalizeStockNativeAction(input: {
   engine: NativeEngine
   locators: { id: string; name: string; value: string }[]
   baseUrls: string[]
+  surface?: 'independent' | 'journey'
 }) {
   const { definition, invocation, engine, locators, baseUrls } = input
   const execution = definition.execution
-  if (execution.kind !== 'operation' || execution.handlerVersion !== '1' || invocation.store)
+  if ((execution.kind !== 'operation' && execution.kind !== 'native-operation') || execution.handlerVersion !== '1' || invocation.store)
     throw new ServiceError(
       'This Action execution binding is not supported by the selected native engine.',
       'CONFLICT',
       409,
     )
   const operationId = execution.handlerId
-  const ids = engine === 'playwright' ? nativePlaywrightOperationIds : seleniumSupportedOperationIds
+  if (execution.kind === 'native-operation') {
+    trustedNativeActionConformance(definition)
+    if (input.surface === 'journey' && execution.admission !== 'independent-and-reviewed-journey')
+      throw new ServiceError('This native Action requires independent reviewed execution.', 'CONFLICT', 409)
+  }
+  const ids: readonly string[] = execution.kind === 'native-operation'
+    ? engine === 'playwright' ? nativePlaywrightAllOperationIds : seleniumAllOperationIds
+    : engine === 'playwright' ? nativePlaywrightOperationIds : seleniumSupportedOperationIds
   if (!ids.includes(operationId))
     throw new ServiceError(
       'This Action is not supported by the selected native engine: ' + operationId,
@@ -121,6 +138,7 @@ export function normalizeStockNativeAction(input: {
   )
     throw Error('Native portable URL containment Actions must check a site path.')
   if (operationId === nativeFixtureUploadOperation) parseNativeFixtureReference(inputs.filePath)
+  if (operationId === 'browser.visual.compare.baseline') parseNativeFixtureReference(inputs.baselineRef)
   // Generated secret variables carry only typed references, not literal secret inputs. The native preparers enforce runtime type/custody.
   const typedVariableReference = [
     'browser.random.data.generate.random.password.and.save.in.variable',
@@ -144,7 +162,12 @@ export function normalizeStockNativeAction(input: {
   return { operationId, inputs, version: '1' as const }
 }
 
-type Selection = { projectId: string; caseId: string; expectedUpdatedAt: Date }
+type Selection = {
+  projectId: string
+  caseId: string
+  expectedUpdatedAt: Date
+  flowOverride?: NativeScenarioFlow | null
+}
 
 /**
  * Reads a saved case, resolves the exact reviewed Action versions and current
@@ -163,19 +186,44 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
     select: {
       id: true,
       title: true,
+      nativeSessionResourceJson: true,
       updatedAt: true,
+      nativeFlowJson: true,
+      collaborationManaged: true,
       steps: {
-        select: { id: true, order: true, invocationJson: true },
+        select: { id: true, order: true, invocationJson: true, flowNodeId: true },
         orderBy: { order: 'asc' },
         take: 129,
       },
-      flowBlocks: { select: { id: true }, take: 1 },
+      flowBlocks: {
+        select: { id: true, name: true, nodes: { select: { flowNodeId: true } } },
+        orderBy: { order: 'asc' },
+        take: 129,
+      },
     },
   })
   if (!testCase || testCase.updatedAt.getTime() !== selection.expectedUpdatedAt.getTime())
     throw new ServiceError('The saved scenario changed. Reopen it before preparing native source.', 'CONFLICT', 409)
-  if (testCase.flowBlocks.length)
-    throw new ServiceError('Grouped flow blocks are not qualified for native preparation.', 'CONFLICT', 409)
+  const nodeToStep = new Map(testCase.steps.filter(s => s.flowNodeId).map(s => [s.flowNodeId, s.id]))
+  const visualGroups = testCase.flowBlocks.map(block => ({
+    id: block.id,
+    name: block.name,
+    stepIds: block.nodes
+      .map(node => {
+        const id = nodeToStep.get(node.flowNodeId)
+        if (!id) throw Error('Visual flow group contains a stale Action reference.')
+        return id
+      })
+      .sort((a, b) => testCase.steps.findIndex(s => s.id === a) - testCase.steps.findIndex(s => s.id === b)),
+  }))
+  const flow =
+    selection.flowOverride !== undefined
+      ? selection.flowOverride
+      : testCase.nativeFlowJson
+        ? nativeScenarioFlowSchema.parse(JSON.parse(testCase.nativeFlowJson))
+        : null
+  if (flow && testCase.collaborationManaged)
+    throw Error('Executable flow is currently qualified only for local independent scenarios.')
   if (!testCase.steps.length || testCase.steps.length > 128)
     throw new ServiceError('Prepare a saved scenario with 1–128 supported Actions.', 'VALIDATION', 400)
   const invocations = testCase.steps.map(step => stepInvocationSchema.parse(JSON.parse(step.invocationJson)))
@@ -199,7 +247,7 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
         await readReviewedNativeExtension(tx, { engine, sealed, invocations: matching, locators }),
       )
   }
-  const steps = invocations.map((invocation, index) => {
+  const stockSteps = invocations.map((invocation, index) => {
     const custom = reviewedExtensions.find(
       e => canonicalContractJson(e.action) === canonicalContractJson(invocation.step),
     )
@@ -231,14 +279,29 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
       action: invocation.step,
     }
   })
+  const sessionConfiguration = parseNativeSessionConfiguration(testCase.nativeSessionResourceJson)
+  if (sessionConfiguration && (flow || visualGroups.length))
+    throw new ServiceError('Combined session resources and typed or visual flow require separate qualification.', 'CONFLICT', 409)
+  const appliedSessions = sessionConfiguration
+    ? applyNativeSessionConfiguration(
+        testCase.id,
+        sessionConfiguration,
+        stockSteps as Parameters<typeof applyNativeSessionConfiguration>[2],
+      )
+    : undefined
+  const steps = appliedSessions?.steps ?? stockSteps
   if (
-    !['browser.navigation.goto', 'browser.navigation.navigate.to.environment.base.url'].includes(steps[0]!.operationId)
+    !flow &&
+    !appliedSessions &&
+    !['browser.navigation.goto', 'browser.navigation.navigate.to.environment.base.url'].includes(steps[0]!.operationId) && !steps[0]!.operationId.startsWith('api.request.')
   )
     throw new ServiceError('Native preparation requires a first Action opening the selected site.', 'VALIDATION', 400)
+  if (!appliedSessions) prepareNativeFlow({ steps, ...(flow ? { flow } : {}), ...(visualGroups.length ? { visualGroups } : {}) })
   const isMutating = engine === 'playwright' ? isNativePlaywrightMutating : isNativeSeleniumMutating
-  const changesData = reviewedExtensions.length > 0 || steps.some(s => isMutating(s.operationId))
+  const changesData = !!appliedSessions || reviewedExtensions.length > 0 || steps.some(s => isMutating(s.operationId))
   // Bounded qualification: source explicitly binds the single reviewed POST /login, never an export/run rewrite.
   const credentialSubmissionPath =
+    !flow &&
     engine === 'selenium' &&
     process.env.APPRAISE_ENGINE_NATIVE_CREDENTIAL_QUALIFICATION === '1' &&
     process.env.APPRAISE_ENGINE_NATIVE_CREDENTIAL_LOGIN_QUALIFICATION === '1' &&
@@ -256,6 +319,9 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
         caseId: testCase.id,
         title: testCase.title,
         steps,
+        ...(flow ? { flow } : {}),
+        ...(visualGroups.length ? { visualGroups } : {}),
+        ...(appliedSessions ? { sessions: appliedSessions.sessions } : {}),
         changesData,
         engine,
         ...(credentialSubmissionPath ? { credentialSubmissionPath, permissionMode: 'per-request-v1' } : {}),
@@ -273,7 +339,17 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
   const scenarioRevisionId = testCase.id + ':' + revisionDigest
   const plan = engineNativePlanSchema.parse({
     compilerRevision: ENGINE_NATIVE_COMPILER_REVISION,
-    cases: [{ caseId: testCase.id, scenarioRevisionId, title: testCase.title, steps }],
+    cases: [
+      {
+        caseId: testCase.id,
+        scenarioRevisionId,
+        title: testCase.title,
+        steps,
+        ...(flow ? { flow } : {}),
+        ...(visualGroups.length ? { visualGroups } : {}),
+        ...(appliedSessions ? { sessions: appliedSessions.sessions } : {}),
+      },
+    ],
     changesData,
     ...(credentialSubmissionPath ? { credentialSubmissionPath, permissionMode: 'per-request-v1' } : {}),
     ...(reviewedExtensions.length ? { reviewedExtensions } : {}),

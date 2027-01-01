@@ -35,6 +35,8 @@ const invalid = () => Error('Native staged evidence is incomplete, foreign, chan
 const producerKinds = new Map<string, NativeArtifactDescriptor['kind']>([
   ['browser.data.diagnostics.capture.page.screenshot', 'screenshot'],
   ['browser.pointer.capture.element.screenshot', 'screenshot'],
+  ['browser.visual.capture.stable', 'screenshot'],
+  ['browser.visual.compare.baseline', 'screenshot'],
   ['browser.downloads.click.and.store.download', 'download'],
   ['browser.downloads.click.and.wait.for.download', 'download'],
   ['browser.downloads.wait.for.download.event', 'download'],
@@ -249,6 +251,7 @@ export function readNativeArtifactDescriptors(
     exitCode: raw.exitCode,
     expectedCases: retained.artifact.cases.map(c => ({
       caseId: c.caseId,
+      ...(c.flow ? { flow: c.flow } : {}),
       stepIds: retained.artifact.stepMappings.filter(s => s.caseId === c.caseId).map(s => s.stepId),
     })),
     expectedArtifactSteps: expectedNativeArtifactSteps(retained),

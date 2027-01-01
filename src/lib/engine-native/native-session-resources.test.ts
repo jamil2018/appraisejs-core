@@ -1,0 +1,116 @@
+import { mkdtemp, writeFile, rm, mkdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { describe, expect, it } from 'vitest'
+import { preparePlaywrightArtifact } from './playwright'
+import { prepareSeleniumArtifact } from './selenium'
+import { readNativeArtifact, sealNativeArtifact, nativeArtifactJson, type NativeEngine } from './artifact'
+import { nativeSessionTestPlan } from './native-session-test-plans'
+import {
+  readSessionManifest,
+  sessionIdentityApproval,
+  sessionIdentityEnvironment,
+} from './native-session-artifact-support'
+import { validateNativeSessionCases } from './native-session-contract'
+const plan = nativeSessionTestPlan()
+const prepare = (engine: NativeEngine, value = plan) =>
+  engine === 'playwright' ? preparePlaywrightArtifact(value) : prepareSeleniumArtifact(value)
+
+describe('Reviewed exact native browser session resources', () => {
+  it.each(['playwright', 'selenium'] as const)(
+    'prepares and seals actual %s direct functions, manifest and one suite without values',
+    async engine => {
+      const generated = prepare(engine)
+      const sealed = sealNativeArtifact({ projectId: 'reviewed-project', engine, plan, generated })
+      const retained = readNativeArtifact({
+        projectId: 'reviewed-project',
+        engine,
+        artifactHash: sealed.artifactHash,
+        artifactJson: nativeArtifactJson(sealed),
+      })
+      expect(retained.artifact.files).toEqual(sealed.artifact.files)
+      const spec = generated.files.filter(f => f.path.startsWith('tests/'))
+      expect(spec).toHaveLength(1)
+      for (const direct of ['sessions.open(', 'sessions.authenticate(', 'sessions.switch(', 'sessions.close('])
+        expect(spec[0].source).toContain(direct)
+      const manifest = readSessionManifest(generated.files)!
+      expect(manifest.identityRefs).toEqual(['ROLE_A', 'ROLE_B'])
+      expect(generated.stepMappings).toHaveLength(plan.cases.reduce((sum, c) => sum + c.steps.length, 0))
+      expect(generated.stepMappings.map(x => x.stepId)).toEqual(plan.cases.flatMap(c => c.steps.map(s => s.stepId)))
+      const scope = {
+        projectId: 'reviewed-project',
+        artifactHash: sealed.artifactHash,
+        baseUrl: 'http://127.0.0.1:8080',
+      }
+      const grant = {
+        approvalHash: sessionIdentityApproval(scope, manifest).hash,
+        values: [
+          { ref: 'ROLE_A', username: 'test-only-user-a', password: 'test-only-password-a' },
+          { ref: 'ROLE_B', username: 'test-only-user-b', password: 'test-only-password-b' },
+        ],
+      }
+      expect(sessionIdentityEnvironment(scope, manifest, grant)).toMatchObject({
+        APPRAISE_NATIVE_SESSION_APPROVED_REFS: '["ROLE_A","ROLE_B"]',
+      })
+      expect(JSON.stringify(generated.files)).not.toContain('test-only')
+      expect(() => sessionIdentityEnvironment({ ...scope, baseUrl: 'http://127.0.0.1:8081' }, manifest, grant)).toThrow(
+        /approval/,
+      )
+      expect(() => sessionIdentityEnvironment(scope, manifest, { ...grant, values: grant.values.slice(0, 1) })).toThrow(
+        /approval/,
+      )
+      expect(() =>
+        sessionIdentityEnvironment(scope, manifest, {
+          ...grant,
+          values: [{ ...grant.values[0], ref: 'OTHER' }, grant.values[1]],
+        }),
+      ).toThrow(/approval/)
+      const root = await mkdtemp(path.join(tmpdir(), 'session-resource-syntax-'))
+      try {
+        for (const f of generated.files.filter(f => f.path.endsWith('.cjs'))) {
+          const file = path.join(root, f.path)
+          await mkdir(path.dirname(file), { recursive: true })
+          await writeFile(file, f.source)
+          execFileSync(process.execPath, ['--check', file])
+        }
+      } finally {
+        await rm(root, { recursive: true, force: true })
+      }
+    },
+    30000,
+  )
+  it('rejects use before opening, role substitution, conflicting contracts, unsupported capture and managed plans', () => {
+    const invalid = (edit: (value: ReturnType<typeof nativeSessionTestPlan>) => void) => {
+      const value = structuredClone(plan)
+      edit(value)
+      expect(() => validateNativeSessionCases(value.cases)).toThrow()
+    }
+    invalid(p => {
+      p.cases[0].steps.shift()
+    })
+    invalid(p => {
+      p.cases[0].steps[1].inputs = { session: 'bob' }
+    })
+    invalid(p => {
+      p.cases[1].sessions[0] = {
+        ...p.cases[1].sessions[0],
+        identity: { ...p.cases[1].sessions[0].identity!, submitPath: '/another' },
+      }
+    })
+    invalid(p => {
+      p.cases[0].steps[2].operationId = 'browser.data.diagnostics.capture.page.screenshot'
+    })
+    expect(() => prepareSeleniumArtifact({ ...plan, permissionMode: 'per-request-v1' })).toThrow(/managed/)
+    expect(() => preparePlaywrightArtifact({ ...plan, changesData: false })).toThrow(/explicit data-change/)
+    const generated = prepare('playwright')
+    expect(() =>
+      sealNativeArtifact({
+        projectId: 'reviewed-project',
+        engine: 'playwright',
+        plan,
+        generated: { ...generated, files: generated.files.filter(f => f.path !== 'native-session-manifest.json') },
+      }),
+    ).toThrow(/session resource scope/)
+  })
+})

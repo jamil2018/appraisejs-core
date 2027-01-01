@@ -1,3 +1,4 @@
+import { readSessionManifest } from './native-session-artifact-support'
 import { zipBuffer } from '@/lib/zip-buffer'
 import { nativeArtifactFiles, nativeArtifactJson, type SealedNativeArtifact } from './artifact'
 
@@ -8,6 +9,10 @@ export function nativeCiPackageFiles(
   { allowDataChanges = false }: { allowDataChanges?: boolean } = {},
 ) {
   const { artifact, artifactHash } = retained
+  if (readSessionManifest(artifact.files))
+    throw Error(
+      'Native authenticated session packages require explicit CI credential binding; export the exact standard native source instead.',
+    )
   const suffix = artifactHash.slice(7)
   if (!/^[a-f0-9]{64}$/.test(suffix)) throw Error('Invalid retained native source.')
   const id = 'native-' + artifact.engine + '-' + suffix
