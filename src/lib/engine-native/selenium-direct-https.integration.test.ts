@@ -57,6 +57,18 @@ const cases = [
     step('wait', 'browser.synchronization.wait.for.element.text', { elementName: '#result', expectedText: 'Accepted' }),
     assertText('Accepted'),
   ]),
+  make('navigate-wrong', [
+    open('/page?mode=navigate-wrong'),
+    click,
+    step('wait', 'browser.wait.wait.for.url.route', { route: '/cart' }),
+    assertText('Accepted'),
+  ]),
+  make('navigate-cancel', [
+    open('/page?mode=navigate-cancel'),
+    click,
+    step('wait', 'browser.wait.wait.for.url.route', { route: '/hold-cart' }),
+    assertText('Accepted'),
+  ]),
   ...['allow', 'refuse', 'cancel', 'replay', 'late', 'no-permission', 'write-redirect', 'wrong-method'].map(id =>
     make(id, [open('/page?mode=' + id), click, wait(250), assertText('Accepted')]),
   ),
@@ -182,7 +194,16 @@ it.runIf(enabled)(
       }
       if (url.pathname === '/cart') {
         res.setHeader('Content-Type', 'text/html; charset=utf-8')
-        res.end('<!doctype html><title>Cart</title><main><h1 id="result">Accepted</h1></main>')
+        res.end(
+          '<!doctype html><title>Cart</title><main><h1 id="result">' +
+            (url.searchParams.get('changed') ? 'Different' : 'Accepted') +
+            '</h1></main>',
+        )
+        return
+      }
+      if (url.pathname === '/hold-cart') {
+        res.writeHead(200, { 'Content-Type': 'text/html' })
+        res.write('<!doctype html><h1 id="result">Incomplete')
         return
       }
       if (url.pathname === '/get' || url.pathname === '/head') {
@@ -190,7 +211,11 @@ it.runIf(enabled)(
         return
       }
       if (url.pathname === '/write') {
-        if (['navigate', 'navigate-text'].includes(url.searchParams.get('mode') ?? '')) {
+        if (
+          ['navigate', 'navigate-text', 'navigate-wrong', 'navigate-cancel'].includes(
+            url.searchParams.get('mode') ?? '',
+          )
+        ) {
           res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}')
           return
         }
@@ -235,10 +260,18 @@ it.runIf(enabled)(
                 ? 'navigator.serviceWorker.register("/sw.js").catch(()=>{})'
                 : mode === 'late'
                   ? 'send.onclick=()=>setTimeout(()=>' + send + '.catch(()=>{}),350)'
-                  : mode === 'navigate' || mode === 'navigate-text'
+                  : ['navigate', 'navigate-text', 'navigate-wrong', 'navigate-cancel'].includes(mode)
                     ? 'send.onclick=async()=>{const response=await fetch("/write?mode=' +
                       mode +
-                      '",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({product:location.pathname,quantity:1})});if(response.ok)location.href="/cart"}'
+                      '",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({product:location.pathname,quantity:1})});if(response.ok)location.href=' +
+                      JSON.stringify(
+                        mode === 'navigate-wrong'
+                          ? '/cart?changed=1'
+                          : mode === 'navigate-cancel'
+                            ? '/hold-cart'
+                            : '/cart',
+                      ) +
+                      '}'
                     : mode === 'replay'
                       ? 'send.onclick=()=>' +
                         send +
@@ -248,7 +281,11 @@ it.runIf(enabled)(
                       : 'send.onclick=()=>' + send + '.then(r=>r.text()).then(t=>result.textContent=t).catch(()=>{})'
       res.setHeader('Content-Type', 'text/html')
       res.end(
-        '<!doctype html><h1 id="result">Changed</h1><button id="send">Send</button><script>' + script + '</script>',
+        '<!doctype html><h1 id="result">' +
+          (mode === 'navigate-wrong' ? 'Accepted' : 'Changed') +
+          '</h1><button id="send">Send</button><script>' +
+          script +
+          '</script>',
       )
     })
     server.on('upgrade', (_req, socket) => {
@@ -326,6 +363,7 @@ it.runIf(enabled)(
         options: {
           permission?: boolean
           cancel?: boolean
+          cancelNavigation?: boolean
           copy?: boolean
           ca?: string
           trustHash?: string
@@ -336,7 +374,7 @@ it.runIf(enabled)(
       ) => {
         const file = 'tests/' + createHash('sha256').update(id).digest('hex') + '.test.cjs'
         let args = artifact.entrypoint.slice(1).filter(arg => !arg.startsWith('tests/') || arg === file)
-        const instrument = ['navigate', 'navigate-text'].includes(id)
+        const instrument = ['navigate', 'navigate-text', 'navigate-wrong', 'navigate-cancel'].includes(id)
         const auditFile = path.join(root, id + '-' + String(!!options.copy) + '.navigation.jsonl')
         if (instrument) {
           const preload = path.join(root, id + '-' + String(!!options.copy) + '.preload.cjs')
@@ -385,7 +423,7 @@ for(const [cls,name] of [[Network,'provideResponse'],[Network,'failRequest'],[Br
             APPRAISE_NATIVE_PERMISSION_TOKEN: token,
             APPRAISE_NATIVE_PERMISSION_WAIT_MS: '3000',
           })
-        if (options.cancel) {
+        if (options.cancel || options.cancelNavigation) {
           await rm(cancelFile, { force: true })
           env.APPRAISE_NATIVE_CANCEL_FILE = cancelFile
         }
@@ -406,6 +444,13 @@ for(const [cls,name] of [[Network,'provideResponse'],[Network,'failRequest'],[Br
           while (requests.length === beforePermission && Date.now() < deadline)
             await new Promise(r => setTimeout(r, 25))
           expect(requests.length).toBe(beforePermission + 1)
+          await writeFile(cancelFile, 'stop')
+        }
+        if (options.cancelNavigation) {
+          const deadline = Date.now() + 15000
+          while (!hits.slice(before).some(h => h.url === '/hold-cart') && Date.now() < deadline)
+            await new Promise(r => setTimeout(r, 25))
+          expect(hits.slice(before).filter(h => h.url === '/hold-cart')).toHaveLength(1)
           await writeFile(cancelFile, 'stop')
         }
         const result = await pending
@@ -499,8 +544,44 @@ for(const [cls,name] of [[Network,'provideResponse'],[Network,'failRequest'],[Br
           expect(navigation.hits.filter(h => h.method === 'POST')).toHaveLength(1)
           expect(navigation.hits.filter(h => h.url === '/cart')).toHaveLength(1)
           expect(navigation.events.map(e => e.type)).toEqual(['launch', 'closed'])
+          const nativeEvents = navigation.navigationAudit
+            .trim()
+            .split('\n')
+            .map(line => JSON.parse(line))
+          const starts = nativeEvents.filter(e => e.event === 'browsingContext.navigationStarted')
+          expect(starts).toHaveLength(2)
+          for (const event of starts) {
+            const request = nativeEvents.find(
+              e => e.event === 'network.beforeRequestSent' && e.navigation === event.navigation && e.blocked,
+            )
+            expect(request).toBeDefined()
+            expect(nativeEvents.some(e => e.phase === 'provideResponse end' && e.requestId === request.requestId)).toBe(
+              true,
+            )
+            expect(
+              nativeEvents.some(e => e.event === 'browsingContext.load' && e.navigation === event.navigation),
+            ).toBe(true)
+          }
         }
       }
+      const wrongNavigation = await run('navigate-wrong', { permission: true })
+      expect(
+        wrongNavigation.projected.status,
+        wrongNavigation.result.stdout + '\n' + wrongNavigation.navigationAudit,
+      ).toBe('failed')
+      expect(wrongNavigation.projected.steps.at(-1)?.status).toBe('failed')
+      expect(wrongNavigation.policy).toMatchObject({
+        scope: 'https-direct-authorized-per-request-v1',
+        permissionConsumes: 1,
+      })
+      const cancelledNavigation = await run('navigate-cancel', { permission: true, cancelNavigation: true })
+      expect(
+        cancelledNavigation.projected.status,
+        cancelledNavigation.result.stdout + '\n' + cancelledNavigation.navigationAudit,
+      ).toBe('error')
+      expect(cancelledNavigation.policy).toBeNull()
+      expect(cancelledNavigation.hits.filter(h => h.method === 'POST')).toHaveLength(1)
+      expect(cancelledNavigation.events.map(e => e.type)).toEqual(['launch', 'closed'])
       const rejectedWrite = await run('post-error', { permission: true })
       expect(rejectedWrite.projected.status, rejectedWrite.result.stdout).toBe('failed')
       expect(rejectedWrite.policy).toMatchObject({

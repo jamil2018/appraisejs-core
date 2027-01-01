@@ -105,7 +105,10 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
   const origin=target.origin,signal=configuration.signal,permission=guard.permission
   const pending=new Set(),sockets=new Set(),upstreams=new Set()
   const seen=new Set(),violations=[]
-  let domain,contextApi,topContext,intercept,collector,currentStep,activeNavigation,lastCompletedNavigation,cdpSocket,cdpListener,cdpClosed
+  let domain,contextApi,topContext,intercept,collector,currentStep,cdpSocket,cdpListener,cdpClosed
+  const navigations=new Map()
+  let navigationEpoch=0,lastActivity=performance.now(),stepObservation=null
+  const activity=()=>{lastActivity=performance.now()}
   let finishing=false
   let armed=false,wireDenials=0,directAuthorizedReadRequests=0,directAuthorizedMutationRequests=0,
     directUpstreamReadAttempts=0,directUpstreamMutationAttempts=0,directFulfilledResponses=0,
@@ -138,6 +141,11 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
   proxy.on('connect',denySocket);proxy.on('upgrade',denySocket);proxy.on('clientError',(_,socket)=>socket.destroy())
   await new Promise((resolve,reject)=>{proxy.once('error',reject);proxy.listen(0,'127.0.0.1',resolve)})
   options.enableBidi()
+  // Classic ChromeDriver element commands must not hold the command queue
+  // waiting for a navigation whose intercepted response still needs BiDi.
+  // Managed navigation completion is established below by native load +
+  // exact independently verified response fulfillment, not by this strategy.
+  options.setPageLoadStrategy('none')
   options.addArguments('--proxy-server=http://127.0.0.1:'+proxy.address().port,'--proxy-bypass-list=<-loopback>','--disable-background-networking','--disable-quic','--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1')
   const check=async()=>{
     const deadline=Date.now()+(permission?permission.waitMs+18000:18000)
@@ -153,6 +161,28 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
   const exactUrl=raw=>{
     try{const url=new URL(raw);return url.origin===origin&&!url.username&&!url.password&&!url.hash&&url.href.length<=4096&&!url.pathname.startsWith('//')?url:null}catch{return null}
   }
+  const navigateEvent=(event,kind)=>{
+    if(event?.context!==topContext)return
+    if(typeof event.navigation!=='string'||!exactUrl(event.url)){violate('invalid native navigation event');return}
+    let state=navigations.get(event.navigation)
+    if(!state){
+      if(kind==='load'||navigations.size>=MAX_REQUESTS){violate('unmatched native navigation event');return}
+      state={started:false,requested:false,fulfilled:false,loaded:false,url:event.url}
+      navigations.set(event.navigation,state);navigationEpoch++
+    }
+    if(state.url!==event.url){violate('mismatched native navigation URL');return}
+    if(kind==='start'){if(state.started){violate('duplicate native navigation event');return}state.started=true}
+    if(kind==='request'){if(state.requested){violate('duplicate native navigation request');return}state.requested=true}
+    if(kind==='load'){if(state.loaded){violate('duplicate native load event');return}state.loaded=true}
+    activity()
+  }
+  const navigationFulfilled=(event,url)=>{
+    if(typeof event.navigation!=='string')return
+    const state=navigations.get(event.navigation)
+    if(!state||!state.requested||state.fulfilled||state.url!==url.href){violate('unmatched verified navigation response');return}
+    state.fulfilled=true;activity()
+  }
+  const unfinishedNavigation=()=>[...navigations.values()].some(state=>!state.started||!state.requested||!state.fulfilled||!state.loaded)
   const lookup=(hostname,options,callback)=>{
     if(hostname!==deployment.host)return callback(failure())
     if(options?.all)return callback(null,[{address:deployment.address,family:4}])
@@ -200,10 +230,22 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
       request.end(body)
     })}finally{agent.destroy()}
   }
-  async function waitNavigation(){
-    const until=Date.now()+15000
-    while(activeNavigation){signal?.throwIfAborted();await check();if(Date.now()>=until)throw failure();await sleep(25,undefined,{signal})}
-    await check()
+  async function waitNavigation(settleMs=0){
+    const until=performance.now()+15000
+    for(;;){
+      signal?.throwIfAborted();await check()
+      if(!unfinishedNavigation()&&performance.now()-lastActivity>=settleMs){
+        if(!navigationEpoch)return
+        const epoch=navigationEpoch
+        const tree=await contextApi.getTree({root:topContext,maxDepth:0})
+        const actual=tree?.contexts?.find(item=>item.context===topContext)?.url
+        const latest=[...navigations.values()].at(-1)
+        await check()
+        if(epoch===navigationEpoch&&!unfinishedNavigation()&&latest&&exactUrl(actual)&&actual===latest.url)return
+      }
+      if(performance.now()>=until)throw failure()
+      await sleep(20,undefined,{signal})
+    }
   }
   async function mutation(event,request,url,headers,receivedWall,receivedMono){
     const step=currentStep
@@ -269,16 +311,17 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
       if(permission){
         try{const data=await domain.addDataCollector({dataTypes:['request'],maxEncodedDataSize:MAX_BODY,collectorType:'blob'});collector=data?.collector}catch{}
       }
-      await contextApi.addCallback({method:'browsingContext.navigationStarted'},event=>{if(event?.context===topContext&&typeof event.navigation==='string')activeNavigation=event.navigation})
-      await contextApi.addCallback({method:'browsingContext.load'},event=>{if(event?.context===topContext&&typeof event.navigation==='string'){lastCompletedNavigation=event.navigation;if(activeNavigation===event.navigation)activeNavigation=null}})
-      const navigationFailed=event=>{if(event?.context===topContext&&typeof activeNavigation==='string'&&activeNavigation===event.navigation){activeNavigation=null;violate('native navigation failure')}}
+      await contextApi.addCallback({method:'browsingContext.navigationStarted'},event=>navigateEvent(event,'start'))
+      await contextApi.addCallback({method:'browsingContext.load'},event=>navigateEvent(event,'load'))
+      const navigationFailed=event=>{if(event?.context===topContext&&typeof event.navigation==='string')violate('native navigation failure')}
       await contextApi.addCallback({method:'browsingContext.navigationAborted'},navigationFailed)
       await contextApi.addCallback({method:'browsingContext.navigationFailed'},navigationFailed)
       await domain.addCallback({method:'network.beforeRequestSent'},event=>{
         const request=event?.request
         if(!request||typeof request.request!=='string'||typeof request.url!=='string'||typeof request.method!=='string'||typeof event.isBlocked!=='boolean'){violate('invalid native request event');return}
         if(!event.isBlocked){if(!seen.has(request.request)&&event.context===topContext&&/^(?:https?|wss?):/i.test(request.url))violate('unintercepted native network request');return}
-        if(event.context===topContext&&typeof event.navigation==='string'&&event.navigation!==lastCompletedNavigation)activeNavigation=event.navigation
+        activity()
+        if(event.context===topContext&&typeof event.navigation==='string')navigateEvent({...event,url:request.url},'request')
         const receivedWall=Date.now(),receivedMono=performance.now()
         let phase='request interception'
         const work=Promise.resolve().then(async()=>{
@@ -298,7 +341,7 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
           signal?.throwIfAborted()
           phase='native response fulfillment'
           await domain.provideResponse({request:request.request,...result})
-          directFulfilledResponses++
+          directFulfilledResponses++;navigationFulfilled(event,url);activity()
         }).catch(async()=>{
           if(request.method==='POST'&&permission)denyPermission(phase);else violate(phase)
           try{await domain.failRequest({request:request.request})}catch{}
@@ -316,7 +359,7 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
       try{
         await Promise.race([contextApi.navigate({context:await driver.getWindowHandle(),url,wait:'complete'}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(failure()),15000)})])
       }finally{clearTimeout(timer)}
-      await check()
+      await waitNavigation()
     },
     async currentUrl(driver){
       await waitNavigation()
@@ -325,10 +368,11 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
       if(typeof value!=='string')throw failure()
       return value
     },
-    async beginStep(identity,eligible,driver){
+    async beginStep(identity,eligible,driver,operationId){
+      if(stepObservation||currentStep||identity.caseId!==configuration.caseId)throw failure()
+      await waitNavigation(40)
+      stepObservation={epoch:navigationEpoch,eligible,observation:typeof operationId==='string'&&(/(?:assert|wait)/.test(operationId))}
       if(!permission)return
-      if(currentStep||identity.caseId!==configuration.caseId)throw failure()
-      await waitNavigation()
       if(!eligible){currentStep={id:identity.stepId,eligible:false};return}
       const handle=await driver.getWindowHandle(),top=await driver.executeScript(()=>window===window.top)
       currentStep={id:identity.stepId,eligible:top&&handle===topContext,context:handle,claimed:false,invalid:false}
@@ -341,13 +385,16 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
       if(!endActivation(currentStep,context,completed))denyPermission('trusted pointer activation failed')
     },
     async endStep(){
-      if(!permission)return
-      try{await drainActivation(currentStep,signal,()=>!!violations.length);await check();await waitNavigation()}
-      finally{if(currentStep)currentStep.invalid=true;currentStep=null}
+      if(!stepObservation)throw failure()
+      try{
+        if(permission)await drainActivation(currentStep,signal,()=>!!violations.length)
+        await waitNavigation(stepObservation.eligible?100:0)
+        if(stepObservation.observation&&stepObservation.epoch!==navigationEpoch)throw failure()
+      }finally{if(currentStep)currentStep.invalid=true;currentStep=null;stepObservation=null}
     },
     check,
     async finish(){
-      await sleep(300,undefined,{signal});await check()
+      await sleep(300,undefined,{signal});await waitNavigation()
       const attempts=directUpstreamReadAttempts+directUpstreamMutationAttempts
       if(directAuthorizedReadRequests!==directUpstreamReadAttempts||directAuthorizedMutationRequests!==directUpstreamMutationAttempts||
         directFulfilledResponses!==attempts||tlsVerifiedRequests!==attempts||tlsRejectedRequests||
