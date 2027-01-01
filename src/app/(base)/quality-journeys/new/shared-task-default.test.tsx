@@ -9,8 +9,10 @@ import NewQualityJourneyPage from './page'
 const mocks = vi.hoisted(() => ({
   choices: vi.fn(),
   reviewMode: vi.fn(() => false),
+  defaults: vi.fn(async () => ({})),
 }))
 
+vi.mock('@/services/workspace-defaults/workspace-defaults-service', () => ({ readEffectiveDefaults: mocks.defaults }))
 vi.mock('@/services/environment/environment-service', () => ({ listJourneyEnvironments: async () => [] }))
 vi.mock('@/lib/active-project', () => ({
   requireActiveProject: vi.fn(async () => ({ id: 'review-project', displayName: 'Checkout' })),

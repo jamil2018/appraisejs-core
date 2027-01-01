@@ -144,6 +144,7 @@ export function ConversationComposer({
   providerSetupNeeded = false,
   collaborationSummary,
   initialReplySelection,
+  defaultAutonomy,
   journeyAutonomy,
 }: {
   projectId: string
@@ -154,6 +155,7 @@ export function ConversationComposer({
   providerSetupNeeded?: boolean
   collaborationSummary?: { projectName: string; labels: Record<string, string> }
   initialReplySelection?: ChatReplySelection
+  defaultAutonomy?: Exclude<JourneyAutonomy, 'FULL'>
   /** The open Journey this conversation controls. */
   journeyAutonomy?: { journeyId: string; autonomy: JourneyAutonomy }
 } & ReviewBinding) {
@@ -172,7 +174,7 @@ export function ConversationComposer({
   const [replySelection, setReplySelection] = useState<ChatReplySelection>(
     initialReplySelection ?? { provider: 'CHATGPT', model: defaultManagedWorkerModel.CHATGPT },
   )
-  const [autonomy, setAutonomy] = useState<JourneyAutonomy>(initialReplySelection?.autonomy ?? 'ASK')
+  const [autonomy, setAutonomy] = useState<JourneyAutonomy>(initialReplySelection?.autonomy ?? defaultAutonomy ?? 'ASK')
   // Chat requires a concrete model. Retain Journey-only choices until a new model is picked.
   const [journeyModel, setJourneyModel] = useState<ComposerModel>()
   const [primaryOnly, setPrimaryOnly] = useState(false)

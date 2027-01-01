@@ -16,7 +16,7 @@ import { useContext, useRef, useState, type ReactNode } from 'react'
 import { useHydrated } from '@/hooks/use-hydrated'
 import { AutonomyDial } from '@/components/quality-journey/autonomy-dial'
 import { Button } from '@/components/ui/button'
-import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
+import type { JourneyDefaultSelection } from '@/lib/workspace-defaults/defaults'
 import { journeyBriefFormId } from '@/lib/conversation/typed-control'
 import type { JourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import { Label } from '@/components/ui/label'
@@ -90,6 +90,7 @@ export function QualityJourneyCreateForm({
   conversationHref,
   templateOptions,
   environments = [],
+  preferredEnvironmentId,
 }: {
   chatOffer?: ChatJourneyOffer
   projectId: string
@@ -97,7 +98,7 @@ export function QualityJourneyCreateForm({
   projectSelector?: ReactNode
   predecessorJourneyId?: string
   preferredProvider?: ManagedWorkerProvider
-  defaultSelection?: ChatReplySelection
+  defaultSelection?: JourneyDefaultSelection
   defaultAutonomy?: JourneyAutonomy
   draft?: DraftSnapshot
   recordContext?: JourneyRecordContext
@@ -106,6 +107,7 @@ export function QualityJourneyCreateForm({
   headerAction?: ReactNode
   conversationHref?: string
   templateOptions?: JourneyTemplateOption[]
+  preferredEnvironmentId?: string
   environments?: { id: string; name: string; browserScope?: AnalysisBrowserGrant }[]
 }) {
   const { push, replace, refresh } = useRouter()
@@ -122,11 +124,13 @@ export function QualityJourneyCreateForm({
   const eligible = environments.filter(env => env.browserScope)
   const savedIds = draft?.requirement.environmentIds
   const savedEnvironment = savedIds?.length === 1 ? eligible.find(env => env.id === savedIds[0]) : undefined
+  const preferredEnvironment = !draft ? eligible.find(env => env.id === preferredEnvironmentId) : undefined
   const chooseEnvironment =
     !savedEnvironment && (eligible.length > 1 || (eligible.length === 1 && Boolean(savedIds?.length)))
   const { actions, isPending, requirement, state, update, updateView } = useQualityJourneyCreateIntake({
     chatOffer,
-    environmentId: savedEnvironment?.id ?? (!chooseEnvironment ? eligible[0]?.id : undefined),
+    environmentId:
+      savedEnvironment?.id ?? preferredEnvironment?.id ?? (!chooseEnvironment ? eligible[0]?.id : undefined),
     draft,
     predecessorJourneyId,
     conversationHref,

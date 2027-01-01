@@ -1,3 +1,4 @@
+import { readPersonalDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
 import { BackLink } from '@/components/navigation/back-link'
 import { TemplateProvenance } from '@/components/quality-journey/template-provenance'
 import { entityQuery } from '@/lib/entity-search'
@@ -89,6 +90,7 @@ const ViewReport = async ({
     await Promise.all([params, searchParams])
   const artifactView = view === journeyArtifactView
   const activeProject = await requireActiveProject(project)
+  const { reportView } = await readPersonalDefaults()
   const selectedModule = await requireExecutionModule(activeProject.id, moduleId)
   if (selectedModule) await requireModuleReport(activeProject.id, selectedModule.id, id)
 
@@ -444,7 +446,7 @@ const ViewReport = async ({
           </CardContent>
         </Card>
       </div>
-      <EvidenceDisclosure title="Run configuration">
+      <EvidenceDisclosure title="Run configuration" defaultOpen={reportView === 'detail'}>
         <dl className="flex flex-col gap-3 text-sm text-muted-foreground">
           {[
             ['Environment Name', testRun.environment.name],

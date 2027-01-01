@@ -44,6 +44,7 @@ type TestRunFormProps = {
   projectId: string
   moduleId?: string
   defaultValues?: TestRun
+  initialSelection?: TestSelectionType
   successTitle: string
   successMessage: string
   testSuites: TestSuitePickerRow[]
@@ -76,6 +77,7 @@ const TestRunForm = ({
   projectId,
   moduleId,
   defaultValues,
+  initialSelection,
   successTitle,
   successMessage,
   testSuites,
@@ -87,7 +89,7 @@ const TestRunForm = ({
   const { push, refresh } = useRouter()
   const { debouncedNameValidation } = useTestRunNameValidation(id)
   const [testSelectionType, setTestSelectionType] = useState<TestSelectionType>(() =>
-    moduleId ? testSelectionTypes.TEST_SUITES : getInitialTestSelectionType(defaultValues),
+    moduleId ? testSelectionTypes.TEST_SUITES : (initialSelection ?? getInitialTestSelectionType(defaultValues)),
   )
   const testSelectionTypeRef = useRef<TestSelectionType>(testSelectionType)
 

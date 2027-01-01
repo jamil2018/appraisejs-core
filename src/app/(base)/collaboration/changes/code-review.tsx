@@ -64,7 +64,13 @@ function DiffNavigation({ projectId, view }: { projectId: string; view: 'staged'
   )
 }
 
-type ScenarioSelection = { group: boolean; revision?: unknown; scenario?: unknown; source?: unknown }
+type ScenarioSelection = {
+  group: boolean
+  defaultGroup?: boolean
+  revision?: unknown
+  scenario?: unknown
+  source?: unknown
+}
 type Scenario = ScenarioReview['scenarios'][number]
 
 function verifiedScenario(review: ScenarioReview | null, selection: ScenarioSelection) {
@@ -91,7 +97,7 @@ function ReviewGrouping({ href, scenario }: { href?: string; scenario: boolean }
       <Link
         scroll={false}
         className={diffModeLink}
-        href={href}
+        href={href + '&group=file'}
         prefetch={false}
         aria-current={!scenario ? 'page' : undefined}
       >
@@ -162,7 +168,7 @@ function WalkthroughChoice({
     <ScenarioWalkthrough
       review={review}
       selected={selected}
-      rawHref={href}
+      rawHref={href + '&group=file'}
       projectId={projectId}
       view={view}
       initial={focus}
@@ -191,7 +197,11 @@ export async function LocalCodeReview({
     review: null,
     helper: null,
   }
-  const selected = verifiedScenario(review, selection)
+  const initialSelection =
+    selection.defaultGroup && review && !selection.revision && !selection.source
+      ? { ...selection, revision: review.revision }
+      : selection
+  const selected = verifiedScenario(review, initialSelection)
   const focus = restoredReference(review, selected, selection.source)
   const href = scenarioHref(project.id, view, review, selected)
   const groupedHref = reviewHref(href, review, focus)

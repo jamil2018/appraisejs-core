@@ -7,6 +7,9 @@ import { readActiveProjectCookie } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
 import { resolveActiveProject } from '@/services/target-project/target-project-service'
 
+import prisma from '@/config/db-config'
+import { readPersonalDefaults, readProjectDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
+import { DefaultsSettings } from './defaults-settings'
 import { AppearanceSettings } from './appearance-settings'
 import { resolveSavedWorkReturn } from './saved-work-return'
 
@@ -26,6 +29,17 @@ export default async function SettingsPage({
     cookieProjectId,
   })
   const scoped = (href: string) => (project ? withProjectScope(href, project.id) : href)
+  const [personal, projectDefaults, environments] = await Promise.all([
+    readPersonalDefaults(),
+    project ? readProjectDefaults(project.id) : {},
+    project
+      ? prisma.environment.findMany({
+          where: { targetProjectId: project.id, archivedAt: null },
+          select: { id: true, name: true },
+          orderBy: { name: 'asc' },
+        })
+      : [],
+  ])
   const savedWork = await resolveSavedWorkReturn(
     params?.returnTo,
     typeof params?.project === 'string' ? project?.id : undefined,
@@ -50,6 +64,14 @@ export default async function SettingsPage({
             <h2 className="text-sm font-semibold">Appearance</h2>
             <AppearanceSettings />
           </section>
+          <DefaultsSettings
+            personal={personal}
+            project={
+              project
+                ? { id: project.id, name: project.displayName, defaults: projectDefaults, environments }
+                : undefined
+            }
+          />
           <section className="flex flex-col gap-2" aria-labelledby="workspace-settings">
             <h2 className="text-sm font-semibold" id="workspace-settings">
               Workspace
@@ -57,6 +79,9 @@ export default async function SettingsPage({
             <div className="app-surface divide-y divide-border rounded-xl">
               <SettingsLink href={scoped('/projects')} title="Manage projects" />
               <SettingsLink href={scoped('/settings/environments')} title="Manage environments" />
+              <SettingsLink href={scoped('/collaboration/ai-providers')} title="Provider connections" />
+              <SettingsLink href={scoped('/collaboration/repository')} title="Git repository settings" />
+              <SettingsLink href={scoped('/collaboration/setup-ci')} title="CI destinations" />
             </div>
           </section>
         </div>

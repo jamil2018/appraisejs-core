@@ -1,3 +1,4 @@
+import { readPersonalDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
 import { GitBranch, GitMerge } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
@@ -205,14 +206,19 @@ function PullSelection({ project, query }: { project: ActiveProjectContext; quer
   )
 }
 
-function LocalReview({ project, query }: { project: ActiveProjectContext; query: Query }) {
+async function LocalReview({ project, query }: { project: ActiveProjectContext; query: Query }) {
+  const defaults = await readPersonalDefaults()
+  const explicitView = query.view === 'staged' || query.view === 'working' ? query.view : undefined
+  const defaultGroup =
+    !query.group && !query.snapshot && !query.scenario && !query.source && defaults.reviewGrouping === 'scenario'
   return (
     <>
       <LocalCodeReview
         project={project}
-        view={query.view === 'staged' ? 'staged' : 'working'}
+        view={explicitView ?? defaults.reviewView ?? 'working'}
         selection={{
-          group: query.group === 'scenario',
+          group: query.group === 'scenario' || defaultGroup,
+          defaultGroup,
           revision: query.project === project.id ? query.snapshot : undefined,
           scenario: query.scenario,
           source: query.source,

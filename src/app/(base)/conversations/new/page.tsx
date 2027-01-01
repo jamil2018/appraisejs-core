@@ -1,3 +1,5 @@
+import { readEffectiveDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
+import { chatDefaultForNewTask } from '@/lib/workspace-defaults/defaults'
 import { History } from 'lucide-react'
 import type { Metadata } from 'next'
 import Image from 'next/image'
@@ -39,7 +41,9 @@ export default async function NewConversationPage({
           returnTo: withProjectScope('/conversations/new', project.id),
         })
       : undefined
-  const initialReplySelection = choices && sharedTaskProviderDefault(choices)
+  const defaults = await readEffectiveDefaults(project.id)
+  const initialReplySelection = choices && chatDefaultForNewTask(defaults, choices, sharedTaskProviderDefault(choices))
+  const defaultAutonomy = context ? undefined : defaults.autonomy
   const readiness = choices?.readiness[initialReplySelection?.provider ?? 'CHATGPT']
   const projectTools = (
     <div
@@ -96,6 +100,7 @@ export default async function NewConversationPage({
               projectId={project.id}
               initialContext={context}
               initialReplySelection={initialReplySelection}
+              defaultAutonomy={defaultAutonomy}
               providerSetupNeeded={!!readiness && !readiness.ready && !choices?.refreshing}
               allowProviderReply={!context}
             />
