@@ -2,6 +2,13 @@ import { createHash } from 'node:crypto'
 import playwrightPackageLock from './playwright-package-lock.json'
 import playwrightFakerPackageLock from './playwright-faker-package-lock.json'
 import {
+  credentialOperationId,
+  credentialFunction,
+  credentialGuardSource,
+  credentialReporterSource,
+  credentialFixtureSource,
+} from './playwright-credential'
+import {
   isStructuredPlaywrightOperation,
   prepareStructuredPlaywrightInvocation,
   structuredLocatorId,
@@ -73,6 +80,7 @@ const functions: Record<string, PlaywrightNativeFunction> = {
   ...simpleParityFunctions,
   ...statefulParityFunctions,
   ...artifactStagingFunctions,
+  [credentialOperationId]: credentialFunction,
   [native.navigate]: { name: 'openEnvironment', body: 'await page.goto(baseURL)' },
   [native.reload]: { name: 'reloadPage', body: 'await page.reload()' },
   [native.title]: { name: 'checkTitle', body: 'await expect(page).toHaveTitle(input.expected)' },
@@ -121,6 +129,16 @@ const isStateful = (id: string) =>
 
 export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
   if (!input.cases.length || input.cases.length > 256) throw Error('Expected one to 256 cases.')
+  const credentialProtected = input.cases.some(c =>
+    c.steps.some(s => !s.reviewedExtension && s.operationId === credentialOperationId),
+  )
+  if (
+    credentialProtected &&
+    input.cases.some(c =>
+      c.steps.some(s => s.reviewedExtension || Object.hasOwn(artifactStagingFunctions, s.operationId)),
+    )
+  )
+    throw Error('Credential-protected artifacts do not admit reviewed custom code or file/media capture.')
   const reviewedIndex = indexReviewedPlaywrightExtensions(input.reviewedExtensions)
   const structuredFunctions = new Map<string, PlaywrightNativeFunction>()
   const reviewedFunctions = new Map<string, { name: string; body: string; reviewed: true }>()
@@ -191,7 +209,8 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
             : (journeyContract(step.operationId) ?? nativeContracts.get(step.operationId))
         const expanded =
           (Object.hasOwn(expandedPlaywrightFunctions, step.operationId) ||
-            Object.hasOwn(simpleParityFunctions, step.operationId)) &&
+            Object.hasOwn(simpleParityFunctions, step.operationId) ||
+            step.operationId === credentialOperationId) &&
           step.locatorMode !== 'strict'
         const stateful = isStateful(step.operationId) && step.locatorMode !== 'strict'
         if (!implementation || (!contract && !expanded && !stateful))
@@ -248,7 +267,7 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
 const actions = require('../actions.cjs')
 
 test(${stringify(testCase.caseId + ': ' + testCase.title)}, { annotation: { type: 'appraise.caseId', description: ${stringify(testCase.caseId)} } }, async ({ page }) => {
-${requiresChanges ? "  test.skip(process.env.APPRAISE_ALLOW_CHANGES !== 'true', 'This test may change the target; set APPRAISE_ALLOW_CHANGES=true.')\n" : ''}${testCase.steps.some(step => step.reviewedExtension) ? "  if (process.env.APPRAISE_NATIVE_POLICY === '1') throw Error('Managed origin policy does not admit reviewed extension browser code.')\n" : ''}  const baseURL = actions.environmentURL()
+${requiresChanges ? "  test.skip(process.env.APPRAISE_ALLOW_CHANGES !== 'true', 'This test may change the target; set APPRAISE_ALLOW_CHANGES=true.')\n" : ''}${testCase.steps.some(step => step.reviewedExtension) ? "  if (process.env.APPRAISE_NATIVE_POLICY === '1') throw Error('Managed origin policy does not admit reviewed extension browser code.')\n" : ''}${credentialProtected ? '  actions.assertCredentialRuntime(test.info())\n' : ''}  const baseURL = actions.environmentURL()
   let activePage = page
 ${
   usesState
@@ -299,21 +318,26 @@ function environmentURL() {
 ${includesState ? playwrightStatefulSource : ''}
 ${includesDiagnostics ? diagnosticSource : ''}
 ${includesArtifacts ? artifactStagingSource : ''}
+${credentialProtected ? credentialGuardSource : ''}
 ${definitions.map(({ name, body, reviewed, stateful }) => `async function ${name}(page, baseURL, input${reviewed ? ', locatorBindings' : stateful ? ', state, stepId' : ''}) {\n  ${body}\n}`).join('\n\n')}
 
-module.exports = { environmentURL, ${includesState ? 'createActionState, finishActionState, ' : ''}${definitions.map(({ name }) => name).join(', ')} }
+module.exports = { environmentURL, ${credentialProtected ? 'assertCredentialRuntime, ' : ''}${includesState ? 'createActionState, finishActionState, ' : ''}${definitions.map(({ name }) => name).join(', ')} }
 `
   const files = [
     { path: 'actions.cjs', source: actionsSource },
     { path: 'lifecycle.cjs', source: playwrightLifecycleSource },
     { path: 'managed-policy.cjs', source: playwrightOriginPolicySource },
-    { path: 'playwright-fixtures.cjs', source: playwrightFixtureSource },
+    ...(credentialProtected ? [{ path: 'credential-reporter.cjs', source: credentialReporterSource }] : []),
+    {
+      path: 'playwright-fixtures.cjs',
+      source: credentialProtected ? credentialFixtureSource : playwrightFixtureSource,
+    },
     {
       path: 'playwright.config.cjs',
       source: `const { defineConfig } = require('@playwright/test')
 module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, timeout: 60000,
-  use: { browserName: 'chromium', headless: true, ...(process.env.APPRAISE_NATIVE_POLICY === '1' ? {serviceWorkers:'block'} : {}) },
-  reporter: [['list'], ['json', { outputFile: 'test-results/report.json' }]] })
+  use: { browserName: 'chromium', headless: true, ...(process.env.APPRAISE_NATIVE_POLICY === '1' ? {serviceWorkers:'block'} : {}) ${credentialProtected ? ", trace:'off', screenshot:'off', video:'off'" : ''} },
+  reporter: ${credentialProtected ? "[['./credential-reporter.cjs']]" : "[['list'], ['json', { outputFile: 'test-results/report.json' }]]"} })
 `,
     },
     {
