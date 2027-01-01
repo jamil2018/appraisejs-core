@@ -433,7 +433,8 @@ async function inspectGeneratedWorkspace(page: Page, journeyId: string, projectI
   await expect(links).toHaveCount(rows.length)
   await expect(nav.getByRole('link', { name: 'View flow' })).toHaveCount(rows.length)
   const href = await links.first().getAttribute('href')
-  const matching = rows.find(row => href === '/test-cases/' + row.testCaseId + '?project=' + projectId)!
+  const matching = rows.find(row => href === '/test-cases/' + row.testCaseId + '?project=' + projectId)
+  if (!href || !matching?.testCaseId) throw new Error('The saved scenario link must match a materialized test.')
   const steps = await prisma.testCaseStep.findMany({
     where: { testCaseId: matching.testCaseId },
     orderBy: { order: 'asc' },
@@ -445,7 +446,7 @@ async function inspectGeneratedWorkspace(page: Page, journeyId: string, projectI
   await inspector.click()
   const detail = await page.context().newPage()
   try {
-    await detail.goto(href!)
+    await detail.goto(href)
     const list = detail.getByRole('list', { name: 'Saved test steps' })
     const actions = list.getByRole('region', { name: 'Action function' })
     await expect(actions).toHaveCount(steps.length)

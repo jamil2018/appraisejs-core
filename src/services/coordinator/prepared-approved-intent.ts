@@ -67,9 +67,10 @@ type Materialization = Prisma.QualityJourneyAutomationMaterializationGetPayload<
 type Db = Prisma.TransactionClient
 type Scope = { journeyId: string; targetProjectId: string }
 type Frozen = { preparedCapsuleId: string; capsuleHash: string; manifestHash: string; manifestJson?: string }
-type Selection =
+type Selection = { predecessorExecutionCycleId?: string | null } & (
   | { ids: readonly string[]; frozen?: readonly Frozen[] }
   | { preparedCapsulesJson: string; preparedCapsulesHash: string }
+)
 
 const stepSchema = automationScenarioMaterializationSchema.shape.steps.element
 const intentManifest = z
@@ -288,13 +289,13 @@ function selectedCapsules(source: Selection) {
   return { ids: frozen.map(item => item.preparedCapsuleId), frozen }
 }
 
-async function currentGroupMatches(row: Materialization, tx: Db, verifiedGroups: Set<string>) {
+async function currentGroupMatches(row: Materialization, tx: Db, verifiedGroups: Set<string>, frozenRerun: boolean) {
   const target = row.targetBindingAssociations[0]!.targetBinding
   const packet = automationTargetBindingSchema.parse(JSON.parse(target.bindingJson))
   if (packet.suite.id.startsWith('qja_suite-group-v1_') !== Boolean(packet.suite.membership)) return false
   if (!verifiedTargetPacket(target)) return false
   if (!verifiedGroups.has(target.suiteHash)) {
-    if (!(await currentReviewedGroup(tx, packet))) return false
+    if (!(await currentReviewedGroup(tx, packet, frozenRerun ? 'frozen-rerun' : 'current'))) return false
     verifiedGroups.add(target.suiteHash)
   }
 
@@ -325,6 +326,7 @@ export async function assertVerifiedPreparedIntent(scope: Scope, source: Selecti
   const approved: Parameters<typeof assertDesignMappings>[1] = []
   const compiled: Parameters<typeof assertDesignMappings>[2] = []
   const verifiedGroups = new Set<string>()
+  const frozenRerun = Boolean(source.predecessorExecutionCycleId && frozen)
   for (const row of rows) {
     const mappings = verifiedMappings(row)
     if (
@@ -334,7 +336,7 @@ export async function assertVerifiedPreparedIntent(scope: Scope, source: Selecti
       !(await currentDefinitionBindingsMatch(mappings, tx))
     )
       throw conflict()
-    if (!(await currentGroupMatches(row, tx, verifiedGroups))) throw conflict()
+    if (!(await currentGroupMatches(row, tx, verifiedGroups, frozenRerun))) throw conflict()
     const scenario = exactReviewedScenarioRevision(row.scenarioRevision)
     if (!scenario) throw conflict()
     if (designProof(scenario)) {

@@ -464,7 +464,11 @@ async function reserveExecution(
   if (chatOptions?.assertCurrentApproval) await chatOptions.assertCurrentApproval(tx)
   const { journey, source, requestHash, rerun } = prepared
   let { frozen } = prepared
-  await assertExecutionStageReady(input, { ids: input.preparedRuntimeCapsuleIds, frozen }, tx)
+  await assertExecutionStageReady(
+    input,
+    { ids: input.preparedRuntimeCapsuleIds, frozen, predecessorExecutionCycleId: source?.id },
+    tx,
+  )
   if (!extra.allowSubset) await assertInitialPreparedSelection(input, journey, frozen, tx)
   const [environment, target, design] = await Promise.all([
     tx.environment.findFirst({ where: { id: input.environmentId, targetProjectId: input.targetProjectId } }),

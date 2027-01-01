@@ -1297,7 +1297,9 @@ async function groupNewManagedTargets(
       throw new ServiceError('The reviewed group overlaps an existing test. Review its original placement.', 'CONFLICT')
     const originals = members.map(plan => plan.fresh!.target)
     // Repeated identical authored checks are still one semantic test, not duplicate cases.
-    if (new Set(originals.map(target => target.semanticHash)).size !== originals.length)
+    const distinct = new Set(originals.map(target => target.semanticHash)).size
+    if (group.sharedTarget && distinct === 1) continue
+    if (group.sharedTarget || distinct !== originals.length)
       throw new ServiceError('Review duplicate scenarios before preparing this group.', 'CONFLICT')
     const groupHash = hash(originals.map(target => target.semanticHash).sort())
     const suiteId = idFor('suite-group-v1', request.targetProjectId, group.moduleId, groupHash)
@@ -1403,7 +1405,8 @@ async function assertDistinctNewTargets(
   const targets = plans.flatMap(plan => (plan.fresh?.target.fresh ? [plan.fresh.target] : []))
   if (!targets.length) return
   const groups = new Map<string, { moduleId: string; name: string; titles: string[] }>()
-  for (const { suite, testCase, binding } of targets) {
+  const distinct = new Map(targets.map(target => [target.semanticHash, target]))
+  for (const { suite, testCase, binding } of distinct.values()) {
     const group = groups.get(suite.id) ?? { moduleId: binding.moduleId, name: suite.name, titles: [] }
     group.titles.push(testCase.title)
     groups.set(suite.id, group)

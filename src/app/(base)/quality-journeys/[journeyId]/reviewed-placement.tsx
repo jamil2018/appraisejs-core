@@ -14,6 +14,9 @@ export function ReviewPlacement({ plan }: { plan: ReviewPlacementData | null }) 
           <p className="font-medium">
             {group.module} / {group.suite}
           </p>
+          {group.sharedTarget && (
+            <p>These matching revisions will share one saved test only if every bound Action and input is identical.</p>
+          )}
           <ul className="list-disc pl-5">
             {group.titles.map((title, index) => (
               <li key={index}>{title}</li>

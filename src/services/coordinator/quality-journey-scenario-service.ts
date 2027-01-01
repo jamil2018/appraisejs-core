@@ -599,7 +599,7 @@ async function persistScenarioPortfolioSubmission(
   portfolio: ScenarioPortfolio,
   contentHash: string,
   submissionHash: string,
-  journey: { id: string; targetProjectId: string; activeCycleId: string },
+  journey: Pick<QualityJourney, 'id' | 'targetProjectId' | 'activeCycleId' | 'hostingMode'>,
   discovery: { id: string; completionHash: string | null },
   predecessor: { id: string; discoveryCompletionHash: string; graphJson: string; coverageRationale: string } | null,
   item: { id: string },

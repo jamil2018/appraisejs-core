@@ -19,27 +19,43 @@ function groupingKey(row: Pick<Row, 'behavioralIntentJson' | 'scenarioRevisionId
   return { key, page, title: parsed.title }
 }
 
+// Step identifiers distinguish approval lineage, not authored behavior. This
+// preflight is only a proposal. Preparation also requires one canonical target.
+function sameAuthoredIntent(row: Row) {
+  const intent = JSON.parse(row.behavioralIntentJson) as { steps?: Array<Record<string, unknown>> }
+  const steps = intent.steps?.map(step => ({ ...step, stepId: undefined }))
+  return JSON.stringify([{ ...intent, steps }, row.enrichmentJson])
+}
+
 /** Deterministic same-page or exact-requirement grouping inside one reviewed destination module.
  * The caller supplies the exact approved portfolio (or displayed review candidates). No title
  * similarity, arbitrary agent IDs, query credentials or cross-module reuse participates. */
-function reviewedScenarioSuiteGroups(rows: readonly { scenarioRevisionId: string; behavioralIntentJson: string }[]) {
-  const groups = new Map<string, { title: string; page?: string; scenarioRevisionIds: string[] }>()
+function reviewedScenarioSuiteGroups(rows: readonly Row[]) {
+  const groups = new Map<
+    string,
+    { title: string; page?: string; scenarioRevisionIds: string[]; intents: Set<string> }
+  >()
   for (const row of [...rows].sort((a, b) => a.scenarioRevisionId.localeCompare(b.scenarioRevisionId))) {
     const { key, page, title } = groupingKey(row)
-    const group = groups.get(key) ?? { title, page, scenarioRevisionIds: [] }
+    const group = groups.get(key) ?? { title, page, scenarioRevisionIds: [], intents: new Set<string>() }
+    group.intents.add(sameAuthoredIntent(row))
     if (title < group.title) group.title = title
     group.scenarioRevisionIds.push(row.scenarioRevisionId)
     groups.set(key, group)
   }
-  return [...groups.values()].map(group => ({
-    name:
-      group.scenarioRevisionIds.length > 1
-        ? group.page
-          ? `Checks on ${group.page}`
-          : `${group.title} · related checks`
-        : group.title,
-    scenarioRevisionIds: group.scenarioRevisionIds,
-  }))
+  return [...groups.values()].map(group => {
+    if (group.scenarioRevisionIds.length > 1 && group.intents.size === 1)
+      return { name: group.title, scenarioRevisionIds: group.scenarioRevisionIds, sharedTarget: true }
+    return {
+      name:
+        group.scenarioRevisionIds.length > 1
+          ? group.page
+            ? `Checks on ${group.page}`
+            : `${group.title} · related checks`
+          : group.title,
+      scenarioRevisionIds: group.scenarioRevisionIds,
+    }
+  })
 }
 
 type Row = { scenarioRevisionId: string; behavioralIntentJson: string; enrichmentJson: string }

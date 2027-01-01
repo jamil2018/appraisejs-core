@@ -42,7 +42,9 @@ model. They are the agent's notes, so check the saved criteria, scenarios and re
    **Details** shows how each scenario proves its criteria.
    Check **Proposed test placement** before approving. Managed preparation groups approved checks
    on the same page or for the same requirements within their reviewed module. A separate module
-   must be compatible in Discovery and bound to the scenario. Ask for changes to correct the placement.
+   must be compatible in Discovery and bound to the scenario. When equivalent revisions propose
+   sharing one saved test, preparation verifies that all bound Actions and inputs match.
+   Ask for changes to correct the placement.
    A retry of the same preparation keeps the original tests. A separate Journey cannot adopt another Journey’s group. Preparation stops if it would have to change group membership
    or create a conflicting name.
    If a newer version is available, choose **Load latest Journey**. Review actions stay disabled

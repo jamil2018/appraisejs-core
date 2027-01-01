@@ -1,3 +1,4 @@
+import { readReviewPlacement } from './reviewed-placement'
 import { seedHistoricalJourney } from '@/test/historical-journey-fixture'
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
@@ -1028,8 +1029,22 @@ describe('Quality Journey Phase 3 through Phase 5 control plane', () => {
         { journeyId: created.journey.journeyId, targetProjectId: 'target-analysis-1' },
         client,
       )
+      const placement = await readReviewPlacement(
+        client,
+        {
+          ...reviewed.portfolio,
+          scenarios: reviewed.portfolio.scenarios.filter(row => row.scenarioRevisionId !== 'scenario-3-r1'),
+        },
+        'target-analysis-1',
+        created.journey.journeyId,
+        'SCENARIO_REVIEW',
+        'APP_SERVER_LOCAL_V1',
+      )
+      expect(placement?.groups).toMatchObject([{ suite: 'Checkout', sharedTarget: true }])
+      expect(placement?.conflict).toBeNull()
       await decideQualityJourneyScenarios(
         {
+          placementHash: placement!.hash,
           expectedReviewHash: reviewed.portfolio.reviewHash,
           approvedScenarioRevisionIds: ['scenario-1-r1', 'scenario-2-r1'],
           rejectedScenarioRevisionIds: ['scenario-3-r1'],
@@ -1233,6 +1248,7 @@ describe('Quality Journey Phase 3 through Phase 5 control plane', () => {
           where: { journeyId: created.journey.journeyId, status: 'MATERIALIZED' },
         }),
       ).toBe(2)
+      expect(await client.testCase.count({ where: { targetProjectId: 'target-analysis-1', title: 'Checkout' } })).toBe(1)
       await authority.fenceAndReadAccepted([
         'ANALYSIS_SUBMIT',
         'TARGET_OBSERVATION_SUBMIT',

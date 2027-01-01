@@ -1260,6 +1260,25 @@ describe('R06 actual owner plus real SQLite, under substituted no-invalidation p
       releasedClaims,
     )
   })
+  it.each(['membership', 'invocation'])('O2 a frozen rerun still refuses changed %s', async change => {
+    const f = await fixture()
+    isolateUnqualifiedPreflight()
+    await start(f)
+    const predecessor = await f.db.qualityJourneyExecutionCycle.findFirstOrThrow()
+    const input = await rerunInput(f, predecessor.id)
+    if (change === 'membership') {
+      await f.db.testSuite.update({ where: { id: f.suite.id }, data: { testCases: { set: [] } } })
+    } else {
+      await f.db.testCaseStep.updateMany({ where: { testCaseId: f.testCase.id }, data: { invocationJson: '{}' } })
+    }
+    const before = await snapshot(f)
+    starts.mockClear()
+    await expect(startQualityJourneyRerun(input, f.db, f.credentials)).rejects.toThrow(
+      'This preparation cannot be verified against the approved steps',
+    )
+    expect(await snapshot(f)).toEqual(before)
+    expect(starts).not.toHaveBeenCalled()
+  })
   it('O3 exact replay performs no Use/claim/guard/coverage writes', async () => {
     const f = await fixture()
     isolateUnqualifiedPreflight()

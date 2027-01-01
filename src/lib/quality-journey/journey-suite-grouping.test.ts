@@ -35,6 +35,30 @@ it('partitions only the reviewed members by compatible module before grouping pa
     expect(reviewedPlacements([row('card', refs)], resolution)).toBeNull()
 })
 
+it('only proposes sharing an equivalent authored check, independent of revision and step IDs', () => {
+  const revision = (id: string, action = 'Pay') => ({
+    ...row(id),
+    behavioralIntentJson: JSON.stringify({
+      title: 'Checkout',
+      requirementIds: ['pay'],
+      steps: [{ stepId: id, action }],
+    }),
+  })
+  const first = revision('first')
+  const second = revision('second')
+  expect(reviewedPlacements([first, second], resolution)).toEqual([
+    { moduleId: 'billing', name: 'Checkout', scenarioRevisionIds: ['first', 'second'], sharedTarget: true },
+  ])
+  for (const changed of [
+    revision('second', 'Cancel'),
+    { ...second, enrichmentJson: JSON.stringify({ resourceAssumptionIds: ['locator:card'] }) },
+  ]) {
+    expect(reviewedPlacements([first, changed], resolution)).toEqual([
+      { moduleId: 'billing', name: 'Checkout · related checks', scenarioRevisionIds: ['first', 'second'] },
+    ])
+  }
+})
+
 it('preserves the historical singleton hash and refuses ambiguous or changed grouped membership', () => {
   const legacy = automationTargetBindingSchema.parse({
     schemaVersion: 'appraise.quality-journey/v1',

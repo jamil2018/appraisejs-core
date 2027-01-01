@@ -43,9 +43,16 @@ export function verifiedTargetPacket(
 }
 
 /** Only for current authority. Historical readers use the original frozen packets even after retirement. */
-export async function currentReviewedGroup(tx: Prisma.TransactionClient, packet: AutomationTargetBinding) {
+export async function currentReviewedGroup(
+  tx: Prisma.TransactionClient,
+  packet: AutomationTargetBinding,
+  selection: 'current' | 'frozen-rerun' = 'current',
+) {
   const { targetProjectId, moduleId, suite } = packet
 
+  // A terminal predecessor owns its frozen singleton labels. Renaming the live test
+  // cannot rewrite that snapshot. Always verify ownership, membership and exact steps.
+  const frozenLabels = selection === 'frozen-rerun' && !suite.membership
   const take = (suite.membership?.caseIds.length ?? 1) + 1
   const [live, bindings] = await Promise.all([
     tx.testSuite.findFirst({
@@ -81,7 +88,7 @@ export async function currentReviewedGroup(tx: Prisma.TransactionClient, packet:
   ])
   if (
     !live ||
-    live.name !== suite.name ||
+    (!frozenLabels && live.name !== suite.name) ||
     live.description !== suite.description ||
     !exactGroupedSuiteMembership(
       packet,
@@ -103,8 +110,9 @@ export async function currentReviewedGroup(tx: Prisma.TransactionClient, packet:
       owner === targetProjectId &&
       !archivedAt &&
       TestSuite.length === 1 &&
-      TestSuite[0]?.id === suite.id &&
-      json(retained.testCase) === json({ id, title, description, steps })
+      TestSuite[0]!.id === suite.id &&
+      json(retained.testCase) ===
+        json({ id, title: frozenLabels ? retained.testCase.title : title, description, steps })
     )
   })
 }

@@ -66,13 +66,15 @@ async function placementPlan(db: Db, portfolio: Portfolio, targetProjectId: stri
     }),
   }
 }
-type ProposedGroup = { moduleId: string; name: string; titles: string[] }
+type ProposedGroup = { moduleId: string; name: string; titles: string[]; sharedTarget?: boolean }
 
 export async function placementConflicts(db: Db, targetProjectId: string, proposed: ProposedGroup[]) {
   const key = (moduleId: string, name: string) =>
     JSON.stringify([moduleId, name.trim().normalize('NFKC').toLowerCase()])
   const suites = proposed.map(group => key(group.moduleId, group.name))
-  const titles = proposed.flatMap(group => group.titles.map(title => key(group.moduleId, title)))
+  const titles = proposed.flatMap(group =>
+    (group.sharedTarget ? group.titles.slice(0, 1) : group.titles).map(title => key(group.moduleId, title)),
+  )
   const suiteNames = new Set(suites),
     caseNames = new Set(titles)
   const duplicate = suiteNames.size !== suites.length || caseNames.size !== titles.length
