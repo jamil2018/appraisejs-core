@@ -200,6 +200,7 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
           expect(JSON.parse(consent.scopeJson).nativeSourceHashes).toEqual({
             [native.preparedCapsuleId]: native.artifactHash,
           })
+          const beforeNativeHits = site.counts.explore
           await allow.click()
           await expect
             .poll(
@@ -223,6 +224,42 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
           })
           expect(cycle.testRuns).toHaveLength(1)
           const run = cycle.testRuns[0].testRun
+          if (process.env.APPRAISE_E2E_NATIVE_ADMISSION_REFUSAL === '1') {
+            expect(run).toMatchObject({
+              status: 'COMPLETED',
+              result: 'BLOCKED',
+              evidenceHealth: 'infrastructure_failure',
+              intent: 'QUALITY_JOURNEY',
+            })
+            expect(run.engineNativeQualification).toMatchObject({
+              artifactHash: native.artifactHash,
+              status: 'ERROR',
+              journeyExecutionCycleId: cycle.id,
+              errorMessage: 'Native Journey admission refused before runner launch.',
+              ownedProcessGroupId: null,
+              closureJson: null,
+              reportText: null,
+              receiptHash: null,
+            })
+            expect(run.reports).toHaveLength(0)
+            expect(await prisma.testRunTestCase.findFirstOrThrow({ where: { testRunId: run.id } })).toMatchObject({
+              status: 'COMPLETED',
+              result: 'UNTESTED',
+            })
+            expect(cycle.evidenceReceipts).toHaveLength(1)
+            expect(JSON.parse(cycle.evidenceReceipts[0].evidenceJson)).toMatchObject({
+              result: 'BLOCKED',
+              evidenceHealth: 'infrastructure_failure',
+              missingArtifacts: ['report'],
+            })
+            expect(await prisma.runtimeCapsule.count({ where: { testRunId: run.id } })).toBe(0)
+            expect(
+              (await prisma.qualityJourneyExecutionConsent.findUniqueOrThrow({ where: { id: consent.id } })).status,
+            ).toBe('CONSUMED')
+            expect(site.counts.explore).toBe(beforeNativeHits)
+            expect(site.counts.denied).toBe(0)
+            return
+          }
           expect(run).toMatchObject({
             status: 'COMPLETED',
             result: 'PASSED',
