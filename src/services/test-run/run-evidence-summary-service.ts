@@ -411,7 +411,7 @@ async function summarizeNativeRunEvidence(testRun: TestRunForEvidence, client: E
     )
       throw Error('Native source metadata changed.')
     const result = verifyNativeQualificationReceipt(receipt, retained)
-    if (receipt.policyScope === 'http-loopback-credential-broker-v1') {
+    if (['http-loopback-credential-broker-v1', 'http-loopback-credential-dom-v1'].includes(receipt.policyScope ?? '')) {
       if (!client.engineNativeCredentialIssue) throw Error('Native credential ledger unavailable.')
       const { verifyNativeQualificationCredentialLedger } =
         await import('@/services/engine-native/qualification-history')

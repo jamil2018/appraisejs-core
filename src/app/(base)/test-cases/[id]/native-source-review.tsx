@@ -147,7 +147,11 @@ export function NativeSourceReview({
             >
               Download exact source
             </Button>
-            {prepared.files.some(f => f.path === 'credential-reporter.cjs') && (
+            {prepared.files.some(
+              f =>
+                f.path === 'credential-reporter.cjs' ||
+                (f.path === 'actions.cjs' && f.source.includes('// appraise-native-credential-custody: v1')),
+            ) && (
               <p className="rounded border bg-muted p-3 text-sm" role="note">
                 Managed credential preview: fill the configured credential only on the owned fixture. The credential is
                 resolved privately at runtime. Network writes are refused.

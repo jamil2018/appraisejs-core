@@ -6,7 +6,7 @@ import path from 'node:path'
 import { spawnOwnedProcessGroup, stopOwnedProcessGroup } from '@/lib/process/owned-process-stop'
 import type { SpawnedProcess } from '@/lib/process/task-spawner'
 import type { EngineNativeArtifactRepository } from './repository'
-import { hasManagedNativePolicy, type NativeEngine } from './artifact'
+import { hasManagedNativePolicy, hasNativeCredentialProtection, type NativeEngine } from './artifact'
 import type { materializeRetainedNativeArtifact } from './materialize'
 
 export type NativeCancellationControl = { groupId: number; requestCancellation: () => Promise<void> }
@@ -98,8 +98,7 @@ export async function launchMaterializedNativeQualification(input: {
     throw Error('Native request permission requires exact owned fixture admission.')
   if (
     input.credential &&
-    (input.engine !== 'playwright' ||
-      !input.permission ||
+    ((input.engine === 'playwright' ? !input.permission : !!input.permission) ||
       !input.enforceManagedPolicy ||
       !input.allowFixtureChanges ||
       target.hostname !== '127.0.0.1' ||
@@ -121,14 +120,7 @@ export async function launchMaterializedNativeQualification(input: {
     input.materialized.executableHash !== artifact.executableHash
   )
     throw Error('Materialized native execution does not match its retained artifact.')
-  if (
-    input.credential &&
-    (!artifact.files.some(
-      f => f.path === 'actions.cjs' && f.source.includes('// appraise-native-managed-credential-broker: v1'),
-    ) ||
-      !artifact.files.some(f => f.path === 'credential-reporter.cjs') ||
-      artifact.cases.length !== 1)
-  )
+  if (input.credential && (!hasNativeCredentialProtection(artifact) || artifact.cases.length !== 1))
     throw Error('Retained source lacks qualified managed credential protection.')
   const root = await realpath(input.materialized.root)
   for (const file of artifact.files) {
@@ -175,7 +167,11 @@ export async function launchMaterializedNativeQualification(input: {
   for (const key of runtimeFields)
     if (
       process.env[key] &&
-      !(input.credential && ['CHROME_BIN', 'PLAYWRIGHT_BROWSERS_PATH', 'CHROMEDRIVER_PATH'].includes(key))
+      !(
+        input.credential &&
+        (key === 'PLAYWRIGHT_BROWSERS_PATH' ||
+          (input.engine === 'playwright' && ['CHROME_BIN', 'CHROMEDRIVER_PATH'].includes(key)))
+      )
     )
       env[key] = process.env[key]!
   // This bounded fixture qualification does not auto-grant data-changing operations.

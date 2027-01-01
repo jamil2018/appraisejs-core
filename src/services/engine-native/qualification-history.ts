@@ -6,7 +6,8 @@ import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import type { SealedNativeArtifact } from '@/lib/engine-native/artifact'
 import {
   readNativeCredentialProof,
-  playwrightCredentialScope,
+  isNativeCredentialScope,
+  nativeCredentialScope,
   readNativePermissionProofs,
   verifyHistoricalNativeResult,
 } from '@/lib/engine-native/result'
@@ -72,7 +73,7 @@ export function verifyNativeQualificationReceipt(
   )
     throw Error('Native qualification receipt is not bound to this artifact.')
   if (
-    row.policyScope === playwrightCredentialScope &&
+    isNativeCredentialScope(row.policyScope) &&
     (!row.credentialIssueHash ||
       row.credentialScopeVersion === null ||
       row.credentialMode !== 'brokered-http-loopback-v1')
@@ -143,7 +144,7 @@ export async function verifyNativeQualificationPermissionLedger(
   retained: SealedNativeArtifact,
 ) {
   if (row.policyScope !== 'http-loopback-per-request-v1') return
-  if (!row.reportText || (row.engine !== 'playwright' && row.engine !== 'selenium'))
+  if (!row.reportText || (row.engine !== 'playwright' && row.engine !== 'selenium' && row.engine !== 'selenium'))
     throw Error('Native permission evidence is incomplete.')
   const { assertNativePermissionConsumption } = await import('./native-run-permission-service')
   const { proofs } = readNativePermissionProofs(retained, {
@@ -161,7 +162,7 @@ export async function verifyNativeQualificationArtifactLedger(
   retained: SealedNativeArtifact,
   result: ReturnType<typeof verifyNativeQualificationReceipt>,
 ) {
-  if (!row.reportText || (row.engine !== 'playwright' && row.engine !== 'selenium'))
+  if (!row.reportText || (row.engine !== 'playwright' && row.engine !== 'selenium' && row.engine !== 'selenium'))
     throw Error('Native raw artifact evidence unavailable.')
   const descriptors = readNativeArtifactDescriptors(retained, {
     engine: row.engine,
@@ -176,9 +177,10 @@ export async function verifyNativeQualificationCredentialLedger(
   row: EngineNativeQualificationReceipt,
   retained: SealedNativeArtifact,
 ) {
-  if (row.policyScope !== playwrightCredentialScope) return
-  if (!row.reportText || row.engine !== 'playwright' || !row.credentialIssueHash)
+  if (!isNativeCredentialScope(row.policyScope)) return
+  if (!row.reportText || (row.engine !== 'playwright' && row.engine !== 'selenium') || !row.credentialIssueHash)
     throw Error('Native credential issue evidence is incomplete.')
+  if (row.policyScope !== nativeCredentialScope(row.engine)) throw Error('Native credential scope differs from engine.')
   const { proof } = readNativeCredentialProof(
     retained,
     { engine: row.engine, reportText: row.reportText, exitCode: row.exitCode },

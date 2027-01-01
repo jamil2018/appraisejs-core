@@ -208,6 +208,16 @@ function executableHash(files: { path: string; hash: string; size: number }[]) {
 
 /** Policy-capable prepared native source only. Older standalone artifacts never
  * silently gain managed browser permission just by receiving an environment flag. */
+/** Identify the exact engine-specific protected emitter and reporter, never ambient credentials. */
+export function hasNativeCredentialProtection(artifact: Pick<NativeArtifact, 'engine' | 'files'>) {
+  const file = (path: string) => artifact.files.find(f => f.path === path)?.source ?? ''
+  return artifact.engine === 'playwright'
+    ? file('actions.cjs').includes('// appraise-native-managed-credential-broker: v1') &&
+        Boolean(file('credential-reporter.cjs'))
+    : file('actions.cjs').includes('// appraise-native-credential-custody: v1') &&
+        file('reporter.cjs').includes('Credential-protected native action or runner error.')
+}
+
 export function hasManagedNativePolicy(artifact: NativeArtifact) {
   const file = artifact.files.find(f => f.path === 'managed-policy.cjs')
   if (!file) return false
