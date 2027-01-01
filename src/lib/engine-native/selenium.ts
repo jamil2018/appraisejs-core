@@ -2,6 +2,13 @@ import { isPassiveNativeJourneyOperation, isSingleClickPermissionJourney } from 
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import {
+  type NativeSessionResource,
+  nativeSessionResourceListSchema,
+  validateNativeSessionCases,
+  isNativeSessionOperation,
+} from './native-session-contract'
+import { prepareSeleniumSessionArtifact } from './selenium-session-artifact'
+import {
   seleniumArtifactOperations,
   seleniumArtifactSource,
   seleniumArtifactOperationIds,
@@ -58,7 +65,13 @@ type Step = {
   inputs: Record<string, Input>
   action: ActionReference
 }
-type Case = { caseId: string; scenarioRevisionId: string; title: string; steps: Step[] }
+type Case = {
+  caseId: string
+  scenarioRevisionId: string
+  title: string
+  steps: Step[]
+  sessions?: NativeSessionResource[]
+}
 type File = { path: string; source: string }
 
 const id = z.string().regex(/^[A-Za-z0-9._:-]{1,200}$/)
@@ -80,6 +93,7 @@ const testCase = z
     caseId: id,
     scenarioRevisionId: id,
     title: z.string().min(1).max(500),
+    sessions: nativeSessionResourceListSchema.optional(),
     steps: z.array(step).min(1).max(128),
   })
   .strict()
@@ -157,7 +171,7 @@ const byId = new Map<string, readonly [string, z.ZodType, string, boolean]>(
   ].map(entry => [entry[0], entry]),
 )
 export const seleniumSupportedOperationIds = [...byId.keys()].sort()
-export const isNativeSeleniumMutating = (id: string) => byId.get(id)?.[3] === true
+export const isNativeSeleniumMutating = (id: string) => isNativeSessionOperation(id) || byId.get(id)?.[3] === true
 const actions = `// Reviewed reusable Selenium WebDriver functions. No Cucumber or Playwright.
 const { By } = require('selenium-webdriver')
 const assert = require('node:assert/strict')
@@ -246,6 +260,35 @@ export function prepareSeleniumArtifact(value: {
     permissionMode,
     credentialSubmissionPath,
   } = plan.parse(value)
+  if (validateNativeSessionCases(cases)) {
+    if (permissionMode || credentialSubmissionPath || reviewedExtensions.length)
+      throw Error('Native session resources do not admit managed Journey permission or custom code.')
+    return prepareSeleniumSessionArtifact(
+      cases,
+      changesData,
+      actions +
+        extendedSeleniumActionSource +
+        statefulSeleniumActionSource +
+        diagnosticSeleniumActionSource +
+        seleniumArtifactSource,
+      s => {
+        const entry = byId.get(s.operationId)
+        if (!entry) throw Error('Unsupported native session stock Action: ' + s.stepId)
+        const inputs = entry[1].parse(s.inputs)
+        if (
+          entry[3] &&
+          Object.entries(inputs as Record<string, unknown>).some(
+            ([key, v]) =>
+              ['target', 'elementName', 'fieldName', 'sourceName', 'targetName', 'frameName'].includes(key) &&
+              typeof v === 'string' &&
+              parseSeleniumNativeLocator(v)?.kind === 'rendered-text',
+          )
+        )
+          throw Error('Native rendered-text locators are only qualified for read-only result operations')
+        return { name: entry[2], inputs }
+      },
+    )
+  }
   if (
     permissionMode &&
     !credentialSubmissionPath &&

@@ -43,6 +43,12 @@ import {
 } from './playwright-stateful'
 import { nativeOperation, nativeContracts } from '@/lib/native-compiler/capabilities'
 import { journeyOperation, journeyContract } from '@/lib/native-compiler/journey-steps'
+import {
+  type NativeSessionResource,
+  validateNativeSessionCases,
+  isNativeSessionOperation,
+} from './native-session-contract'
+import { preparePlaywrightSessionArtifact } from './playwright-session-artifact'
 
 export type PlaywrightActionIdentity = { id: string; version: string; definitionHash: string }
 export type PlaywrightArtifactStep = {
@@ -58,6 +64,7 @@ export type PlaywrightArtifactCase = {
   caseId: string
   scenarioRevisionId: string
   title: string
+  sessions?: NativeSessionResource[]
   steps: PlaywrightArtifactStep[]
 }
 export type PlaywrightArtifactInput = {
@@ -130,6 +137,23 @@ const isStateful = (id: string) =>
   Object.hasOwn(artifactStagingFunctions, id)
 
 export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
+  if (validateNativeSessionCases(input.cases)) {
+    return preparePlaywrightSessionArtifact(input, step => {
+      const implementation = functions[step.operationId]
+      const contract = journeyContract(step.operationId) ?? nativeContracts.get(step.operationId)
+      const expanded =
+        Object.hasOwn(expandedPlaywrightFunctions, step.operationId) ||
+        Object.hasOwn(simpleParityFunctions, step.operationId)
+      if (!implementation || isStateful(step.operationId) || (!contract && !expanded))
+        throw Error('Unsupported native session stock Action: ' + step.stepId)
+      return {
+        implementation,
+        inputs: expanded
+          ? validateNativeCatalogInputs(step.operationId, step.inputs)
+          : contract!.inputs.parse(step.inputs),
+      }
+    })
+  }
   if (!input.cases.length || input.cases.length > 256) throw Error('Expected one to 256 cases.')
   const containsStaging = input.cases.some(c =>
     c.steps.some(s => !s.reviewedExtension && Object.hasOwn(artifactStagingFunctions, s.operationId)),
@@ -392,4 +416,8 @@ export const nativePlaywrightOperationIds = Object.freeze(
   [...Object.keys(functions), structuredLocatorId, structuredPageId].sort(),
 )
 export const isNativePlaywrightMutating = (id: string) =>
-  mutating.has(id) || functions[id]?.mutates === true || id === structuredLocatorId || id === structuredPageId
+  isNativeSessionOperation(id) ||
+  mutating.has(id) ||
+  functions[id]?.mutates === true ||
+  id === structuredLocatorId ||
+  id === structuredPageId

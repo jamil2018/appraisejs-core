@@ -1,3 +1,5 @@
+import { nativeSessionResourceListSchema, validateNativeSessionCases } from './native-session-contract'
+import { readSessionManifest, sessionManifest } from './native-session-artifact-support'
 import {
   isNativeCredentialLoginActionSequence,
   nativeCredentialLoginPath,
@@ -41,6 +43,7 @@ const caseSchema = z
     caseId: opaque,
     scenarioRevisionId: opaque,
     title: z.string().min(1).max(2000),
+    sessions: nativeSessionResourceListSchema.optional(),
     steps: z.array(stepSchema).min(1).max(128),
   })
   .strict()
@@ -261,6 +264,19 @@ export function sealNativeArtifact(input: {
   const engine = engineSchema.parse(input.engine)
   const plan = engineNativePlanSchema.parse(input.plan)
   const generated = generatedArtifactSchema.parse(input.generated)
+  const hasSessions = validateNativeSessionCases(plan.cases)
+  const sessionResourceManifest = readSessionManifest(generated.files)
+  if (hasSessions) {
+    if (
+      !sessionResourceManifest ||
+      plan.changesData !== true ||
+      plan.permissionMode ||
+      plan.credentialSubmissionPath ||
+      plan.reviewedExtensions?.length ||
+      canonical(sessionResourceManifest) !== canonical(sessionManifest(plan.cases))
+    )
+      throw Error('Generated native session resource scope differs from the reviewed plan.')
+  } else if (sessionResourceManifest) throw Error('Unexpected native session resource manifest.')
   if (engine !== generated.engine) throw new Error('Generated engine differs from the project engine.')
   if (plan.credentialSubmissionPath && (engine !== 'selenium' || !hasNativeCredentialLoginSource(generated)))
     throw Error('Native credential submission source does not match its reviewed scope.')
