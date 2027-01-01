@@ -565,7 +565,7 @@ async function reserveExecution(
       input.browserEngine !== 'CHROMIUM'
     )
       throw conflict(
-        'Native Journey qualification requires the exact anonymous owned HTTP or explicitly trusted HTTPS fixture.',
+        'Native Journey qualification requires the exact anonymous owned HTTP or explicitly approved trusted HTTPS target.',
       )
     const { readRetainedJourneyNativePreparation } = await import('@/services/engine-native/journey-native-source')
     const { environmentChoice } = await import('./prepared-native-export')
@@ -583,7 +583,7 @@ async function reserveExecution(
         target: engine,
       })
       const perRequest = retained.plan.permissionMode === 'per-request-v1'
-      const policyScope = ownedNativeJourneyPolicyScope(engine, perRequest, ownedTarget.https)
+      const policyScope = ownedNativeJourneyPolicyScope(engine, perRequest, ownedTarget.https, ownedTarget.direct)
       const tlsTrustHash = ownedTarget.https ? ownedTarget.trustHash : undefined
       if (
         rerun &&
@@ -603,6 +603,7 @@ async function reserveExecution(
         throw conflict('Prepare policy-capable native source for this exact approved check.')
       if (
         ownedTarget.https &&
+        !ownedTarget.direct &&
         !retained.artifact.artifact.files.some(
           f =>
             f.path === 'owned-https.cjs' ||
@@ -610,6 +611,15 @@ async function reserveExecution(
         )
       )
         throw conflict('Prepare explicitly HTTPS-capable native source for the exact approved check.')
+      if (
+        ownedTarget.direct &&
+        !retained.artifact.artifact.files.some(
+          f =>
+            (f.path === 'direct-https.cjs' || f.path === 'managed-policy.cjs') &&
+            f.source.includes('APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH'),
+        )
+      )
+        throw conflict('Prepare explicitly direct-HTTPS-capable native source for this exact approved check.')
       if (perRequest) {
         if (
           process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_PERMISSION_QUALIFICATION !== '1' ||

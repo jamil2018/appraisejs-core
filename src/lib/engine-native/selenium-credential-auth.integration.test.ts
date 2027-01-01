@@ -1,4 +1,4 @@
-import { createServer } from 'node:http'
+import { seleniumCredentialTestTransport } from './selenium-https-credential-test-fixture'
 import { createServer as createSocketServer } from 'node:net'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -31,7 +31,7 @@ const caseFor = (id: string) => ({
     s('username', seleniumCredentialOperationId, { target: '#username' }),
     s('password', seleniumCredentialOperationId, { target: '#password' }),
     s('submit', 'browser.mouse.click', { target: '#submit' }),
-    s('wait', 'browser.waits.timeout', { timeout: id === 'late' ? 800 : 200 }),
+    s('wait', 'browser.waits.timeout', { timeout: id.startsWith('late') ? 800 : 200 }),
     s('verify', 'browser.assertions.text', { target: '#status', text: 'accepted' }),
   ],
 })
@@ -67,9 +67,19 @@ async function retainedFiles(dir: string): Promise<string[]> {
   }
   return files
 }
-it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.platform === 'win32')(
-  'allows only the exact reviewed credential auth POST once with both native brokers; rejects egress, replay, redirect and cancel',
-  async () => {
+const credentialTransports = [
+  { ownedHttps: false, protocol: 'HTTP' },
+  ...(process.env.APPRAISE_SE_OWNED_HTTPS_PROOF === '1' ? [{ ownedHttps: true, protocol: 'HTTPS' }] : []),
+]
+it
+  .skipIf(
+    process.env.APPRAISE_SE_OWNED_HTTPS_PROOF !== '1' &&
+      (!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.platform === 'win32'),
+  )
+  .each(credentialTransports)(
+  'allows only the exact reviewed $protocol credential auth POST once with both native brokers; rejects egress, replay, redirect and cancel',
+  async ({ ownedHttps }) => {
+    const transport = await seleniumCredentialTestTransport(ownedHttps)
     const root = await mkdtemp(path.join(tmpdir(), 'selenium-credential-auth-'))
     const username = 'fixture-user-' + randomBytes(6).toString('hex'),
       password = 'Fixture!' + randomBytes(10).toString('hex'),
@@ -77,6 +87,10 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
     const credentialToken = randomBytes(32).toString('hex'),
       permissionToken = randomBytes(32).toString('hex')
     const secrets = [username, password, wrong, credentialToken, permissionToken]
+    if (ownedHttps) {
+      const directory = transport.environment.APPRAISE_NATIVE_HTTPS_DIRECTORY
+      secrets.push(directory, await readFile(path.join(directory, 'private-key.pem'), 'utf8'))
+    }
     const noSecret = (value: string | Buffer, label: string) => {
       for (const secret of secrets) expect(Buffer.from(value).includes(Buffer.from(secret)), label).toBe(false)
     }
@@ -90,20 +104,20 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
       permissionUsed = false
     const credentials: Array<{ id: string; valid: boolean }> = []
     const permissions: Array<{ id: string; valid: boolean }> = []
-    const authHits: Array<{ caseId: string; correct: boolean; exact: boolean; headersSafe: boolean }> = []
+    const authHits: Array<{ caseId: string; correct: boolean; exact: boolean; headersSafe: boolean; tls: boolean }> = []
     let externalHits = 0,
       nonAuthHits = 0,
       heldResponse = false
     const lifeEvents: Array<{ type: string; id: string }> = []
-    const external = createServer((_req, res) => {
+    const external = transport.createServer((_req, res) => {
       externalHits++
       res.end('outside')
     })
     await new Promise<void>(r => external.listen(0, '127.0.0.1', r))
     const addr = external.address()
     if (!addr || typeof addr === 'string') throw Error('Missing fixture')
-    const outside = 'http://127.0.0.1:' + addr.port
-    const target = createServer(async (req, res) => {
+    const outside = transport.protocol + '//127.0.0.1:' + addr.port
+    const target = transport.createServer(async (req, res) => {
       const url = new URL(req.url ?? '/', 'http://localhost')
       if (url.pathname === '/auth' && req.method === 'POST') {
         const chunks: Buffer[] = []
@@ -118,7 +132,13 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
           req.headers['content-type'] === 'application/json' &&
           req.headers.accept === 'application/json' &&
           !Object.values(req.headers).some(value => secrets.some(secret => String(value).includes(secret)))
-        authHits.push({ caseId: currentCase, correct, exact, headersSafe })
+        authHits.push({
+          caseId: currentCase,
+          correct,
+          exact,
+          headersSafe,
+          tls: 'encrypted' in req.socket && req.socket.encrypted === true,
+        })
         if (currentCase === 'redirect') {
           res.writeHead(307, { Location: outside + '/leak' }).end()
           return
@@ -154,7 +174,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
     if(mode==='external')route=${JSON.stringify(outside + '/auth')};
     return fetch(route,{method:'POST',headers,body:JSON.stringify(body)}).then(r=>r.text()).then(t=>status.textContent=t).catch(()=>{});
   }
-  document.querySelector('#submit').onclick=()=>{if(mode==='late')setTimeout(send,350);else if(mode==='duplicate'){send();setTimeout(send,500)}else if(mode==='simultaneous'){send();send()}else send()};
+  document.querySelector('#submit').onclick=()=>{if(mode.startsWith('late'))setTimeout(send,350);else if(mode==='duplicate'){send();setTimeout(send,500)}else if(mode==='simultaneous'){send();send()}else send()};
   </script>`)
     })
     const cred = createSocketServer(socket => {
@@ -254,7 +274,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
       ])
       const address = target.address()
       if (!address || typeof address === 'string') throw Error('Missing selected fixture')
-      origin = 'http://127.0.0.1:' + address.port
+      origin = transport.protocol + '//127.0.0.1:' + address.port
       const deps = path.join(root, 'deps')
       await mkdir(deps)
       for (const file of prepareSeleniumArtifact(planFor('allow')).files.filter(f => f.path.startsWith('package')))
@@ -263,6 +283,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
       for (const label of ['managed', 'exported']) {
         for (const id of [
           'allow',
+          'allow-repeat',
           'wrong',
           'echo-response',
           'refuse',
@@ -276,6 +297,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
           'duplicate',
           'simultaneous',
           'late',
+          'late-repeat',
           'pending-cancel',
           'held-cancel',
         ]) {
@@ -313,7 +335,8 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
               APPRAISE_ALLOW_CHANGES: 'true',
               APPRAISE_NATIVE_POLICY: '1',
               APPRAISE_NATIVE_ALLOW_MUTATIONS: '',
-              APPRAISE_NATIVE_CREDENTIAL_MODE: 'brokered-http-loopback-v1',
+              APPRAISE_NATIVE_CREDENTIAL_MODE: transport.credentialMode,
+              ...transport.environment,
               APPRAISE_NATIVE_CREDENTIAL_SOCKET: credentialSocket,
               APPRAISE_NATIVE_CREDENTIAL_TOKEN: credentialToken,
               APPRAISE_NATIVE_CREDENTIAL_ENVIRONMENT_ID: 'fixture-auth',
@@ -349,6 +372,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
             reportText: result.stdout,
             exitCode: result.code,
             expectedCases: [{ caseId: id, stepIds: caseFor(id).steps.map(s => s.stepId) }],
+            ...(transport.trustHash ? { expectedHttpsTrustHash: transport.trustHash } : {}),
           }
           const projected = parseSeleniumNativeResult(proof).cases[0],
             policy = parseSeleniumNativePolicyEvidence(proof)[0].policy
@@ -356,6 +380,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
           expect(credentials[initial.credentials].valid).toBe(true)
           const expectedPermission = [
             'allow',
+            'allow-repeat',
             'wrong',
             'echo-response',
             'refuse',
@@ -373,15 +398,26 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
             expect(permissions.slice(initial.permissions).length, result.stdout).toBeLessThanOrEqual(1)
           } else expect(permissions.slice(initial.permissions), result.stdout).toHaveLength(expectedPermission)
           expect(permissions.slice(initial.permissions).every(item => item.valid)).toBe(true)
-          const expectedHit = ['allow', 'wrong', 'echo-response', 'redirect', 'held-cancel'].includes(id) ? 1 : 0
+          const expectedHit = ['allow', 'allow-repeat', 'wrong', 'echo-response', 'redirect', 'held-cancel'].includes(
+            id,
+          )
+            ? 1
+            : 0
           expect(authHits.slice(initial.hits)).toHaveLength(expectedHit)
           for (const hit of authHits.slice(initial.hits))
-            expect(hit).toMatchObject({ caseId: id, correct: id !== 'wrong', exact: true, headersSafe: true })
-          if (id === 'allow' || id === 'wrong' || id === 'echo-response') {
-            expect(projected.status, result.stdout).toBe(id === 'allow' ? 'passed' : 'failed')
+            expect(hit).toMatchObject({
+              caseId: id,
+              correct: id !== 'wrong',
+              exact: true,
+              headersSafe: true,
+              tls: ownedHttps,
+            })
+          if (id.startsWith('allow') || id === 'wrong' || id === 'echo-response') {
+            expect(projected.status, result.stdout).toBe(id.startsWith('allow') ? 'passed' : 'failed')
             expect(policy).toMatchObject({
-              scope: 'http-loopback-credential-auth-v1',
-              credentialMode: 'brokered-http-loopback-v1',
+              scope: transport.authScope,
+              credentialMode: transport.credentialMode,
+              ...(transport.trustHash ? { tlsTrustHash: transport.trustHash } : {}),
               credentialFillCount: 2,
               credentialRequestId: credentials[initial.credentials].id,
               permissionMode: 'per-request-v1',

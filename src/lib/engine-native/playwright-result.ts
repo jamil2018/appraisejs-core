@@ -12,6 +12,8 @@ const policyReceiptSchema = z
       'http-loopback-per-request-v1',
       'https-loopback-origin-method-v1',
       'https-loopback-per-request-v1',
+      'https-direct-authorized-read-v1',
+      'https-direct-authorized-per-request-v1',
     ]),
     caseId: z.string().min(1).max(1000),
     mutationAllowed: z.boolean(),
@@ -27,6 +29,24 @@ const policyReceiptSchema = z
       .optional(),
     tlsVerifiedRequests: policyCount.optional(),
     tlsRejectedRequests: policyCount.optional(),
+    directTrustHash: z
+      .string()
+      .regex(/^sha256:[a-f0-9]{64}$/)
+      .optional(),
+    directTrustMode: z.enum(['custom-public-ca', 'node-builtin-ca']).optional(),
+    directAuthorizedReadRequests: policyCount.optional(),
+    directAuthorizedMutationRequests: policyCount.optional(),
+    directUpstreamReadAttempts: policyCount.optional(),
+    directUpstreamMutationAttempts: policyCount.optional(),
+    directFulfilledResponses: policyCount.optional(),
+    directResponseBytes: z
+      .number()
+      .int()
+      .min(0)
+      .max(16 * 1024 * 1024)
+      .optional(),
+    directDroppedCookieResponses: policyCount.optional(),
+
     permissionMode: z.literal('per-request-v1').optional(),
     permissionRequests: policyCount.optional(),
     permissionApprovals: policyCount.optional(),
@@ -64,6 +84,8 @@ type PlaywrightNativeReportInput = {
   requireManagedPermission?: boolean
   requireManagedHttpsPolicy?: boolean
   expectedHttpsTrustHash?: string
+  requireManagedDirectHttpsPolicy?: boolean
+  expectedDirectHttpsTrustHash?: string
   requireManagedCredentials?: boolean
   expectedCredentialEnvironmentId?: string
   expectedCredentialSteps?: Array<{ caseId: string; stepId: string }>
@@ -139,6 +161,14 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
     requireEvidence(
       typeof input.expectedHttpsTrustHash === 'string' && /^sha256:[a-f0-9]{64}$/.test(input.expectedHttpsTrustHash),
       'expected HTTPS public trust identity is required',
+    )
+  const requireDirectHttps = Boolean(input.requireManagedDirectHttpsPolicy || input.expectedDirectHttpsTrustHash)
+  if (requireDirectHttps)
+    requireEvidence(
+      !requireHttps &&
+        typeof input.expectedDirectHttpsTrustHash === 'string' &&
+        /^sha256:[a-f0-9]{64}$/.test(input.expectedDirectHttpsTrustHash),
+      'expected direct HTTPS public trust identity is required',
     )
 
   const expected = new Map<string, string[]>()
@@ -247,23 +277,69 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
           'contradictory managed policy execution counts',
         )
         const p = policyReceipt
-        const httpsScope = p.scope.startsWith('https-')
+        const httpsScope = p.scope === 'https-loopback-origin-method-v1' || p.scope === 'https-loopback-per-request-v1'
+        const directScope =
+          p.scope === 'https-direct-authorized-read-v1' || p.scope === 'https-direct-authorized-per-request-v1'
+        const directFields = [
+          p.directTrustHash,
+          p.directTrustMode,
+          p.directAuthorizedReadRequests,
+          p.directAuthorizedMutationRequests,
+          p.directUpstreamReadAttempts,
+          p.directUpstreamMutationAttempts,
+          p.directFulfilledResponses,
+          p.directResponseBytes,
+          p.directDroppedCookieResponses,
+        ]
         requireEvidence(
           httpsScope
             ? p.tlsTrustHash !== undefined &&
-                (!input.expectedHttpsTrustHash || p.tlsTrustHash === input.expectedHttpsTrustHash) &&
-                p.tlsVerifiedRequests !== undefined &&
+                (!input.expectedHttpsTrustHash || p.tlsTrustHash === input.expectedHttpsTrustHash)
+            : p.tlsTrustHash === undefined,
+          'contradictory owned HTTPS trust evidence',
+        )
+        requireEvidence(
+          httpsScope || directScope
+            ? p.tlsVerifiedRequests !== undefined &&
                 p.tlsRejectedRequests !== undefined &&
-                p.tlsVerifiedRequests <= p.proxiedReadAttempts + p.proxiedMutationAttempts &&
                 (p.tlsRejectedRequests === 0 || p.deniedRequests > 0)
-            : p.tlsTrustHash === undefined &&
-                p.tlsVerifiedRequests === undefined &&
-                p.tlsRejectedRequests === undefined,
+            : p.tlsVerifiedRequests === undefined && p.tlsRejectedRequests === undefined,
           'contradictory HTTPS transport evidence',
         )
+        if (httpsScope)
+          requireEvidence(
+            p.tlsVerifiedRequests! <= p.proxiedReadAttempts + p.proxiedMutationAttempts,
+            'contradictory relay TLS evidence',
+          )
+        if (directScope) {
+          requireEvidence(
+            directFields.every(v => v !== undefined) &&
+              (!input.expectedDirectHttpsTrustHash || p.directTrustHash === input.expectedDirectHttpsTrustHash) &&
+              p.continuedReadRequests === 0 &&
+              p.continuedMutationRequests === 0 &&
+              p.proxiedReadAttempts === 0 &&
+              p.proxiedMutationAttempts === 0 &&
+              p.directUpstreamReadAttempts! <= p.directAuthorizedReadRequests! &&
+              p.directUpstreamMutationAttempts! <= p.directAuthorizedMutationRequests! &&
+              p.tlsVerifiedRequests! <= p.directUpstreamReadAttempts! + p.directUpstreamMutationAttempts! &&
+              p.directFulfilledResponses! <= p.tlsVerifiedRequests! &&
+              p.directFulfilledResponses! + p.directDroppedCookieResponses! <= p.tlsVerifiedRequests! &&
+              (p.directDroppedCookieResponses === 0 || p.deniedRequests > 0) &&
+              p.directAuthorizedMutationRequests! <= 1 &&
+              (p.mutationAllowed ||
+                (p.directAuthorizedMutationRequests === 0 && p.directUpstreamMutationAttempts === 0)),
+            'contradictory direct authorized HTTPS evidence',
+          )
+        } else
+          requireEvidence(
+            directFields.every(v => v === undefined),
+            'unexpected direct HTTPS evidence',
+          )
         if (p.permissionMode) {
           requireEvidence(
-            (p.scope === 'http-loopback-per-request-v1' || p.scope === 'https-loopback-per-request-v1') &&
+            (p.scope === 'http-loopback-per-request-v1' ||
+              p.scope === 'https-loopback-per-request-v1' ||
+              p.scope === 'https-direct-authorized-per-request-v1') &&
               p.mutationAllowed &&
               p.permissionRequests !== undefined &&
               p.permissionApprovals !== undefined &&
@@ -284,14 +360,19 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
               ) &&
               p.permissionApprovals <= p.permissionRequests &&
               p.permissionConsumes <= p.permissionApprovals &&
-              p.permissionConsumes === p.proxiedMutationAttempts &&
-              p.continuedMutationRequests === p.permissionApprovals &&
+              (directScope
+                ? p.permissionConsumes === p.directUpstreamMutationAttempts &&
+                  p.directAuthorizedMutationRequests! <= p.permissionApprovals
+                : p.permissionConsumes === p.proxiedMutationAttempts &&
+                  p.continuedMutationRequests === p.permissionApprovals) &&
               (p.permissionViolations === 0 || p.deniedRequests > 0),
             'contradictory one-use mutation permission receipt',
           )
         } else
           requireEvidence(
-            (p.scope === 'http-loopback-origin-method-v1' || p.scope === 'https-loopback-origin-method-v1') &&
+            (p.scope === 'http-loopback-origin-method-v1' ||
+              p.scope === 'https-loopback-origin-method-v1' ||
+              (p.scope === 'https-direct-authorized-read-v1' && !p.mutationAllowed)) &&
               [
                 p.permissionRequests,
                 p.permissionApprovals,
@@ -367,11 +448,27 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
 
       const hasHttpsEvidence =
         !!policyReceipt &&
-        policyReceipt.scope.startsWith('https-') &&
+        (policyReceipt.scope === 'https-loopback-origin-method-v1' ||
+          policyReceipt.scope === 'https-loopback-per-request-v1') &&
         (policyReceipt.tlsVerifiedRequests ?? 0) > 0 &&
         policyReceipt.tlsRejectedRequests === 0
+      const directScope = !!policyReceipt && policyReceipt.scope.startsWith('https-direct-')
+      const hasDirectHttpsEvidence =
+        directScope &&
+        !!policyReceipt &&
+        (policyReceipt.tlsVerifiedRequests ?? 0) > 0 &&
+        policyReceipt.tlsRejectedRequests === 0 &&
+        policyReceipt.directDroppedCookieResponses === 0 &&
+        policyReceipt.directAuthorizedReadRequests === policyReceipt.directUpstreamReadAttempts &&
+        policyReceipt.directAuthorizedMutationRequests === policyReceipt.directUpstreamMutationAttempts &&
+        policyReceipt.directFulfilledResponses === policyReceipt.tlsVerifiedRequests &&
+        policyReceipt.tlsVerifiedRequests ===
+          policyReceipt.directUpstreamReadAttempts! + policyReceipt.directUpstreamMutationAttempts!
       if (policyReceipt?.scope.startsWith('https-') && !policyDenied)
-        requireEvidence(hasHttpsEvidence, 'HTTPS verdict lacks actual verified transport evidence')
+        requireEvidence(
+          directScope ? hasDirectHttpsEvidence : hasHttpsEvidence,
+          'HTTPS verdict lacks actual verified transport evidence',
+        )
       const unhandledDialogs = dialogIntents.filter(id => !handledDialogs.includes(id))
       const stoppedAt = observed.findIndex(s => s.error || s.duration < 0)
       requireEvidence(stoppedAt < 0 || stoppedAt === observed.length - 1, 'steps recorded after an Action error')
@@ -389,6 +486,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
             (!input.requireManagedPolicy || !!policyReceipt) &&
             (!input.requireManagedPermission || policyReceipt?.permissionMode === 'per-request-v1') &&
             (!requireHttps || hasHttpsEvidence) &&
+            (!requireDirectHttps || hasDirectHttpsEvidence) &&
             ((!input.requireManagedCredentials && !credentialReceipt) || hasManagedCredentialEvidence) &&
             (!policyReceipt?.permissionMode ||
               (policyReceipt.permissionViolations === 0 &&
@@ -438,6 +536,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
             !policyDenied &&
             ((!input.requireManagedCredentials && !credentialReceipt) || hasManagedCredentialEvidence) &&
             (!requireHttps || hasHttpsEvidence) &&
+            (!requireDirectHttps || hasDirectHttpsEvidence) &&
             attempt.errors.length === 1 &&
             !!attempt.error &&
             (observed[stoppedAt].error?.message ?? observed[stoppedAt].error?.value) ===

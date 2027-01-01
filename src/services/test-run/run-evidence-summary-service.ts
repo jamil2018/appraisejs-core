@@ -431,6 +431,7 @@ async function summarizeNativeRunEvidence(testRun: TestRunForEvidence, client: E
     if (
       receipt.policyScope === 'http-loopback-per-request-v1' ||
       receipt.policyScope === 'https-loopback-per-request-v1' ||
+      receipt.policyScope === 'https-direct-authorized-per-request-v1' ||
       receipt.policyScope === 'http-loopback-credential-login-v1' ||
       receipt.policyScope === 'http-loopback-credential-auth-v1'
     ) {
