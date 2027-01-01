@@ -148,6 +148,7 @@ jobs:
           start_app
           node "$qualification/native-installed-first.mjs" 3224 "$PWD/prisma/dev.db" "$ENGINE" "$qualification/native-source.zip"
           stop_app
+          node "$repo/scripts/verify-native-installed-receipt.mjs" "$ENGINE" "$qualification/native-source.zip" "$PWD/prisma/dev.db"
           # Real historical data is produced solely by the old disposable app.
           # Preserve the fresh native run as a separate fixture; migrate the copied
           # old SQLite/evidence into the exact candidate installation.

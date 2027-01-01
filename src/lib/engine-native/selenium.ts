@@ -273,9 +273,24 @@ async function assertUrlContains({driver,policy}, {expected}) {
   const observed = await policy.currentUrl(driver)
   assert.ok(observed.includes(expected), 'URL did not include expected value')
 }
-async function assertTextContains({driver}, {target, text}) {
-  const observed = await (await one(driver, target)).getProperty('textContent')
-  assert.ok(observed.includes(text), 'Expected ' + JSON.stringify(text) + '; observed ' + JSON.stringify(observed))
+async function assertTextContains({driver,signal}, {target, text}) {
+  // Match checkText's bounded substring assertion. Resolve the unique target on each
+  // poll so an empty receipt can be populated or replaced without replaying its click.
+  let observed
+  try {
+    await driver.wait(async () => {
+      observed = undefined
+      signal?.throwIfAborted()
+      const element = await optionalUnique(driver, target)
+      if (!element) return false
+      observed = await element.getProperty('textContent')
+      return observed.includes(text)
+    }, 5000, 'Reviewed selector did not resolve to one element')
+  } catch (error) {
+    // Missing or ambiguous targets and driver failures remain execution errors.
+    if (error.name !== 'TimeoutError' || typeof observed !== 'string') throw error
+    assert.fail('Expected ' + JSON.stringify(text) + '; observed ' + JSON.stringify(observed))
+  }
 }
 async function assertTextContainment({driver}, {elementName, shouldContain, elementText}) {
   const content = await (await one(driver, elementName)).getProperty('textContent')
