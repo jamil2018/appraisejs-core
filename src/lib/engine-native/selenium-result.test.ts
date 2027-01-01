@@ -74,6 +74,55 @@ describe('native Selenium report', () => {
     )
   })
 
+  it('requires the admitted HTTPS trust digest on each native product verdict', () => {
+    const validCase = { caseId: 'a', outcome: 'passed', steps: [passed, { ...passed, stepId: 'two' }] }
+    const expectedHttpsTrustHash = 'sha256:' + 'a'.repeat(64)
+    const policy = {
+      caseId: 'a',
+      scope: 'https-loopback-get-head-v1',
+      continuedReadRequests: 1,
+      proxiedReadAttempts: 1,
+      unscopedWireDenials: 0,
+      tlsTrustHash: expectedHttpsTrustHash,
+    }
+    const input = (candidate: unknown) => ({
+      reportText: JSON.stringify(report([{ ...validCase, policy: candidate }], 'passed')),
+      exitCode: 0,
+      expectedCases,
+      expectedHttpsTrustHash,
+    })
+    expect(parseSeleniumNativeResult(input(policy)).cases[0].status).toBe('passed')
+    expect(parseSeleniumNativePolicyEvidence(input(policy))[0].policy).toEqual(policy)
+    for (const invalid of [
+      undefined,
+      { ...policy, tlsTrustHash: 'sha256:' + 'b'.repeat(64) },
+      { ...policy, scope: 'http-loopback-get-head-v1', tlsTrustHash: undefined },
+    ]) {
+      expect(() => parseSeleniumNativeResult(input(invalid))).toThrow(/admitted trust/)
+      expect(() => parseSeleniumNativePolicyEvidence(input(invalid))).toThrow(/admitted trust/)
+    }
+    const failed = {
+      ...validCase,
+      outcome: 'failed',
+      steps: [passed, { ...passed, stepId: 'two', status: 'failed', error: 'wrong' }],
+      error: 'Step two failed: wrong',
+    }
+    expect(() =>
+      parseSeleniumNativeResult({
+        ...input(undefined),
+        reportText: JSON.stringify(report([failed], 'failed')),
+        exitCode: 1,
+      }),
+    ).toThrow(/admitted trust/)
+    expect(
+      parseSeleniumNativeResult({
+        ...input(undefined),
+        reportText: JSON.stringify(report([{ ...failed, error: 'Browser failed' }], 'failed')),
+        exitCode: 1,
+      }).cases[0].status,
+    ).toBe('error')
+  })
+
   it('requires exact opaque one-use native permission IDs and counters', () => {
     const validCase = { caseId: 'a', outcome: 'passed', steps: [passed, { ...passed, stepId: 'two' }] }
     const id = '2b71c42c-bbd4-4e7c-9fe1-f04ce29a38c2'

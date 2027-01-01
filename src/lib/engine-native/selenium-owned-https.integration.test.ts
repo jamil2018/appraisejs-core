@@ -333,7 +333,14 @@ it.runIf(fixtureEnabled)(
         }
         const result = await resultPromise
         const expectedCases = [{ caseId: id, stepIds: cases.find(c => c.caseId === id)!.steps.map(s => s.stepId) }]
-        const input = { reportText: result.stdout, exitCode: result.code, expectedCases }
+        const input = {
+          reportText: result.stdout,
+          exitCode: result.code,
+          expectedCases,
+          ...(options.portable
+            ? {}
+            : { expectedHttpsTrustHash: env.APPRAISE_NATIVE_HTTPS_TRUST_HASH ?? (await trustHash(trusted)) }),
+        }
         const projected = parseSeleniumNativeResult(input).cases[0]
         const policy = parseSeleniumNativePolicyEvidence(input)[0]?.policy
         const observed = hits.slice(before),

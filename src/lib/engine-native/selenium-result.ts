@@ -223,11 +223,14 @@ export function parseSeleniumNativeResult({
   reportText,
   exitCode,
   expectedCases,
+  expectedHttpsTrustHash,
 }: {
   reportText: string
   exitCode: number | null
   expectedCases: Array<{ caseId: string; stepIds: string[] }>
+  expectedHttpsTrustHash?: string
 }): SeleniumNativeResult {
+  const admittedTrust = expectedHttpsTrustHash === undefined ? undefined : tlsTrustHash.parse(expectedHttpsTrustHash)
   if (Buffer.byteLength(reportText) > 8 * 1024 * 1024) throw new Error('Native Selenium report too large')
   const expected = z
     .array(z.object({ caseId: identifier, stepIds: z.array(identifier).min(1).max(128) }))
@@ -325,6 +328,12 @@ export function parseSeleniumNativeResult({
         actual.error?.startsWith('Step ' + last.stepId + ' failed: ')
       const status: SeleniumCaseStatus =
         actual.outcome === 'failed' ? (assertionConfirmed ? 'failed' : 'error') : actual.outcome
+      if (
+        admittedTrust &&
+        (status === 'passed' || status === 'failed' || actual.policy) &&
+        (!actual.policy || !('tlsTrustHash' in actual.policy) || actual.policy.tlsTrustHash !== admittedTrust)
+      )
+        throw Error('Managed Selenium HTTPS policy receipt differs from admitted trust.')
       return {
         caseId,
         status,
