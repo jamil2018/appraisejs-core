@@ -22,11 +22,3 @@ export function applyNativeApiClientConfiguration(input: ApiClientPreparationCas
   const configured = validateNativeApiClientCases([input])
   return configured ? input.apiClients : undefined
 }
-
-export const exampleApiClientConfiguration = [
-  {
-    name: 'checkoutApi',
-    identity: { ref: 'CHECKOUT_TEST', kind: 'bearer' },
-    requests: [{ method: 'GET', path: '/api/checkout', queryJson: '{}' }],
-  },
-]

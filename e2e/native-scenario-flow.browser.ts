@@ -405,7 +405,8 @@ for (const [engine, cross] of [
           await expect(displayed).toBeVisible()
           const summary = await displayed.innerText()
           await page.reload()
-          await expect(displayed).toHaveText(summary)
+          await expect(displayed).toBeVisible()
+          await expect(displayed).toHaveText(summary, { useInnerText: true })
         }
         await replayReviewedFlow(
           page,

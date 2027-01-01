@@ -3,7 +3,6 @@ import { z } from 'zod'
 // Native Actions v1. Deliberate separation from the old 127 stock definitions:
 // these use the same stable versioned identity and directly emitted native call,
 // but the historical stock inventory remains unchanged.
-export const apiNetworkScope = 'anonymous-independent-reviewed-target-v1'
 const MAX_JSON_BYTES = 16 * 1024
 const name = z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]{0,79}$/)
 const protectedName =
@@ -64,7 +63,7 @@ const query = boundedJson
     )
   })
   .default('{}')
-export const readableHeaderName = z.string().regex(/^(?:content-type|cache-control|etag|x-test-[a-z0-9-]{1,40})$/)
+const readableHeaderName = z.string().regex(/^(?:content-type|cache-control|etag|x-test-[a-z0-9-]{1,40})$/)
 const headerValue = z
   .string()
   .max(512)
@@ -465,5 +464,3 @@ export const nativeApiNetworkCatalogDescriptors = nativeApiNetworkActions.map(ac
         ]
       : [],
 }))
-
-export type NativeApiNetworkCatalogDescriptor = (typeof nativeApiNetworkCatalogDescriptors)[number]

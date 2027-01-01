@@ -24,7 +24,7 @@ const requestScope = z
       context.addIssue({ code: 'custom', message: 'The reviewed API request scope has invalid path or query.' })
     }
   })
-export const nativeApiClientResourceSchema = z
+const nativeApiClientResourceSchema = z
   .object({ name, identity: z.object({ ref, kind }).strict(), requests: z.array(requestScope).min(1).max(32) })
   .strict()
 export const nativeApiClientResourceListSchema = z.array(nativeApiClientResourceSchema).min(1).max(4)

@@ -198,7 +198,7 @@ type StepTemplate = {
   reviewedExtension?: boolean
   locatorMode?: string
 }
-export type FlowGuard = { id: string; arm: 'then' | 'else' }
+type FlowGuard = { id: string; arm: 'then' | 'else' }
 export const nativeFlowEvidenceSchema = z
   .object({
     version: z.literal(1),
@@ -649,7 +649,7 @@ export function nativeFlowInputSource(inputs: Record<string, unknown>, dynamic?:
   )
 }
 
-export function renderNativeVisualGroups(calls: string[], steps: StepTemplate[], groups: Map<string, string>) {
+function renderNativeVisualGroups(calls: string[], steps: StepTemplate[], groups: Map<string, string>) {
   return calls
     .map((call, i) =>
       groups.has(steps[i].stepId) ? '  // Visual group ' + q(groups.get(steps[i].stepId)) + '\n' + call : call,

@@ -47,7 +47,7 @@ export function readSessionManifest(
   return manifest
 }
 
-export function exactSessionTarget(value: string) {
+function exactSessionTarget(value: string) {
   const target = new URL(value)
   if (
     target.protocol !== 'http:' ||

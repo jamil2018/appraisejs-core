@@ -14,7 +14,7 @@ const secretAlias = z
   .string()
   .regex(/^[A-Z_][A-Z0-9_]{0,99}$/)
   .refine(name => !name.startsWith('GITHUB_'))
-export const nativeSessionCiSecretMappingSchema = z
+const nativeSessionCiSecretMappingSchema = z
   .object({
     version: z.literal(1),
     identities: z

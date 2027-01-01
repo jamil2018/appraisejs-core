@@ -46,10 +46,9 @@ const identity = z
     'Distinct reviewed form inputs and success path required.',
   )
 
-export const nativeSessionResourceSchema = z.object({ name, identity: identity.optional() }).strict()
+const nativeSessionResourceSchema = z.object({ name, identity: identity.optional() }).strict()
 export const nativeSessionResourceListSchema = z.array(nativeSessionResourceSchema).min(1).max(4)
 export type NativeSessionResource = z.infer<typeof nativeSessionResourceSchema>
-export type NativeSessionIdentity = z.infer<typeof identity>
 
 export const nativeSessionOperation = {
   open: 'browser.session.open',
@@ -67,7 +66,7 @@ export const nativeSessionInputSchema = z.object({ session: name }).strict()
  * Capturing/logging, arbitrary scripts, nested/popups, network mocking, file
  * operations and mutating wire requests have separate evidence boundaries.
  */
-export const qualifiedSessionStockActionIds = [
+const qualifiedSessionStockActionIds = [
   'browser.navigation.navigate.to.environment.base.url',
   'browser.navigation.goto',
   'browser.navigation.reload',

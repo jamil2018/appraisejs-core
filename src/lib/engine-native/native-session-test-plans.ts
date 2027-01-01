@@ -15,8 +15,8 @@ const identity = (ref: string) => ({
   cookieName: 'fixtureAuth',
   reuse: 'suite' as const,
 })
-export const alice: NativeSessionResource = { name: 'alice', identity: identity('ROLE_A') }
-export const bob: NativeSessionResource = { name: 'bob', identity: identity('ROLE_B') }
+const alice: NativeSessionResource = { name: 'alice', identity: identity('ROLE_A') }
+const bob: NativeSessionResource = { name: 'bob', identity: identity('ROLE_B') }
 const guest: NativeSessionResource = { name: 'guest' }
 export function nativeSessionTestPlan() {
   const make = (id: string, operationId: string, inputs: Record<string, string | number | boolean | string[]>) => ({
