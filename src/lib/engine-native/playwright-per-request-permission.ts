@@ -56,7 +56,8 @@ function createPermissionGate(origin,allowChanges) {
   if(!Number.isSafeInteger(brokerTimeout)||brokerTimeout<200||brokerTimeout>600000)
     throw Error('Native permission wait is outside its bounded interval.')
   let active,requests=0,approvals=0,consumes=0,violations=0
-  function snapshot(){return {requests,approvals,consumes,violations}}
+  const requestIds=[],consumedIds=[]
+  function snapshot(){return {requests,approvals,consumes,violations,requestIds:[...requestIds],consumedIds:[...consumedIds]}}
   function settle(state,ok){if(state?.settled)return;if(state){state.settled=true;state.settle?.(ok)}}
   function deny(state=active){
     violations++
@@ -100,11 +101,11 @@ function createPermissionGate(origin,allowChanges) {
     catch{deny(state);return undefined}
     if(!reviewableRequest(url,request.method(),body,headers)){deny(state);return undefined}
     const requestId=permissionUUID()
-    requests++
+    requests++;requestIds.push(requestId)
     const allowed=await requestBrokerPermission(socketPath,token,{requestId,caseId:state.caseId,stepId:state.stepId,origin,method:request.method(),path:url.pathname+url.search},state.controller.signal,brokerTimeout)
     if(!allowed||active!==state||state.denied||cancelledPermissionRun()){if(!state.denied)deny(state);return undefined}
     approvals++
-    const grant={value:permissionUUID(),url:url.href,method:request.method(),digest:bodyHash(body),state}
+    const grant={value:permissionUUID(),requestId,url:url.href,method:request.method(),digest:bodyHash(body),state}
     state.grant=grant
     return grant.value
   }
@@ -125,7 +126,7 @@ function createPermissionGate(origin,allowChanges) {
       body=Buffer.concat(chunks)
     }catch{deny(state);return undefined}
     if(active!==state||state.denied||cancelledPermissionRun()||bodyHash(body)!==grant.digest){if(!state.denied)deny(state);return undefined}
-    consumes++
+    consumes++;consumedIds.push(grant.requestId)
     settle(state,true)
     return body
   }

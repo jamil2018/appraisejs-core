@@ -70,6 +70,7 @@ describe.skipIf(process.platform === 'win32' || process.env.APPRAISE_NATIVE_PLAY
       const lifecycleEvents: Array<{ type: string; id: string }> = []
       const serverWrites: Array<{ path: string; method: string; body: string; internalHeader: unknown }> = []
       const timers = new Set<NodeJS.Timeout>()
+      let lateReplies = 0
       let outsideHits = 0,
         outsideConnections = 0
       const outside = createServer((_req, res) => {
@@ -98,6 +99,19 @@ describe.skipIf(process.platform === 'win32' || process.env.APPRAISE_NATIVE_PLAY
             return
           }
           if (request.caseId === 'timeout') return
+          if (request.caseId === 'late') {
+            const timer = setTimeout(() => {
+              timers.delete(timer)
+              lateReplies++
+              if (!socket.destroyed) socket.end(JSON.stringify(answer) + '\n')
+            }, 2400)
+            timers.add(timer)
+            return
+          }
+          if (request.caseId === 'mismatch') {
+            socket.end(JSON.stringify({ ...answer, requestId: randomUUID() }) + '\n')
+            return
+          }
           if (request.caseId === 'duplicate') {
             socket.end(JSON.stringify(answer) + '\n' + JSON.stringify(answer) + '\n')
             return
@@ -248,18 +262,31 @@ describe.skipIf(process.platform === 'win32' || process.env.APPRAISE_NATIVE_PLAY
         expect(serverWrites).toEqual([
           { path: '/write?order=7', method: 'POST', body: 'fixture-body', internalHeader: undefined },
         ])
-        for (const caseId of ['refuse', 'timeout', 'duplicate', 'concurrent', 'external', 'forged', 'cancel']) {
+        for (const caseId of [
+          'refuse',
+          'timeout',
+          'late',
+          'mismatch',
+          'duplicate',
+          'concurrent',
+          'external',
+          'forged',
+          'cancel',
+        ]) {
           const before = serverWrites.length
           const actual = await run(caseId, 1)
-          expect(actual.projected.status).toBe('error')
-          expect(actual.receipt).toMatchObject({
-            scope: 'http-loopback-per-request-v1',
-            permissionMode: 'per-request-v1',
-            permissionConsumes: 0,
-            proxiedMutationAttempts: 0,
-          })
-          expect(actual.receipt!.deniedRequests).toBeGreaterThan(0)
-          expect(serverWrites).toHaveLength(before)
+          expect(actual.projected.status, caseId).toBe('error')
+          if (caseId !== 'cancel' || actual.receipt) {
+            expect(actual.receipt, caseId).toMatchObject({
+              scope: 'http-loopback-per-request-v1',
+              permissionMode: 'per-request-v1',
+              permissionConsumes: 0,
+              proxiedMutationAttempts: 0,
+            })
+            expect(actual.receipt!.deniedRequests, caseId).toBeGreaterThan(0)
+            expect(actual.receipt!.permissionConsumedIds, caseId).toEqual([])
+          }
+          expect(serverWrites, caseId).toHaveLength(before)
         }
         expect(lifecycleEvents.map(e => e.type)).toEqual(['launch', 'closed'])
         expect(lifecycleEvents[0].id).toBe(lifecycleEvents[1].id)
@@ -281,11 +308,22 @@ describe.skipIf(process.platform === 'win32' || process.env.APPRAISE_NATIVE_PLAY
           'positive',
           'refuse',
           'timeout',
+          'late',
+          'mismatch',
           'duplicate',
           'concurrent',
           'cancel',
           'redirect',
         ])
+        expect(lateReplies).toBe(1)
+        expect(positive.receipt!.permissionRequestIds).toEqual([
+          brokerRequests.find(r => r.caseId === 'positive')!.requestId,
+        ])
+        expect(positive.receipt!.permissionConsumedIds).toEqual(positive.receipt!.permissionRequestIds)
+        expect(redirect.receipt!.permissionRequestIds).toEqual([
+          brokerRequests.find(r => r.caseId === 'redirect')!.requestId,
+        ])
+        expect(redirect.receipt!.permissionConsumedIds).toEqual(redirect.receipt!.permissionRequestIds)
         expect(new Set(brokerRequests.map(r => r.requestId)).size).toBe(brokerRequests.length)
         for (const r of brokerRequests) {
           expect(Object.keys(r).sort()).toEqual(

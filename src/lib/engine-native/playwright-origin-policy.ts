@@ -158,6 +158,8 @@ async function guardContext(context,policy,use,testInfo) {
       permissionApprovals:permissionAfter.approvals-permissionBefore.approvals,
       permissionConsumes:permissionAfter.consumes-permissionBefore.consumes,
       permissionViolations:permissionAfter.violations-permissionBefore.violations,
+      permissionRequestIds:permissionAfter.requestIds.slice(permissionBefore.requestIds.length),
+      permissionConsumedIds:permissionAfter.consumedIds.slice(permissionBefore.consumedIds.length),
     }:undefined
     if(permissionReceipt)deniedRequests+=permissionReceipt.permissionViolations
     testInfo.annotations.push({type:'appraise.policyReceipt',description:JSON.stringify({
