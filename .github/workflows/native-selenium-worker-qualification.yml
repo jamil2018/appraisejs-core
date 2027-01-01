@@ -1,7 +1,7 @@
 name: Selenium worker native qualification
 on:
   push:
-    branches: [codex/engine-native-selenium-origin-policy]
+    branches: [codex/engine-native-selenium-policy-receipts]
 permissions:
   contents: read
 jobs:

@@ -31,6 +31,15 @@ const cases = [
       }),
     ],
   },
+  {
+    caseId: 'changed-expected',
+    steps: [
+      go('/changed-page'),
+      step('wrong', 'browser.assertions.text', { target: '#result', text: 'Expected original' }),
+      wait(100),
+    ],
+  },
+  { caseId: 'local-only', steps: [wait(50)] },
   { caseId: 'redirect', steps: [go('/redirect')] },
   { caseId: 'subresource', steps: [go('/subresource'), wait(400)] },
   {
@@ -212,7 +221,12 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
               '\n' +
               JSON.stringify({ getHits, headHits, externalHits, mutationHits, upgradeHits, workerReadyHits }),
           ).toMatchObject({ caseId: 'read', status: 'passed' })
-          for (const c of parsed.cases.slice(1)) {
+          expect(parsed.cases.find(c => c.caseId === 'changed-expected')).toMatchObject({
+            status: 'failed',
+            steps: [{ status: 'passed' }, { status: 'failed' }, { status: 'skipped' }],
+          })
+          expect(parsed.cases.find(c => c.caseId === 'local-only')?.status).toBe('passed')
+          for (const c of parsed.cases.slice(3)) {
             expect(c.status, c.caseId + ' ' + JSON.stringify(c)).toBe('error')
             expect(
               c.steps.some(s => s.error?.includes('Managed native policy denied')),
@@ -230,7 +244,18 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
             proxiedReadAttempts: expect.any(Number),
             unscopedWireDenials: expect.any(Number),
           })
-          expect(policyProof.filter(item => item.caseId !== 'read').every(item => item.policy === null)).toBe(true)
+          const changed = policyProof.find(item => item.caseId === 'changed-expected')?.policy
+          expect(changed?.continuedReadRequests).toBeGreaterThan(0)
+          expect(changed?.proxiedReadAttempts).toBeGreaterThan(0)
+          expect(policyProof.find(item => item.caseId === 'local-only')?.policy).toMatchObject({
+            continuedReadRequests: 0,
+            proxiedReadAttempts: 0,
+          })
+          expect(
+            policyProof
+              .filter(item => !['read', 'changed-expected', 'local-only'].includes(item.caseId))
+              .every(item => item.policy === null),
+          ).toBe(true)
           expect(externalHits).toBe(0)
           expect(mutationHits).toBe(0)
           expect(upgradeHits).toBe(0)
@@ -250,6 +275,27 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
           expect(deniedMutationFlag.code, deniedMutationFlag.stdout + deniedMutationFlag.stderr).toBe(1)
           expect(deniedMutationFlag.stdout).toContain('mutation permissions are not yet qualified')
         } else {
+          const failed = await run(
+            artifact.entrypoint
+              .slice(1)
+              .filter(token => !token.startsWith('tests/') || token === fileFor('changed-expected')),
+            {},
+          )
+          expect(failed.code, failed.stdout + '\n' + failed.stderr).toBe(1)
+          expect(
+            parseSeleniumNativeResult({
+              reportText: failed.stdout,
+              exitCode: failed.code,
+              expectedCases: [expectedCases[1]],
+            }).cases[0]?.status,
+          ).toBe('failed')
+          expect(
+            parseSeleniumNativePolicyEvidence({
+              reportText: failed.stdout,
+              exitCode: failed.code,
+              expectedCases: [expectedCases[1]],
+            }),
+          ).toEqual([{ caseId: 'changed-expected', policy: null }])
           const positive = await run(readOnlyArgs, {})
           expect(positive.code, positive.stdout + positive.stderr).toBe(0)
           expect(

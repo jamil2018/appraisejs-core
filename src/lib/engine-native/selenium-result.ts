@@ -73,8 +73,8 @@ const policyReceipt = z
   .object({
     caseId: identifier,
     scope: z.literal('http-loopback-get-head-v1'),
-    continuedReadRequests: z.number().int().min(1),
-    proxiedReadAttempts: z.number().int().min(1),
+    continuedReadRequests: z.number().int().nonnegative(),
+    proxiedReadAttempts: z.number().int().nonnegative(),
     unscopedWireDenials: z.number().int().nonnegative(),
   })
   .strict()
