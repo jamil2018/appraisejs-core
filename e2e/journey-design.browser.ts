@@ -1233,16 +1233,25 @@ test('a cart brief says which page it cannot check, before and after approval', 
   }
 })
 
-/** Each visitor has a cart of their own, kept by a cookie as real shops do. */
-async function cartShop(port = 0) {
+/** Cookie-bearing real-shop analogue by default. Direct anonymous transport uses a single
+ * isolated synthetic fixture state only; a separate negative proves cookie-bearing responses cannot produce a verdict. */
+async function cartShop(port = 0, anonymous = false) {
   const products: Record<string, string> = { '/jam': 'Apricot Jam', '/cake': 'Plum Cake', '/bread': 'Rye Bread' }
   const changes: string[] = []
   const carts = new Map<string, string>()
+  const counts = { cartReads: 0, cookieRequests: 0 }
+  let isolatedItem: string | undefined
   const server = await ownedJourneyServer(port, async (req, res) => {
+    if (req.headers.cookie) counts.cookieRequests++
+    if (req.method === 'GET' && (req.url === '/cart' || req.url === '/orders/confirmed')) counts.cartReads++
     let body = ''
     for await (const chunk of req) body += chunk
     if (req.method === 'POST' && ['/api/items', '/api/orders'].includes(req.url!)) {
       changes.push(req.url + ' ' + JSON.parse(body).product)
+      if (anonymous) {
+        isolatedItem = products[JSON.parse(body).product]
+        return res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}')
+      }
       const visitor = randomUUID()
       carts.set(visitor, products[JSON.parse(body).product])
       return res
@@ -1251,7 +1260,7 @@ async function cartShop(port = 0) {
     }
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     if (req.method !== 'GET') return res.writeHead(403).end()
-    const item = carts.get(/visitor=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '')
+    const item = anonymous ? isolatedItem : carts.get(/visitor=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '')
     if (req.url === '/cart')
       return res.end(
         `<title>Cart</title><main><h1>Your cart</h1><p>${item ? item + ' is in your cart' : 'Empty'}</p></main>`,
@@ -1274,17 +1283,21 @@ async function cartShop(port = 0) {
   return {
     origin: nativeJourneyOrigin(port) + (server.address() as AddressInfo).port,
     changes,
+    counts,
     close: () => server.close(),
   }
 }
 
 if (process.env.APPRAISE_E2E_NATIVE_MUTATION_PERMISSION === '1') {
   for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const)
-    for (const decision of ['ALLOWED', 'REFUSED'] as const) {
+    for (const decision of directHttpsJourney
+      ? (['ALLOWED', 'REFUSED', 'COOKIE_BLOCKED'] as const)
+      : (['ALLOWED', 'REFUSED'] as const)) {
       const label = engine === 'PLAYWRIGHT' ? 'Playwright' : 'Selenium'
       test('native approved ' + label + ' one-click permission ' + decision, async ({ page, baseURL }) => {
         test.setTimeout(360000)
-        const site = await cartShop(43218)
+        const site = await cartShop(43218, directHttpsJourney && decision !== 'COOKIE_BLOCKED')
+        const allowWrite = decision !== 'REFUSED'
         const workspace = await mkdtemp(join(tmpdir(), 'native-cart-permission-'))
         const id = randomUUID()
         try {
@@ -1331,7 +1344,8 @@ if (process.env.APPRAISE_E2E_NATIVE_MUTATION_PERMISSION === '1') {
             where: { targetProjectId: id, status: 'WAITING' },
           })
           expect(pending).toMatchObject({ origin: site.origin, method: 'POST', path: '/api/items' })
-          await permission.getByRole('button', { name: decision === 'ALLOWED' ? 'Allow once' : 'Don’t allow' }).click()
+          const beforeDecision = { ...site.counts }
+          await permission.getByRole('button', { name: allowWrite ? 'Allow once' : 'Don’t allow' }).click()
           await expect
             .poll(async () => (await prisma.qualityJourneyExecutionCycle.findFirst({ where }))?.status, {
               timeout: 180000,
@@ -1349,9 +1363,14 @@ if (process.env.APPRAISE_E2E_NATIVE_MUTATION_PERMISSION === '1') {
           const row = await prisma.engineNativeRunPermission.findUniqueOrThrow({
             where: { requestId: pending.requestId },
           })
-          expect(row.status).toBe(decision)
+          expect(row.status).toBe(allowWrite ? 'ALLOWED' : 'REFUSED')
           expect(row.decisionSource).toBe('UI')
-          expect(site.changes).toEqual(decision === 'ALLOWED' ? ['/api/items /jam'] : [])
+          expect(site.changes).toEqual(allowWrite ? ['/api/items /jam'] : [])
+          if (directHttpsJourney) {
+            expect(site.counts.cookieRequests).toBe(beforeDecision.cookieRequests)
+            if (decision !== 'ALLOWED') expect(site.counts.cartReads).toBe(beforeDecision.cartReads)
+            else expect(site.counts.cartReads).toBeGreaterThan(beforeDecision.cartReads)
+          }
           expect(run.engineNativeQualification?.policyScope).toBe(
             directHttpsJourney
               ? 'https-direct-authorized-per-request-v1'
