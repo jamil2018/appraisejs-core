@@ -1,3 +1,7 @@
+import {
+  isIndependentNativePreview,
+  isOutsideJourneys,
+} from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -96,6 +100,9 @@ it('persists only reviewed API client references and denies invalid or stale app
       )
       await client.testSuite.update({ where: { id: suite.id }, data: { testCases: { connect: { id: authored.id } } } })
       const original = await client.testCase.findUniqueOrThrow({ where: { id: authored.id } })
+      // Before a project's first Journey, independent preview permits editing without the outsideJourneys flag.
+      expect(await isOutsideJourneys(client, project.id, { kind: 'TEST_CASE', resourceId: original.id })).toBe(false)
+      expect(await isIndependentNativePreview(client, project.id, original.id)).toBe(true)
       const selection = { projectId: project.id, caseId: original.id, expectedUpdatedAt: original.updatedAt }
       const save = (configuration: unknown, selected = selection) =>
         client.$transaction(tx =>
