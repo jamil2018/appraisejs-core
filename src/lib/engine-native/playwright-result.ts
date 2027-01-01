@@ -323,7 +323,8 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
               p.directUpstreamMutationAttempts! <= p.directAuthorizedMutationRequests! &&
               p.tlsVerifiedRequests! <= p.directUpstreamReadAttempts! + p.directUpstreamMutationAttempts! &&
               p.directFulfilledResponses! <= p.tlsVerifiedRequests! &&
-              p.directDroppedCookieResponses! <= p.tlsVerifiedRequests! &&
+              p.directFulfilledResponses! + p.directDroppedCookieResponses! <= p.tlsVerifiedRequests! &&
+              (p.directDroppedCookieResponses === 0 || p.deniedRequests > 0) &&
               p.directAuthorizedMutationRequests! <= 1 &&
               (p.mutationAllowed ||
                 (p.directAuthorizedMutationRequests === 0 && p.directUpstreamMutationAttempts === 0)),
@@ -457,6 +458,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
         !!policyReceipt &&
         (policyReceipt.tlsVerifiedRequests ?? 0) > 0 &&
         policyReceipt.tlsRejectedRequests === 0 &&
+        policyReceipt.directDroppedCookieResponses === 0 &&
         policyReceipt.directAuthorizedReadRequests === policyReceipt.directUpstreamReadAttempts &&
         policyReceipt.directAuthorizedMutationRequests === policyReceipt.directUpstreamMutationAttempts &&
         policyReceipt.directFulfilledResponses === policyReceipt.tlsVerifiedRequests &&

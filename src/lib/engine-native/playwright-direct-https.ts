@@ -158,10 +158,10 @@ async function guardDirectHttpsContext(context,policy,use,testInfo){
   if(ids.length!==1||typeof ids[0].description!=='string'||!ids[0].description)throw Error('Direct HTTPS case identity missing.')
   const caseId=ids[0].description,beforeWire=policy.egressDenials(),permissionBefore=policy.permission?.snapshot()
   const active=new Set(),work=new Set(),observed=new Set(),routed=new WeakSet()
-  let closing=false,totalRequests=0,bytes=0,denied=0,tlsVerified=0,tlsRejected=0,authorizedReads=0,authorizedWrites=0,upstreamReads=0,upstreamWrites=0,fulfilled=0,droppedCookies=0
+  let closing=false,anonymousViolation=false,totalRequests=0,bytes=0,denied=0,tlsVerified=0,tlsRejected=0,authorizedReads=0,authorizedWrites=0,upstreamReads=0,upstreamWrites=0,fulfilled=0,droppedCookies=0
   const deny=()=>{denied++;policy.permission?.deny()}
   const rejectRoute=async route=>{deny();await route.abort('blockedbyclient').catch(()=>{})}
-  const cancelled=()=>closing||cancelledPermissionRun()
+  const cancelled=()=>closing||anonymousViolation||cancelledPermissionRun()
   context.on('request',request=>{
     if(/^https?:/i.test(request.url())){
       if(observed.size>DIRECT_REQUESTS)deny();else observed.add(request)
@@ -189,7 +189,13 @@ async function guardDirectHttpsContext(context,policy,use,testInfo){
             (declared!==undefined&&(!/^\\d+$/.test(declared)||Number(declared)>DIRECT_RESOURCE_BYTES))){
             response.destroy();finish(true);return
           }
-          if(h['set-cookie']||h['set-cookie2'])droppedCookies++
+          if(Object.hasOwn(h,'set-cookie')||Object.hasOwn(h,'set-cookie2')){
+            // Anonymous scope cannot silently turn a session-bearing response
+            // into a different page. Stop immediately; never fulfill its body.
+            droppedCookies++;anonymousViolation=true
+            for(const other of active)if(other!==controller)other.abort()
+            response.destroy();finish(true);return
+          }
           const chunks=[];let size=0
           response.on('data',chunk=>{
             const nextSize=size+chunk.length,nextBytes=bytes+chunk.length
