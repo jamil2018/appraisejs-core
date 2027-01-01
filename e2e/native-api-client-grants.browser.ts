@@ -1,3 +1,4 @@
+import { verifyProtectedNativeCiExport } from './helpers/native-protected-ci-proof'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { expect, test } from '@playwright/test'
@@ -62,7 +63,7 @@ for (const engine of engines)
   test(
     'review and privately approve exact ' + engine + ' API clients, run and reopen value-free evidence',
     async ({ page, context, baseURL }) => {
-      test.setTimeout(300000)
+      test.setTimeout(420000)
       if (
         !process.env.APPRAISE_E2E_CHAT_JOURNEY_DB ||
         process.env.DATABASE_URL !== 'file:' + process.env.APPRAISE_E2E_CHAT_JOURNEY_DB
@@ -238,6 +239,22 @@ for (const engine of engines)
         await expect(page.getByText('Private reviewed API run', { exact: true })).toBeVisible()
         await expect(page.getByText(/Private API client identity approval: verified/)).toBeVisible()
         await expect(page.getByRole('link', { name: /Download.*CI package/ })).toHaveCount(0)
+        await verifyProtectedNativeCiExport({
+          page,
+          artifactHash: receipt.artifactHash,
+          artifactJson: retained.artifactJson,
+          engine: engine.toLowerCase() as 'playwright' | 'selenium',
+          target: target.endsWith('/') ? target : target + '/',
+          privateValues,
+          resolveAlias: alias =>
+            alias.endsWith('_BEARER_TEST_TOKEN')
+              ? token
+              : alias.endsWith('_BASIC_TEST_USERNAME')
+                ? username
+                : alias.endsWith('_BASIC_TEST_PASSWORD')
+                  ? password
+                  : undefined,
+        })
         await page.goto('/reports/' + run.reports[0].id + '?project=' + targetProjectId)
         await expect(page.getByText('Reviewed owned API credentials', { exact: true })).toBeVisible()
         expect(

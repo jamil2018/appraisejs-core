@@ -1,4 +1,4 @@
-import advancedLock from './advanced-artifact-package-lock.json'
+import advancedLock from './advanced-artifact-package-lock.json' with { type: 'json' }
 import { advancedArtifactDependencyVersions } from './advanced-artifact-contracts'
 import { advancedArtifactRuntime, advancedPdfWorker } from './advanced-artifact-runtime'
 import { z } from 'zod'

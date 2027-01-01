@@ -1,3 +1,4 @@
+import { nativeCiIdentityCandidate } from '@/lib/engine-native/native-ci-identity-review'
 import { nativeCiScopes, nativeCiExecutionChoice } from '@/lib/engine-native/ci-eligibility'
 import { Download, GitBranch } from 'lucide-react'
 import prisma from '@/config/db-config'
@@ -59,7 +60,10 @@ export default async function PlaywrightExportPage({ searchParams }: { searchPar
       take: 25,
     })
     const runs = candidates.filter(
-      run => run.engineNativeQualification && nativeCiExecutionChoice(run.engineNativeQualification),
+      run =>
+        run.engineNativeQualification &&
+        (nativeCiExecutionChoice(run.engineNativeQualification) ||
+          nativeCiIdentityCandidate(run.engineNativeQualification)),
     )
     return (
       <div className="min-w-0 max-w-5xl space-y-4">

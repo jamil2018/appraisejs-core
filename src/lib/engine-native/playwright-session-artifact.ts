@@ -17,7 +17,7 @@ import {
 } from './playwright-session-resources'
 import { playwrightLifecycleSource } from './playwright-lifecycle'
 import { sessionManifest, sessionManifestPath } from './native-session-artifact-support'
-import playwrightPackageLock from './playwright-package-lock.json'
+import playwrightPackageLock from './playwright-package-lock.json' with { type: 'json' }
 
 const json = JSON.stringify
 const directNames = {

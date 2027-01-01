@@ -67,9 +67,9 @@ import { seleniumOwnedHttpsSource } from './selenium-owned-https'
 import { seleniumDirectHttpsSource } from './selenium-direct-https'
 import { directSessionSource } from './direct-session'
 import { seleniumStockSelector, seleniumSelectorSource, parseSeleniumNativeLocator } from './selenium-selector'
-import seleniumPackageLock from './selenium-lock.json'
-import playwrightFakerPackageLock from './playwright-faker-package-lock.json'
-import seleniumCustomPackageLock from './selenium-custom-lock.json'
+import seleniumPackageLock from './selenium-lock.json' with { type: 'json' }
+import playwrightFakerPackageLock from './playwright-faker-package-lock.json' with { type: 'json' }
+import seleniumCustomPackageLock from './selenium-custom-lock.json' with { type: 'json' }
 import {
   prepareSeleniumReviewedExtension,
   reviewedExtensionSchema,

@@ -1,3 +1,6 @@
+import { nativeCiIdentityReview } from '@/lib/engine-native/native-ci-identity-review'
+import { NativeCiIdentityReviewPanel } from './native-ci-identity-review'
+import { requiresReviewedDownloadScope } from '@/lib/engine-native/native-reviewed-download'
 import { nativeCiExecutionChoice } from '@/lib/engine-native/ci-eligibility'
 import prisma from '@/config/db-config'
 import { isNativeCredentialLoginScope } from '@/lib/engine-native/credential-login-scope'
@@ -76,6 +79,21 @@ export async function RetainedNativeSourcePanel({
         apiClientEvidence = 'unavailable'
       }
     }
+    let identityReview: ReturnType<typeof nativeCiIdentityReview> = null
+    if (
+      active &&
+      run.intent === 'INDEPENDENT' &&
+      run.status === 'COMPLETED' &&
+      run.result === 'PASSED' &&
+      receipt.status === 'COMPLETED'
+    ) {
+      try {
+        const result = verifyNativeQualificationReceipt(receipt, retained)
+        if (result.cases.every(c => c.status === 'passed')) identityReview = nativeCiIdentityReview(retained, receipt)
+      } catch {
+        /* unresolved protected evidence is not exportable */
+      }
+    }
     return (
       <section id="native-source" aria-label="Native source" className="space-y-3 rounded-lg border p-4">
         <h2 className="font-semibold">Native source</h2>
@@ -85,7 +103,9 @@ export async function RetainedNativeSourcePanel({
         </p>
         <p className="text-xs text-muted-foreground">
           {receipt.policyScope === 'portable-independent-reviewed-target-v1'
-            ? 'Standard independent native engine · reviewed environment (not managed network guard)'
+            ? requiresReviewedDownloadScope(retained.artifact.stepMappings.map(s => s.action.id))
+              ? 'Independent reviewed owned download · same-origin read-only policy'
+              : 'Standard independent native engine · reviewed environment (not managed network guard)'
             : isNativeCredentialLoginScope(receipt.policyScope)
               ? 'Managed credential login · one explicitly approved fixture request'
               : receipt.credentialMode
@@ -142,6 +162,23 @@ export async function RetainedNativeSourcePanel({
               </a>
             </p>
           )}
+        {identityReview && (
+          <NativeCiIdentityReviewPanel
+            key={identityReview.approval.hash}
+            baseUrl={identityReview.baseUrl}
+            references={identityReview.references}
+            downloadHref={
+              '/api/test-runs/' +
+              encodeURIComponent(runId) +
+              '/download?' +
+              new URLSearchParams({
+                targetProjectId: projectId,
+                artifact: 'native-ci',
+                ciIdentityReviewHash: identityReview.approval.hash,
+              })
+            }
+          />
+        )}
         {run.intent === 'QUALITY_JOURNEY' && (
           <p className="text-xs text-muted-foreground">
             Download executable Journey source from its current approved Preparation.
