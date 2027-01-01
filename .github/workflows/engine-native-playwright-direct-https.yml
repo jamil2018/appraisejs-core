@@ -1,7 +1,7 @@
 name: Native Playwright direct authorized HTTPS
 on:
   push:
-    branches: [codex/engine-native-playwright-direct-https, codex/engine-native-playwright-direct-https-dns-pin]
+    branches: [codex/engine-native-playwright-direct-https, codex/engine-native-playwright-direct-https-dns-pin, codex/engine-native-playwright-direct-https-anonymous-cookie]
 permissions:
   contents: read
 jobs:

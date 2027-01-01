@@ -296,6 +296,11 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
           req.on('data', chunk => (body += String(chunk)))
           req.on('end', () => {
             Object.assign(record, { body })
+            if (req.url === '/write-cookie') {
+              res.writeHead(200, {'Content-Type':'text/html','Set-Cookie':'visitor='+deniedMetadata+'; HttpOnly; Secure'})
+                .end('<p id="status">ok</p><script>fetch("/cookie-probe");fetch("/write-cookie",{method:"POST",body:"replay"}).catch(()=>{})</script>')
+              return
+            }
             if (req.url === '/write-redirect') {
               res.writeHead(303, { location: '/after' }).end()
               return
@@ -389,6 +394,7 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
           '/service-worker':
             "navigator.serviceWorker.register('/sw.js').catch(()=>{}).finally(()=>document.getElementById('status').textContent='ok')",
           '/cookie-response': "fetch('/cookie-probe').then(()=>document.getElementById('status').textContent='ok')",
+          '/cookie-response2': "fetch('/cookie-probe').then(()=>document.getElementById('status').textContent='ok')",
           '/cookie-local':
             "document.cookie='synthetic=local';fetch('/cookie-probe').catch(()=>{}).finally(()=>document.getElementById('status').textContent='ok')",
           '/auth-header':
@@ -402,6 +408,7 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
         }
         if (req.url === '/cookie-response')
           res.setHeader('Set-Cookie', 'synthetic=' + deniedMetadata + '; HttpOnly; Secure')
+        if (req.url === '/cookie-response2') res.setHeader('Set-Cookie2', 'synthetic='+deniedMetadata)
         if (req.url === '/sensitive-observed') {
           res.writeHead(200, { 'Content-Type': 'text/html' }).end('<p id="status">' + protectedText + '</p>')
           return
@@ -413,7 +420,7 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
               ? '/write-redirect'
               : req.url === '/form-second'
                 ? '/write-second'
-                : '/write'
+                : req.url === '/form-cookie' ? '/write-cookie' : '/write'
         res
           .writeHead(200, { 'Content-Type': 'text/html' })
           .end(
@@ -446,6 +453,7 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
               repeat: '/write-repeat',
               'redirect-post': '/write-redirect',
               'second-action': '/write-second',
+              'cookie-post': '/write-cookie',
             } as Record<string, string>
           )[request.caseId]
           if (
@@ -721,11 +729,14 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
         const aggregate = await run('aggregate', [read('aggregate', '/aggregate')])
         expect(aggregate.result.cases[0].status).toBe('error')
         expect(aggregate.evidence[0].policyReceipt!.directResponseBytes).toBeLessThanOrEqual(16 * 1024 * 1024)
-        const cookies = await run('cookies', [read('cookies', '/cookie-response')])
-        expect(cookies.result.cases[0].status).toBe('passed')
-        expect(cookies.evidence[0].policyReceipt!.directDroppedCookieResponses).toBe(1)
-        expect(requests.filter(r => r.path === '/cookie-probe').every(r => !r.cookie)).toBe(true)
         const beforeCookieProbe = requests.filter(r => r.path === '/cookie-probe').length
+        for (const url of ['/cookie-response','/cookie-response2']){
+          const cookies = await run('cookies-'+url.slice(1), [read('cookies-'+url.slice(1), url)])
+          expect(cookies.result.cases[0].status).toBe('error')
+          expect(cookies.evidence[0].policyReceipt!.directDroppedCookieResponses).toBe(1)
+          expect(cookies.evidence[0].policyReceipt!.deniedRequests).toBeGreaterThan(0)
+          expect(requests.filter(r => r.path === '/cookie-probe').length).toBe(beforeCookieProbe)
+        }
         const cookieLocal = await run('cookie-local', [read('cookie-local', '/cookie-local')])
         expect(cookieLocal.result.cases[0].status).toBe('error')
         expect(requests.filter(r => r.path === '/cookie-probe').length).toBe(beforeCookieProbe)
@@ -764,6 +775,31 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
         const wrongPost = await run('wrong-post', [write('wrong-post', '/form', 'wrong')], { permission: true })
         expect(wrongPost.result.cases[0].status).toBe('failed')
         expect(writes()).toHaveLength(3)
+        const beforeCookieWrites = writes().length,beforeCookiePermissions = permissions.length
+        const cookiePost = await run('cookie-post',[write('cookie-post','/form-cookie')],{permission:true})
+        expect(cookiePost.result.cases[0].status).toBe('error')
+        expect(cookiePost.evidence[0].policyReceipt).toMatchObject({
+          directDroppedCookieResponses:1,permissionRequests:1,permissionApprovals:1,permissionConsumes:1,directUpstreamMutationAttempts:1,
+        })
+        expect(cookiePost.evidence[0].policyReceipt!.deniedRequests).toBeGreaterThan(0)
+        expect(writes()).toHaveLength(beforeCookieWrites+1)
+        expect(writes().at(-1)).toMatchObject({path:'/write-cookie',body:'synthetic=fixture',grant:undefined})
+        expect(permissions.length).toBe(beforeCookiePermissions+1)
+        expect(requests.filter(r=>r.path==='/cookie-probe')).toHaveLength(beforeCookieProbe)
+        // A contradictory success receipt with a cookie-bearing response
+        // cannot be promoted to a managed verdict by changing JSON.
+        const forged = JSON.parse(approved.payload.reportText)
+        const tamper = (value: unknown):void => {
+          if(!value || typeof value!=='object')return
+          const obj = value as Record<string,unknown>
+          if(obj.type==='appraise.policyReceipt'&&typeof obj.description==='string'){
+            const receipt=JSON.parse(obj.description);receipt.directDroppedCookieResponses=1
+            obj.description=JSON.stringify(receipt)
+          }
+          for(const child of Object.values(obj))tamper(child)
+        }
+        tamper(forged)
+        expect(()=>parsePlaywrightNativeResult({...approved.payload,reportText:JSON.stringify(forged)})).toThrow()
         for (const mode of ['refused', 'timeout', 'cancel'] as const) {
           const before = writes().length,
             beforePermissions = permissions.length,
