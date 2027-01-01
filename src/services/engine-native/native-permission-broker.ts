@@ -85,7 +85,8 @@ export function validateNativePermissionRequest(
     throw invalid()
   const matches = approved.filter(item => item.caseId === request.caseId && item.stepId === request.stepId)
   if (matches.length !== 1 || !matches[0].control || matches[0].control.length > 240) throw invalid()
-  const { token: _token, ...scope } = request
+  const { token, ...scope } = request
+  void token
   return { ...scope, control: matches[0].control }
 }
 

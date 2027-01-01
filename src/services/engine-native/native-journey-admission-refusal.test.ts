@@ -123,7 +123,7 @@ function fixture() {
         engine: 'playwright',
       })),
     },
-    engineNativeQualificationReceipt: { create: vi.fn(async (_input: { data: Record<string, unknown> }) => ({})) },
+    engineNativeQualificationReceipt: { create: vi.fn<(_input: { data: Record<string, unknown> }) => Promise<object>>(async () => ({})) },
   }
   const client = { $transaction: async (body: (value: typeof tx) => unknown) => body(tx) } as unknown as PrismaClient
   return { client, tx, owner, run, cycle }

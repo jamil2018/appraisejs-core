@@ -205,6 +205,10 @@ jobs:
       - run: npm run release:check:generic-planning
       - run: npm run benchmark:repository-queries
       - run: npm run release:check -- --ledger-only
+      # Historical qualification scripts import the archived compatibility build.
+      # Build that analysis prerequisite only; native app execution/exports remain independent.
+      - run: npx prisma generate
+      - run: npm run build:cucumber-runtime
       - run: npm run quality:fallow:release
       - run: npm run quality:ratchet -- --base "origin/${{ github.base_ref || 'appraise-1.0' }}"
       - run: npm run quality:react-doctor:ci
@@ -234,6 +238,9 @@ jobs:
         with:
           name: production-dependency-audits
           path: audit-*.txt
+      # Verify the exact generated distribution, never a stale checked-in template.
+      - run: npm --prefix packages/appraisejs run build
+      - run: npm --prefix packages/create-appraisejs run build
       - run: npm run release:check:packages
 
   release-check:

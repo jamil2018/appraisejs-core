@@ -27,7 +27,7 @@ import {
   repeatSearch,
   DesignFieldError,
   requireConcrete,
-  type DesignPlan,
+  type ScenarioDesignPlan,
 } from './journey-design-gates'
 
 type Scope = Parameters<typeof readVerifiedDesign>[0]
@@ -52,7 +52,7 @@ function followUpTarget(behavior: string, outcome: string) {
 
 // Compose only two approved examples. An identical outcome alone cannot
 // establish that the second search starts on a previous results page.
-export function includeFollowUpSearch(charter: CoverageCharter, plans: DesignPlan[]): DesignPlan[] {
+export function includeFollowUpSearch(charter: CoverageCharter, plans: ScenarioDesignPlan[]): ScenarioDesignPlan[] {
   const criteria = coverageCriteria(charter)
   const repeated = criteria.flatMap(state => {
     if (state.caseType !== 'STATE' || state.searchCase || !state.requirementId) return []
@@ -215,7 +215,7 @@ export async function currentDesignPlans(scope: Scope, tx: Db) {
   return includeFollowUpSearch(charter, plans)
 }
 
-export function pinnedPlan(scenario: Scenario, plans: DesignPlan[], index: number) {
+export function pinnedPlan(scenario: Scenario, plans: ScenarioDesignPlan[], index: number) {
   const proof = designProof(scenario)
   const plan = plans.find(
     item =>

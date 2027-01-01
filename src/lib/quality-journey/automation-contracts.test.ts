@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   automationMaterializationRequestSchema,
+  automationScenarioMaterializationSchema,
   preparedRuntimeCapsuleSchema,
   preservesOrderedScenarioSteps,
   validateAutomationLocatorSemantics,
@@ -26,6 +27,20 @@ describe('ordered scenario operation expansion', () => {
         { requirementId: 'frozen', parameterName: 'target', locatorId: 'actual-frozen-id' },
       ]),
     ).not.toThrow()
+  })
+  it('accepts only canonical Selenium rendered-text supplemental selectors alongside CSS', () => {
+    const requirement = automationScenarioMaterializationSchema.shape.steps.element.shape.locatorRequirements.element
+    const parse = (selector: string) =>
+      requirement.safeParse({
+        requirementId: 'reviewed',
+        parameterName: 'target',
+        runtimeParameter: true,
+        reviewedSelector: { selector, reason: 'Observe the actual checkout area.' },
+      }).success
+    expect(parse('css=main')).toBe(true)
+    expect(parse('selenium-text="Checkout"')).toBe(true)
+    for (const selector of ['selenium-text=Checkout', 'selenium-text=""', 'selenium-text=" Checkout "', 'xpath=//main'])
+      expect(parse(selector)).toBe(false)
   })
   it('covers all source actions once in contiguous groups and rejects omissions or replayed groups', () => {
     expect(preservesOrderedScenarioSteps(['a', 'b'], ['a', 'a', 'b'])).toBe(true)

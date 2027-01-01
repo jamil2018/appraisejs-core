@@ -174,7 +174,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
             })
           archive.push({
             name: 'native-artifacts/manifest.json',
-            bytes: Buffer.from(JSON.stringify(artifacts.map(({ bytes, ...descriptor }) => descriptor))),
+            bytes: Buffer.from(JSON.stringify(artifacts.map(({ bytes, ...descriptor }) => {
+              void bytes
+              return descriptor
+            }))),
           })
         }
       }

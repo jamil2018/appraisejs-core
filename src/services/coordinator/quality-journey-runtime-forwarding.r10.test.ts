@@ -82,6 +82,7 @@ function launchHarness() {
     cycleId: 'phaseCycle',
     status: 'RESERVED',
     testRuns: [binding],
+    preparedCapsulesJson: JSON.stringify([{ preparedCapsuleId: 'prepared' }]),
   }
   const journey = { id: 'journey', status: 'ACTIVE', version: 1 }
   const tx = {
@@ -96,6 +97,7 @@ function launchHarness() {
         executionCycle: { targetProjectId: 'project', status: cycle.status, journey },
       })),
       updateMany: vi.fn(async () => ({ count: 1 })),
+      update: vi.fn(async () => binding),
     },
     qualityJourney: { findUniqueOrThrow: vi.fn(async () => journey), updateMany: vi.fn(async () => ({ count: 1 })) },
     qualityJourneyExecutionEvidenceReceipt: { count: vi.fn(async () => 0) },
@@ -151,6 +153,30 @@ describe('R10 inert exact Journey identity forwarding', () => {
     await expect(
       owner.assertJourneyLaunchAdmitted(launchHarness().tx as unknown as Prisma.TransactionClient, 'dbRun', identity),
     ).resolves.toBeUndefined()
+  })
+
+  it('retains ownership-lost failure when the exact claimed launch throws', async () => {
+    const { tx, client } = launchHarness()
+    const identity = executionIdentity()
+    mocks.validate.mockResolvedValue({
+      protection: 'LEGACY',
+      runSourceHash: 'mutable-at-claim',
+      executionIdentity: identity,
+    })
+    const error = new Error('synthetic launch failure')
+    const start = vi.spyOn(RuntimeCapsuleTestRunService.prototype, 'startJourneyPrepared').mockRejectedValue(error)
+    await expect(
+      startQualityJourneyExecutionRuntime({ executionCycleId: 'execution' }, client, 'offline-only-root'),
+    ).rejects.toBe(error)
+    expect(start).toHaveBeenCalledOnce()
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({ testRunDbId: 'dbRun', expectedExecutionIdentity: identity }),
+    )
+    expect(tx.qualityJourneyExecutionTestRun.update).toHaveBeenCalledWith({
+      where: { id: 'binding' },
+      data: { status: 'OWNERSHIP_LOST' },
+    })
+    expect(mocks.schedule).not.toHaveBeenCalled()
   })
 
   it('does not respawn an interrupted LAUNCHING binding or claim a foreign reservation', async () => {

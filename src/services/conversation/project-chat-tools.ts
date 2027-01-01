@@ -45,7 +45,7 @@ import { draftedTestsParameters, draftedTestsSchema, saveDraftedTests } from './
 import { answerConversationReportRequest } from './conversation-report-requests'
 import { answerProjectRunStats } from './project-run-stats'
 import {
-  listTestRuns,
+  listProjectInsightRuns,
   listTestScenarios,
   readProjectOverview,
   readRunLog,
@@ -371,7 +371,7 @@ export function bindProjectChatTools(
         test: optionalFilter('Part of a run, scenario or suite name.'),
         limit: { type: 'integer', description: 'How many runs to list, 1 to 25.' },
       }),
-      run: filter => listTestRuns(targetProjectId, filter),
+      run: filter => listProjectInsightRuns(targetProjectId, filter),
     }),
     defineTool({
       name: 'read_test_run',

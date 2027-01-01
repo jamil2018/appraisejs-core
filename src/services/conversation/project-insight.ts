@@ -95,7 +95,7 @@ export type RunFilter = {
   limit: number
 }
 
-export async function listTestRuns(
+export async function listProjectInsightRuns(
   targetProjectId: string,
   { days, result, environment, test, limit }: RunFilter,
   client: PrismaClient = prisma,

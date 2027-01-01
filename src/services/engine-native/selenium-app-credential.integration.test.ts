@@ -15,7 +15,6 @@ import {
 } from '../../../packages/cucumber-runtime/src/step-definitions'
 import {
   prepareSavedNativeScenarioInTransaction,
-  prepareSavedNativeSelectionInTransaction,
 } from './saved-scenario-source'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import { exportRetainedNativeArtifact } from '@/lib/engine-native/export'

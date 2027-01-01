@@ -36,7 +36,7 @@ export function nativeProjectPackagePath(artifact: SealedNativeArtifact) {
   return outputFolder + '/' + nativeProjectPackageName(artifact)
 }
 
-async function withRoot<T>(root: string, use: (dir: Pinned, identity: string[]) => Promise<T>) {
+async function withRoot<T>(root: string, visit: (dir: Pinned, identity: string[]) => Promise<T>) {
   if (!path.isAbsolute(root) || root === path.parse(root).root || (await fs.realpath(root)) !== root) throw invalid()
   const initial = await fs.lstat(root, { bigint: true })
   if (!initial.isDirectory()) throw invalid()
@@ -45,7 +45,7 @@ async function withRoot<T>(root: string, use: (dir: Pinned, identity: string[]) 
     const opened = await handle.stat({ bigint: true })
     if (opened.ino !== initial.ino || opened.dev !== initial.dev) throw invalid()
     const dir = { anchor: await anchorOf(handle, root), dest: root }
-    const result = await use(dir, [String(opened.dev), String(opened.ino)])
+    const result = await visit(dir, [String(opened.dev), String(opened.ino)])
     if ((await fs.realpath(dir.anchor)) !== root) throw invalid()
     return result
   } finally {
@@ -53,7 +53,7 @@ async function withRoot<T>(root: string, use: (dir: Pinned, identity: string[]) 
   }
 }
 
-async function child<T>(parent: Pinned, name: string, create: boolean, use: (dir: Pinned | null) => Promise<T>) {
+async function child<T>(parent: Pinned, name: string, create: boolean, visit: (dir: Pinned | null) => Promise<T>) {
   if (!/^[A-Za-z0-9._-]+$/.test(name) || ['.', '..'].includes(name)) throw invalid()
   const alias = path.join(parent.anchor, name)
   const dest = path.join(parent.dest, name)
@@ -63,13 +63,13 @@ async function child<T>(parent: Pinned, name: string, create: boolean, use: (dir
   const stat = await fs.lstat(alias).catch(e => {
     if (!absent(e)) throw e
   })
-  if (!stat) return use(null)
+  if (!stat) return visit(null)
   if (!stat.isDirectory() || (await fs.realpath(alias)) !== dest) throw invalid()
   const handle = await fs.open(alias, flags.O_DIRECTORY | flags.O_NOFOLLOW | flags.O_RDONLY)
   try {
     const opened = await handle.stat()
     if (opened.ino !== stat.ino || opened.dev !== stat.dev) throw invalid()
-    return await use({ anchor: await anchorOf(handle, dest), dest })
+    return await visit({ anchor: await anchorOf(handle, dest), dest })
   } finally {
     await handle.close()
   }

@@ -13,7 +13,7 @@ const sensitive =
 const variableName = /^[a-zA-Z_][\w.-]{0,99}$/
 
 export const passwordGenerationId = 'browser.random.data.generate.random.password.and.save.in.variable'
-export const variableDiagnosticId = 'browser.data.diagnostics.log.stored.variable'
+const variableDiagnosticId = 'browser.data.diagnostics.log.stored.variable'
 const storedFillId = 'browser.input.fill.input.with.stored.value'
 export const statefulPlaywrightFunctions: Record<string, PlaywrightNativeFunction> = {
   [passwordGenerationId]: action(

@@ -169,7 +169,6 @@
     "@types/react-dom": "^19.2.3",
     "@types/zip-stream": "7.0.0",
     "@vitest/expect": "4.1.12",
-    "ajv": "^6.15.0",
     "esbuild": "0.28.1",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.2.10",
