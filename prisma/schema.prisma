@@ -635,6 +635,8 @@ model EngineNativeQualificationReceipt {
   closureJson       String?
   receiptHash       String?
   artifactManifestHash String?
+  targetReviewJson String?
+  targetReviewHash String?
   exitCode          Int?
   errorMessage      String?
   artifact          EngineNativeArtifact @relation(fields: [targetProjectId, artifactHash], references: [targetProjectId, artifactHash], onDelete: Cascade)

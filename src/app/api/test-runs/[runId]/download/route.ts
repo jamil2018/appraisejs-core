@@ -156,6 +156,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
             reportHash: receipt.reportHash,
             policyScope: receipt.policyScope,
             artifactManifestHash: receipt.artifactManifestHash,
+            targetReviewHash: receipt.targetReviewHash,
+            targetReview: receipt.targetReviewJson ? JSON.parse(receipt.targetReviewJson) : null,
             receiptHash: receipt.receiptHash,
           }),
         ),

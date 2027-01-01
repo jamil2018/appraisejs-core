@@ -7,6 +7,7 @@ import { spawnOwnedProcessGroup, stopOwnedProcessGroup } from '@/lib/process/own
 import type { SpawnedProcess } from '@/lib/process/task-spawner'
 import type { EngineNativeArtifactRepository } from './repository'
 import { hasManagedNativePolicy, type NativeEngine } from './artifact'
+import { independentNativeTargetUrl } from './independent-target'
 import type { materializeRetainedNativeArtifact } from './materialize'
 
 export type NativeCancellationControl = { groupId: number; requestCancellation: () => Promise<void> }
@@ -65,6 +66,7 @@ export async function launchMaterializedNativeQualification(input: {
   materialized: Materialized
   baseUrl: string
   approvedFixtureOrigin: string
+  approvedIndependentTarget?: string
   timeoutMs?: number
   /** Explicitly allowed only on the approved owned synthetic fixture. */
   allowFixtureChanges?: boolean
@@ -74,7 +76,16 @@ export async function launchMaterializedNativeQualification(input: {
 }) {
   if (process.platform === 'win32') throw Error('Native browser ownership still requires Windows qualification.')
   const target = new URL(input.baseUrl)
-  if (
+  if (input.approvedIndependentTarget) {
+    if (
+      input.allowFixtureChanges ||
+      input.enforceManagedPolicy ||
+      input.permission ||
+      independentNativeTargetUrl(input.approvedIndependentTarget, true) !== target.href ||
+      target.origin !== input.approvedFixtureOrigin
+    )
+      throw Error('Native standard independent launch requires its exact reviewed anonymous target.')
+  } else if (
     target.protocol !== 'http:' ||
     !['127.0.0.1', '[::1]'].includes(target.hostname) ||
     target.username ||

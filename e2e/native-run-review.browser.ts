@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
+import { createServer as createHttpsServer } from 'node:https'
+import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import prisma from '../src/config/db-config'
 import { createTargetProjectFixture } from '../src/test/migrated-test-database'
@@ -12,6 +14,8 @@ import { createTestCaseFromInputInTransaction } from '../src/services/test-case/
 import { builtInStepDefinitions, computeStepReferenceHash } from '../packages/cucumber-runtime/src/step-definitions'
 
 const throughChat = process.env.APPRAISE_E2E_NATIVE_CHAT_RUN === '1'
+const independentHttps = process.env.APPRAISE_E2E_NATIVE_HTTPS_TARGET === '1'
+const fixtureUrl = (independentHttps ? 'https' : 'http') + '://127.0.0.1:43217'
 for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
   test(
     'review and run retained native ' + engine + ' source from ' + (throughChat ? 'Chat' : 'ordinary Create Run UI'),
@@ -23,11 +27,19 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
       )
         throw Error('Require disposable test database.')
       const targetProjectId = randomUUID()
-      const site = createServer((_, response) =>
+      const respond: import('node:http').RequestListener = (_, response) =>
         response
           .writeHead(200, { 'Content-Type': 'text/html' })
-          .end('<!doctype html><title>Native checkout</title><h1>Native checkout</h1>'),
-      )
+          .end('<!doctype html><title>Native checkout</title><h1>Native checkout</h1>')
+      const site = independentHttps
+        ? createHttpsServer(
+            {
+              key: readFileSync(process.env.APPRAISE_E2E_TLS_KEY!),
+              cert: readFileSync(process.env.APPRAISE_E2E_TLS_CERT!),
+            },
+            respond,
+          )
+        : createServer(respond)
       try {
         await new Promise<void>(resolve => site.listen(43217, '127.0.0.1', resolve))
         await ensureBuiltInStepDefinitionReadiness(prisma)
@@ -40,7 +52,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           automationFramework: engine,
         })
         await prisma.environment.create({
-          data: { targetProjectId, name: 'Owned checkout', baseUrl: 'http://127.0.0.1:43217' },
+          data: { targetProjectId, name: 'Owned checkout', baseUrl: fixtureUrl },
         })
         const module = await prisma.module.create({ data: { targetProjectId, name: 'Checkout' } })
         const suite = await prisma.testSuite.create({
@@ -150,6 +162,21 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           expect(await prisma.testRun.count({ where: { targetProjectId } })).toBe(0)
           const retained = await prisma.engineNativeArtifact.findFirstOrThrow({ where: { targetProjectId } })
           expect(retained.engine).toBe(engine.toLowerCase())
+          if (independentHttps) {
+            await expect(page.getByText('Reviewed target:', { exact: false })).toContainText(fixtureUrl)
+            const env = await prisma.environment.findFirstOrThrow({ where: { targetProjectId } })
+            await prisma.environment.update({ where: { id: env.id }, data: { scopeVersion: { increment: 1 } } })
+            await page.getByRole('button', { name: 'Start reviewed native run', exact: true }).click()
+            await expect(page.getByRole('button', { name: 'Review native source', exact: true })).toBeVisible({
+              timeout: 60000,
+            })
+            expect(await prisma.testRun.count({ where: { targetProjectId } })).toBe(0)
+            await page.getByRole('button', { name: 'Review native source', exact: true }).click()
+            await expect(page.getByRole('button', { name: 'Start reviewed native run', exact: true })).toBeVisible({
+              timeout: 60000,
+            })
+            expect(await prisma.engineNativeArtifact.count({ where: { targetProjectId } })).toBe(1)
+          }
           await page.getByRole('button', { name: 'Start reviewed native run', exact: true }).click()
           await expect(page).toHaveURL(/\/test-runs\/(?!create)[^/]+/)
         }
@@ -165,7 +192,11 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
         })
         expect(run.reports).toHaveLength(1)
         expect(run.engineNativeQualification?.artifactHash).toBe(retained.artifactHash)
-        if (process.env.APPRAISE_ENGINE_NATIVE_MANAGED_POLICY === '1') {
+        if (independentHttps) {
+          expect(run.engineNativeQualification?.policyScope).toBe('portable-independent-reviewed-target-v1')
+          expect(JSON.parse(run.engineNativeQualification!.targetReviewJson!).baseUrl).toBe(fixtureUrl + '/')
+          expect(run.engineNativeQualification?.targetReviewHash).toMatch(/^sha256:/)
+        } else if (process.env.APPRAISE_ENGINE_NATIVE_MANAGED_POLICY === '1') {
           expect(run.engineNativeQualification?.policyScope).toBe(
             engine === 'PLAYWRIGHT' ? 'http-loopback-origin-method-v1' : 'http-loopback-get-head-v1',
           )

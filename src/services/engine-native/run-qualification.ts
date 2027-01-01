@@ -5,6 +5,12 @@ import { promisify } from 'node:util'
 import path from 'node:path'
 import type { PrismaClient, EngineNativeQualificationReceipt } from '@prisma/client'
 import { hasManagedNativePolicy, hashReviewedNativePlan, type NativeEngine } from '@/lib/engine-native/artifact'
+import {
+  independentNativeTargetScope,
+  independentNativeTargetUrl,
+  makeIndependentNativeTargetReview,
+  readIndependentNativeTargetReview,
+} from '@/lib/engine-native/independent-target'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import { materializeRetainedNativeArtifact } from '@/lib/engine-native/materialize'
 import { launchMaterializedNativeQualification, NativeQualificationCancelled } from '@/lib/engine-native/launch'
@@ -39,6 +45,7 @@ export async function runSavedNativeQualification(input: {
   additionalCases?: Array<{ caseId: string; expectedUpdatedAt: Date }>
   artifactHash: string
   requestId: string
+  independentTargetHash?: string
   managedRoot: string
   /** Internal fixture TestRun binding, not admitted from the ordinary UI until lifecycle parity. */
   qualificationTestRunId?: string
@@ -55,20 +62,30 @@ export async function runSavedNativeQualification(input: {
 }) {
   if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW !== '1') throw Error('Native source review is not enabled.')
   const configured = process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN
-  if (!configured || process.platform === 'win32')
+  const independentTarget = !!input.independentTargetHash
+  if (process.platform === 'win32' || (!independentTarget && !configured))
     throw Error('Configure the owned POSIX native qualification fixture first.')
-  const origin = new URL(configured)
+  if (
+    independentTarget &&
+    (process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS !== '1' ||
+      !input.createQualificationTestRun ||
+      !input.runSelection ||
+      input.qualificationTestRunId)
+  )
+    throw Error('Exact independent native target review is not admitted.')
+  const origin = new URL(configured ?? 'http://127.0.0.1')
   const disallowed = new Set([process.env.PORT ?? '3000', process.env.APPRAISE_MCP_PORT ?? '3010'])
   if (
-    origin.protocol !== 'http:' ||
-    origin.hostname !== '127.0.0.1' ||
-    origin.href !== origin.origin + '/' ||
-    origin.username ||
-    origin.password ||
-    disallowed.has(origin.port)
+    !independentTarget &&
+    (origin.protocol !== 'http:' ||
+      origin.hostname !== '127.0.0.1' ||
+      origin.href !== origin.origin + '/' ||
+      origin.username ||
+      origin.password ||
+      disallowed.has(origin.port))
   )
     throw Error('Native qualification requires an exact owned loopback origin, not AppraiseJS itself.')
-  const enforceManagedPolicy = process.env.APPRAISE_ENGINE_NATIVE_MANAGED_POLICY === '1'
+  const enforceManagedPolicy = !independentTarget && process.env.APPRAISE_ENGINE_NATIVE_MANAGED_POLICY === '1'
   const { receipt, engine, baseUrl } = await input.client.$transaction(
     async tx => {
       const { engine, plan } = await readSavedNativeSelectionPlan(tx, {
@@ -90,6 +107,8 @@ export async function runSavedNativeQualification(input: {
         )
       )
         throw Error('Prepared native source is stale. Review a new native revision first.')
+      if (independentTarget && retained.artifact.extensions?.length)
+        throw Error('Reviewed extension execution is not admitted for independent target preview.')
       if (enforceManagedPolicy && (!hasManagedNativePolicy(retained.artifact) || retained.artifact.extensions?.length))
         throw Error('This reviewed source is not eligible for the qualified managed runtime.')
       const eligible = await tx.environment.findMany({
@@ -99,20 +118,39 @@ export async function runSavedNativeQualification(input: {
           credentialState: 'NONE',
           username: null,
           passwordEnvironmentVariable: null,
+          ...(independentTarget ? { id: input.runSelection!.environmentId } : {}),
         },
-        select: { id: true, baseUrl: true },
+        select: { id: true, baseUrl: true, scopeVersion: true },
         take: 100,
       })
       const matches = eligible.filter(env => {
         try {
+          if (independentTarget) return !!independentNativeTargetUrl(env.baseUrl, true)
           return new URL(env.baseUrl).origin === origin.origin
         } catch {
           return false
         }
       })
       if (matches.length !== 1)
-        throw Error('Register exactly one anonymous environment at the configured native fixture origin.')
+        throw Error(
+          independentTarget
+            ? 'Select one reviewed anonymous environment.'
+            : 'Register exactly one anonymous environment at the configured native fixture origin.',
+        )
       const env = matches[0]!
+      const targetReview = independentTarget
+        ? makeIndependentNativeTargetReview({
+            version: 1,
+            projectId: input.projectId,
+            environmentId: env.id,
+            scopeVersion: env.scopeVersion,
+            baseUrl: independentNativeTargetUrl(env.baseUrl, true),
+            engine,
+            artifactHash: input.artifactHash,
+          })
+        : undefined
+      if (targetReview && targetReview.hash !== input.independentTargetHash)
+        throw Error('The selected environment changed. Review the exact native target again.')
       if (input.runSelection) {
         const selection = input.runSelection
         if (
@@ -229,13 +267,18 @@ export async function runSavedNativeQualification(input: {
           artifactHash: input.artifactHash,
           caseId: input.caseId,
           environmentId: env.id,
-          fixtureOrigin: origin.origin,
-          policyScope: enforceManagedPolicy ? nativePolicyScope(engine) : null,
+          fixtureOrigin: targetReview ? new URL(targetReview.value.baseUrl).origin : origin.origin,
+          policyScope: targetReview
+            ? independentNativeTargetScope
+            : enforceManagedPolicy
+              ? nativePolicyScope(engine)
+              : null,
+          ...(targetReview ? { targetReviewHash: targetReview.hash, targetReviewJson: targetReview.json } : {}),
           engine,
           status: 'RUNNING',
         },
       })
-      return { receipt, engine, baseUrl: env.baseUrl }
+      return { receipt, engine, baseUrl: targetReview?.value.baseUrl ?? env.baseUrl }
     },
     { timeout: 30000 },
   )
@@ -278,10 +321,34 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
     persisted.journeyExecutionCycleId !== receipt.journeyExecutionCycleId ||
     persisted.fixtureOrigin !== receipt.fixtureOrigin ||
     persisted.policyScope !== receipt.policyScope ||
+    persisted.targetReviewHash !== receipt.targetReviewHash ||
+    persisted.targetReviewJson !== receipt.targetReviewJson ||
     persisted.ownedProcessGroupId !== null
   )
     throw Error('Native fixture receipt is not the current reserved execution.')
-  if (
+  const portableTarget = receipt.policyScope === independentNativeTargetScope
+  if (portableTarget) {
+    if (
+      process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS !== '1' ||
+      receipt.journeyExecutionCycleId ||
+      !receipt.testRunId ||
+      input.enforceNativePermission ||
+      input.enforceManagedPolicy ||
+      !receipt.targetReviewHash ||
+      !receipt.targetReviewJson
+    )
+      throw Error('Independent native target lacks exact reviewed admission.')
+    const reviewed = readIndependentNativeTargetReview(receipt.targetReviewJson, receipt.targetReviewHash)
+    if (
+      reviewed.projectId !== receipt.targetProjectId ||
+      reviewed.environmentId !== receipt.environmentId ||
+      reviewed.artifactHash !== receipt.artifactHash ||
+      reviewed.engine !== engine ||
+      reviewed.baseUrl !== independentNativeTargetUrl(baseUrl, true) ||
+      new URL(baseUrl).origin !== receipt.fixtureOrigin
+    )
+      throw Error('Reviewed independent native target changed before execution.')
+  } else if (
     receipt.policyScope !==
       (input.enforceNativePermission
         ? nativePermissionScope
@@ -342,6 +409,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
       materialized,
       baseUrl,
       approvedFixtureOrigin: receipt.fixtureOrigin,
+      ...(portableTarget ? { approvedIndependentTarget: baseUrl } : {}),
       ...(input.enforceManagedPolicy ? { enforceManagedPolicy: true } : {}),
       ...(permissionSession
         ? {
@@ -404,6 +472,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
             environmentId: receipt.environmentId,
             fixtureOrigin: receipt.fixtureOrigin,
             ...(receipt.policyScope ? { policyScope: receipt.policyScope } : {}),
+            ...(receipt.targetReviewHash ? { targetReviewHash: receipt.targetReviewHash } : {}),
             ...(custody ? { artifactManifestHash: custody.manifestHash } : {}),
             exitCode: launched.exitCode,
             reportHash: launched.reportHash,

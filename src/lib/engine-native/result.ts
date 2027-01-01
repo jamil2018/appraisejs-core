@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { createHash } from 'node:crypto'
+import { independentNativeTargetScope } from './independent-target'
 import { parsePlaywrightNativePolicyEvidence, parsePlaywrightNativeResult } from './playwright-result'
 import { parseSeleniumNativePolicyEvidence, parseSeleniumNativeResult } from './selenium-result'
 import type { SealedNativeArtifact } from './artifact'
@@ -103,7 +104,7 @@ export function verifyHistoricalNativeResult(
     stepIds: retained.artifact.stepMappings.filter(s => s.caseId === c.caseId).map(s => s.stepId),
   }))
   const payload = { reportText: result.reportText, exitCode: result.exitCode, expectedCases }
-  if (!policy)
+  if (!policy || policy.scope === independentNativeTargetScope)
     return result.engine === 'playwright' ? parsePlaywrightNativeResult(payload) : parseSeleniumNativeResult(payload)
   if (policy.scope === 'http-loopback-per-request-v1') return readNativePermissionProofs(retained, result).projected
   if (policy.scope !== nativePolicyScope(result.engine))

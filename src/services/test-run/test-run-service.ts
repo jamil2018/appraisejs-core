@@ -969,6 +969,7 @@ export async function prepareNativeFixtureRunSource(
   value: TestRunFormValue,
   targetProjectId: string,
   moduleId?: string,
+  independentTarget?: boolean,
 ) {
   const selection = await resolveNativeFixtureSelection(value, targetProjectId, moduleId)
   const { prepareSavedNativeSelectionInTransaction } = await import('@/services/engine-native/saved-scenario-source')
@@ -976,12 +977,43 @@ export async function prepareNativeFixtureRunSource(
     tx => prepareSavedNativeSelectionInTransaction(tx, { projectId: targetProjectId, cases: selection.cases }),
     { timeout: 30000 },
   )
+  let targetReview: { hash: string; baseUrl: string } | undefined
+  if (independentTarget) {
+    if (process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS !== '1')
+      throw new ServiceError('Independent native target review is not enabled.', 'CONFLICT', 409)
+    const env = await prisma.environment.findFirst({
+      where: {
+        id: value.environmentId,
+        targetProjectId,
+        archivedAt: null,
+        credentialState: 'NONE',
+        username: null,
+        passwordEnvironmentVariable: null,
+      },
+      select: { id: true, baseUrl: true, scopeVersion: true },
+    })
+    if (!env) throw new ServiceError('Select a registered anonymous environment.', 'CONFLICT', 409)
+    const { independentNativeTargetUrl, makeIndependentNativeTargetReview } =
+      await import('@/lib/engine-native/independent-target')
+    const baseUrl = independentNativeTargetUrl(env.baseUrl, true)
+    const sealed = makeIndependentNativeTargetReview({
+      version: 1,
+      projectId: targetProjectId,
+      environmentId: env.id,
+      scopeVersion: env.scopeVersion,
+      baseUrl,
+      engine: prepared.artifact.engine,
+      artifactHash: prepared.artifactHash,
+    })
+    targetReview = { hash: sealed.hash, baseUrl }
+  }
   return {
     artifactHash: prepared.artifactHash,
     engine: prepared.artifact.engine,
     executableHash: prepared.artifact.executableHash,
     files: prepared.artifact.files.map(({ path, source }) => ({ path, source })),
     caseCount: prepared.artifact.cases.length,
+    targetReview,
   }
 }
 export async function startNativeFixtureRunFromValue(
@@ -990,6 +1022,7 @@ export async function startNativeFixtureRunFromValue(
   artifactHash: string,
   requestId: string,
   moduleId?: string,
+  independentTargetHash?: string,
 ) {
   const selection = await resolveNativeFixtureSelection(value, targetProjectId, moduleId)
   const { startSavedNativeQualification, defaultNativeQualificationRoot } =
@@ -1001,6 +1034,7 @@ export async function startNativeFixtureRunFromValue(
     additionalCases: selection.cases.slice(1),
     artifactHash,
     requestId,
+    independentTargetHash,
     managedRoot: defaultNativeQualificationRoot(),
     createQualificationTestRun: true,
     runSelection: {

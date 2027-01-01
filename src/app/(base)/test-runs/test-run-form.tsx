@@ -44,6 +44,7 @@ import { prepareNativeTestRunAction, createNativeTestRunAction } from '@/actions
 type TestRunFormProps = {
   projectId: string
   nativeReview?: boolean
+  independentTargetReview?: boolean
   moduleId?: string
   defaultValues?: TestRun
   successTitle: string
@@ -77,6 +78,7 @@ function TestRunFieldErrors({ errors, isTouched }: TestRunFieldErrorsProps) {
 const TestRunForm = ({
   projectId,
   nativeReview = false,
+  independentTargetReview = false,
   moduleId,
   defaultValues,
   successTitle,
@@ -103,6 +105,7 @@ const TestRunForm = ({
     executableHash: string
     files: { path: string; source: string }[]
     caseCount: number
+    targetReview?: { hash: string; baseUrl: string }
   }
   const [nativePrepared, setNativePrepared] = useState<NativePrepared | null>(null)
   const [nativeFile, setNativeFile] = useState('')
@@ -131,7 +134,11 @@ const TestRunForm = ({
       const fingerprint = JSON.stringify(submitValue)
       if (nativeReview && (!nativePrepared || nativePrepared.fingerprint !== fingerprint)) {
         setNativePrepared(null)
-        const prepared = await prepareNativeTestRunAction(submitValue, { projectId, moduleId })
+        const prepared = await prepareNativeTestRunAction(submitValue, {
+          projectId,
+          moduleId,
+          independentTarget: independentTargetReview,
+        })
         if (prepared.status !== 200 || !prepared.data) {
           toast({
             title: 'Native source review failed',
@@ -150,6 +157,7 @@ const TestRunForm = ({
           ? await createNativeTestRunAction(submitValue, nativePrepared.artifactHash, nativePrepared.requestId, {
               projectId,
               moduleId,
+              independentTargetHash: nativePrepared.targetReview?.hash,
             })
           : await onSubmitAction(undefined, submitValue, id)
       if (res.status === 200) {
@@ -464,11 +472,17 @@ const TestRunForm = ({
                       </CardHeader>
                       <CardContent className="space-y-3 p-4 pt-0">
                         <p className="text-sm text-muted-foreground">
-                          Review the selected engine's exact source before starting. Fixture preview requires one
-                          anonymous configured Chromium environment and one worker.
+                          {independentTargetReview
+                            ? 'Review the exact source and anonymous target. This standard independent native engine run is not the managed Journey network sandbox. Only use an environment you are authorized to test.'
+                            : "Review the selected engine's exact source before starting. Fixture preview requires one anonymous configured Chromium environment and one worker."}
                         </p>
                         {currentNative && (
                           <>
+                            {currentNative.targetReview && (
+                              <p className="text-sm">
+                                Reviewed target: <code className="break-all">{currentNative.targetReview.baseUrl}</code>
+                              </p>
+                            )}
                             <p className="text-xs text-muted-foreground">
                               {currentNative.engine} · {currentNative.caseCount} scenarios ·{' '}
                               {currentNative.executableHash.slice(0, 19)}
