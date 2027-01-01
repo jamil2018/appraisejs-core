@@ -300,23 +300,21 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
               '/conversations/' + conversation.id + '?project=' + id + '&kind=quality-journey&record=' + journeyId,
             )
             const composer = page.getByRole('textbox', { name: 'Message the assistant' })
-            const transcript = page.getByRole('list', { name: 'Messages' })
             const hitsBeforeReview = site.counts.explore
             await composer.fill('Allow and run these tests')
             await composer.press('Enter')
-            await expect(
-              transcript.getByText(/Review the current Run permission card before allowing tests/),
-            ).toBeVisible()
+            await expect(page.getByText(/Review the current Run permission card before allowing tests/)).toBeVisible()
             expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(0)
             expect(await prisma.qualityJourneyExecutionCycle.count({ where })).toBe(0)
             expect(site.counts.explore).toBe(hitsBeforeReview)
           }
-          await page.getByRole('button', { name: 'Review run permission' }).click()
+          const review = typedNative
+            ? page.locator('form#journey-run-request').getByRole('button', { name: 'Review run permission' })
+            : page.getByRole('button', { name: 'Review run permission' })
+          await review.click()
           const allow = page.getByRole('button', { name: 'Allow and run these tests' })
           await expect(allow).toBeEnabled()
-          const scope = typedNative
-            ? page.getByRole('article', { name: 'Run permission' })
-            : page.getByRole('region', { name: 'Reviewed run scope' })
+          const scope = page.getByRole('region', { name: 'Reviewed run scope' })
           await scope.getByText('Details', { exact: true }).click()
           await expect(scope).toContainText(native.artifactHash)
           const consent = await prisma.qualityJourneyExecutionConsent.findFirstOrThrow({ where })
@@ -335,11 +333,9 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
             const composer = page.getByRole('textbox', { name: 'Message the assistant' })
             await composer.fill('Allow and run these tests')
             await composer.press('Enter')
-            await expect(
-              page
-                .getByRole('list', { name: 'Messages' })
-                .getByText(/Run permission recorded\. Check the saved Journey activity/),
-            ).toBeVisible({ timeout: 60000 })
+            await expect(page.getByText(/Run permission recorded\. Check the saved Journey activity/)).toBeVisible({
+              timeout: 60000,
+            })
           } else await allow.click()
           await expect
             .poll(
@@ -449,12 +445,11 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
             expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(1)
             expect(await prisma.qualityJourneyExecutionCycle.count({ where })).toBe(1)
             await page.reload()
-            await expect(page.getByRole('article', { name: 'Activity' })).toContainText('Passed', { timeout: 60000 })
-            await expect(
-              page
-                .getByRole('list', { name: 'Messages' })
-                .getByText(/Run permission recorded\. Check the saved Journey activity/),
-            ).toHaveCount(1)
+            await expect(page.getByRole('region', { name: 'Runs' }).getByRole('link')).toHaveAttribute(
+              'href',
+              '/test-runs/' + run.id + '?project=' + id,
+            )
+            await expect(page.getByText(/Run permission recorded\. Check the saved Journey activity/)).toHaveCount(1)
             expect(site.counts.explore).toBe(beforeNativeHits + 1)
           }
           if (rerunNative) {
