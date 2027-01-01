@@ -17,6 +17,8 @@ import {
   automationTargetBindingSchema,
   hashAutomationMaterialization,
   hashAutomationTargetBinding,
+  exactGroupedSuiteMembership,
+  targetHashes,
   preparedRuntimeCapsuleSchema,
 } from '@/lib/quality-journey/automation-contracts'
 import { hashResourceResolutionBundle, resourceResolutionBundleSchema } from '@/lib/quality-journey/discovery-contracts'
@@ -683,22 +685,8 @@ async function readMaterializationSource(
       canonicalContractJson(packet) !== targetBinding.bindingJson ||
       hashAutomationTargetBinding(packet) !== targetBinding.testCaseHash ||
       hashAutomationMaterialization(packet.testCase.steps) !== targetBinding.stepHash ||
-      hashAutomationMaterialization({
-        targetProjectId: packet.targetProjectId,
-        moduleId: packet.moduleId,
-        suite: packet.suite,
-      }) !== targetBinding.suiteHash ||
-      hashAutomationMaterialization({
-        schemaVersion: packet.schemaVersion,
-        targetProjectId: packet.targetProjectId,
-        moduleId: packet.moduleId,
-        suite: { name: packet.suite.name, description: packet.suite.description },
-        testCase: {
-          title: packet.testCase.title,
-          description: packet.testCase.description,
-          steps: packet.testCase.steps,
-        },
-      }) !== targetBinding.semanticHash
+      targetHashes(packet).suiteHash !== targetBinding.suiteHash ||
+      targetHashes(packet).semanticHash !== targetBinding.semanticHash
     )
       return refuse('MATERIALIZATION_BINDING_CANONICAL_HASH_OR_SCOPE')
     if (!retainedExecution) {
@@ -711,7 +699,9 @@ async function readMaterializationSource(
             moduleId: true,
             name: true,
             description: true,
-            testCases: { where: { id: packet.testCase.id }, select: { id: true }, take: 2 },
+            testCases: packet.suite.membership
+              ? { select: { id: true }, take: packet.suite.membership.caseIds.length + 1 }
+              : { where: { id: packet.testCase.id }, select: { id: true }, take: 2 },
           },
         }),
         tx.testCase.findUnique({
@@ -731,8 +721,7 @@ async function readMaterializationSource(
         suite.moduleId !== packet.moduleId ||
         suite.name !== packet.suite.name ||
         suite.description !== packet.suite.description ||
-        suite.testCases.length !== 1 ||
-        suite.testCases[0]?.id !== packet.testCase.id ||
+        !exactGroupedSuiteMembership(packet, suite.testCases.map(test => test.id)) ||
         !testCase ||
         testCase.targetProjectId !== scope.targetProjectId ||
         testCase.title !== packet.testCase.title ||
