@@ -6,6 +6,7 @@ import { z } from 'zod'
 
 import { ACTIVE_PROJECT_COOKIE, requireActiveProjectForMutation } from '@/lib/active-project'
 import { deriveCoordinatorProjectIdentity } from '@/lib/coordinator-api/project-identity'
+import { selectUnconfiguredProjectEngine } from '@/services/engine-native/project-engine-selection'
 import { ServiceError } from '@/services/shared/errors'
 import {
   registerTargetProject,
@@ -95,11 +96,30 @@ export async function registerTargetProjectAction(
         status: 400,
         success: false,
         message: unsupported
-          ? 'Playwright is the supported project automation framework.'
+          ? process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1'
+            ? 'Choose Playwright or Selenium and check the project details.'
+            : 'Playwright is the supported project automation framework.'
           : 'Enter a project name for a local app or a valid remote app URL.',
       }
     }
     return errorResponse(error, 'Project registration failed')
+  }
+}
+
+export async function selectNativeProjectEngineAction(input: unknown): Promise<ActionResponse> {
+  try {
+    if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW !== '1')
+      throw new ServiceError('Native engine selection is not enabled.', 'CONFLICT', 409)
+    const value = z
+      .object({ targetProjectId: z.guid(), automationFramework: z.enum(['PLAYWRIGHT', 'SELENIUM']) })
+      .strict()
+      .parse(input)
+    await requireActiveProjectForMutation(value.targetProjectId)
+    const targetProject = await selectUnconfiguredProjectEngine(value.targetProjectId, value.automationFramework)
+    revalidatePath('/', 'layout')
+    return { status: 200, success: true, data: { targetProject } }
+  } catch (error) {
+    return errorResponse(error, 'Engine selection failed')
   }
 }
 

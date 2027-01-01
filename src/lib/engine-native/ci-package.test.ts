@@ -71,3 +71,27 @@ it.each(['playwright', 'selenium'] as const)(
     ).toThrow()
   },
 )
+
+it.each(['playwright', 'selenium'] as const)('requires explicit mutation dispatch for exact %s CI wrapper', engine => {
+  const retained = sealNativeArtifact({
+    projectId: 'project',
+    engine,
+    plan,
+    generated: engine === 'playwright' ? preparePlaywrightArtifact(plan) : prepareSeleniumArtifact(plan),
+  })
+  const files = nativeCiPackageFiles(retained, { allowDataChanges: true })
+  const workflow = parse(files.find(f => f.name.startsWith('.github/workflows/'))!.bytes.toString())
+  expect(workflow.on.workflow_dispatch.inputs.allow_data_changes).toMatchObject({
+    default: false,
+    type: 'boolean',
+    required: true,
+  })
+  expect(workflow.jobs['native-tests'].env.APPRAISE_ALLOW_CHANGES).toBe('${{ inputs.allow_data_changes }}')
+  expect(
+    workflow.jobs['native-tests'].steps.find(
+      (step: { name?: string }) => step.name === 'Require explicit data-changing execution approval',
+    ).run,
+  ).toBe('test "$APPRAISE_ALLOW_CHANGES" = true')
+  for (const f of retained.artifact.files)
+    expect(files.find(x => x.name.endsWith('/' + f.path))!.bytes).toEqual(Buffer.from(f.source))
+})

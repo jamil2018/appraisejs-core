@@ -1,3 +1,4 @@
+import { nativeCiExecutionChoice } from '@/lib/engine-native/ci-eligibility'
 import prisma from '@/config/db-config'
 import { isNativeCredentialLoginScope } from '@/lib/engine-native/credential-login-scope'
 import { EvidenceDisclosure } from '@/components/data-state/evidence-disclosure'
@@ -101,7 +102,7 @@ export async function RetainedNativeSourcePanel({
           run.status === 'COMPLETED' &&
           run.result === 'PASSED' &&
           receipt.status === 'COMPLETED' &&
-          ['http-loopback-origin-method-v1', 'http-loopback-get-head-v1'].includes(receipt.policyScope ?? '') && (
+          !!nativeCiExecutionChoice(receipt) && (
             <p>
               <a
                 className="text-sm underline"

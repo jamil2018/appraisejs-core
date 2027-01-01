@@ -3,7 +3,10 @@ import { nativeArtifactFiles, nativeArtifactJson, type SealedNativeArtifact } fr
 
 /** Add the CI wrapper outside the retained executable tree. No generator is called,
  * and the exact standard engine package is copied without modification. */
-export function nativeCiPackageFiles(retained: SealedNativeArtifact) {
+export function nativeCiPackageFiles(
+  retained: SealedNativeArtifact,
+  { allowDataChanges = false }: { allowDataChanges?: boolean } = {},
+) {
   const { artifact, artifactHash } = retained
   const suffix = artifactHash.slice(7)
   if (!/^[a-f0-9]{64}$/.test(suffix)) throw Error('Invalid retained native source.')
@@ -30,7 +33,16 @@ on:
         description: Authorized test environment URL (no credentials)
         required: true
         type: string
-permissions:
+${
+  allowDataChanges
+    ? `      allow_data_changes:
+        description: I approve this reviewed suite changing the selected test environment
+        required: true
+        default: false
+        type: boolean
+`
+    : ''
+}permissions:
   contents: read
 jobs:
   native-tests:
@@ -42,7 +54,7 @@ jobs:
         working-directory: ${directory}
     env:
       APPRAISE_BASE_URL: \${{ inputs.base_url }}
-      APPRAISE_ALLOW_CHANGES: 'false'
+      APPRAISE_ALLOW_CHANGES: '${allowDataChanges ? '${{ inputs.allow_data_changes }}' : 'false'}'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -53,7 +65,13 @@ jobs:
       - name: Verify exact reviewed source
         working-directory: .
         run: sha256sum --check --strict ${manifest}
-      - run: npm ci --include=dev --ignore-scripts
+${
+  allowDataChanges
+    ? `      - name: Require explicit data-changing execution approval
+        run: test "$APPRAISE_ALLOW_CHANGES" = true
+`
+    : ''
+}      - run: npm ci --include=dev --ignore-scripts
 ${
   selenium
     ? `      - name: Require native Chrome and ChromeDriver
@@ -87,11 +105,13 @@ sha256sum --check --strict ${manifest}
 cd ${directory}
 npm ci --include=dev --ignore-scripts
 ${selenium ? 'export CHROME_BIN="$(command -v google-chrome)" CHROMEDRIVER_PATH="$(command -v chromedriver)"' : 'npx --no-install playwright install chromium'}
-APPRAISE_BASE_URL=https://YOUR-AUTHORIZED-TEST-ENVIRONMENT npm test
+APPRAISE_BASE_URL=https://YOUR-AUTHORIZED-TEST-ENVIRONMENT ${allowDataChanges ? 'APPRAISE_ALLOW_CHANGES=true ' : ''}npm test
 \`\`\`
 
 The local CLI is the immediate pre-merge proof. GitHub manual dispatch requires the new workflow file to be present on the repository default branch before it can run (see [GitHub manual workflow instructions](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)). Do not merge solely to get an initial test result. After normal review and workflow registration, select the intended ref and explicitly dispatch with the URL of an environment you are permitted to test. It does not use AppraiseJS, Cucumber, an AI provider, or an export-time compiler. It does not include environment credentials. Do not add credentials to the URL. The portable runner executes in the CI environment; it is not the managed AppraiseJS browser permission sandbox. Its native report can contain information about the page under test; review the visibility of the repository and Actions artifacts before dispatching.
 
+
+${allowDataChanges ? 'This package includes a data-changing suite. Run it only on an explicitly authorized environment, and set the manual workflow input **allow_data_changes** to true only after reviewing the effects. The workflow fails rather than reporting skipped tests as a successful run if approval is absent.\n' : ''}
 The workflow verifies the copied source bytes before installing the pinned dependencies and runs the standard engine command. A changed source file fails the identity check: prepare and review a new AppraiseJS revision rather than changing this manifest to conceal a modification.
 `
   return [
@@ -102,9 +122,9 @@ The workflow verifies the copied source bytes before installing the pinned depen
   ]
 }
 
-export async function zipNativeCiPackage(retained: SealedNativeArtifact) {
+export async function zipNativeCiPackage(retained: SealedNativeArtifact, options?: { allowDataChanges?: boolean }) {
   return zipBuffer(
-    nativeCiPackageFiles(retained).map(file => ({ ...file, date: new Date('2000-01-01T00:00:00Z') })),
+    nativeCiPackageFiles(retained, options).map(file => ({ ...file, date: new Date('2000-01-01T00:00:00Z') })),
     { store: true, forceLocalTime: false },
   )
 }

@@ -4,7 +4,11 @@ import { ArrowRight, CircleCheck, CircleHelp, CircleX, Pencil, Search, Trash2 } 
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 
-import { deleteTargetProjectAction, selectTargetProjectAction } from '@/actions/target-project/target-project-actions'
+import {
+  deleteTargetProjectAction,
+  selectTargetProjectAction,
+  selectNativeProjectEngineAction,
+} from '@/actions/target-project/target-project-actions'
 import { Button } from '@/components/ui/button'
 import { CollectionEmpty } from '@/components/data-state/collection-layout'
 import EditProjectDialog from '@/components/projects/edit-project-dialog'
@@ -159,6 +163,7 @@ export default function ProjectManagement({
                   key={project.id + (settingsProjectId === project.id ? '-settings' : '')}
                   project={project}
                   active={project.id === activeProjectId}
+                  nativeReview={nativeReview}
                   returnTo={returnTo}
                   openSettings={settingsProjectId === project.id}
                   showPreflight={Boolean(highlightedPreflightId)}
@@ -180,9 +185,11 @@ function ProjectRow({
   highlightPreflight,
   openSettings,
   returnTo,
+  nativeReview,
 }: {
   project: Project
   active: boolean
+  nativeReview?: boolean
   returnTo?: string
   showPreflight: boolean
   highlightPreflight: boolean
@@ -202,6 +209,15 @@ function ProjectRow({
             </Badge>
           )}
         </div>
+        {nativeReview && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            {project.automationFramework === 'PLAYWRIGHT'
+              ? 'Native Playwright'
+              : project.automationFramework === 'SELENIUM'
+                ? 'Native Selenium WebDriver'
+                : 'Native engine not selected'}
+          </p>
+        )}
         {project.description ? (
           <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{project.description}</p>
         ) : null}
@@ -228,6 +244,7 @@ function ProjectRow({
       ) : null}
       <TableCell role="cell" className="p-0 xl:px-3 xl:py-2">
         <div className="flex flex-wrap gap-2 xl:flex-nowrap xl:justify-end">
+          {nativeReview && active && !project.automationFramework && <ChooseNativeEngine project={project} />}
           <EditProjectDialog
             project={project}
             initiallyOpen={openSettings}
@@ -264,6 +281,60 @@ function ProjectRow({
         </div>
       </TableCell>
     </TableRow>
+  )
+}
+
+function ChooseNativeEngine({ project }: { project: Project }) {
+  const [open, setOpen] = useState(false)
+  const [engine, setEngine] = useState<'PLAYWRIGHT' | 'SELENIUM'>('PLAYWRIGHT')
+  const [pending, startTransition] = useTransition()
+  const [error, setError] = useState('')
+  const { refresh } = useRouter()
+  function choose() {
+    setError('')
+    startTransition(async () => {
+      const result = await selectNativeProjectEngineAction({ targetProjectId: project.id, automationFramework: engine })
+      if (!result.success) {
+        setError(result.message ?? 'Could not choose the engine.')
+        return
+      }
+      setOpen(false)
+      refresh()
+    })
+  }
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger render={<Button variant="outline" size="sm" />}>Choose native engine</DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Choose a native engine for {project.displayName}</DialogTitle>
+          <DialogDescription>
+            This sets the engine for newly reviewed test source. Existing saved tests and historical reports stay
+            intact. Switching later requires a separate reviewed migration.
+          </DialogDescription>
+        </DialogHeader>
+        <Label htmlFor={'native-engine-' + project.id}>Automation engine</Label>
+        <select
+          id={'native-engine-' + project.id}
+          className="rounded-md border bg-background p-2 text-sm"
+          value={engine}
+          onChange={e => setEngine(e.target.value as 'PLAYWRIGHT' | 'SELENIUM')}
+        >
+          <option value="PLAYWRIGHT">Playwright</option>
+          <option value="SELENIUM">Selenium WebDriver</option>
+        </select>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <DialogFooter>
+          <Button disabled={pending} onClick={choose}>
+            Set selected engine
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 

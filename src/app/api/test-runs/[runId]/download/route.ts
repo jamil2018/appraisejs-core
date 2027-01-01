@@ -1,3 +1,4 @@
+import { nativeCiExecutionChoice } from '@/lib/engine-native/ci-eligibility'
 import { NextRequest, NextResponse } from 'next/server'
 import { zipBuffer, type ZipFile } from '@/lib/zip-buffer'
 import prisma from '@/config/db-config'
@@ -130,15 +131,16 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         })
       }
       if (request.nextUrl.searchParams.get('artifact') === 'native-ci') {
+        const choice = nativeCiExecutionChoice(receipt)
         if (
           testRun.intent !== 'INDEPENDENT' ||
           testRun.status !== 'COMPLETED' ||
           testRun.result !== 'PASSED' ||
           receipt.status !== 'COMPLETED' ||
-          !['http-loopback-origin-method-v1', 'http-loopback-get-head-v1'].includes(receipt.policyScope ?? '')
+          !choice
         )
           throw new ServiceError(
-            'A completed passing independent native read-only run is required for this CI package.',
+            'A passing independent native run with a verified standard target or managed read-only scope is required.',
             'CONFLICT',
             409,
           )
@@ -148,7 +150,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           throw new ServiceError('Native result is not passing.', 'CONFLICT', 409)
         await verifyNativeQualificationPermissionLedger(prisma, receipt, active)
         await verifyNativeQualificationArtifactLedger(prisma, receipt, active, result)
-        return new NextResponse(new Uint8Array(await zipNativeCiPackage(active)), {
+        return new NextResponse(new Uint8Array(await zipNativeCiPackage(active, choice)), {
           headers: {
             'Content-Type': 'application/zip',
             'Content-Disposition': 'attachment;filename="appraise-' + engine + '-native-ci.zip"',
