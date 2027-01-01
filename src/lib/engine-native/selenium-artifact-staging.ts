@@ -9,6 +9,26 @@ const dualDownload = z
   .strict()
   .refine(v => v.filenameVariable !== v.pathVariable, 'Distinct filename and path variables required')
 const elementVariable = z.object({ elementName: seleniumStockSelector, variableName }).strict()
+export const isPortableNativeBasename = (name: string) =>
+  /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name) &&
+  !name.endsWith('.') &&
+  !/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:[.]|$)/i.test(name)
+export const seleniumFixtureReference = z.string().refine(value => {
+  const match = /^fixture:([^:]+):(sha256:[a-f0-9]{64})$/.exec(value)
+  return !!match && isPortableNativeBasename(match[1])
+})
+export const seleniumFixtureSchema = z
+  .object({
+    name: z.string().refine(isPortableNativeBasename),
+    sha256: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+    base64: z.string().max(Math.ceil((1024 * 1024) / 3) * 4),
+  })
+  .strict()
+const destination = z
+  .string()
+  .refine(value => value.startsWith('artifact:') && isPortableNativeBasename(value.slice(9)))
+export const seleniumFixtureUploadId = 'browser.forms.upload.file'
+export const seleniumSaveDownloadId = 'browser.downloads.save.download.to.path'
 
 export const seleniumArtifactOperations = [
   ['browser.data.diagnostics.capture.page.screenshot', variable, 'capturePageScreenshot', false],
@@ -25,6 +45,18 @@ export const seleniumArtifactOperations = [
   ],
   ['browser.download.assertion.assert.download.path.available', variable, 'assertOwnedDownloadPath', false],
   ['browser.forms.upload.stored.file', elementVariable, 'uploadOwnedDownload', true],
+  [
+    seleniumFixtureUploadId,
+    z.object({ filePath: seleniumFixtureReference, elementName: seleniumStockSelector }).strict(),
+    'uploadReviewedFixture',
+    true,
+  ],
+  [
+    seleniumSaveDownloadId,
+    z.object({ downloadVariable: variableName, targetPath: destination }).strict(),
+    'saveReviewedDownload',
+    false,
+  ],
 ] as const
 export const seleniumDownloadOperationIds = new Set<string>(seleniumArtifactOperations.slice(2, 5).map(op => op[0]))
 export const seleniumArtifactOperationIds = new Set<string>(seleniumArtifactOperations.map(op => op[0]))
@@ -52,6 +84,7 @@ function assertScreenshotPixels(pixels){
   if(!Number.isFinite(pixels)||pixels<=0||pixels>16*1024*1024)throw Error('Native screenshot pixel limit exceeded')
 }
 async function saveArtifact(context,name,filename,bytes,type){
+  if(name!==null&&context.variables.get(name)?.type==='sensitive')throw Error('Sensitive runtime value cannot be overwritten')
   const state=context.artifacts,active=state?.activeStep
   if(!active||context.signal.aborted)throw Error('Native artifact staging requires an active uncancelled Action')
   if(!portableArtifactName(filename))throw Error('Invalid native artifact basename')
@@ -64,7 +97,7 @@ async function saveArtifact(context,name,filename,bytes,type){
     if(state.activeStep!==active||context.signal.aborted)throw Error('Native artifact Action is no longer active')
     const item={id,filename,bytes:bytes.length,sha256:artifactHash('sha256').update(bytes).digest('hex'),file,type,stepId:active.stepId,committed:false}
     state.items.set(id,item);state.bytes+=bytes.length
-    context.variables.set(name,{type,id})
+    if(name!==null)context.variables.set(name,{type,id})
     return item
   }catch(error){await artifactRemove(folder,{recursive:true,force:true});throw Error('Native artifact staging failed',{cause:error})}
 }
@@ -277,8 +310,60 @@ async function uploadOwnedDownload(context,{elementName,variableName}){
   if(await element.getTagName()!=='input'||await element.getAttribute('type')!=='file')throw Error('Expected native file input')
   await element.sendKeys(item.file)
 }
+async function saveReviewedDownload(context,{downloadVariable,targetPath}){
+  const item=ownedArtifact(context,downloadVariable,'download')
+  if(!item)throw Error('Expected a committed typed download')
+  const filename=targetPath.startsWith('artifact:')?targetPath.slice(9):''
+  if(!portableArtifactName(filename))throw Error('Invalid owned artifact destination')
+  const state=context.artifacts
+  state.destinations??=new Set()
+  const key=filename.toLowerCase()
+  if(state.destinations.has(key))throw Error('Owned artifact destination already assigned')
+  const bytes=await readOwnedDownload(item.file,MAX_ARTIFACT_BYTES)
+  if(bytes.length!==item.bytes||artifactHash('sha256').update(bytes).digest('hex')!==item.sha256)throw Error('Owned download bytes changed')
+  await saveArtifact(context,null,filename,bytes,'download')
+  state.destinations.add(key)
+}
+async function stageReviewedFixture(context,filePath){
+  const match=/^fixture:([^:]+):(sha256:[a-f0-9]{64})$/.exec(filePath)
+  if(!match||!portableArtifactName(match[1]))throw Error('Invalid reviewed fixture reference')
+  const binding=context.fixtures?.find(f=>f.name===match[1]&&f.sha256===match[2])
+  if(!binding)throw Error('Reviewed fixture binding unavailable')
+  const bytes=Buffer.from(binding.base64,'base64')
+  if(bytes.length>1024*1024||bytes.toString('base64')!==binding.base64||'sha256:'+artifactHash('sha256').update(bytes).digest('hex')!==binding.sha256)throw Error('Reviewed fixture bytes do not match binding')
+  context.fixtureDirectory??=await artifactDir(artifactPath.join(process.cwd(),'native-fixtures-'))
+  const temp=await artifactDir(artifactPath.join(context.fixtureDirectory,'upload-'))
+  const file=artifactPath.join(temp,binding.name)
+  await artifactWrite(file,bytes,{flag:'wx',mode:0o600})
+  const check=await readOwnedDownload(file,1024*1024)
+  if(!check.equals(bytes))throw Error('Staged fixture bytes changed')
+  return file
+}
+async function uploadReviewedFixtures(context,elementName,references){
+  const {driver}=context
+  await assertSelectedTopLevel(context,'Fixture upload')
+  const element=await one(driver,elementName)
+  if(await element.getTagName()!=='input'||await element.getAttribute('type')!=='file')throw Error('Expected native file input')
+  if(references.length>16||new Set(references).size!==references.length||
+    references.length>1&&!await element.getProperty('multiple'))throw Error('Multiple fixtures require a multiple file input')
+  try{
+    // File input WebDriver clear is not uniformly implemented; fixed DOM empty assignment
+    // is the browser-defined clear operation and cannot select a local file.
+    await driver.executeScript(e=>{if(e.files.length){e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))}},element)
+    if(references.length){
+      const files=[]
+      for(const ref of references)files.push(await stageReviewedFixture(context,ref))
+      context.signal.throwIfAborted()
+      await element.sendKeys(files.join('\\n'))
+    }
+    const actual=await driver.executeScript(e=>Array.from(e.files,f=>f.name),element)
+    assert.deepEqual(actual,references.map(value=>value.split(':')[1]),'Native fixture selection did not match reviewed basenames')
+  }catch{throw Error('Reviewed native fixture could not be staged or uploaded')}
+}
+async function uploadReviewedFixture(context,{elementName,filePath}){await uploadReviewedFixtures(context,elementName,[filePath])}
 async function cleanupArtifactQuarantine(context){
+  if(context.fixtureDirectory)await artifactRemove(context.fixtureDirectory,{recursive:true,force:true})
   if(context.artifacts.quarantine)await artifactRemove(context.artifacts.quarantine,{recursive:true,force:true})
 }
-Object.assign(module.exports,{beginArtifactStep,endArtifactStep,verifyArtifactStep,capturePageScreenshot,captureElementScreenshot,writeArtifactManifest,setupDownloadStaging,cleanupArtifactQuarantine,clickAndStoreDownload,clickAndWaitForDownload,waitAndStoreDownload,assertDownloadedFilename,assertStoredDownloadFilename,assertOwnedDownloadPath,uploadOwnedDownload})
+Object.assign(module.exports,{beginArtifactStep,endArtifactStep,verifyArtifactStep,capturePageScreenshot,captureElementScreenshot,writeArtifactManifest,setupDownloadStaging,cleanupArtifactQuarantine,clickAndStoreDownload,clickAndWaitForDownload,waitAndStoreDownload,assertDownloadedFilename,assertStoredDownloadFilename,assertOwnedDownloadPath,uploadOwnedDownload,saveReviewedDownload,uploadReviewedFixture})
 `
