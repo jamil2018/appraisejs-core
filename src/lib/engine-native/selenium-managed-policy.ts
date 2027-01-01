@@ -35,11 +35,7 @@ async function createManagedPolicy(target,options,configuration={}){
   const pending=new Set()
   const upstreams=new Set()
   let armed=false,nativeAllowed=0,proxiedAllowed=0,unscopedDenied=0,domain,browsingContext,subscription,intercept
-  const debugEnabled=process.env.APPRAISE_NATIVE_POLICY_DEBUG==='1'
-  const debugTrace=[]
-  const debug=(name,fields={})=>{if(debugEnabled&&debugTrace.length<40)debugTrace.push({name,...fields})}
-  const policyError=message=>new Error(message+(debugEnabled?' [native-policy '+JSON.stringify(debugTrace).slice(0,3000)+']':''))
-  const violate=reason=>{if(armed&&violations.length<100)violations.push(reason);debug('violation',{armed,reason})}
+  const violate=reason=>{if(armed&&violations.length<100)violations.push(reason)}
   // Defense in depth: all owned browser HTTP connections, including a service
   // worker or a channel without a browsing context, must pass this loopback
   // forwarder. No TLS interception, CONNECT, upgrade or raw user paths.
@@ -48,13 +44,12 @@ async function createManagedPolicy(target,options,configuration={}){
       let loopback=false
       try{loopback=new URL(request.url).hostname==='127.0.0.1'}catch{}
       if(loopback)violate(explain(origin,request.method,request.url))
-      else {unscopedDenied++;debug('unscoped-wire-denied',{count:unscopedDenied})}
+      else unscopedDenied++
       response.writeHead(403,{'Content-Type':'text/plain','Connection':'close'}).end('Managed native policy denied this request')
       return
     }
     const url=new URL(request.url)
     if(armed)proxiedAllowed++
-    debug('proxy-read',{armed,method:request.method,count:proxiedAllowed})
     const headers={...filteredHeaders(request.headers),host:target.host}
     const upstream=http.request({hostname:'127.0.0.1',port:Number(target.port),method:request.method,path:url.pathname+url.search,headers,agent:false},remote=>{
       response.writeHead(remote.statusCode,remote.statusMessage,filteredHeaders(remote.headers))
@@ -71,13 +66,12 @@ async function createManagedPolicy(target,options,configuration={}){
   })
   const denySocket=(request,socket)=>{
     const loopback=(request.url??'').split(':')[0]==='127.0.0.1'||String(request.url??'').startsWith('http://127.0.0.1:')||String(request.url??'').startsWith('ws://127.0.0.1:')
-    debug('proxy-tunnel',{method:request.method,selected:request.url===target.host,loopback})
     // Chrome may attempt browser-internal, non-loopback CONNECT telemetry
     // independently of the page. Always deny it on the wire. Attribute an
     // error to the case only when the page's native event or loopback target
     // identifies the attempt; do not invent a page action for background traffic.
     if(loopback)violate('Managed native policy denied a CONNECT or WebSocket upgrade')
-    else {unscopedDenied++;debug('unscoped-wire-denied',{count:unscopedDenied})}
+    else unscopedDenied++
     socket.end('HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n')
   }
   proxy.on('connect',denySocket);proxy.on('upgrade',denySocket)
@@ -98,7 +92,7 @@ async function createManagedPolicy(target,options,configuration={}){
         await Promise.race([Promise.allSettled([...pending]),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Managed native network decisions did not complete')),remaining)})])
       }finally{clearTimeout(timer)}
     }
-    if(violations.length)throw policyError(violations[0])
+    if(violations.length)throw new Error(violations[0])
   }
   return {
     async attach(driver){
@@ -116,7 +110,6 @@ async function createManagedPolicy(target,options,configuration={}){
           return
         }
         const allowed=allowedRequest(origin,request.method,request.url)
-        debug('browser-request',{blocked:event.isBlocked,allowed,method:request.method,matchingIntercept:Array.isArray(event.intercepts)&&event.intercepts.includes(intercept)})
         if(!event.isBlocked){
           if(!allowed)violate(explain(origin,request.method,request.url))
           return
@@ -132,8 +125,7 @@ async function createManagedPolicy(target,options,configuration={}){
           }
           nativeAllowed++
           await domain.continueRequest({request:request.request})
-        }).catch(async(error)=>{
-          debug('decision-error',{name:String(error?.name??'unknown')})
+        }).catch(async()=>{
           violate('Managed native browser request decision failed')
           try{await domain.failRequest({request:request.request})}catch{}
         })
@@ -144,7 +136,6 @@ async function createManagedPolicy(target,options,configuration={}){
       intercept=result.intercept
       if(typeof intercept!=='string'||!intercept)throw new Error('Managed Selenium browser interception was not installed')
       armed=true
-      debug('interceptor-ready')
     },
     async navigate(driver,url){
       // Classic ChromeDriver navigation can hold the command queue while a
@@ -166,7 +157,8 @@ async function createManagedPolicy(target,options,configuration={}){
       // requests caused by the last action have a decision before test success.
       await sleep(300)
       await check()
-      if(!nativeAllowed||!proxiedAllowed)throw policyError('Managed native policy lacks actual browser and proxy read evidence')
+      if(!nativeAllowed||!proxiedAllowed)throw new Error('Managed native policy lacks actual browser and proxy read evidence')
+      return {scope:'http-loopback-get-head-v1',continuedReadRequests:nativeAllowed,proxiedReadAttempts:proxiedAllowed,unscopedWireDenials:unscopedDenied}
     },
     async close(){
       // The native driver is already being quit or failed to start. Destroy only

@@ -8,7 +8,7 @@ import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
 import { prepareSeleniumArtifact } from './selenium'
 import { seleniumManagedPolicySource } from './selenium-managed-policy'
-import { parseSeleniumNativeResult } from './selenium-result'
+import { parseSeleniumNativeResult, parseSeleniumNativePolicyEvidence } from './selenium-result'
 const exec = promisify(execFile)
 const action = { id: 'action', version: '1', definitionHash: 'sha256:' + '1'.repeat(64) }
 const step = (stepId: string, operationId: string, inputs: Record<string, string | number | boolean> = {}) => ({
@@ -180,7 +180,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
           .slice(1)
           .filter(token => !token.startsWith('tests/') || token === fileFor('read'))
         if (name === 'managed') {
-          const initial = await run(readOnlyArgs, { APPRAISE_NATIVE_POLICY: '1', APPRAISE_NATIVE_POLICY_DEBUG: '1' })
+          const initial = await run(readOnlyArgs, { APPRAISE_NATIVE_POLICY: '1' })
           expect(
             initial.code,
             'Read precheck counters ' +
@@ -201,7 +201,6 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
           expect(headHits).toBe(1)
           const result = await run(artifact.entrypoint.slice(1), {
             APPRAISE_NATIVE_POLICY: '1',
-            APPRAISE_NATIVE_POLICY_DEBUG: '1',
           })
           expect(result.code, result.stdout + '\n' + result.stderr).toBe(1)
           const parsed = parseSeleniumNativeResult({ reportText: result.stdout, exitCode: result.code, expectedCases })
@@ -220,6 +219,18 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
               c.caseId + ' ' + JSON.stringify(c),
             ).toBe(true)
           }
+          const policyProof = parseSeleniumNativePolicyEvidence({
+            reportText: result.stdout,
+            exitCode: result.code,
+            expectedCases,
+          })
+          expect(policyProof.find(item => item.caseId === 'read')?.policy).toMatchObject({
+            scope: 'http-loopback-get-head-v1',
+            continuedReadRequests: expect.any(Number),
+            proxiedReadAttempts: expect.any(Number),
+            unscopedWireDenials: expect.any(Number),
+          })
+          expect(policyProof.filter(item => item.caseId !== 'read').every(item => item.policy === null)).toBe(true)
           expect(externalHits).toBe(0)
           expect(mutationHits).toBe(0)
           expect(upgradeHits).toBe(0)
@@ -248,6 +259,13 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
               expectedCases: [expectedCases[0]],
             }).cases[0]?.status,
           ).toBe('passed')
+          expect(
+            parseSeleniumNativePolicyEvidence({
+              reportText: positive.stdout,
+              exitCode: positive.code,
+              expectedCases: [expectedCases[0]],
+            }),
+          ).toEqual([{ caseId: 'read', policy: null }])
           expect(externalHits).toBe(0)
           expect(mutationHits).toBe(0)
           expect(upgradeHits).toBe(0)
