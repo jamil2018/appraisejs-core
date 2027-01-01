@@ -180,10 +180,39 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
           .slice(1)
           .filter(token => !token.startsWith('tests/') || token === fileFor('read'))
         if (name === 'managed') {
-          const result = await run(artifact.entrypoint.slice(1), { APPRAISE_NATIVE_POLICY: '1' })
+          const initial = await run(readOnlyArgs, { APPRAISE_NATIVE_POLICY: '1', APPRAISE_NATIVE_POLICY_DEBUG: '1' })
+          expect(
+            initial.code,
+            'Read precheck counters ' +
+              JSON.stringify({ getHits, headHits, externalHits, mutationHits, upgradeHits }) +
+              '\n' +
+              initial.stdout +
+              '\n' +
+              initial.stderr,
+          ).toBe(0)
+          expect(
+            parseSeleniumNativeResult({
+              reportText: initial.stdout,
+              exitCode: initial.code,
+              expectedCases: [expectedCases[0]],
+            }).cases[0]?.status,
+          ).toBe('passed')
+          expect(getHits).toBe(1)
+          expect(headHits).toBe(1)
+          const result = await run(artifact.entrypoint.slice(1), {
+            APPRAISE_NATIVE_POLICY: '1',
+            APPRAISE_NATIVE_POLICY_DEBUG: '1',
+          })
           expect(result.code, result.stdout + '\n' + result.stderr).toBe(1)
           const parsed = parseSeleniumNativeResult({ reportText: result.stdout, exitCode: result.code, expectedCases })
-          expect(parsed.cases[0]).toMatchObject({ caseId: 'read', status: 'passed' })
+          expect(
+            parsed.cases[0],
+            result.stdout +
+              '\n' +
+              result.stderr +
+              '\n' +
+              JSON.stringify({ getHits, headHits, externalHits, mutationHits, upgradeHits, workerReadyHits }),
+          ).toMatchObject({ caseId: 'read', status: 'passed' })
           for (const c of parsed.cases.slice(1)) {
             expect(c.status, c.caseId + ' ' + JSON.stringify(c)).toBe('error')
             expect(
@@ -194,8 +223,8 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
           expect(externalHits).toBe(0)
           expect(mutationHits).toBe(0)
           expect(upgradeHits).toBe(0)
-          expect(getHits).toBe(1)
-          expect(headHits).toBe(1)
+          expect(getHits).toBe(2)
+          expect(headHits).toBe(2)
           expect(workerReadyHits).toBeGreaterThanOrEqual(1)
           const invalid = await run(readOnlyArgs, {
             APPRAISE_NATIVE_POLICY: '1',
@@ -222,8 +251,8 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
           expect(externalHits).toBe(0)
           expect(mutationHits).toBe(0)
           expect(upgradeHits).toBe(0)
-          expect(getHits).toBe(2)
-          expect(headHits).toBe(2)
+          expect(getHits).toBe(3)
+          expect(headHits).toBe(3)
         }
         for (const file of artifact.files) expect(await readFile(path.join(cwd, file.path), 'utf8')).toBe(file.source)
       }

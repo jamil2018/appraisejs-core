@@ -35,7 +35,8 @@ async function createManagedPolicy(target,options,configuration={}){
   const pending=new Set()
   const upstreams=new Set()
   let armed=false,nativeAllowed=0,proxiedAllowed=0,domain,subscription,intercept
-  const violate=reason=>{if(armed&&violations.length<100)violations.push(reason)}
+  const debug=(name,fields={})=>{if(process.env.APPRAISE_NATIVE_POLICY_DEBUG==='1')console.error('[native-policy]',name,JSON.stringify(fields))}
+  const violate=reason=>{if(armed&&violations.length<100)violations.push(reason);debug('violation',{armed,reason})}
   // Defense in depth: all owned browser HTTP connections, including a service
   // worker or a channel without a browsing context, must pass this loopback
   // forwarder. No TLS interception, CONNECT, upgrade or raw user paths.
@@ -47,6 +48,7 @@ async function createManagedPolicy(target,options,configuration={}){
     }
     const url=new URL(request.url)
     if(armed)proxiedAllowed++
+    debug('proxy-read',{armed,method:request.method,count:proxiedAllowed})
     const headers={...filteredHeaders(request.headers),host:target.host}
     const upstream=http.request({hostname:'127.0.0.1',port:Number(target.port),method:request.method,path:url.pathname+url.search,headers,agent:false},remote=>{
       response.writeHead(remote.statusCode,remote.statusMessage,filteredHeaders(remote.headers))
@@ -92,6 +94,7 @@ async function createManagedPolicy(target,options,configuration={}){
       subscription=await domain.addCallback(Network.BEFORE_REQUEST_SENT,event=>{
         const request=event.request
         const allowed=allowedRequest(origin,request.method,request.url)
+        debug('browser-request',{blocked:event.isBlocked,allowed,method:request.method,matchingIntercept:event.intercepts?.includes(intercept)??false})
         if(!event.isBlocked){
           if(!allowed)violate(explain(origin,request.method,request.url))
           return
@@ -107,7 +110,8 @@ async function createManagedPolicy(target,options,configuration={}){
           }
           nativeAllowed++
           await domain.continueRequest({request:request.request})
-        }).catch(async()=>{
+        }).catch(async(error)=>{
+          debug('decision-error',{name:String(error?.name??'unknown')})
           violate('Managed native browser request decision failed')
           try{await domain.failRequest({request:request.request})}catch{}
         })
@@ -118,6 +122,7 @@ async function createManagedPolicy(target,options,configuration={}){
       intercept=result.intercept
       if(typeof intercept!=='string'||!intercept)throw new Error('Managed Selenium browser interception was not installed')
       armed=true
+      debug('interceptor-ready')
     },
     check,
     async finish(){
