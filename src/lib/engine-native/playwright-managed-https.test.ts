@@ -178,7 +178,7 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
       const token = randomUUID().replace(/-/g, '') + randomUUID().replace(/-/g, '')
       const brokerPath = path.join(root, 'permit.sock'),
         lifecyclePath = path.join(root, 'lifecycle.sock'),
-        cancel = path.join(root, 'cancel')
+        cancel = path.join(root, 'cancel.signal')
       const requests: BrokerRequest[] = []
       const credentialToken = randomUUID().replace(/-/g, '') + randomUUID().replace(/-/g, '')
       const credentialPath = path.join(root, 'credential.sock')
@@ -348,6 +348,36 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
           if (!body.endsWith('\n')) return
           const request = JSON.parse(body) as BrokerRequest
           requests.push(request)
+          const expectedPath = (
+            {
+              approved: '/write',
+              'failed-post': '/write',
+              refused: '/write',
+              timeout: '/write',
+              cancel: '/write',
+              repeat: '/write-repeat',
+              'redirect-post': '/write-redirect',
+              'second-action': '/write-second',
+              'credential-correct': '/login',
+              'credential-wrong': '/login',
+              'credential-refused': '/login',
+              'credential-redirect': '/login',
+              'credential-cancel': '/login',
+            } as Record<string, string>
+          )[request.caseId]
+          const exact =
+            expectedPath &&
+            request.version === 1 &&
+            request.token === token &&
+            request.origin === address(inner) &&
+            request.method === 'POST' &&
+            request.path === expectedPath &&
+            request.stepId === (request.caseId.startsWith('credential-') ? 'step-2' : 'step-1')
+          if (!exact) {
+            socket.end(JSON.stringify({ version: 1, requestId: request.requestId, answer: 'REFUSED' }) + '\n')
+            return
+          }
+
           if (request.caseId === 'cancel' || request.caseId === 'credential-cancel') {
             void writeFile(cancel, 'cancel')
             return
@@ -652,11 +682,15 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
         expect(failedPost.result.cases[0].status).toBe('failed')
         expect(writes).toHaveLength(3)
         for (const mode of ['refused', 'timeout', 'cancel'] as const) {
+          const beforeRequests = requests.length
           const before = writes.length,
             eventsBefore = lifecycle.length
           const rejected = await run(mode, [write(mode)], { permission: true, cancel: mode === 'cancel' })
           expect(rejected.result.cases[0].status).toBe('error')
           expect(writes).toHaveLength(before)
+          expect(requests.length - beforeRequests, mode).toBe(1)
+          expect(requests.at(-1)?.caseId).toBe(mode)
+          expect(requests.at(-1)?.stepId).toBe('step-1')
           const receipt = rejected.evidence[0].policyReceipt
           if (mode === 'cancel') {
             if (receipt) expect(receipt.permissionConsumes).toBe(0)
@@ -669,10 +703,12 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
           ['repeat', '/form-repeat'],
           ['redirect-post', '/form-redirect'],
         ] as const) {
-          const before = writes.length
+          const before = writes.length,
+            beforeRequests = requests.length
           const bad = await run(id, [write(id, route)], { permission: true })
           expect(bad.result.cases[0].status).toBe('error')
           expect(writes.length - before).toBe(1)
+          expect(requests.length - beforeRequests).toBe(1)
         }
         const beforeSecondAction = writes.length,
           beforeSecondBroker = requests.length
@@ -686,6 +722,7 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
         expect(requests.length - beforeSecondBroker).toBe(1)
         await rm(cancel, { force: true })
         const fill: Action = ['browser.forms.fill.configured.credential', { target: '#credential' }]
+        const beforeDomPermission = requests.length
         const dom = await run(
           'credential-dom',
           [scenario('credential-dom', [open('/credential-dom'), fill, assert('ok')])],
@@ -699,10 +736,12 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
         })
         expect(dom.credentialEvidence[0].fills.map(f => f.field)).toEqual(['password'])
         expect(dom.evidence[0].policyReceipt!.permissionConsumes).toBe(0)
+        expect(requests.length).toBe(beforeDomPermission)
         const auth = (id: string) => scenario(id, [open('/auth-form'), fill, click, assert('signed in')])
         for (const mode of ['correct', 'wrong', 'refused', 'redirect', 'cancel'] as const) {
           credentialMode = mode === 'wrong' ? 'wrong' : mode === 'redirect' ? 'redirect' : 'correct'
           const before = writes.length,
+            beforeRequests = requests.length,
             id = 'credential-' + mode,
             eventsBefore = lifecycle.length
           const actual = await run(id, [auth(id)], { permission: true, credential: true, cancel: mode === 'cancel' })
@@ -711,6 +750,10 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
           )
           const sent = mode !== 'refused' && mode !== 'cancel'
           expect(writes.length - before).toBe(sent ? 1 : 0)
+          expect(requests.length - beforeRequests, mode).toBe(1)
+          expect(requests.at(-1)?.caseId).toBe(id)
+          expect(requests.at(-1)?.stepId).toBe('step-2')
+          expect(requests.at(-1)?.path).toBe('/login')
           if (sent) expect(new URLSearchParams(writes.at(-1)!.body).get('password') === password).toBe(true)
           if (mode === 'correct' || mode === 'wrong') {
             expect(actual.credentialEvidence[0].credentialReceipt!.scope).toBe('https-loopback-credential-broker-v1')
@@ -723,6 +766,7 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
           }
         }
         await rm(cancel, { force: true })
+        const beforeLeakPermissions = requests.length
         const leakage = await run(
           'credential-leak',
           [scenario('credential-leak', [open('/credential-leak'), fill, assert('ok')])],
@@ -730,6 +774,7 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
         )
         expect(leakage.result.cases[0].status).toBe('error')
         expect(leakHits).toBe(0)
+        expect(requests.length).toBe(beforeLeakPermissions)
         expect(credentialRequests.length).toBe(7)
         expect(new Set(credentialRequests.map(r => r.requestId)).size).toBe(7)
         expect(
