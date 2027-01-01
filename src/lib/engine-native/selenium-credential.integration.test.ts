@@ -60,6 +60,49 @@ it('admits target-only credential plan and rejects unsupported combinations or i
   )
 })
 
+it('projects credential-safe native assertion after terminal-before-diagnostics ordering', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'selenium-credential-reporter-'))
+  try {
+    const artifact = prepareSeleniumArtifact({
+      cases: [scenario('case', [open(), passwordStep, verify])],
+      changesData: true,
+    })
+    const reporter = artifact.files.find(f => f.path === 'reporter.cjs')!
+    await writeFile(path.join(root, 'reporter.cjs'), reporter.source)
+    await writeFile(
+      path.join(root, 'fixture.test.cjs'),
+      `
+      const {test}=require('node:test')
+      test('case: synthetic',t=>{
+        t.diagnostic('APPRAISE_SELENIUM_STEP '+JSON.stringify({caseId:'case',stepId:'open',status:'passed',durationMs:1}))
+        t.diagnostic('APPRAISE_SELENIUM_STEP '+JSON.stringify({caseId:'case',stepId:'verify',status:'failed',error:'secret-probe-not-to-serialize',durationMs:1}))
+        throw Error('Step verify failed: Credential-protected native action or runner error.')
+      })
+    `,
+    )
+    const result = await exec(process.execPath, ['--test', '--test-reporter=./reporter.cjs', 'fixture.test.cjs'], {
+      cwd: root,
+    }).then(
+      r => ({ ...r, code: 0 }),
+      e => ({ stdout: String(e.stdout), stderr: String(e.stderr), code: e.code }),
+    )
+    expect(result.code).toBe(1)
+    expect(result.stdout.includes('secret-probe-not-to-serialize')).toBe(false)
+    expect(
+      parseSeleniumNativeResult({
+        reportText: result.stdout,
+        exitCode: 1,
+        expectedCases: [{ caseId: 'case', stepIds: ['open', 'verify'] }],
+      }).cases[0],
+    ).toMatchObject({
+      status: 'failed',
+      steps: [{ status: 'passed' }, { status: 'failed', error: 'Credential-protected native action or runner error.' }],
+    })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 async function filesBelow(dir: string): Promise<string[]> {
   const files: string[] = []
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -369,7 +412,7 @@ exec ${quoted(driver)} "$@"
       const wrongArtifact = prepareSeleniumArtifact({ cases: [wrongCase], changesData: true })
       const failed = await run('wrong', wrongArtifact, wrongCase, { behavior: 'wrong' })
       expect(failed.result.code).toBe(1)
-      expect(failed.caseResult?.status).toBe('failed')
+      expect(failed.caseResult?.status, failed.result.stdout).toBe('failed')
       expect(failed.caseResult?.steps.at(-1)).toMatchObject({
         status: 'failed',
         error: 'Credential-protected native action or runner error.',
@@ -383,7 +426,7 @@ exec ${quoted(driver)} "$@"
       ])
       const leakArtifact = prepareSeleniumArtifact({ cases: [leakCase], changesData: true })
       const leak = await run('value-assertion', leakArtifact, leakCase)
-      expect(leak.caseResult?.status).toBe('failed')
+      expect(leak.caseResult?.status, leak.result.stdout).toBe('failed')
       expect(leak.caseResult?.steps.at(-1)?.error).toBe('Credential-protected native action or runner error.')
       const tap = await run('tap-value-assertion', leakArtifact, leakCase, { tap: true })
       expect(tap.result.code).toBe(1)

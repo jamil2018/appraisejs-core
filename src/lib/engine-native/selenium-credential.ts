@@ -174,7 +174,7 @@ Object.assign(module.exports,{credentialPreflight,credentialChildEnvironment,cre
 export const seleniumCredentialReporter = seleniumNativeReporter
   .replace(
     "const bounded = value => String(value ?? '').slice(0, 4000)",
-    "const bounded = value => String(value ?? '').slice(0,4000)\n  const safe='Credential-protected native action or runner error.'\n  const cancelled='Credential-protected native execution cancelled.'",
+    "const bounded = value => String(value ?? '').slice(0,4000)\n  const safe='Credential-protected native action or runner error.'\n  const cancelled='Credential-protected native execution cancelled.'\n  const protectedTerminals=new WeakMap()",
   )
   .replace(
     "row(data.file).steps.push(JSON.parse(data.message.slice('APPRAISE_SELENIUM_STEP '.length)))",
@@ -185,9 +185,24 @@ export const seleniumCredentialReporter = seleniumNativeReporter
   .replace(
     "if (type === 'test:fail') entry.error = bounded(data.details?.error?.cause?.message || data.details?.error?.message)",
     `if (type === 'test:fail') {
-        const last=entry.steps.at(-1)
         const raw=bounded(data.details?.error?.cause?.message || data.details?.error?.message)
-        const projected=last&&last.status!=='passed'?'Step '+last.stepId+' failed: '+last.error:null
-        entry.error=projected&&raw===projected?projected:safe
+        entry.error=safe
+        for(const message of [safe,cancelled]){
+          const suffix=' failed: '+message
+          if(raw.startsWith('Step ')&&raw.endsWith(suffix)){
+            const stepId=raw.slice(5,-suffix.length)
+            if(/^[A-Za-z0-9._:-]{1,200}$/.test(stepId))protectedTerminals.set(entry,{stepId,message})
+          }
+        }
       }`,
+  )
+
+  .replace(
+    '  yield JSON.stringify({version: 1, engine:',
+    `  for(const entry of byFile.values()){
+    const terminal=protectedTerminals.get(entry),last=entry.steps.at(-1)
+    if(terminal&&last&&last.status!=='passed'&&last.stepId===terminal.stepId&&last.error===terminal.message)
+      entry.error='Step '+last.stepId+' failed: '+terminal.message
+  }
+  yield JSON.stringify({version: 1, engine:`,
   )
