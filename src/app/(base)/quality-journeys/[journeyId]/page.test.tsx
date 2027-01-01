@@ -1066,7 +1066,9 @@ describe('QualityJourneyDetailPage', () => {
         scenarioRevisionId: true,
         stableScenarioId: true,
         behavioralIntentJson: true,
-        decisions: { select: { actor: true, carriedFromDecisionId: true, decision: true, id: true } },
+        decisions: {
+          select: { actor: true, carriedFromDecisionId: true, decision: true, id: true, idempotencyKey: true },
+        },
       },
     })
     expect(mocks.getFrozenExecution).toHaveBeenCalledWith({
