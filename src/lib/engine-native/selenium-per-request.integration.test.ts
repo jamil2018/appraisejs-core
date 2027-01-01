@@ -262,7 +262,7 @@ const {appendFileSync}=require('node:fs')
 const nativeRequire=createRequire(require('node:path').join(process.cwd(),'package.json'))
 const {Network}=nativeRequire('selenium-webdriver/bidi/generated/network')
 const {Input}=nativeRequire('selenium-webdriver/bidi/generated/input')
-const audit=(record)=>appendFileSync(${JSON.stringify(audit)},JSON.stringify(record)+'\n')
+const audit=(record)=>appendFileSync(${JSON.stringify(audit)},JSON.stringify(record)+'\\n')
 const originalPerform=Input.prototype.performActions
 Input.prototype.performActions=async function(...args){
   audit({phase:'start',at:Date.now()})
@@ -322,6 +322,7 @@ Network.prototype.addCallback=function(descriptor,handler){
             expectedCases = [{ caseId: id, stepIds: cases.find(c => c.caseId === id)!.steps.map(s => s.stepId) }]
           const proof = { reportText: result.stdout, exitCode: result.code, expectedCases }
           const detail = result.stdout + '\n' + result.stderr
+          expect(result.stdout.trim(), id + ': missing native report: ' + result.stderr.slice(-4000)).not.toBe('')
           const parsed = parseSeleniumNativeResult(proof).cases[0]
           if (id === 'allow' || id === 'allow-delayed' || id === 'body' || id === 'navigate' || id === 'slow') {
             expect(parsed.status, detail).toBe('passed')
