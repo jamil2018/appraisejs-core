@@ -68,6 +68,9 @@ const kindNames = { module: 'MODULE', 'locator-group': 'LOCATOR_GROUP', locator:
   'test-case': 'TEST_CASE', 'test-suite': 'TEST_SUITE', template: 'TEMPLATE',
   'environment-reference': 'ENVIRONMENT_REFERENCE', 'journey-reuse-asset': 'JOURNEY_REUSE_ASSET' } as const
 const row = (id: string, extra: Row = {}) => ({ id, targetProjectId: project, archivedAt: null, collaborationManaged: false, ...extra })
+const caseRow = (id: string, extra: Row = {}) => row(id, {
+  nativeFlowJson: null, nativeSessionResourceJson: null, nativeApiClientResourceJson: null, ...extra,
+})
 const makeRecord = (kind: CollaborationRecord['kind'], portableId: string, payload: unknown, archived = false) => ({
   format: 'appraise.repository-collaboration/v1', portableProjectId: 'portable-project', kind, portableId, version: 1,
   archived, payload,
@@ -256,10 +259,22 @@ describe('Collaboration materialization owner', () => {
     await expect(applyCollaborationRecords(request([tagRecord()]), root as never)).rejects.toThrow('First adoption review is required')
     noMaterializationWrites()
   })
+  it.each(['nativeFlowJson', 'nativeSessionResourceJson', 'nativeApiClientResourceJson'])(
+    'refuses to overwrite a scenario bound to %s before preparing writes', async key => {
+      const record = caseRecord()
+      mapping(record, 'bound')
+      data.testCase = [caseRow('bound', { [key]: '{}', tags: [] })]
+      await expect(applyCollaborationRecords(request([record]), root as never)).rejects.toMatchObject({
+        code: 'CONFLICT', details: { reason: 'NATIVE_BINDINGS_NOT_QUALIFIED_FOR_SCENARIO_EXCHANGE' },
+      })
+      expect(prepare).not.toHaveBeenCalled()
+      noMaterializationWrites()
+    },
+  )
   it('preserves explicit same-target adopted IDs for both unmanaged and managed roots', async () => {
     const record = caseRecord()
     for (const collaborationManaged of [false, true]) {
-      data.testCase = [row('adopted', { collaborationManaged, tags: [] })]
+      data.testCase = [caseRow('adopted', { collaborationManaged, tags: [] })]
       const plan = await planCollaborationMaterialization(tx as never, binding, [record], new Map([[recordKey(record), 'adopted']]), new Date())
       expect(plan.batch).toEqual({ existing: [{ kind: 'TEST_CASE', resourceId: 'adopted' }], newRoots: [], deleted: [] })
     }
@@ -272,7 +287,7 @@ describe('Collaboration materialization owner', () => {
     expect(tx.collaborationEntityMap.create).not.toHaveBeenCalled()
   })
   it('refuses foreign and malformed adopted endpoint identities before a writer', async () => {
-    const record = caseRecord(); data.testCase = [row('foreign', { targetProjectId: 'foreign-project' })]
+    const record = caseRecord(); data.testCase = [caseRow('foreign', { targetProjectId: 'foreign-project' })]
     await expect(applyCollaborationRecords(request([record], new Map([[recordKey(record), 'foreign']])), root as never)).rejects.toMatchObject({ statusCode: 409 })
     await expect(applyCollaborationRecords(request([record], new Map([[recordKey(record), '']])), root as never)).rejects.toMatchObject({ statusCode: 409 })
     noMaterializationWrites()
@@ -319,7 +334,7 @@ describe('Collaboration materialization owner', () => {
   })
   it('includes archived Case and Suite Tag consumers outside the input without a Tag domain', async () => {
     const record = tagRecord(); mapping(record, 'tag-old'); data.tag = [row('tag-old')]
-    data.testCase = [row('outside-case', { archivedAt: new Date(), tags: [{ id: 'tag-old' }] })]
+    data.testCase = [caseRow('outside-case', { archivedAt: new Date(), tags: [{ id: 'tag-old' }] })]
     data.testSuite = [row('outside-suite', { archivedAt: new Date(), moduleId: 'module-old', tags: [{ id: 'tag-old' }] })]
     data.module = [row('module-old', { parentId: null })]
     const plan = await planCollaborationMaterialization(tx as never, binding, [record], undefined, new Date())
@@ -329,13 +344,13 @@ describe('Collaboration materialization owner', () => {
   })
   it('refuses a foreign incoming Tag consumer before any materialization mapping write', async () => {
     const record = tagRecord(); mapping(record, 'tag-old'); data.tag = [row('tag-old')]
-    data.testCase = [row('foreign-case', { targetProjectId: 'foreign', tags: [{ id: 'tag-old' }] })]
+    data.testCase = [caseRow('foreign-case', { targetProjectId: 'foreign', tags: [{ id: 'tag-old' }] })]
     await expect(applyCollaborationRecords(request([record]), root as never)).rejects.toMatchObject({ statusCode: 409 }); noMaterializationWrites()
   })
   it('prepares the exact old and new Suite membership union only when the set changes', async () => {
     const record = suiteRecord(['new-case']); mapping(record, 'suite-old'); mapping(moduleRecord(), 'module-old'); mapping(caseRecord('new-case'), 'case-new')
     data.testSuite = [row('suite-old', { moduleId: 'module-old' })]; data.module = [row('module-old', { parentId: null })]
-    data.testCase = [row('case-old', { TestSuite: [{ id: 'suite-old' }] }), row('case-new', { TestSuite: [] })]
+    data.testCase = [caseRow('case-old', { TestSuite: [{ id: 'suite-old' }] }), caseRow('case-new', { TestSuite: [] })]
     const plan = await planCollaborationMaterialization(tx as never, binding, [record], undefined, new Date())
     expect(plan.batch.existing).toEqual([{ kind: 'TEST_CASE', resourceId: 'case-new' }, { kind: 'TEST_CASE', resourceId: 'case-old' },
       { kind: 'TEST_SUITE', resourceId: 'suite-old' }])
@@ -343,7 +358,7 @@ describe('Collaboration materialization owner', () => {
   it('does not fabricate Case effects for an unchanged Suite membership', async () => {
     const record = suiteRecord(['same-case']); mapping(record, 'suite-old'); mapping(moduleRecord(), 'module-old'); mapping(caseRecord('same-case'), 'case-old')
     data.testSuite = [row('suite-old', { moduleId: 'module-old' })]; data.module = [row('module-old', { parentId: null })]
-    data.testCase = [row('case-old', { TestSuite: [{ id: 'suite-old' }] })]
+    data.testCase = [caseRow('case-old', { TestSuite: [{ id: 'suite-old' }] })]
     const plan = await planCollaborationMaterialization(tx as never, binding, [record], undefined, new Date())
     expect(plan.batch.existing).toEqual([{ kind: 'TEST_SUITE', resourceId: 'suite-old' }])
   })
@@ -357,7 +372,7 @@ describe('Collaboration materialization owner', () => {
     expect(plan.batch).toEqual({ existing: [], newRoots: [], deleted: [] })
   })
   it('refuses malformed old child ownership before preparing a Case replacement', async () => {
-    const record = caseRecord(); mapping(record, 'case-old'); data.testCase = [row('case-old', { tags: [] })]
+    const record = caseRecord(); mapping(record, 'case-old'); data.testCase = [caseRow('case-old', { tags: [] })]
     tx.testCaseStep.findMany.mockResolvedValueOnce([{ id: 'step-old', testCaseId: 'foreign-owner' }])
     await expect(applyCollaborationRecords(request([record]), root as never)).rejects.toMatchObject({ statusCode: 409 }); noMaterializationWrites()
   })
@@ -407,7 +422,7 @@ describe('Collaboration materialization owner', () => {
       .rejects.toMatchObject({ statusCode: 409 }); noMaterializationWrites()
   })
   it('refuses a foreign old parameter Locator before replacing Case children', async () => {
-    const record = caseRecord(); mapping(record, 'case-old'); data.testCase = [row('case-old', { tags: [] })]
+    const record = caseRecord(); mapping(record, 'case-old'); data.testCase = [caseRow('case-old', { tags: [] })]
     data.testCaseStep = [{ id: 'step-old', testCaseId: 'case-old' }]
     data.testCaseStepParameter = [{ id: 'parameter-old', testCaseStepId: 'step-old', locatorId: 'foreign-locator' }]
     data.locator = [row('foreign-locator', { targetProjectId: 'foreign', locatorGroupId: null })]
@@ -419,7 +434,7 @@ describe('Collaboration materialization owner', () => {
     await expect(applyCollaborationRecords(request([record]), root as never)).rejects.toMatchObject({ statusCode: 409 }); noMaterializationWrites()
   })
   it('validates archived old Case Suite endpoints without inventing a membership mutation', async () => {
-    const record = caseRecord(); mapping(record, 'case-old'); data.testCase = [row('case-old', { tags: [] })]
+    const record = caseRecord(); mapping(record, 'case-old'); data.testCase = [caseRow('case-old', { tags: [] })]
     data.testSuite = [row('suite-old', { archivedAt: new Date(), moduleId: 'module-old', testCases: [{ id: 'case-old' }] })]
     data.module = [row('module-old', { parentId: null })]
     const plan = await planCollaborationMaterialization(tx as never, binding, [record], undefined, new Date())
@@ -451,5 +466,5 @@ function recordGroup(archived = false, id = 'group') {
 function addDependentCase(locatorId: string, caseId: string) {
   data.testCaseStepParameter.push({ id: 'parameter-old', testCaseStepId: 'step-old', locatorId })
   data.testCaseStep.push({ id: 'step-old', testCaseId: caseId })
-  data.testCase.push(row(caseId, { archivedAt: new Date() }))
+  data.testCase.push(caseRow(caseId, { archivedAt: new Date() }))
 }

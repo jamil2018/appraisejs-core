@@ -8,7 +8,7 @@ import { expect, it } from 'vitest'
 import { EngineNativeArtifactRepository } from './repository'
 import { prepareReviewedEngineSource } from './prepare'
 import { preparePlaywrightArtifact } from './playwright'
-import type { EngineNativePlan, NativeEngine } from './artifact'
+import { ENGINE_NATIVE_COMPILER_REVISION, type EngineNativePlan, type NativeEngine } from './artifact'
 
 const exec = promisify(execFile)
 const action = { id: 'open', version: '1', definitionHash: 'sha256:' + 'a'.repeat(64) }
@@ -92,6 +92,24 @@ it('retains independently prepared engine artifacts in SQLite, serves identical 
     const revised = { cases: plan.cases.map(c => ({ ...c, scenarioRevisionId: 'rev-2' })) }
     await prepareReviewedEngineSource({ repository, projectId: project.id, engine: 'playwright', plan: revised })
     expect(await client.engineNativeArtifact.count()).toBe(3)
+    const oldSource = await repository.prepare({
+      projectId: project.id,
+      engine: 'playwright',
+      plan: { ...plan, compilerRevision: 'native-v20-advanced-native-actions' },
+      generated,
+    })
+    const successor = await prepareReviewedEngineSource({
+      repository,
+      projectId: project.id,
+      engine: 'playwright',
+      plan: { ...plan, compilerRevision: ENGINE_NATIVE_COMPILER_REVISION },
+    })
+    expect(successor.artifactHash).not.toBe(oldSource.artifactHash)
+    expect(await repository.readHistorical({
+      projectId: project.id,
+      engine: 'playwright',
+      artifactHash: oldSource.artifactHash,
+    })).toEqual(oldSource)
   } finally {
     await client.$disconnect()
     await rm(dir, { recursive: true, force: true })
