@@ -242,12 +242,12 @@ it.runIf(
           'person',
         ),
       )
-      const module = await client.module.create({ data: { name: 'Checkout', targetProjectId: project.id } })
+      const testModule = await client.module.create({ data: { name: 'Checkout', targetProjectId: project.id } })
       const suite = await client.testSuite.create({
         data: {
           name: 'Checkout suite',
           targetProjectId: project.id,
-          moduleId: module.id,
+          moduleId: testModule.id,
           testCases: { connect: [{ id: saved.id }, { id: second.id }] },
         },
       })

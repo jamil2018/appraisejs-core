@@ -134,8 +134,8 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PERMISSION_BROKER_SOCKET_PROOF !== '
     )
 
     it('grants just one authenticated exact request, refuses duplicate/foreign and never journals token', async () => {
-      const onPending = vi.fn(async (_request: unknown) => undefined)
-      const onDecision = vi.fn(async (_request: unknown, _resolution: unknown) => undefined)
+      const onPending = vi.fn<(_request: unknown) => Promise<void>>(async () => undefined)
+      const onDecision = vi.fn<(_request: unknown, _resolution: unknown) => Promise<void>>(async () => undefined)
       const broker = await startNativePermissionBroker({
         origin,
         approvedSteps,
@@ -161,8 +161,8 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PERMISSION_BROKER_SOCKET_PROOF !== '
       }
     })
     it('refuses both concurrent requests, expires unanswered and closes without granting on cancellation', async () => {
-      const onPending = vi.fn(async (_request: unknown) => undefined)
-      const onDecision = vi.fn(async (_request: unknown, _resolution: unknown) => undefined)
+      const onPending = vi.fn<(_request: unknown) => Promise<void>>(async () => undefined)
+      const onDecision = vi.fn<(_request: unknown, _resolution: unknown) => Promise<void>>(async () => undefined)
       const broker = await startNativePermissionBroker({ origin, approvedSteps, timeoutMs: 600, onPending, onDecision })
       try {
         const a = request(broker.token)

@@ -78,9 +78,9 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
         await prisma.environment.create({
           data: { targetProjectId, name: 'Owned checkout', baseUrl: fixtureUrl },
         })
-        const module = await prisma.module.create({ data: { targetProjectId, name: 'Checkout' } })
+        const testModule = await prisma.module.create({ data: { targetProjectId, name: 'Checkout' } })
         const suite = await prisma.testSuite.create({
-          data: { targetProjectId, moduleId: module.id, name: 'Native checkout suite' },
+          data: { targetProjectId, moduleId: testModule.id, name: 'Native checkout suite' },
         })
         const locator = independentMutation
           ? await prisma.locator.create({ data: { targetProjectId, name: 'Add to cart', value: '#add' } })

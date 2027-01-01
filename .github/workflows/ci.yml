@@ -234,6 +234,9 @@ jobs:
         with:
           name: production-dependency-audits
           path: audit-*.txt
+      # Verify the exact generated distribution, never a stale checked-in template.
+      - run: npm --prefix packages/appraisejs run build
+      - run: npm --prefix packages/create-appraisejs run build
       - run: npm run release:check:packages
 
   release-check:

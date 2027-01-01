@@ -28,8 +28,6 @@ const text = (target: string, value: string) =>
   })
 const value = (target: string, value: string) => step('browser.assertions.value', { target, value })
 const click = (target: string) => step('browser.mouse.click', { target })
-const attr = (elementName: string, attribute: string, expected: string) =>
-  step('browser.element.property.assertion.assert.element.attribute', { elementName, attribute, expected })
 const generated = ['address', 'email', 'first.name', 'full.name', 'last.name', 'phone', 'unique.text'].flatMap(
   (kind, index) => [
     step('browser.random.data.generate.random.' + kind + '.and.save.in.variable', {

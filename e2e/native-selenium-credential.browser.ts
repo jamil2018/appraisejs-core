@@ -64,9 +64,9 @@ test('review actual Selenium credential source in Create Run and reopen verified
         passwordEnvironmentVariable: 'APPRAISE_SE_OWNED_FIXTURE_PASSWORD',
       },
     })
-    const module = await prisma.module.create({ data: { targetProjectId, name: 'Checkout' } })
+    const testModule = await prisma.module.create({ data: { targetProjectId, name: 'Checkout' } })
     const suite = await prisma.testSuite.create({
-      data: { targetProjectId, moduleId: module.id, name: 'Owned credential suite' },
+      data: { targetProjectId, moduleId: testModule.id, name: 'Owned credential suite' },
     })
     const field = await prisma.locator.create({ data: { targetProjectId, name: 'Configured field', value: '#field' } })
     const status = await prisma.locator.create({ data: { targetProjectId, name: 'Checkout status', value: '#status' } })

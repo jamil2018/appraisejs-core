@@ -67,9 +67,9 @@ it.runIf(process.platform === 'win32' && (engine === 'playwright' || engine === 
       const environment = await client.environment.create({
         data: { targetProjectId: project.id, name: 'owned', baseUrl },
       })
-      const module = await client.module.create({ data: { targetProjectId: project.id, name: 'Checkout' } })
+      const testModule = await client.module.create({ data: { targetProjectId: project.id, name: 'Checkout' } })
       const suite = await client.testSuite.create({
-        data: { targetProjectId: project.id, moduleId: module.id, name: 'Checkout' },
+        data: { targetProjectId: project.id, moduleId: testModule.id, name: 'Checkout' },
       })
       const locator = await client.locator.create({ data: { targetProjectId: project.id, name: 'Add', value: '#add' } })
       const invoke = (id: string, inputs: Record<string, string>) => {

@@ -133,7 +133,7 @@ export function nativeArtifactManifestHash(receipts: readonly NativeArtifactDesc
 }
 
 type Pinned = { anchor: string; canonical: string }
-async function withDirectory<T>(alias: string, canonical: string, use: (directory: Pinned) => Promise<T>) {
+async function withDirectory<T>(alias: string, canonical: string, visit: (directory: Pinned) => Promise<T>) {
   const stat = await fs.lstat(alias)
   if (!stat.isDirectory() || (await fs.realpath(alias)) !== canonical) throw invalid()
   const handle = await fs.open(alias, flags.O_DIRECTORY | flags.O_NOFOLLOW | flags.O_RDONLY)
@@ -141,7 +141,7 @@ async function withDirectory<T>(alias: string, canonical: string, use: (director
     const opened = await handle.stat()
     if (opened.ino !== stat.ino || opened.dev !== stat.dev) throw invalid()
     const directory = { anchor: await anchorOf(handle, canonical), canonical }
-    const result = await use(directory)
+    const result = await visit(directory)
     if ((await fs.realpath(directory.anchor)) !== canonical) throw invalid()
     return result
   } finally {
