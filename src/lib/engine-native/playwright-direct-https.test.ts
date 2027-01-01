@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:https'
 import { createServer as createSocketServer } from 'node:net'
+import { createRequire } from 'node:module'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
@@ -9,7 +10,7 @@ import { rootCertificates } from 'node:tls'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { preparePlaywrightArtifact, type PlaywrightArtifactStep } from './playwright'
-import { playwrightDirectHttpsMarker, playwrightDirectHttpsTrustHash } from './playwright-direct-https'
+import { playwrightDirectHttpsMarker, playwrightDirectHttpsSource, playwrightDirectHttpsTrustHash } from './playwright-direct-https'
 import { parsePlaywrightNativePolicyEvidence, parsePlaywrightNativeResult } from './playwright-result'
 const exec = promisify(execFile)
 type Action = [string, PlaywrightArtifactStep['inputs']]
@@ -183,12 +184,60 @@ it('prepares a distinct direct HTTPS capability with no browser target certifica
   expect(() => new Function(artifact.files.find(f => f.path === 'playwright.config.cjs')!.source)).not.toThrow()
 })
 
+it('pins one public DNS snapshot, rejects private/mixed answers and requires explicit owned loopback', async () => {
+  const actualRequire = createRequire(import.meta.url)
+  const env: NodeJS.ProcessEnv = {}
+  let answers = [{ address: '93.184.216.34', family: 4 }], calls = 0
+  const mockRequire = (id: string) => id === 'node:dns/promises'
+    ? { lookup: async (_host: string, opts: unknown) => {
+        expect(opts).toEqual({ all: true, verbatim: true })
+        calls++
+        return answers
+      } }
+    : actualRequire(id)
+  // Exercise the actual emitted helper, with no external DNS or HTTP calls.
+  const runtime = new Function('require', 'process', playwrightDirectHttpsSource +
+    '\nreturn {directPinnedTarget,directPinnedLookup,directPublicIPv4}')(mockRequire, { env })
+  const pin = (host: string, mode = 'node-builtin-ca') => runtime.directPinnedTarget(new URL('https://' + host), mode)
+  const selected = await pin('public.example')
+  expect(calls).toBe(1)
+  answers = [{ address: '169.254.169.254', family: 4 }]
+  const lookup = runtime.directPinnedLookup(selected)
+  const result = await new Promise((resolve, reject) => lookup('public.example', { all: true },
+    (error: Error | null, values: unknown) => error ? reject(error) : resolve(values)))
+  expect(result).toEqual([{ address: '93.184.216.34', family: 4 }])
+  expect(calls).toBe(1)
+  await expect(pin('public.example')).rejects.toThrow()
+  answers = [{ address: '93.184.216.34', family: 4 }, { address: '10.1.2.3', family: 4 }]
+  await expect(pin('mixed.example')).rejects.toThrow()
+  answers = [{ address: '93.184.216.34', family: 4 }, { address: '::1', family: 6 }]
+  await expect(pin('mixed.example')).rejects.toThrow()
+  answers = []
+  await expect(pin('empty.example')).rejects.toThrow()
+  for (const ip of ['0.0.0.0','10.0.0.1','100.100.100.200','127.0.0.1','169.254.169.254','172.20.1.1','192.0.2.1','192.168.1.1','198.18.0.1','198.51.100.1','203.0.113.1','224.0.0.1','255.255.255.255'])
+    await expect(pin(ip)).rejects.toThrow()
+  await expect(pin('localhost:8443', 'custom-public-ca')).rejects.toThrow()
+  env.APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK = '1'
+  await expect(pin('127.0.0.1:8443')).rejects.toThrow()
+  await expect(pin('127.0.0.1', 'custom-public-ca')).rejects.toThrow()
+  await expect(pin('127.0.0.2:8443', 'custom-public-ca')).rejects.toThrow()
+  await expect(pin('public.example:8443', 'custom-public-ca')).rejects.toThrow()
+  expect(await pin('127.0.0.1:8443', 'custom-public-ca')).toEqual({ host:'127.0.0.1', address:'127.0.0.1', port:8443 })
+  answers = [{address:'::1',family:6},{address:'127.0.0.1',family:4}]
+  expect(await pin('localhost:8443','custom-public-ca')).toEqual({host:'localhost',address:'127.0.0.1',port:8443})
+  answers.push({address:'10.0.0.1',family:4})
+  await expect(pin('localhost:8443', 'custom-public-ca')).rejects.toThrow()
+})
+
 describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAYWRIGHT_DIRECT_HTTPS_PROOF !== '1')(
   'physical direct HTTPS browser fulfillment and independent upstream TLS',
   () => {
     it('authorizes exact real upstream requests with no target key in worker, no browser bypass, no replay or ambient cookies', async () => {
       const root = await mkdtemp(path.join(tmpdir(), 'pw-direct-https-'))
       const fixture = await publicTrustFixture(root)
+      const alternateRoot = path.join(root,'alternate-authority')
+      await mkdir(alternateRoot,{mode:0o700})
+      const alternate = await publicTrustFixture(alternateRoot)
       const untrustedHome = await browserHome(root, 'untrusted-browser')
       const trustedHome = await browserHome(root, 'trusted-portable-browser', fixture.caFile)
       const token = randomUUID().replace(/-/g, '') + randomUUID().replace(/-/g, '')
@@ -461,6 +510,8 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
             artifact?: ReturnType<typeof preparePlaywrightArtifact>
             cancel?: boolean
             builtin?: boolean
+            alternateCA?: boolean
+            ownedLoopback?: boolean
             expectedTrustHash?: string | null
           } = {},
         ) {
@@ -472,7 +523,7 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
             await writeFile(filePath, file.source)
           }
           const managed = opts.managed !== false,
-            trustHash = opts.builtin ? playwrightDirectHttpsTrustHash(rootCertificates) : fixture.trustHash
+            trustHash = opts.builtin ? playwrightDirectHttpsTrustHash(rootCertificates) : opts.alternateCA ? alternate.trustHash : fixture.trustHash
           const env: NodeJS.ProcessEnv = {
             PATH: process.env.PATH,
             HOME: opts.browserTrusted ? trustedHome : untrustedHome,
@@ -483,7 +534,8 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
               ? {
                   APPRAISE_NATIVE_POLICY: '1',
                   APPRAISE_NATIVE_DIRECT_HTTPS_POLICY: 'authorized-request-v1',
-                  ...(opts.builtin ? {} : { APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE: fixture.caFile }),
+                  ...(opts.ownedLoopback === false ? {} : {APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK:'1'}),
+                  ...(opts.builtin ? {} : { APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE: opts.alternateCA ? alternate.caFile : fixture.caFile }),
                   ...(opts.expectedTrustHash === null
                     ? {}
                     : { APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH: opts.expectedTrustHash ?? trustHash }),
@@ -523,7 +575,7 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
             evidence = parsePlaywrightNativePolicyEvidence(payload).cases
           for (const file of artifact.files)
             expect((await readFile(path.join(cwd, file.path), 'utf8')) === file.source).toBe(true)
-          for (const key of fixture.privateKeys)
+          for (const key of [...fixture.privateKeys,...alternate.privateKeys])
             expect(
               reportText.includes(key.toString()) ||
                 execution.stdout.includes(key.toString()) ||
@@ -599,10 +651,20 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
         const beforeBuiltin = requests.length
         const builtin = await run('builtin-ca', [read('builtin-ca', '/')], { builtin: true })
         expect(builtin.result.cases[0].status).toBe('error')
-        expect(builtin.evidence[0].policyReceipt).toMatchObject({
-          directTrustMode: 'node-builtin-ca',
-          directTrustHash: playwrightDirectHttpsTrustHash(rootCertificates),
-        })
+        expect(builtin.evidence[0].policyReceipt).toBeNull()
+        expect(requests.length).toBe(beforeBuiltin)
+        const wrongAuthority = await run('wrong-ca',[read('wrong-ca')],{alternateCA:true})
+        expect(wrongAuthority.result.cases[0].status).toBe('error')
+        expect(wrongAuthority.evidence[0].policyReceipt!.tlsRejectedRequests).toBeGreaterThan(0)
+        expect(requests.length).toBe(beforeBuiltin)
+        const beforeOwned = lives.length
+        const missingOwned = await run('missing-owned', [read('missing-owned')], { ownedLoopback:false })
+        expect(missingOwned.result.cases[0].status).toBe('error')
+        expect(missingOwned.evidence[0].policyReceipt).toBeNull()
+        const missingOwnedName = await run('missing-owned-name', [read('missing-owned-name')], { ownedLoopback:false,origin:address(inner,'localhost') })
+        expect(missingOwnedName.result.cases[0].status).toBe('error')
+        expect(missingOwnedName.evidence[0].policyReceipt).toBeNull()
+        expect(lives.length).toBe(beforeOwned)
         expect(requests.length).toBe(beforeBuiltin)
         const beforeTrust = requests.length,
           beforeLife = lives.length
