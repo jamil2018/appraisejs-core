@@ -272,7 +272,7 @@ function store({variables},name,value) {
   if(!variables.has(name)&&variables.size>=200)throw new Error('Too many stored variables')
   variables.set(name,value)
 }
-function stored({variables},name) {if(!variables.has(name))throw new Error('Missing stored string '+name);return variables.get(name)}
+function stored({variables},name) {if(typeof variables.get(name)!=='string')throw new Error('Missing stored string '+name);return variables.get(name)}
 async function storeElementText(context,{elementName,variableName}) {store(context,variableName,(await (await one(context.driver,elementName)).getProperty('textContent'))??'')}
 async function storeInputText(context,{elementName,variableName}) {
   const e=await one(context.driver,elementName);if((await e.getTagName())!=='input')throw new Error('Expected input element')
