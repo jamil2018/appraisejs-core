@@ -6,6 +6,7 @@ import path from 'node:path'
 import { spawnOwnedProcessGroup, stopOwnedProcessGroup } from '@/lib/process/owned-process-stop'
 import type { SpawnedProcess } from '@/lib/process/task-spawner'
 import type { EngineNativeArtifactRepository } from './repository'
+import { hasNativeCredentialLoginSource } from './credential-login-scope'
 import { hasManagedNativePolicy, hasNativeCredentialProtection, type NativeEngine } from './artifact'
 import type { materializeRetainedNativeArtifact } from './materialize'
 
@@ -70,7 +71,7 @@ export async function launchMaterializedNativeQualification(input: {
   allowFixtureChanges?: boolean
   enforceManagedPolicy?: boolean
   permission?: { socketPath: string; token: string; waitMs: number }
-  credential?: { socketPath: string; token: string; environmentId: string }
+  credential?: { socketPath: string; token: string; environmentId: string; login?: boolean }
   onControl?: (control: NativeCancellationControl) => Promise<void>
 }) {
   if (process.platform === 'win32') throw Error('Native browser ownership still requires Windows qualification.')
@@ -98,7 +99,7 @@ export async function launchMaterializedNativeQualification(input: {
     throw Error('Native request permission requires exact owned fixture admission.')
   if (
     input.credential &&
-    ((input.engine === 'playwright' ? !input.permission : !!input.permission) ||
+    ((input.engine === 'playwright' || input.credential.login ? !input.permission : !!input.permission) ||
       !input.enforceManagedPolicy ||
       !input.allowFixtureChanges ||
       target.hostname !== '127.0.0.1' ||
@@ -122,6 +123,8 @@ export async function launchMaterializedNativeQualification(input: {
     throw Error('Materialized native execution does not match its retained artifact.')
   if (input.credential && (!hasNativeCredentialProtection(artifact) || artifact.cases.length !== 1))
     throw Error('Retained source lacks qualified managed credential protection.')
+  if (input.credential?.login && !hasNativeCredentialLoginSource(artifact))
+    throw Error('Retained source lacks qualified credential login redirect protection.')
   const root = await realpath(input.materialized.root)
   for (const file of artifact.files) {
     const resolved = await realpath(path.join(root, file.path))

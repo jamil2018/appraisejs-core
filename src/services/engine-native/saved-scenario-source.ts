@@ -16,6 +16,10 @@ import {
   ENGINE_NATIVE_COMPILER_REVISION,
   type NativeEngine,
 } from '@/lib/engine-native/artifact'
+import {
+  isNativeCredentialLoginActionSequence,
+  nativeCredentialLoginPath,
+} from '@/lib/engine-native/credential-login-scope'
 import { ServiceError } from '@/services/shared/errors'
 import { isIndependentNativePreview } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 
@@ -201,6 +205,18 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
     throw new ServiceError('Native preparation requires a first Action opening the selected site.', 'VALIDATION', 400)
   const isMutating = engine === 'playwright' ? isNativePlaywrightMutating : isNativeSeleniumMutating
   const changesData = reviewedExtensions.length > 0 || steps.some(s => isMutating(s.operationId))
+  // Bounded qualification: source explicitly binds the single reviewed POST /login, never an export/run rewrite.
+  const credentialSubmissionPath =
+    engine === 'selenium' &&
+    process.env.APPRAISE_ENGINE_NATIVE_CREDENTIAL_QUALIFICATION === '1' &&
+    process.env.APPRAISE_ENGINE_NATIVE_CREDENTIAL_LOGIN_QUALIFICATION === '1' &&
+    !reviewedExtensions.length &&
+    isNativeCredentialLoginActionSequence(
+      steps.map(s => s.operationId),
+      'selenium',
+    )
+      ? nativeCredentialLoginPath
+      : undefined
   const revisionDigest = createHash('sha256')
     .update(
       canonicalContractJson({
@@ -209,6 +225,7 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
         steps,
         changesData,
         engine,
+        ...(credentialSubmissionPath ? { credentialSubmissionPath, permissionMode: 'per-request-v1' } : {}),
         extensions: reviewedExtensions.map(e => ({
           action: e.action,
           sourceHash: e.sourceHash,
@@ -224,6 +241,7 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
     compilerRevision: ENGINE_NATIVE_COMPILER_REVISION,
     cases: [{ caseId: testCase.id, scenarioRevisionId, title: testCase.title, steps }],
     changesData,
+    ...(credentialSubmissionPath ? { credentialSubmissionPath, permissionMode: 'per-request-v1' } : {}),
     ...(reviewedExtensions.length ? { reviewedExtensions } : {}),
   })
   return { engine, plan }
@@ -275,8 +293,12 @@ export async function readSavedNativeSelectionPlan(tx: Prisma.TransactionClient,
       } else extensions.set(key, ext)
     }
   }
+  const credentialSubmissionPath = individual.find(r => r.plan.credentialSubmissionPath)?.plan.credentialSubmissionPath
+  if (credentialSubmissionPath && individual.length !== 1)
+    throw Error('Native login qualification requires one exact reviewed scenario.')
   const plan = engineNativePlanSchema.parse({
     compilerRevision: ENGINE_NATIVE_COMPILER_REVISION,
+    ...(credentialSubmissionPath ? { credentialSubmissionPath, permissionMode: 'per-request-v1' } : {}),
     cases: individual.flatMap(r => r.plan.cases),
     changesData: individual.some(r => r.plan.changesData),
     ...(extensions.size ? { reviewedExtensions: [...extensions.values()] } : {}),

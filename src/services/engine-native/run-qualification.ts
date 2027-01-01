@@ -18,6 +18,11 @@ import {
   readNativePermissionProofs,
   readNativeQualificationResult,
 } from '@/lib/engine-native/result'
+import {
+  isNativeCredentialLoginActionSequence,
+  hasNativeCredentialLoginSource,
+  nativeCredentialLoginScopeForEngine,
+} from '@/lib/engine-native/credential-login-scope'
 import { credentialOperationId } from '@/lib/engine-native/playwright-credential'
 import { isPassiveNativeJourneyOperation } from '@/lib/engine-native/journey-passive-operations'
 import { readNativeCredentialProof } from '@/lib/engine-native/result'
@@ -84,25 +89,37 @@ export async function runSavedNativeQualification(input: {
   )
     throw Error('Native qualification requires an exact owned loopback origin, not AppraiseJS itself.')
   const enforceManagedPolicy = process.env.APPRAISE_ENGINE_NATIVE_MANAGED_POLICY === '1'
-  const { receipt, engine, baseUrl, credentialQualification } = await input.client.$transaction(
+  const { receipt, engine, baseUrl, credentialQualification, loginQualification } = await input.client.$transaction(
     async tx => {
       const { engine, plan } = await readSavedNativeSelectionPlan(tx, {
         projectId: input.projectId,
         cases: [{ caseId: input.caseId, expectedUpdatedAt: input.expectedUpdatedAt }, ...(input.additionalCases ?? [])],
       })
       const hasCredential = plan.cases.some(c => c.steps.some(s => s.operationId === credentialOperationId))
-      const credentialQualification =
+      const credentialBase =
         hasCredential &&
         process.env.APPRAISE_ENGINE_NATIVE_CREDENTIAL_QUALIFICATION === '1' &&
         enforceManagedPolicy &&
         Boolean(input.createQualificationTestRun || input.qualificationTestRunId) &&
         plan.cases.length === 1 &&
-        !plan.reviewedExtensions?.length &&
-        plan.cases[0].steps.every(
-          s => s.operationId === credentialOperationId || isPassiveNativeJourneyOperation(s.operationId),
+        !plan.reviewedExtensions?.length
+      const loginQualification =
+        credentialBase &&
+        process.env.APPRAISE_ENGINE_NATIVE_CREDENTIAL_LOGIN_QUALIFICATION === '1' &&
+        isNativeCredentialLoginActionSequence(
+          plan.cases[0].steps.map(s => s.operationId),
+          engine,
         )
+      const credentialQualification =
+        credentialBase &&
+        (loginQualification ||
+          plan.cases[0].steps.every(
+            s => s.operationId === credentialOperationId || isPassiveNativeJourneyOperation(s.operationId),
+          ))
       if (hasCredential && !credentialQualification)
-        throw Error('Managed credential qualification requires one reviewed DOM-only fixture case.')
+        throw Error(
+          'Managed credential qualification requires one reviewed DOM-only or explicitly enabled single-login fixture case.',
+        )
       if (plan.changesData && !credentialQualification)
         throw Error('The first native qualification preview only admits non-modifying independent tests.')
       const retained = await new EngineNativeArtifactRepository(tx).read({
@@ -122,6 +139,8 @@ export async function runSavedNativeQualification(input: {
         throw Error('This reviewed source is not eligible for the qualified managed runtime.')
       if (credentialQualification && !hasNativeCredentialProtection(retained.artifact))
         throw Error('Review native credential-protected source before execution.')
+      if (loginQualification && !hasNativeCredentialLoginSource(retained.artifact))
+        throw Error('Review credential login source with redirect protection before execution.')
       const eligible = await tx.environment.findMany({
         where: {
           targetProjectId: input.projectId,
@@ -267,7 +286,9 @@ export async function runSavedNativeQualification(input: {
           environmentId: env.id,
           fixtureOrigin: origin.origin,
           policyScope: credentialQualification
-            ? nativeCredentialScopeForEngine(engine)
+            ? loginQualification
+              ? nativeCredentialLoginScopeForEngine(engine)
+              : nativeCredentialScopeForEngine(engine)
             : enforceManagedPolicy
               ? nativePolicyScope(engine)
               : null,
@@ -278,7 +299,7 @@ export async function runSavedNativeQualification(input: {
           status: 'RUNNING',
         },
       })
-      return { receipt, engine, baseUrl: env.baseUrl, credentialQualification }
+      return { receipt, engine, baseUrl: env.baseUrl, credentialQualification, loginQualification }
     },
     { timeout: 30000 },
   )
@@ -297,6 +318,7 @@ export async function runSavedNativeQualification(input: {
     managedRoot: input.managedRoot,
     enforceManagedPolicy,
     enforceNativeCredentials: credentialQualification,
+    enforceNativeCredentialLogin: loginQualification,
   })
 }
 
@@ -311,6 +333,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
   enforceManagedPolicy?: boolean
   enforceNativePermission?: boolean
   enforceNativeCredentials?: boolean
+  enforceNativeCredentialLogin?: boolean
 }) {
   const { receipt, engine, baseUrl } = input
   const persisted = await input.client.engineNativeQualificationReceipt.findUniqueOrThrow({ where: { id: receipt.id } })
@@ -331,13 +354,17 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
   if (
     receipt.policyScope !==
       (input.enforceNativeCredentials
-        ? nativeCredentialScopeForEngine(engine)
+        ? input.enforceNativeCredentialLogin
+          ? nativeCredentialLoginScopeForEngine(engine)
+          : nativeCredentialScopeForEngine(engine)
         : input.enforceNativePermission
           ? nativePermissionScope
           : input.enforceManagedPolicy
             ? nativePolicyScope(engine)
             : null) ||
     (receipt.journeyExecutionCycleId && !input.enforceManagedPolicy) ||
+    (input.enforceNativeCredentialLogin &&
+      (!input.enforceNativeCredentials || process.env.APPRAISE_ENGINE_NATIVE_CREDENTIAL_LOGIN_QUALIFICATION !== '1')) ||
     (input.enforceNativeCredentials &&
       (!receipt.testRunId ||
         receipt.journeyExecutionCycleId ||
@@ -392,9 +419,14 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
         exact.artifact.cases.length !== 1 ||
         exact.artifact.extensions?.length ||
         !steps.some(s => s.action.id === credentialOperationId) ||
-        steps.some(s => s.action.id !== credentialOperationId && !isPassiveNativeJourneyOperation(s.action.id))
+        (input.enforceNativeCredentialLogin
+          ? !isNativeCredentialLoginActionSequence(
+              steps.map(s => s.action.id),
+              engine,
+            ) || !hasNativeCredentialLoginSource(exact.artifact)
+          : steps.some(s => s.action.id !== credentialOperationId && !isPassiveNativeJourneyOperation(s.action.id)))
       )
-        throw Error('Native DOM-only credential qualification is unavailable for this exact reviewed case.')
+        throw Error('Native credential qualification is unavailable for this exact reviewed case.')
     }
     const materialized = await materializeRetainedNativeArtifact({ ...scope, managedRoot: input.managedRoot })
     // Exact engine dependency installation, with package lifecycle scripts disabled.
@@ -415,7 +447,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
     })
     if (await requested()) throw new NativeQualificationCancelled(null)
     const waitMs = 30000
-    if (input.enforceNativePermission) {
+    if (input.enforceNativePermission || input.enforceNativeCredentialLogin) {
       const retained = await repository.read(scope)
       const clickSteps = retained.artifact.stepMappings.filter(m => m.action.id === 'browser.mouse.click')
       if (clickSteps.length !== 1)
@@ -425,12 +457,17 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
         receiptId: receipt.id,
         timeoutMs: waitMs,
         allowedMethods: ['POST'],
-        approvedSteps: clickSteps.map(m => ({ caseId: m.caseId, stepId: m.stepId, control: 'Reviewed click Action' })),
+        approvedSteps: clickSteps.map(m => ({
+          caseId: m.caseId,
+          stepId: m.stepId,
+          control: input.enforceNativeCredentialLogin ? 'Reviewed credential login submit' : 'Reviewed click Action',
+        })),
       })
     }
     if (input.enforceNativeCredentials) {
       credentialSession = await startNativeRunCredentialSession(input.client, receipt.id)
-      if (engine === 'playwright') denyMutationSession = await startNativeCredentialDenyMutationSocket()
+      if (engine === 'playwright' && !input.enforceNativeCredentialLogin)
+        denyMutationSession = await startNativeCredentialDenyMutationSocket()
     }
     if (await requested()) throw new NativeQualificationCancelled(null)
     const launched = await launchMaterializedNativeQualification({
@@ -462,6 +499,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
               socketPath: credentialSession.socketPath,
               token: credentialSession.token,
               environmentId: credentialSession.environmentId,
+              login: input.enforceNativeCredentialLogin,
             },
           }
         : {}),
@@ -509,7 +547,14 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
     }
     let credentialIssueHash: string | undefined
     if (input.enforceNativeCredentials) {
-      const { proof } = readNativeCredentialProof(retained, launched, receipt.environmentId)
+      const { proof, requestIds, consumedIds } = readNativeCredentialProof(
+        retained,
+        launched,
+        receipt.environmentId,
+        input.enforceNativeCredentialLogin ? 'login' : 'dom',
+      )
+      if (input.enforceNativeCredentialLogin)
+        await assertNativePermissionConsumption(input.client, receipt, retained, proof.caseId, requestIds, consumedIds)
       credentialIssueHash = await verifyNativeCredentialIssue(input.client, receipt, {
         version: 1,
         requestId: proof.requestId,

@@ -480,8 +480,14 @@ const TestRunForm = ({
                                   f.source.includes('// appraise-native-credential-custody: v1')),
                             ) && (
                               <p className="rounded border bg-muted p-3 text-sm" role="note">
-                                Managed credential preview: fill the configured credential only on the owned fixture.
-                                The credential is resolved privately at runtime. Network writes are refused.
+                                {currentNative.files.some(
+                                  f =>
+                                    f.path.startsWith('tests/') &&
+                                    (f.source.includes('"id":"browser.mouse.click"') ||
+                                      f.source.includes('credentialSubmissionPath:"/login"')),
+                                )
+                                  ? 'Managed credential login preview: one reviewed POST /login on the owned fixture requires your explicit permission. No redirect or second write is allowed.'
+                                  : 'Managed credential preview: fill the configured credential only on the owned fixture. The credential is resolved privately at runtime. Network writes are refused.'}
                               </p>
                             )}
                             <Label htmlFor="native-source-file">Review executable file</Label>

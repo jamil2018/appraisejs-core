@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto'
 import type { EngineNativeQualificationReceipt, Prisma, PrismaClient } from '@prisma/client'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
+import {
+  isNativeCredentialLoginActionSequence,
+  hasNativeCredentialLoginSource,
+  nativeCredentialLoginScopeForEngine,
+  isNativeCredentialLoginScope,
+} from '@/lib/engine-native/credential-login-scope'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import { startNativeCredentialBroker, type NativeCredentialIssue } from './native-credential-broker'
 
@@ -26,7 +32,7 @@ const digest = (value: unknown) => 'sha256:' + createHash('sha256').update(canon
 
 /** Scope validation never reads a password value. It is safe to perform repeatedly
  * and we use it before launch and again at the one-use issuance transaction. */
-async function currentCredentialScope(tx: Prisma.TransactionClient, receiptId: string) {
+export async function currentCredentialScope(tx: Prisma.TransactionClient, receiptId: string) {
   const receipt = await tx.engineNativeQualificationReceipt.findUnique({
     where: { id: receiptId },
     include: { testRun: { include: { testCases: { select: { testCaseId: true } } } } },
@@ -43,7 +49,13 @@ async function currentCredentialScope(tx: Prisma.TransactionClient, receiptId: s
     receipt.credentialMode !== 'brokered-http-loopback-v1' ||
     receipt.credentialScopeVersion === null ||
     (receipt.engine !== 'playwright' && receipt.engine !== 'selenium') ||
-    receipt.policyScope !== nativeCredentialScopeForEngine(receipt.engine) ||
+    (receipt.policyScope !== nativeCredentialScopeForEngine(receipt.engine) &&
+      !(
+        receipt.policyScope === nativeCredentialLoginScopeForEngine(receipt.engine) &&
+        process.env.APPRAISE_ENGINE_NATIVE_CREDENTIAL_LOGIN_QUALIFICATION === '1' &&
+        receipt.testRun.intent === 'INDEPENDENT' &&
+        !receipt.journeyExecutionCycleId
+      )) ||
     receipt.testRun.testCases.length !== 1 ||
     receipt.testRun.testCases[0].testCaseId !== receipt.caseId
   )
@@ -96,7 +108,16 @@ async function currentCredentialScope(tx: Prisma.TransactionClient, receiptId: s
     retained.artifact.extensions?.length
   )
     throw unavailable()
-  return { receipt, env }
+  if (
+    isNativeCredentialLoginScope(receipt.policyScope) &&
+    (!isNativeCredentialLoginActionSequence(
+      retained.artifact.stepMappings.map(s => s.action.id),
+      receipt.engine,
+    ) ||
+      !hasNativeCredentialLoginSource(retained.artifact))
+  )
+    throw unavailable()
+  return { receipt, env, retained }
 }
 function opaqueIssue(receipt: EngineNativeQualificationReceipt, request: NativeCredentialIssue) {
   if (

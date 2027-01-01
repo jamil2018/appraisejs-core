@@ -411,7 +411,14 @@ async function summarizeNativeRunEvidence(testRun: TestRunForEvidence, client: E
     )
       throw Error('Native source metadata changed.')
     const result = verifyNativeQualificationReceipt(receipt, retained)
-    if (['http-loopback-credential-broker-v1', 'http-loopback-credential-dom-v1'].includes(receipt.policyScope ?? '')) {
+    if (
+      [
+        'http-loopback-credential-broker-v1',
+        'http-loopback-credential-dom-v1',
+        'http-loopback-credential-login-v1',
+        'http-loopback-credential-auth-v1',
+      ].includes(receipt.policyScope ?? '')
+    ) {
       if (!client.engineNativeCredentialIssue) throw Error('Native credential ledger unavailable.')
       const { verifyNativeQualificationCredentialLedger } =
         await import('@/services/engine-native/qualification-history')
@@ -421,7 +428,11 @@ async function summarizeNativeRunEvidence(testRun: TestRunForEvidence, client: E
         retained,
       )
     }
-    if (receipt.policyScope === 'http-loopback-per-request-v1') {
+    if (
+      receipt.policyScope === 'http-loopback-per-request-v1' ||
+      receipt.policyScope === 'http-loopback-credential-login-v1' ||
+      receipt.policyScope === 'http-loopback-credential-auth-v1'
+    ) {
       if (!client.engineNativeRunPermission) throw Error('Native permission ledger unavailable.')
       const { verifyNativeQualificationPermissionLedger } =
         await import('@/services/engine-native/qualification-history')

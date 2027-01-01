@@ -1,4 +1,8 @@
 import { createHash } from 'node:crypto'
+import {
+  nativeCredentialLoginScopeForEngine,
+  isNativeCredentialLoginScope,
+} from '@/lib/engine-native/credential-login-scope'
 import type { PrismaClient, EngineNativeQualificationReceipt } from '@prisma/client'
 import { z } from 'zod'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
@@ -143,10 +147,22 @@ export async function verifyNativeQualificationPermissionLedger(
   row: EngineNativeQualificationReceipt,
   retained: SealedNativeArtifact,
 ) {
-  if (row.policyScope !== 'http-loopback-per-request-v1') return
-  if (!row.reportText || (row.engine !== 'playwright' && row.engine !== 'selenium' && row.engine !== 'selenium'))
+  if (row.policyScope !== 'http-loopback-per-request-v1' && !isNativeCredentialLoginScope(row.policyScope)) return
+  if (!row.reportText || (row.engine !== 'playwright' && row.engine !== 'selenium'))
     throw Error('Native permission evidence is incomplete.')
   const { assertNativePermissionConsumption } = await import('./native-run-permission-service')
+  if (isNativeCredentialLoginScope(row.policyScope)) {
+    if (row.policyScope !== nativeCredentialLoginScopeForEngine(row.engine))
+      throw Error('Native credential login scope differs from engine.')
+    const { proof, requestIds, consumedIds } = readNativeCredentialProof(
+      retained,
+      { engine: row.engine, reportText: row.reportText, exitCode: row.exitCode },
+      row.environmentId,
+      'login',
+    )
+    await assertNativePermissionConsumption(client, row, retained, proof.caseId, requestIds, consumedIds)
+    return
+  }
   const { proofs } = readNativePermissionProofs(retained, {
     engine: row.engine,
     reportText: row.reportText,
@@ -162,7 +178,7 @@ export async function verifyNativeQualificationArtifactLedger(
   retained: SealedNativeArtifact,
   result: ReturnType<typeof verifyNativeQualificationReceipt>,
 ) {
-  if (!row.reportText || (row.engine !== 'playwright' && row.engine !== 'selenium' && row.engine !== 'selenium'))
+  if (!row.reportText || (row.engine !== 'playwright' && row.engine !== 'selenium'))
     throw Error('Native raw artifact evidence unavailable.')
   const descriptors = readNativeArtifactDescriptors(retained, {
     engine: row.engine,
@@ -180,11 +196,16 @@ export async function verifyNativeQualificationCredentialLedger(
   if (!isNativeCredentialScope(row.policyScope)) return
   if (!row.reportText || (row.engine !== 'playwright' && row.engine !== 'selenium') || !row.credentialIssueHash)
     throw Error('Native credential issue evidence is incomplete.')
-  if (row.policyScope !== nativeCredentialScope(row.engine)) throw Error('Native credential scope differs from engine.')
+  if (
+    row.policyScope !== nativeCredentialScope(row.engine) &&
+    row.policyScope !== nativeCredentialLoginScopeForEngine(row.engine)
+  )
+    throw Error('Native credential scope differs from engine.')
   const { proof } = readNativeCredentialProof(
     retained,
     { engine: row.engine, reportText: row.reportText, exitCode: row.exitCode },
     row.environmentId,
+    isNativeCredentialLoginScope(row.policyScope) ? 'login' : 'dom',
   )
   const { verifyNativeCredentialIssue } = await import('./native-credential-issue-service')
   const hash = await verifyNativeCredentialIssue(client, row, {

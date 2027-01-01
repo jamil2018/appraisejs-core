@@ -12,6 +12,8 @@ export async function prepareReviewedEngineSource(input: {
   plan: EngineNativePlan
 }) {
   const plan = engineNativePlanSchema.parse(input.plan)
+  if (plan.credentialSubmissionPath && input.engine !== 'selenium')
+    throw Error('Credential submission path is Selenium-specific.')
   const nativePlan = {
     cases: plan.cases,
     changesData: plan.changesData,
@@ -22,7 +24,10 @@ export async function prepareReviewedEngineSource(input: {
     input.engine === 'playwright'
       ? preparePlaywrightArtifact(nativePlan)
       : input.engine === 'selenium'
-        ? prepareSeleniumArtifact(nativePlan)
+        ? prepareSeleniumArtifact({
+            ...nativePlan,
+            ...(plan.credentialSubmissionPath ? { credentialSubmissionPath: plan.credentialSubmissionPath } : {}),
+          })
         : null
   if (!generated) throw new Error('Unsupported selected native engine.')
   return input.repository.prepare({
