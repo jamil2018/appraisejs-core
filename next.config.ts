@@ -4,7 +4,12 @@ const disableDevtools = process.env.DISABLE_DEVTOOLS === '1' || process.env.DISA
 
 const nextConfig: NextConfig = {
   typescript: {
-    tsconfigPath: process.env.NODE_ENV === 'production' ? 'tsconfig.build.json' : 'tsconfig.json',
+    tsconfigPath:
+      process.env.APPRAISE_NATIVE_PACKAGE_NO_CUCUMBER === '1'
+        ? 'tsconfig.native-build.json'
+        : process.env.NODE_ENV === 'production'
+          ? 'tsconfig.build.json'
+          : 'tsconfig.json',
   },
   ...(disableDevtools && {
     devIndicators: false,

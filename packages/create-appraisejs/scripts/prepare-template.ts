@@ -39,6 +39,7 @@ import { shouldExcludePreparedConfigPath } from './template-config-filter.js'
 import { shouldExcludeBundledTemplatePath } from '../src/sync-templates-utils.js'
 import { shouldBackfillLegacyEnvironmentConfig, shouldExcludeTemplatePath } from '../../../src/lib/template-sync-utils'
 
+const nativeOnlyScaffold = process.env.APPRAISE_NATIVE_PACKAGE_QUALIFICATION === '1'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const packageRoot = path.join(__dirname, '..')
 const repoRoot = path.join(packageRoot, '..', '..')
@@ -362,6 +363,18 @@ function writeTemplatePackageJson(): void {
   for (const name of REPO_ONLY_TEMPLATE_DEV_DEPENDENCIES) {
     delete rootPkg.devDependencies[name]
   }
+  if (nativeOnlyScaffold) {
+    // Preserve the checked-in legacy source fingerprints for historical evidence
+    // and shared catalog contracts, but never install or build the old runner.
+    rootPkg.appraiseNativeReviewOnly = true
+    delete rootPkg.devDependencies['@cucumber/cucumber']
+    if (rootPkg.overrides && typeof rootPkg.overrides === 'object')
+      delete (rootPkg.overrides as Record<string, unknown>)['@cucumber/cucumber']
+    for (const [name, command] of Object.entries(rootPkg.scripts))
+      if (/cucumber-js|build-cucumber-runtime/.test(command) || name === 'build:cucumber-runtime')
+        delete rootPkg.scripts[name]
+    rootPkg.scripts['build:local'] = rootPkg.scripts['build:native-review']
+  }
   rootPkg.scripts['check:harness'] = 'node scripts/check-agent-harness.mjs'
   delete rootPkg.scripts['build:appraisejs']
   delete rootPkg.scripts['build-step-registry']
@@ -376,6 +389,12 @@ function writeTemplatePackageLock(): void {
   }
   for (const name of REPO_ONLY_TEMPLATE_DEV_DEPENDENCIES) {
     delete lock.packages['']?.devDependencies?.[name]
+  }
+  if (nativeOnlyScaffold) {
+    delete lock.packages['']?.devDependencies?.['@cucumber/cucumber']
+    for (const name of Object.keys(lock.packages))
+      if (name === 'node_modules/@cucumber/cucumber' || name.startsWith('node_modules/@cucumber/cucumber/'))
+        delete lock.packages[name]
   }
   writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n')
 }
@@ -465,6 +484,7 @@ function createBaseTemplate(): void {
     'tailwind.config.ts',
     'tsconfig.json',
     'tsconfig.build.json',
+    ...(nativeOnlyScaffold ? ['tsconfig.native-build.json'] : []),
     'postcss.config.mjs',
     'next.config.ts',
     'next-env.d.ts',
@@ -482,7 +502,7 @@ function createBaseTemplate(): void {
   }
 
   const cucumberSource = path.join(repoRoot, 'cucumber.mjs')
-  if (existsSync(cucumberSource)) {
+  if (!nativeOnlyScaffold && existsSync(cucumberSource)) {
     copyFile(cucumberSource, path.join(baseTemplateDir, 'cucumber.mjs'))
   }
 
@@ -491,6 +511,12 @@ function createBaseTemplate(): void {
     cpSync(vscodeSource, path.join(baseTemplateDir, '.vscode'), { recursive: true, force: true })
   }
 
+  if (nativeOnlyScaffold) {
+    copyFile(
+      path.join(packageRoot, 'scripts', 'native-build-legacy-types.d.ts'),
+      path.join(baseTemplateDir, 'config', 'native-build-legacy-types.d.ts'),
+    )
+  }
   writeTemplatePackageJson()
   copyFile(path.join(packageRoot, 'scaffold-README.md'), path.join(baseTemplateDir, 'README.md'))
   writeTemplateHarnessCheck()

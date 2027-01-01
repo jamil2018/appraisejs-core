@@ -1,7 +1,7 @@
-name: Native executable-free installed package rehearsal
+name: Native scaffold without Cucumber dependency
 on:
   push:
-    branches: [codex/engine-native-package-rehearsal]
+    branches: [codex/engine-native-only-scaffold]
 permissions:
   contents: read
 jobs:
@@ -13,7 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Retest the unresolved blank/Selenium package while collecting diagnostics.
+          - flavor: starter
+            engine: PLAYWRIGHT
           - flavor: blank
             engine: SELENIUM
     env:
@@ -97,22 +98,24 @@ jobs:
           node "$qualification/native-historical-reopen.mjs" legacy 3224 "$PWD/prisma/dev.db" "$qualification/old-evidence.json"
           stop_app
           unset DATABASE_URL
-          pack_release "$candidate" "$qualification/new-pack"
+          APPRAISE_NATIVE_PACKAGE_QUALIFICATION=1 pack_release "$candidate" "$qualification/new-pack"
           scaffold "$qualification/new-pack" "$qualification/new-tools" "$qualification/new-app"
           cd "$qualification/new-app"
           export DATABASE_URL="file:$PWD/prisma/dev.db"
           export APPRAISE_ENGINE_NATIVE_REVIEW=1
+          export APPRAISE_NATIVE_PACKAGE_NO_CUCUMBER=1
           export APPRAISE_ENGINE_NATIVE_MANAGED_POLICY=1
           export APPRAISE_NATIVE_FIXTURE_ORIGIN=http://127.0.0.1:43217
           npm ci --ignore-scripts
-          # Preserve legacy contract source and type declarations for this transitional
-          # package, but prove the old executable and compiled runtime are absent.
-          rm -rf node_modules/.bin/cucumber-js node_modules/@cucumber/cucumber/bin packages/cucumber-runtime/dist
+          # The exact packaged manifest and lockfile omit the Cucumber runner.
+          # Never install-and-delete it to manufacture a successful result.
+          node -e "const p=require('./package.json'); if(p.devDependencies['@cucumber/cucumber'] || p.dependencies['@cucumber/cucumber'] || !p.appraiseNativeReviewOnly)process.exit(1)"
           test ! -e node_modules/.bin/cucumber-js
-          test ! -e node_modules/@cucumber/cucumber/bin
+          test ! -e node_modules/@cucumber/cucumber
+          test ! -e cucumber.mjs
           test ! -e packages/cucumber-runtime/dist
           npm run setup:db
-          npm run build:native-review
+          npm run build:local
           start_app
           node "$qualification/native-installed-first.mjs" 3224 "$PWD/prisma/dev.db" "$ENGINE" "$qualification/native-source.zip"
           stop_app
@@ -128,5 +131,5 @@ jobs:
           node "$qualification/native-historical-reopen.mjs" reopen 3224 "$PWD/prisma/dev.db" "$qualification/old-evidence.json"
           stop_app
           test ! -e node_modules/.bin/cucumber-js
-          test ! -e node_modules/@cucumber/cucumber/bin
+          test ! -e node_modules/@cucumber/cucumber
           test ! -e packages/cucumber-runtime/dist

@@ -2,6 +2,7 @@
 
 import { spawn } from 'node:child_process'
 import path from 'node:path'
+import { readFileSync } from 'node:fs'
 import { attachLauncher, workspaceBinding } from './lib/launcher.mjs'
 
 import { resolveLocalNextArgs } from './lib/local-startup.mjs'
@@ -16,6 +17,9 @@ const nextBin = path.join(process.cwd(), 'node_modules', 'next', 'dist', 'bin', 
 const launched = mode === 'launch'
 try {
   const observeStop = launched ? attachLauncher() : undefined
+  const manifest = JSON.parse(readFileSync(path.join(process.cwd(), 'package.json'), 'utf8'))
+  if (manifest.appraiseNativeReviewOnly === true && process.env.APPRAISE_ENGINE_NATIVE_REVIEW !== '1')
+    throw Error('This native-only qualification installation cannot start the legacy test runner.')
   await assertDatabaseCompatibility()
   ensureOperationHandlerSourceCurrent()
   ensureSelectedRuntimeReadiness(process.platform === 'win32' ? 'npm.cmd' : 'npm')
