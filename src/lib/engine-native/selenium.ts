@@ -477,7 +477,7 @@ const actions = require('../actions.cjs')
 const {createBrowserLifecycle,createCancellation,stopOwnedChromeLoading} = require('../lifecycle.cjs')
 const {createManagedPolicy} = require('../managed-policy.cjs')
 
-test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPRAISE_ALLOW_CHANGES !== 'true'" : 'false'}}, async t => {
+test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates && !apiClientProtected ? "process.env.APPRAISE_ALLOW_CHANGES !== 'true'" : 'false'}}, async t => {
   const record = event => t.diagnostic('APPRAISE_SELENIUM_STEP ' + JSON.stringify(event))
   const recordArtifact = receipt => t.diagnostic('APPRAISE_SELENIUM_ARTIFACT '+JSON.stringify(receipt))
   const recordLifecycle = event => t.diagnostic('APPRAISE_SELENIUM_LIFECYCLE ' + JSON.stringify({caseId:${literal(c.caseId)},event}))
