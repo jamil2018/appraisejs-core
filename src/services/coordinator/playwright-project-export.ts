@@ -1,3 +1,4 @@
+import { hasNativeScenarioBindings, nativeScenarioBindingSelect } from '@/lib/engine-native/native-scenario-bindings'
 import { requireCompatibleProjectAutomation } from '@/lib/quality-journey/project-automation-framework'
 import type { Prisma, PrismaClient } from '@prisma/client'
 
@@ -44,19 +45,13 @@ const blocked = (issues: Issue[], empty = false) =>
   })
 
 function exactLiveCase(
-  live:
-    | {
-        title: string
-        steps: { order: number; invocationJson: string }[]
-        flowBlocks: { id: string }[]
-        TestSuite: { id: string }[]
-      }
-    | undefined,
+  live: LiveCase | undefined,
   reviewed: Awaited<ReturnType<typeof readApprovedPreparedNativeSource>>['selection'][number],
 ) {
   const { testCase, suite } = reviewed
   return Boolean(
     live &&
+    !hasNativeScenarioBindings(live) &&
     !live.flowBlocks.length &&
     live.title === testCase.title &&
     live.TestSuite.some(row => row.id === suite.id) &&
@@ -72,6 +67,7 @@ function exactLiveCase(
 
 const liveCaseSelect = (projectId: string) =>
   ({
+    ...nativeScenarioBindingSelect,
     id: true,
     title: true,
     steps: {
@@ -97,12 +93,17 @@ async function readAuthoredCase(
   tx: Prisma.TransactionClient,
   projectId: string,
   baseUrls: string[],
-  { id, title, steps, flowBlocks, TestSuite: [suite] }: LiveCase,
+  live: LiveCase,
 ) {
+  if (hasNativeScenarioBindings(live))
+    throw new AuthoredExportError('Export the reviewed native source to preserve flow and resource bindings.')
+  const { id, title, steps, flowBlocks, TestSuite: [suite] } = live
   if (!suite) throw new AuthoredExportError('It isn’t in a suite. Add it to one first.')
   if (flowBlocks.length) throw new AuthoredExportError('It groups steps into blocks, which can’t be exported yet.')
   const invocations = steps.map(step => stepInvocationSchema.parse(JSON.parse(step.invocationJson)))
   const { sealedDefinitions, locatorIds } = await resolveAuthoredDefinitions({ invocations, prisma: tx })
+  if (sealedDefinitions.some(row => row.definition.execution.kind === 'native-operation'))
+    throw new AuthoredExportError('Export the reviewed native source to preserve native Actions.')
   const locators = await tx.locator.findMany({
     where: { id: { in: [...locatorIds] }, targetProjectId: projectId, archivedAt: null },
     select: { id: true, name: true, value: true, locatorGroup: { select: { name: true } } },

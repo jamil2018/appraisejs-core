@@ -26,7 +26,7 @@ export function verifyNativeFlowEvidence(input: {
   if (JSON.stringify(flow.steps.map(s => s.stepId)) !== JSON.stringify(input.expectedStepIds))
     throw Error('Retained native flow occurrence order differs.')
   const stepsById = new Map(flow.steps.map((s, i) => [s.stepId, { ...s, index: i }]))
-  const branchesById = new Map(flow.branches.map(b => [b.id, b]))
+  const branchesById = new Map(flow.branches.map((b, ordinal) => [b.id, { ...b, ordinal }]))
   const observedById = new Map(input.observed.map(o => [o.stepId, o]))
   const skipsById = new Map(skipped.map(s => [s.stepId, s]))
   const decisionsById = new Map(decisions.map(d => [d.id, d]))
@@ -56,7 +56,7 @@ export function verifyNativeFlowEvidence(input: {
   )
   ordered(
     decisions.map(d => d.id),
-    key => branchesById.get(key)?.at,
+    key => branchesById.get(key)?.ordinal,
   )
   if (input.outcome === 'skipped' && (input.observed.length || skipped.length || decisions.length))
     throw Error('Skipped native flow has contradictory execution receipts.')
@@ -74,22 +74,22 @@ export function verifyNativeFlowEvidence(input: {
   const failedMain = input.observed.find(s => s.failed && stepsById.get(s.stepId)?.phase !== 'teardown')
   const firstFailedMainAt = failedMain ? stepsById.get(failedMain.stepId)!.index : Infinity
   const failedDecisions = decisions.filter(d => d.arm === 'error')
-  const firstMainDecisionErrorAt = Math.min(
-    Infinity,
-    ...failedDecisions.flatMap(d => (branchesById.get(d.id)?.phase !== 'teardown' ? [branchesById.get(d.id)!.at] : [])),
-  )
-  const mainBlockedAt = Math.min(firstFailedMainAt + 1, firstMainDecisionErrorAt)
+  // Nested conditions can share the same first Action. Branch order is
+  // separate from Action order, so an inner error must keep its outer decision.
+  const failedDecision = failedDecisions.map(d => branchesById.get(d.id)!).find(b => b.phase !== 'teardown')
+  const mainBlockedAt = Math.min(firstFailedMainAt + 1, failedDecision?.at ?? Infinity)
   const cleanupFailed =
     input.observed.some(s => s.failed && stepsById.get(s.stepId)?.phase === 'teardown') ||
     failedDecisions.some(d => branchesById.get(d.id)?.phase === 'teardown')
   const complete =
     input.outcome === 'passed' ||
     (input.outcome === 'failed' && input.observed.length + skipped.length + decisions.length > 0)
-  for (const branch of flow.branches) {
+  for (const [ordinal, branch] of flow.branches.entries()) {
     const d = decisionsById.get(branch.id)
     const active =
       guardsState(branch.guards) === 'active' &&
-      (branch.phase === 'teardown' || branch.at < mainBlockedAt || (d?.arm === 'error' && branch.at === mainBlockedAt))
+      (branch.phase === 'teardown' ||
+        (branch.at <= firstFailedMainAt && ordinal <= (failedDecision?.ordinal ?? Infinity)))
     if (d && !active) throw Error('Native flow evaluated an inactive or blocked branch.')
     if (complete && active && !d) throw Error('Native flow is missing an active branch decision.')
   }
@@ -100,8 +100,7 @@ export function verifyNativeFlowEvidence(input: {
     const gs = guardsState(step.guards)
     const blocked =
       gs === 'blocked' ||
-      (gs === 'unknown' && step.phase !== 'teardown' && stepsById.get(step.stepId)!.index >= mainBlockedAt) ||
-      (step.phase !== 'teardown' && stepsById.get(step.stepId)!.index >= mainBlockedAt)
+      (gs !== 'inactive' && step.phase !== 'teardown' && stepsById.get(step.stepId)!.index >= mainBlockedAt)
     if (obs && (gs !== 'active' || blocked)) throw Error('Native flow executed an inactive or blocked Action.')
     if (sk?.reason === 'branch' && gs !== 'inactive') throw Error('Native flow fabricated an inactive branch skip.')
     if (sk?.reason === 'blocked' && !blocked) throw Error('Native flow fabricated a blocked Action skip.')

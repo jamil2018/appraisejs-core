@@ -238,6 +238,21 @@ async function fixture(suffix: string) {
 }
 
 describe('authored collaboration projection', () => {
+  it('refuses scenario exchange when a flat snapshot would drop native bindings', async () => {
+    const { client, binding } = await fixture('bindings')
+    try {
+      const where = { id: 'case-bindings' }
+      for (const field of ['nativeFlowJson', 'nativeSessionResourceJson', 'nativeApiClientResourceJson']) {
+        await client.testCase.update({ where, data: { [field]: '{}' } })
+        await expect(projectAuthoredCollaborationSnapshot(binding.id, client)).rejects.toThrow(/cannot preserve native/)
+        await client.testCase.update({ where, data: { [field]: null } })
+      }
+      await expect(projectAuthoredCollaborationSnapshot(binding.id, client)).resolves.toHaveProperty('snapshotHash')
+    } finally {
+      await client.$disconnect()
+    }
+  }, 60000)
+
   it('reconstructs the same portable graph from databases with different local ids and excludes environment secrets', async () => {
     const first = await fixture('a')
     const second = await fixture('b')

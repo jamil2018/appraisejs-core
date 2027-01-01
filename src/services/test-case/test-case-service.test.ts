@@ -41,7 +41,7 @@ const definition: StepDefinition = {
   agent: { summary: 'Fixture', usageGuidance: 'Unit metadata only', examples: [{ intent: 'Fixture', inputs: { payload: { retained: true } } }] },
   execution: { kind: 'operation', handlerId: 'fixture.case', handlerVersion: '1', runtime: 'node' }, lifecycle: {},
 }
-const caseRow = (id = 'case-1', extra: Row = {}) => ({ id, targetProjectId: project, archivedAt: null, collaborationManaged: false,
+const caseRow = (id = 'case-1', extra: Row = {}) => ({ nativeFlowJson: null, nativeSessionResourceJson: null, nativeApiClientResourceJson: null, id, targetProjectId: project, archivedAt: null, collaborationManaged: false,
   updatedAt: new Date('2026-01-01T00:00:00.000Z'), ...extra })
 const suiteRow = (id = 'suite-1', extra: Row = {}) => ({ id, targetProjectId: project, moduleId: 'module-1', archivedAt: null, ...extra })
 const tagRow = (id = 'tag-1', extra: Row = {}) => ({ id, targetProjectId: project, name: 'filter', tagExpression: '@filter', type: 'FILTER', archivedAt: null, ...extra })
@@ -209,6 +209,13 @@ describe('createTestCaseFromInput mutation boundary', () => {
 })
 
 describe('updateTestCaseFromInput', () => {
+  it.each(['nativeFlowJson', 'nativeSessionResourceJson', 'nativeApiClientResourceJson'])(
+    'refuses to replace steps bound by %s before writing any children', async field => {
+      cases = [caseRow('case-1', { [field]: '{}' })]
+      await expect(updateTestCaseFromInput(input(), 'case-1', project)).rejects.toMatchObject({ code: 'CONFLICT' })
+      noWrites()
+    },
+  )
   it('rejects a stale scoped edit before replacing any step or flow-block child', async () => {
     const stale = '2026-01-01T00:00:00.000Z'
     cases = [caseRow('case-1', { updatedAt: new Date('2026-01-01T00:00:00.001Z') })]

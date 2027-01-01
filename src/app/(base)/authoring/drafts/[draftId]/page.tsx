@@ -1,3 +1,4 @@
+import { hasNativeScenarioBindings } from '@/lib/engine-native/native-scenario-bindings'
 import Link from 'next/link'
 import { randomUUID } from 'node:crypto'
 import { notFound } from 'next/navigation'
@@ -38,7 +39,7 @@ async function loadScenarioCopy(projectId: string, scenarioId: string, suiteId?:
   })
   if (suiteId && !source.testSuiteIds.includes(suiteId)) notFound()
   const canReadAssociations = await hasTestCaseEditCoverage(prisma, projectId, source.id)
-  if (!canReadAssociations) return null
+  if (!canReadAssociations || hasNativeScenarioBindings(source)) return null
   // Relational locator attachments from older scenarios cannot be represented by draft step parameters.
   if (source.steps.some(step => step.parameters.some(parameter => parameter.locatorId))) return null
   try {

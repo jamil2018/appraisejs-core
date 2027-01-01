@@ -1,3 +1,4 @@
+import { hasNativeScenarioBindings, nativeScenarioBindingSelect } from '@/lib/engine-native/native-scenario-bindings'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
@@ -69,8 +70,9 @@ async function readJourneyNativePlan(tx: Prisma.TransactionClient, input: Reques
     },
   })
   const selected = source.selection[0].testCase
-  if ((await tx.testCase.findUnique({ where: { id: selected.id }, select: { nativeFlowJson: true } }))?.nativeFlowJson)
-    throw Error('Executable native flow is not yet qualified for managed Journey execution.')
+  const current = await tx.testCase.findUnique({ where: { id: selected.id }, select: nativeScenarioBindingSelect })
+  if (!current || hasNativeScenarioBindings(current))
+    throw Error('Managed Journey execution requires a saved scenario without native flows, sessions or API clients.')
   const changesData =
     source.changesData ||
     steps.some(s => (engine === 'playwright' ? isNativePlaywrightMutating : isNativeSeleniumMutating)(s.operationId))

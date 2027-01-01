@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -37,6 +37,7 @@ it('retains independently prepared engine artifacts in SQLite, serves identical 
   const url = 'file:' + path.join(dir, 'native.db')
   const client = new PrismaClient({ datasources: { db: { url } } })
   try {
+    await writeFile(path.join(dir, 'native.db'), '', { flag: 'wx' })
     await exec(
       process.execPath,
       [path.resolve('node_modules/prisma/build/index.js'), 'db', 'push', '--skip-generate'],
@@ -78,8 +79,13 @@ it('retains independently prepared engine artifacts in SQLite, serves identical 
     await expect(
       prepareReviewedEngineSource({ repository, projectId: project.id, engine: 'selenium', plan }),
     ).rejects.toThrow(/selected project engine/)
-    const generated = preparePlaywrightArtifact(plan)
-    generated.files[0].source += '\n// different emitter bytes'
+    const original = preparePlaywrightArtifact(plan)
+    const generated = {
+      ...original,
+      files: original.files.map((file, index) =>
+        index === 0 ? { ...file, source: file.source + '\n// different emitter bytes' } : file,
+      ),
+    }
     await expect(repository.prepare({ projectId: project.id, engine: 'playwright', plan, generated })).rejects.toThrow(
       /different retained source/,
     )

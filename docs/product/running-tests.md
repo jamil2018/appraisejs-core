@@ -52,8 +52,10 @@ The download policy still blocks upstream writes, direct API requests and browse
    Protected tests also require a separately reviewed mapping to secret names. Keep credential values out of
    scenario inputs, files and source.
 
-Choose **Restore linear execution** before changing the saved action templates. Prepare and review the updated source
-again after editing. Managed Journeys use their own execution controls.
+To edit or duplicate the saved steps, choose **Restore linear execution** for an active flow. Then choose
+**Remove session resources** or **Remove API clients** if configured. These bindings depend on the original steps.
+Prepare and review the updated source again after editing. Scenario Git exchange and managed Journeys cannot
+carry these native bindings. Use the reviewed native export to preserve them.
 
 ## Following a run
 
