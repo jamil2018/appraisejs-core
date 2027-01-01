@@ -220,7 +220,10 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
               '\n' +
               JSON.stringify({ getHits, headHits, externalHits, mutationHits, upgradeHits, workerReadyHits }),
           ).toMatchObject({ caseId: 'read', status: 'passed' })
-          expect(parsed.cases.find(c => c.caseId === 'changed-expected')).toMatchObject({
+          expect(
+            parsed.cases.find(c => c.caseId === 'changed-expected'),
+            (result.stdout + '\n' + result.stderr).slice(0, 12000),
+          ).toMatchObject({
             status: 'failed',
             steps: [{ status: 'passed' }, { status: 'failed' }, { status: 'skipped' }],
           })
@@ -228,7 +231,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
             expect(c.status, c.caseId + ' ' + JSON.stringify(c)).toBe('error')
             expect(
               c.steps.some(s => s.error?.includes('Managed native policy denied')),
-              c.caseId + ' ' + JSON.stringify(c),
+              c.caseId + ' ' + JSON.stringify(c) + '\n' + (result.stdout + '\n' + result.stderr).slice(0, 12000),
             ).toBe(true)
           }
           const policyProof = parseSeleniumNativePolicyEvidence({
