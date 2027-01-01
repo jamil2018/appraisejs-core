@@ -316,7 +316,6 @@ async function structuredTap(context,{elementName,options}){
  if(heldKeys.size)throw Error('Release held keyboard modifiers before structured tap')
  if(options.modifiers?.length)throw Error('Native structured touch modifiers are not qualified')
  const selected=await driver.getWindowHandle()
- const {Pointer}=require('selenium-webdriver/lib/input')
  const {Emulation}=require('selenium-webdriver/bidi/generated/emulation')
  const emulation=await Emulation.create(driver)
  const needsTouch=await driver.executeScript(()=>navigator.maxTouchPoints===0)
@@ -326,14 +325,13 @@ async function structuredTap(context,{elementName,options}){
    if(await driver.executeScript(()=>navigator.maxTouchPoints)<1)throw Error('Native touch context is not available')
   }
   const e=await structuredOne(driver,elementName,options.timeout),point=await structuredPoint(driver,e,options)
-  // Selenium's public W3C Actions API has a distinct touch-pointer device.
-  // A Chrome BiDi pointer ack alone did not prove any trusted event; this
-  // uses the native WebDriver touch source with explicit contact geometry.
-  const touch=new Pointer('structured-native-touch',Pointer.Type.TOUCH)
-  const action=driver.actions()
-  action.insert(touch,touch.move({x:point.x,y:point.y,origin:Origin.VIEWPORT,duration:60}),
-    touch.press(0,1,1,0.5),{type:'pause',duration:80},touch.release(0))
-  await action.perform()
+  // Pinned Chromium Selenium backend: send actual native touch input through
+  // ChromeDriver's explicit DevTools command interface, never DOM dispatch.
+  // Both BiDi and W3C touch sequences acknowledged without trusted events in
+  // hosted Chrome; this fixed Chromium input contract is not a fallback.
+  await driver.sendDevToolsCommand('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:point.x,y:point.y,id:1,radiusX:1,radiusY:1,force:0.5}]})
+  await sleep(60,undefined,{signal:context.signal})
+  await driver.sendDevToolsCommand('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
  }finally{
   if(needsTouch)await emulation.setTouchOverride({contexts:[selected],maxTouchPoints:null})
  }

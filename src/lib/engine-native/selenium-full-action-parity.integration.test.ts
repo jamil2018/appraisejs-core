@@ -189,6 +189,12 @@ const server = createServer((req, res) => {
     return
   }
   res.setHeader('Content-Type', 'text/html')
+  if (req.url === '/touch') {
+    res.end(
+      '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Native touch</title><style>#tap{position:absolute;left:50px;top:50px;width:160px;height:80px;touch-action:none;}#trace{position:absolute;top:160px}</style><button id="tap">Tap</button><div id="trace">no-event</div><script>for(const name of ["pointerdown","pointerup","touchstart","touchend","pointercancel","mousedown","mouseup","click"]){document.addEventListener(name,e=>{const t=document.getElementById("trace");t.textContent+="|"+name+":"+String(e.pointerType||"-")+":"+e.target.id+":"+e.isTrusted})}</script>',
+    )
+    return
+  }
   if (req.url === '/popup') {
     res.end('<title>Future popup</title>')
     return
@@ -287,8 +293,6 @@ it.skipIf(!browserAvailable)(
       }),
       loc('hover', 'hover', '#hover'),
       assertion('hovered', '#signal', 'hover'),
-      loc('tap', 'tap', '#tap'),
-      s('tapped', 'browser.synchronization.wait.for.element.text', { elementName: '#signal', expectedText: 'touch' }),
       loc('select', 'selectOption', '#select', [{ value: 'b' }]),
       s('selected-option', 'browser.assertions.value', { target: '#select', value: 'b' }),
       loc('set-file', 'setInputFiles', '#upload', [[ref, secondRef]]),
@@ -316,9 +320,17 @@ it.skipIf(!browserAvailable)(
       page('timeout', 'waitForTimeout', [20]),
       s('final-title', 'browser.browser.assertion.assert.page.title', { expected: 'Next' }),
     ]
+    const touch = [
+      open('/touch'),
+      loc('tap', 'tap', '#tap'),
+      s('touch-settle', 'browser.waits.duration', { duration: 0.15 }),
+      assertion('trusted-touch', '#trace', 'pointerup:touch:tap:true'),
+    ]
     expect(
       new Set(
-        structured.filter(x => x.operationId.endsWith('structured.locator.operation')).map(x => x.inputs.operation),
+        [...structured, ...touch]
+          .filter(x => x.operationId.endsWith('structured.locator.operation'))
+          .map(x => x.inputs.operation),
       ),
     ).toEqual(new Set(seleniumStructuredLocatorMethods))
     expect(
@@ -335,6 +347,7 @@ it.skipIf(!browserAvailable)(
     const cases = [
       c('file', ordinary),
       c('structured', structured),
+      c('touch', touch),
       c('popup', popup),
       c('negative', [
         open(),
@@ -425,6 +438,7 @@ it.skipIf(!browserAvailable)(
           const wanted: Record<string, string> = {
             file: 'passed',
             structured: 'passed',
+            touch: 'passed',
             popup: 'passed',
             negative: 'error',
             changed: 'failed',
@@ -469,6 +483,7 @@ it.skipIf(!browserAvailable)(
         expect(outcomes).toEqual([
           ['file', 'passed'],
           ['structured', 'passed'],
+          ['touch', 'passed'],
           ['popup', 'passed'],
           ['negative', 'error'],
           ['changed', 'failed'],
