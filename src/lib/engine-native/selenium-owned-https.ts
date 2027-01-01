@@ -7,7 +7,8 @@ const path=require('node:path')
 const https=require('node:https')
 const net=require('node:net')
 const tls=require('node:tls')
-const {X509Certificate,createPrivateKey}=require('node:crypto')
+const {X509Certificate,createPrivateKey,createHash}=require('node:crypto')
+const sha256=bytes=>createHash('sha256').update(bytes).digest()
 const failure=()=>Error('Owned HTTPS relay trust material or transport unavailable')
 function readOwnedFile(directory,name){
   const file=path.join(directory,name)
@@ -31,12 +32,14 @@ function ownedHttpsConfiguration(target){
     if(!info.isDirectory()||info.uid!==process.getuid()||(info.mode&0o077)!==0)throw failure()
     const ca=readOwnedFile(directory,'ca.pem'),cert=readOwnedFile(directory,'certificate.pem'),key=readOwnedFile(directory,'private-key.pem')
     const authority=new X509Certificate(ca),leaf=new X509Certificate(cert)
+    const actualTrustHash='sha256:'+sha256(Buffer.concat([Buffer.from('appraise-native-https-trust-v1\\n','utf8'),sha256(authority.raw),sha256(leaf.raw)])).toString('hex')
+    if(process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH!==actualTrustHash)throw failure()
     if(!authority.ca||leaf.ca||!leaf.checkIP('127.0.0.1')||!leaf.checkIssued(authority)||!leaf.verify(authority.publicKey)||!leaf.checkPrivateKey(createPrivateKey(key)))throw failure()
     const checkServerIdentity=(host,peer)=>{
       const invalid=tls.checkServerIdentity(host,peer)
       if(invalid||peer.fingerprint256!==leaf.fingerprint256)return failure()
     }
-    return {ca,cert,key,checkServerIdentity}
+    return {ca,cert,key,checkServerIdentity,trustHash:actualTrustHash}
   }catch{throw failure()}
 }
 async function createOwnedHttpsRelay(target,configuration,handle,deny,violate){

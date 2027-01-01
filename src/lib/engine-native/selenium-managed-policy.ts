@@ -94,7 +94,7 @@ async function createManagedPolicy(target,options,configuration={}){
     throw Error('Invalid protected native credential policy')
   if(!configuration.credentialProtected&&process.env.APPRAISE_NATIVE_CREDENTIAL_MODE)
     throw Error('Credential runtime requires a protected artifact')
-  const httpsRuntime=process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY
+  const httpsRuntime=process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY||process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH
   if(!mode&&httpsRuntime)throw Error('Owned HTTPS relay requires managed policy')
   if(!mode)return {attach:async()=>{},navigate:(driver,url)=>driver.get(url),currentUrl:driver=>driver.getCurrentUrl(),beginStep:async()=>{},endStep:async()=>{},check:async()=>{},finish:async()=>{},close:async()=>{}}
   if(mode!=='1')throw new Error('Invalid managed native policy selection')
@@ -505,7 +505,7 @@ async function createManagedPolicy(target,options,configuration={}){
       if(credentialMode&&(!credentialShield||!credentialWasLoaded||credentialFillCount<1))throw Error('Native credential DOM fill evidence unavailable')
       if(credentialAuthPath&&(!exactCredentialFields()||permissionRequests!==1||permissionApprovals!==1||permissionConsumes!==1||permissionViolations!==0))
         throw Error('Native credential auth submission evidence incomplete')
-      return {scope:ownedHttps?(permission?'https-loopback-per-request-v1':'https-loopback-get-head-v1'):credentialAuthPath?'http-loopback-credential-auth-v1':credentialMode?'http-loopback-credential-dom-v1':permission?'http-loopback-per-request-v1':'http-loopback-get-head-v1',continuedReadRequests:nativeAllowed,proxiedReadAttempts:proxiedAllowed,unscopedWireDenials:unscopedDenied,...(permission?{permissionMode:'per-request-v1',permissionRequests,permissionApprovals,permissionConsumes,permissionViolations,permissionRequestIds,permissionConsumedIds}:{}),...(credentialMode?{credentialMode,credentialFillCount,...(credentialRequestId?{credentialRequestId}:{})}:{})}
+      return {scope:ownedHttps?(permission?'https-loopback-per-request-v1':'https-loopback-get-head-v1'):credentialAuthPath?'http-loopback-credential-auth-v1':credentialMode?'http-loopback-credential-dom-v1':permission?'http-loopback-per-request-v1':'http-loopback-get-head-v1',continuedReadRequests:nativeAllowed,proxiedReadAttempts:proxiedAllowed,unscopedWireDenials:unscopedDenied,...(ownedHttps?{tlsTrustHash:tlsConfiguration.trustHash}:{}),...(permission?{permissionMode:'per-request-v1',permissionRequests,permissionApprovals,permissionConsumes,permissionViolations,permissionRequestIds,permissionConsumedIds}:{}),...(credentialMode?{credentialMode,credentialFillCount,...(credentialRequestId?{credentialRequestId}:{})}:{})}
     },
     async close(){
       // The native driver is already being quit or failed to start. Destroy only

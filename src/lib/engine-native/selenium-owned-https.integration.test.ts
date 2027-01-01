@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, X509Certificate } from 'node:crypto'
 import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
 import { prepareSeleniumArtifact } from './selenium'
@@ -52,9 +52,21 @@ const cases = [
   makeCase('worker', [open('/page?mode=worker'), wait(1500), assertText('Mutation succeeded')]),
   makeCase('missing-trust', [open('/page?mode=changed'), assertText('Original')]),
   makeCase('mismatch', [open('/page?mode=changed'), assertText('Original')]),
+  makeCase('rotated-trust', [open('/page?mode=changed'), assertText('Original')]),
   makeCase('untrusted', [open('/page?mode=changed'), assertText('Original')]),
 ]
 const fixtureEnabled = process.env.APPRAISE_SE_OWNED_HTTPS_PROOF === '1'
+async function trustHash(directory: string) {
+  const digest = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest()
+  const ca = new X509Certificate(await readFile(path.join(directory, 'ca.pem')))
+  const leaf = new X509Certificate(await readFile(path.join(directory, 'certificate.pem')))
+  return (
+    'sha256:' +
+    digest(
+      Buffer.concat([Buffer.from('appraise-native-https-trust-v1\n', 'utf8'), digest(ca.raw), digest(leaf.raw)]),
+    ).toString('hex')
+  )
+}
 async function serverOptions(directory: string) {
   return {
     cert: await readFile(path.join(directory, 'certificate.pem')),
@@ -268,6 +280,7 @@ it.runIf(fixtureEnabled)(
           target?: string
           certDir?: string
           noTrust?: boolean
+          expectedTrustHash?: string
           cancel?: boolean
         } = {},
       ) => {
@@ -286,6 +299,8 @@ it.runIf(fixtureEnabled)(
           if (!options.noTrust) {
             env.APPRAISE_NATIVE_HTTPS_POLICY = 'owned-loopback-ca-v1'
             env.APPRAISE_NATIVE_HTTPS_DIRECTORY = options.certDir ?? trusted
+            env.APPRAISE_NATIVE_HTTPS_TRUST_HASH =
+              options.expectedTrustHash ?? (await trustHash(options.certDir ?? trusted))
           }
           env.APPRAISE_NATIVE_LIFECYCLE_SOCKET = lifecycleSocket
           if (options.permission)
@@ -343,6 +358,7 @@ it.runIf(fixtureEnabled)(
         continuedReadRequests: expect.any(Number),
         proxiedReadAttempts: expect.any(Number),
       })
+      expect(read.policy).toHaveProperty('tlsTrustHash', await trustHash(trusted))
       expect(read.policy!.continuedReadRequests).toBeGreaterThan(0)
       expect(read.observed).toEqual(
         expect.arrayContaining([
@@ -361,6 +377,7 @@ it.runIf(fixtureEnabled)(
       expect(allowed.observed.filter(x => x.method === 'POST')).toEqual([
         { method: 'POST', url: '/write?mode=allow', body: 'owned bytes', reserved: false, tls: true },
       ])
+      expect(allowed.policy).toHaveProperty('tlsTrustHash', await trustHash(trusted))
       expect(allowed.policy).toMatchObject({
         scope: 'https-loopback-per-request-v1',
         permissionMode: 'per-request-v1',
@@ -413,6 +430,14 @@ it.runIf(fixtureEnabled)(
       expect(wrong.projected.status, wrong.raw).toBe('error')
       expect(wrongCertificateHits).toBe(0)
       expect(wrong.policy).toBeNull()
+      const rotated = await run('rotated-trust', {
+        target: wrongCertificateOrigin,
+        certDir: mismatch,
+        expectedTrustHash: await trustHash(trusted),
+      })
+      expect(rotated.projected.status, rotated.raw).toBe('error')
+      expect(rotated.events).toHaveLength(0)
+      expect(wrongCertificateHits).toBe(0)
       const unseen = await run('untrusted', { target: untrustedOrigin, certDir: untrusted })
       expect(unseen.projected.status, unseen.raw).toBe('error')
       expect(untrustedHits).toBe(0)
@@ -433,4 +458,67 @@ it.runIf(fixtureEnabled)(
     }
   },
   360000,
+)
+
+it.runIf(fixtureEnabled)(
+  'independently enforces decrypted wire policy even without a native page request',
+  async () => {
+    const trusted = process.env.APPRAISE_SE_OWNED_TLS_TEST_DIRECTORY!
+    const root = await mkdtemp(path.join(tmpdir(), 'selenium-owned-https-wire-'))
+    const hits: string[] = []
+    const server = createServer(await serverOptions(trusted), (req, res) => {
+      hits.push(req.method ?? '')
+      res.end('owned response')
+    })
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw Error('No wire fixture address.')
+    const origin = 'https://127.0.0.1:' + address.port
+    const artifact = prepareSeleniumArtifact({ cases: [cases[0]], changesData: false })
+    try {
+      for (const filename of ['owned-https.cjs', 'managed-policy.cjs'])
+        await writeFile(path.join(root, filename), artifact.files.find(f => f.path === filename)!.source)
+      const script = `
+const fs=require('node:fs'),net=require('node:net'),tls=require('node:tls'),path=require('node:path')
+const {createManagedPolicy}=require('./managed-policy.cjs')
+;(async()=>{
+ const origin=new URL(process.env.APPRAISE_BASE_URL),ca=fs.readFileSync(path.join(process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY,'ca.pem'))
+ let port
+ const policy=await createManagedPolicy(origin,{enableBidi(){},addArguments(...args){port=Number(new URL(args.find(a=>a.startsWith('--proxy-server=')).split('=')[1]).port)}})
+ const request=method=>new Promise((resolve,reject)=>{
+   const socket=net.connect(port,'127.0.0.1')
+   socket.once('error',reject)
+   socket.once('connect',()=>socket.write('CONNECT '+origin.host+' HTTP/1.1\\r\\nHost: '+origin.host+'\\r\\n\\r\\n'))
+   socket.once('data',chunk=>{
+     if(!chunk.toString().startsWith('HTTP/1.1 200'))return reject(Error('Owned CONNECT unavailable'))
+     const secure=tls.connect({socket,ca,host:'127.0.0.1',rejectUnauthorized:true,checkServerIdentity:(_,peer)=>tls.checkServerIdentity('127.0.0.1',peer)},()=>secure.write(method+' / HTTP/1.1\\r\\nHost: '+origin.host+'\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n'))
+     let response=''
+     secure.on('error',reject);secure.on('data',part=>response+=part);secure.on('end',()=>resolve(response))
+   })
+ })
+ try{
+   const read=await request('GET'),write=await request('POST')
+   console.log(JSON.stringify({read:read.split('\\r\\n')[0],readBody:read.includes('owned response'),write:write.split('\\r\\n')[0]}))
+ }finally{await policy.close()}
+})().catch(error=>{console.error(error);process.exitCode=1})
+`
+      await writeFile(path.join(root, 'wire.cjs'), script)
+      const env = {
+        ...process.env,
+        APPRAISE_BASE_URL: origin,
+        APPRAISE_NATIVE_POLICY: '1',
+        APPRAISE_NATIVE_HTTPS_POLICY: 'owned-loopback-ca-v1',
+        APPRAISE_NATIVE_HTTPS_DIRECTORY: trusted,
+        APPRAISE_NATIVE_HTTPS_TRUST_HASH: await trustHash(trusted),
+      }
+      const { stdout } = await exec(process.execPath, ['wire.cjs'], { cwd: root, env, timeout: 30000 })
+      expect(JSON.parse(stdout)).toEqual({ read: 'HTTP/1.1 200 OK', readBody: true, write: 'HTTP/1.1 403 Forbidden' })
+      expect(hits).toEqual(['GET'])
+    } finally {
+      server.closeAllConnections()
+      await new Promise<void>(r => server.close(() => r()))
+      await rm(root, { recursive: true, force: true })
+    }
+  },
+  60000,
 )
