@@ -316,9 +316,9 @@ async function structuredTap(context,{elementName,options}){
  if(heldKeys.size)throw Error('Release held keyboard modifiers before structured tap')
  if(options.modifiers?.length)throw Error('Native structured touch modifiers are not qualified')
  const selected=await driver.getWindowHandle()
- const {Input}=require('selenium-webdriver/bidi/generated/input')
+ const {Pointer}=require('selenium-webdriver/lib/input')
  const {Emulation}=require('selenium-webdriver/bidi/generated/emulation')
- const domain=await Input.create(driver),emulation=await Emulation.create(driver)
+ const emulation=await Emulation.create(driver)
  const needsTouch=await driver.executeScript(()=>navigator.maxTouchPoints===0)
  try{
   if(needsTouch){
@@ -326,11 +326,14 @@ async function structuredTap(context,{elementName,options}){
    if(await driver.executeScript(()=>navigator.maxTouchPoints)<1)throw Error('Native touch context is not available')
   }
   const e=await structuredOne(driver,elementName,options.timeout),point=await structuredPoint(driver,e,options)
-  const touch={type:'pointer',id:'structured-native-touch',parameters:{pointerType:'touch'},actions:[
-    {type:'pointerMove',x:point.x,y:point.y,origin:'viewport',duration:40},
-    {type:'pointerDown',button:0},{type:'pause',duration:40},{type:'pointerUp',button:0}
-  ]}
-  await domain.performActions({context:selected,actions:[touch]})
+  // Selenium's public W3C Actions API has a distinct touch-pointer device.
+  // A Chrome BiDi pointer ack alone did not prove any trusted event; this
+  // uses the native WebDriver touch source with explicit contact geometry.
+  const touch=new Pointer('structured-native-touch',Pointer.Type.TOUCH)
+  const action=driver.actions()
+  action.insert(touch,touch.move({x:point.x,y:point.y,origin:Origin.VIEWPORT,duration:60}),
+    touch.press(0,1,1,0.5),{type:'pause',duration:80},touch.release(0))
+  await action.perform()
  }finally{
   if(needsTouch)await emulation.setTouchOverride({contexts:[selected],maxTouchPoints:null})
  }

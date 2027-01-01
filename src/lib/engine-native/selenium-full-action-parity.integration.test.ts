@@ -133,7 +133,7 @@ it('covers exact stock inventory, fixed direct methods and rejects malformed pat
 const capturedPasswords: string[] = []
 const fixtureHtml = (
   changed: boolean,
-) => String.raw`<!doctype html><title>Fixture</title><style>body{margin:0;padding:10px;}button,input,select,span{margin:4px;}#wrapper{position:relative;width:130px;height:50px}#covered,#overlay{position:absolute;inset:0;}#overlay{background:#bbb;}#far{margin-top:1100px;}</style>
+) => String.raw`<!doctype html><title>Fixture</title><style>body{margin:0;padding:10px;}button,input,select,span{margin:4px;}#wrapper{position:relative;width:130px;height:50px}#covered,#overlay{position:absolute;inset:0;}#overlay{background:#bbb;}#tap{touch-action:none;}#far{margin-top:1100px;}</style>
 <div id="wrapper"><button id="covered" onclick="signal('target')">Covered</button><button id="overlay" onclick="signal('overlay')">Overlay</button></div>
 <div id="signal"></div><button id="click" onclick="signal(event.shiftKey?'shift click':'click')" ondblclick="signal('double')">Click</button>
 <button id="hover" onmouseenter="signal('hover')">Hover</button><button id="tap" onpointerup="if(event.isTrusted)signal(event.pointerType)" ontouchend="if(event.isTrusted)signal('touch')">Tap</button><button id="event">Event</button>
