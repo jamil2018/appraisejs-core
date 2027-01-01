@@ -67,6 +67,14 @@ describe('native Selenium reviewed locator dialect', () => {
           },
         ],
       }),
+    ).not.toThrow()
+    expect(() =>
+      prepareSeleniumArtifact({
+        ...plan,
+        cases: [
+          { ...plan.cases[0], steps: [open, { ...next, inputs: { target: '#submit' }, locatorMode: 'journey' }] },
+        ],
+      }),
     ).toThrow(/Journey Selenium operation not qualified/)
     expect(() =>
       prepareSeleniumArtifact({

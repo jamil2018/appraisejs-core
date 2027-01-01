@@ -58,6 +58,9 @@ describe('Selenium stock operation inventory', () => {
       test('browser.forms.select.dropdown.option.by.index', { elementName: '#select', index: 1.5 }),
     ).toThrow()
     expect(() => test('browser.forms.upload.file', { elementName: '#file', filePath: 'x' })).toThrow()
-    expect(() => test('browser.assertions.visible', { target: '#visible' }, 'journey')).toThrow()
+    expect(() => test('browser.assertions.visible', { target: '#visible' }, 'journey')).not.toThrow()
+    expect(() => test('browser.mouse.click', { target: '#submit' }, 'journey')).toThrow(
+      /Journey Selenium operation not qualified/,
+    )
   })
 })
