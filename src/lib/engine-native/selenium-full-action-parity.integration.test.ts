@@ -136,7 +136,7 @@ const fixtureHtml = (
 ) => String.raw`<!doctype html><title>Fixture</title><style>body{margin:0;padding:10px;}button,input,select,span{margin:4px;}#wrapper{position:relative;width:130px;height:50px}#covered,#overlay{position:absolute;inset:0;}#overlay{background:#bbb;}#far{margin-top:1100px;}</style>
 <div id="wrapper"><button id="covered" onclick="signal('target')">Covered</button><button id="overlay" onclick="signal('overlay')">Overlay</button></div>
 <div id="signal"></div><button id="click" onclick="signal(event.shiftKey?'shift click':'click')" ondblclick="signal('double')">Click</button>
-<button id="hover" onmouseenter="signal('hover')">Hover</button><button id="tap" ontouchend="signal('touch')">Tap</button><button id="event">Event</button>
+<button id="hover" onmouseenter="signal('hover')">Hover</button><button id="tap" onpointerup="if(event.isTrusted)signal(event.pointerType)" ontouchend="if(event.isTrusted)signal('touch')">Tap</button><button id="event">Event</button>
 <input type="checkbox" id="check"><input id="input" onselect="signal('selected')"><input type="password" id="password">
 <span id="source">stored ordinary text</span><select id="select"><option value="a">A</option><option value="b">B</option></select>
 <a href="/download" id="download">Download</a><input id="upload" type="file" multiple><p id="file"></p>
@@ -242,6 +242,14 @@ it.skipIf(!browserAvailable)(
         targetPath: 'artifact:renamed.txt',
       }),
       s('log-download', 'browser.data.diagnostics.log.stored.variable', { variableName: 'download' }),
+      s('screenshot', 'browser.data.diagnostics.capture.page.screenshot', { variableName: 'shot' }),
+      s('log-screenshot', 'browser.data.diagnostics.log.stored.variable', { variableName: 'shot' }),
+      s('download-path', 'browser.downloads.click.and.wait.for.download', {
+        elementName: '#download',
+        filenameVariable: 'filename',
+        pathVariable: 'path',
+      }),
+      s('log-path', 'browser.data.diagnostics.log.stored.variable', { variableName: 'path' }),
       assertion('truth', '#truth', 'expected'),
     ]
     const structured = [
@@ -280,7 +288,7 @@ it.skipIf(!browserAvailable)(
       loc('hover', 'hover', '#hover'),
       assertion('hovered', '#signal', 'hover'),
       loc('tap', 'tap', '#tap'),
-      assertion('tapped', '#signal', 'touch'),
+      s('tapped', 'browser.synchronization.wait.for.element.text', { elementName: '#signal', expectedText: 'touch' }),
       loc('select', 'selectOption', '#select', [{ value: 'b' }]),
       s('selected-option', 'browser.assertions.value', { target: '#select', value: 'b' }),
       loc('set-file', 'setInputFiles', '#upload', [[ref, secondRef]]),
@@ -375,6 +383,7 @@ it.skipIf(!browserAvailable)(
         }
         await exec('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd, timeout: 120000 })
         const outcomes = []
+        const failures: string[] = []
         for (const expected of runCases) {
           const file = 'tests/' + createHash('sha256').update(expected.caseId).digest('hex') + '.test.cjs'
           const args = artifact.entrypoint.slice(1).filter(arg => !arg.startsWith('tests/') || arg === file)
@@ -393,15 +402,18 @@ it.skipIf(!browserAvailable)(
             r => ({ ...r, code: 0 }),
             err => ({ code: err.code, stdout: String(err.stdout), stderr: String(err.stderr) }),
           )
-          if (!result.stdout.trim())
-            throw Error(
-              'Native case did not return a terminal report: ' +
+          if (!result.stdout.trim()) {
+            failures.push(
+              'Native case had no terminal report: ' +
                 expected.caseId +
                 ' / ' +
                 result.code +
                 ' / ' +
                 result.stderr.slice(0, 500),
             )
+            outcomes.push([expected.caseId, 'no-terminal'])
+            continue
+          }
           const parsed = parseSeleniumNativeResult({
             reportText: result.stdout,
             exitCode: result.code,
@@ -419,7 +431,10 @@ it.skipIf(!browserAvailable)(
             idle: 'passed',
             'idle-timeout': 'error',
           }
-          expect(row.status, expected.caseId + ' ' + result.stdout + '\n' + result.stderr).toBe(wanted[expected.caseId])
+          if (row.status !== wanted[expected.caseId]) {
+            failures.push(expected.caseId + ' ' + result.stdout + '\n' + result.stderr)
+            continue
+          }
           if (expected.caseId === 'file') {
             expect(row.steps.find(x => x.stepId === 'log')?.diagnostic).toEqual({ type: 'string', value: '[REDACTED]' })
             expect(row.steps.find(x => x.stepId === 'log-random')?.diagnostic).toEqual({
@@ -428,6 +443,14 @@ it.skipIf(!browserAvailable)(
             })
             expect(row.steps.find(x => x.stepId === 'log-download')?.diagnostic).toEqual({
               type: 'download',
+              value: '[REDACTED]',
+            })
+            expect(row.steps.find(x => x.stepId === 'log-screenshot')?.diagnostic).toEqual({
+              type: 'screenshot',
+              value: '[REDACTED]',
+            })
+            expect(row.steps.find(x => x.stepId === 'log-path')?.diagnostic).toEqual({
+              type: 'artifactPath',
               value: '[REDACTED]',
             })
             const evidence = parseSeleniumNativeArtifactEvidence({
@@ -442,6 +465,7 @@ it.skipIf(!browserAvailable)(
           if (expected.caseId === 'popup')
             expect(row.steps.find(x => x.stepId === 'log')?.diagnostic).toEqual({ type: 'popup', value: '[REDACTED]' })
         }
+        expect(failures, failures.join('\n')).toEqual([])
         expect(outcomes).toEqual([
           ['file', 'passed'],
           ['structured', 'passed'],

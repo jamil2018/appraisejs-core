@@ -314,13 +314,26 @@ async function structuredSetInputFiles(context,{elementName,args,options}){
 async function structuredTap(context,{elementName,options}){
  const {driver,heldKeys}=context
  if(heldKeys.size)throw Error('Release held keyboard modifiers before structured tap')
- const e=await structuredOne(driver,elementName,options.timeout),point=await structuredPoint(driver,e,options)
+ if(options.modifiers?.length)throw Error('Native structured touch modifiers are not qualified')
+ const selected=await driver.getWindowHandle()
  const {Input}=require('selenium-webdriver/bidi/generated/input')
- const domain=await Input.create(driver),keys=(options.modifiers??[]).map(nativeKey)
- const touch={type:'pointer',id:'structured-native-touch',parameters:{pointerType:'touch'},actions:[{type:'pointerMove',x:point.x,y:point.y,origin:'viewport'},{type:'pointerDown',button:0},{type:'pointerUp',button:0}]}
- // This browser's native touch pointer path is distinct from mouse-click simulation.
- if(keys.length)throw Error('Native structured touch modifiers are not qualified')
- await domain.performActions({context:await driver.getWindowHandle(),actions:[touch]})
+ const {Emulation}=require('selenium-webdriver/bidi/generated/emulation')
+ const domain=await Input.create(driver),emulation=await Emulation.create(driver)
+ const needsTouch=await driver.executeScript(()=>navigator.maxTouchPoints===0)
+ try{
+  if(needsTouch){
+   await emulation.setTouchOverride({contexts:[selected],maxTouchPoints:1})
+   if(await driver.executeScript(()=>navigator.maxTouchPoints)<1)throw Error('Native touch context is not available')
+  }
+  const e=await structuredOne(driver,elementName,options.timeout),point=await structuredPoint(driver,e,options)
+  const touch={type:'pointer',id:'structured-native-touch',parameters:{pointerType:'touch'},actions:[
+    {type:'pointerMove',x:point.x,y:point.y,origin:'viewport',duration:40},
+    {type:'pointerDown',button:0},{type:'pause',duration:40},{type:'pointerUp',button:0}
+  ]}
+  await domain.performActions({context:selected,actions:[touch]})
+ }finally{
+  if(needsTouch)await emulation.setTouchOverride({contexts:[selected],maxTouchPoints:null})
+ }
 }
 async function structuredReady(context,state='load',timeout=10000){
  if(state==='networkidle')return waitNativeNetworkIdle(context,timeout)
