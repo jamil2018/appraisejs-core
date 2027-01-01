@@ -16,6 +16,9 @@ const app = 'http://127.0.0.1:' + Number(port)
 const marker = 'Native upgrade historical evidence'
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const db = new DatabaseSync(database, { readOnly: true })
+// The installed app can hold a short SQLite write transaction while persisting native evidence.
+// This read-only observer waits for that lock; it does not retry application operations or waive assertions.
+db.exec('PRAGMA busy_timeout = 5000')
 const read = () => {
   const runs = db
     .prepare('SELECT id, runId, name, targetProjectId, status, result, intent, evidenceHealth FROM TestRun')
