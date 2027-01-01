@@ -110,6 +110,7 @@ const test = base.extend({
     if (browserName !== 'chromium' || connectOptions)
       throw Error('This artifact requires a locally launched Chromium browser.')
     if(process.env.APPRAISE_NATIVE_PERMISSION_MODE && process.env.APPRAISE_NATIVE_POLICY !== '1') throw Error('Native per-request permission requires managed origin policy.')
+    if((process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY||process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH)&&process.env.APPRAISE_NATIVE_POLICY!=='1')throw Error('Managed HTTPS requires its exact origin policy.')
     const policy = process.env.APPRAISE_NATIVE_POLICY === '1'
       ? await startOriginProxy(process.env.APPRAISE_BASE_URL, process.env.APPRAISE_ALLOW_CHANGES === 'true')
       : undefined
@@ -119,7 +120,7 @@ const test = base.extend({
         const browser = await playwright.chromium.launch({
           ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : {}),
           ...(policy ? { args: policy.args } : {}),
-          ...(policy?.permission||policy?.httpsMode ? {env:Object.fromEntries(Object.entries(process.env).filter(([name])=>!['APPRAISE_NATIVE_PERMISSION_TOKEN','APPRAISE_NATIVE_PERMISSION_SOCKET','APPRAISE_NATIVE_HTTPS_DIRECTORY'].includes(name)))} : {}),
+          ...(policy?.permission||policy?.httpsMode ? {env:Object.fromEntries(Object.entries(process.env).filter(([name])=>!['APPRAISE_NATIVE_PERMISSION_TOKEN','APPRAISE_NATIVE_PERMISSION_SOCKET','APPRAISE_NATIVE_HTTPS_DIRECTORY','APPRAISE_NATIVE_HTTPS_TRUST_HASH'].includes(name)))} : {}),
         })
         if(policy) managedPolicies.set(browser,policy)
         return browser

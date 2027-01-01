@@ -24,7 +24,7 @@ const proxySource = [
   if(!['http:','https:'].includes(target.protocol) || target.hostname!=='127.0.0.1' || !target.port || target.username || target.password || target.search || target.hash)
     throw Error('Managed native origin policy requires an explicit owned loopback environment.')
   const httpsMode=target.protocol==='https:'
-  if(!httpsMode&&(process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY))
+  if(!httpsMode&&(process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY||process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH))
     throw Error('Managed HTTPS scope does not match the reviewed origin.')
   const https=httpsMode?require('node:https'):undefined
   const tlsMaterial=httpsMode?readOwnedHttpsMaterial(target):undefined
@@ -104,7 +104,12 @@ const proxySource = [
     '    const upstream = http.request(destination, { method: request.method, headers, timeout: timeoutMs }, received => {',
     `    if (['GET','HEAD'].includes(request.method)) proxiedReadAttempts++; else proxiedMutationAttempts++;
     const upstream = (httpsMode?https:http).request(destination, { method: request.method, headers, timeout: timeoutMs,
-      ...(httpsMode?{ca:tlsMaterial.ca,rejectUnauthorized:true,checkServerIdentity:require('node:tls').checkServerIdentity,agent:false}:{})
+      ...(httpsMode?{ca:tlsMaterial.ca,rejectUnauthorized:true,agent:false,checkServerIdentity:(host,certificate)=>{
+        const problem=require('node:tls').checkServerIdentity(host,certificate)
+        if(problem)return problem
+        const actual=certificate.raw&&require('node:crypto').createHash('sha256').update(certificate.raw).digest('hex')
+        if(actual!==tlsMaterial.leafHash)return Error('Owned fixture TLS leaf identity changed.')
+      }}:{})
     }, received => {
       if(httpsMode){
         if(!received.socket?.encrypted||received.socket.authorized!==true){rejectTls();received.resume();response.writeHead(502).end();return}
@@ -175,7 +180,7 @@ const proxySource = [
   ['    close: async () => {', '    close: async () => {\n      permission?.close()'],
   [
     '  return {\n    args:',
-    '  return {\n    permits, recordDenial, denials:()=>blocked, mutationAllowed:allowChanges, permission, protectCredentials, clearCredentialMaterial, httpsMode, stats:()=>({proxiedReadAttempts,proxiedMutationAttempts,blocked,credentialViolations,scopedWireDenials,tlsVerifiedRequests,tlsRejectedRequests}),\n    args:',
+    '  return {\n    permits, recordDenial, denials:()=>blocked, mutationAllowed:allowChanges, permission, protectCredentials, clearCredentialMaterial, httpsMode, tlsTrustHash:tlsMaterial?.trustHash, stats:()=>({proxiedReadAttempts,proxiedMutationAttempts,blocked,credentialViolations,scopedWireDenials,tlsVerifiedRequests,tlsRejectedRequests}),\n    args:',
   ],
 ].reduce((source, [from, to]) => replaceOnce(source, from, to), chromiumOriginGuard)
 
@@ -259,7 +264,7 @@ async function guardContext(context,policy,use,testInfo) {
       proxiedReadAttempts:after.proxiedReadAttempts-before.proxiedReadAttempts,
       proxiedMutationAttempts:after.proxiedMutationAttempts-before.proxiedMutationAttempts,
       unscopedWireDenials:after.blocked-before.blocked,...permissionReceipt,
-      ...(policy.httpsMode?{tlsVerifiedRequests:after.tlsVerifiedRequests-before.tlsVerifiedRequests,tlsRejectedRequests:after.tlsRejectedRequests-before.tlsRejectedRequests}:{}),
+      ...(policy.httpsMode?{tlsTrustHash:policy.tlsTrustHash,tlsVerifiedRequests:after.tlsVerifiedRequests-before.tlsVerifiedRequests,tlsRejectedRequests:after.tlsRejectedRequests-before.tlsRejectedRequests}:{}),
     })})
     if(deniedRequests){
       testInfo.annotations.push({type:'appraise.policyDenied',description:'managed-origin-method'})
