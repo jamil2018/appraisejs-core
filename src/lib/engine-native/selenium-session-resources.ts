@@ -109,8 +109,10 @@ function createSessions(resources,cancellation,refs){
           await username.clear();await username.sendKeys(values.username)
           await password.clear();await password.sendKeys(values.password)
           await submit.click()
-          proxy.assertLogin()
+          // Native click can resolve before navigation/redirect receipt settle.
+          // Verify exact success first, then the exact wire ticket, both bounded.
           await verifySuccess(driver,origin,contract)
+          proxy.assertLogin()
           const cookies=(await driver.manage().getCookies()).filter(cookie=>cookie.name===contract.cookieName)
           if(cookies.length!==1)throw Error(custody.SAFE)
           custody.retainCookie(origin,contract,cookies[0])

@@ -2,6 +2,9 @@ import { mkdtemp, writeFile, rm, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { createServer, request as httpRequest } from 'node:http'
+import { createRequire } from 'node:module'
+import { nativeSessionRuntimeSource } from './native-session-runtime'
 import { describe, expect, it } from 'vitest'
 import { preparePlaywrightArtifact } from './playwright'
 import { prepareSeleniumArtifact } from './selenium'
@@ -114,3 +117,61 @@ describe('Reviewed exact native browser session resources', () => {
     ).toThrow(/session resource scope/)
   })
 })
+
+it('terminates incidental favicon reads during credential typing without forwarding and refuses other unreviewed requests', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'native-session-proxy-'))
+  const file = path.join(root, 'runtime.cjs')
+  await writeFile(file, nativeSessionRuntimeSource)
+  const custody = createRequire(import.meta.url)(file)
+  let forwarded = 0
+  const server = createServer((req, res) => {
+    forwarded++
+    req.resume()
+    req.on('end', () => res.writeHead(303, { location: '/account' }).end())
+  })
+  let proxy: Awaited<ReturnType<typeof custody.createSessionProxy>> | undefined
+  try {
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw Error('Fixture unavailable')
+    const target = new URL('http://127.0.0.1:' + address.port + '/')
+    const contract = plan.cases[0].sessions[0].identity!
+    const values = { username: 'synthetic-user', password: 'synthetic-password' }
+    const send = (endpoint: string, method = 'GET', payload?: string) =>
+      new Promise<number>((resolve, reject) => {
+        const call = httpRequest(proxy!.url, {
+          method,
+          path: new URL(endpoint, target).href,
+          headers: payload
+            ? { 'content-type': 'application/x-www-form-urlencoded', 'content-length': Buffer.byteLength(payload) }
+            : { 'x-should-never-forward': values.password },
+        }, response => {
+          response.resume()
+          response.on('end', () => resolve(response.statusCode!))
+        })
+        call.on('error', reject)
+        call.end(payload)
+      })
+    const payload = new URLSearchParams({ username: values.username, password: values.password }).toString()
+    proxy = await custody.createSessionProxy(target)
+    proxy.arm(contract, values)
+    expect(await send('/favicon.ico')).toBe(204)
+    expect(forwarded).toBe(0)
+    expect(await send('/signin', 'POST', payload)).toBe(303)
+    proxy.assertLogin()
+    proxy.check()
+    expect(forwarded).toBe(1)
+    await proxy.close()
+    proxy = await custody.createSessionProxy(target)
+    proxy.arm(contract, values)
+    expect(await send('/favicon.ico?unexpected=1')).toBe(403)
+    expect(await send('/signin', 'POST', payload)).toBe(403)
+    expect(() => proxy!.check()).toThrow()
+    expect(forwarded).toBe(1)
+  } finally {
+    if (proxy) await proxy.close()
+    server.closeAllConnections()
+    if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()))
+    await rm(root, { recursive: true, force: true })
+  }
+}, 30000)

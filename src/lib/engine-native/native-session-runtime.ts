@@ -101,6 +101,13 @@ async function createSessionProxy(target){
         ticket.used=true;authWrites++
       }catch{return refuse(request,response,true)}
     }else{
+      // Chromium can request its favicon while the exact login ticket is
+      // armed. Terminate only this literal no-query request locally; no URL,
+      // headers, cookie or body are forwarded to any target during typing.
+      if(ticket&&!ticket.used&&['GET','HEAD'].includes(request.method)&&url.pathname==='/favicon.ico'&&!url.search&&
+         Number(request.headers['content-length']??0)===0&&!request.headers['transfer-encoding']){
+        request.resume();return response.writeHead(204,{'cache-control':'no-store','connection':'close'}).end()
+      }
       if(!['GET','HEAD'].includes(request.method)||Number(request.headers['content-length']??0)!==0||request.headers['transfer-encoding']||
          ticket&&!ticket.used)return refuse(request,response,true)
       // Never permit known filled credentials in any reviewed URL or GET query.
