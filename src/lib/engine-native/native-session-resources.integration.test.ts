@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { createServer } from 'node:http'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -209,7 +210,7 @@ for (const engine of engineList)
           }
           portableIdentityEnv = Object.fromEntries(
             Object.entries(expressions).map(([key, value]) => {
-              if (key === 'APPRAISE_NATIVE_SESSION_APPROVED_REFS') return [key, value]
+              if (key.startsWith('APPRAISE_NATIVE_SESSION_APPROVED_')) return [key, value]
               const alias = /^\$\{\{ secrets\.([A-Z_][A-Z0-9_]*) \}\}$/.exec(value)?.[1]
               if (!alias || !syntheticVault.has(alias)) throw Error('Missing synthetic CI alias.')
               return [key, syntheticVault.get(alias)!]
@@ -295,6 +296,28 @@ for (const engine of engineList)
           checkNoSecrets(denied.stdout + denied.stderr)
           expect(denied.code).toBe(1)
           expect(owned.hits).toMatchObject({ loginPosts: 0, roleA: 0, roleB: 0, anonymous: 0, rejected: 0 })
+          let unapprovedHits = 0
+          const other = createServer((request, response) => {
+            unapprovedHits++
+            request.resume()
+            response.writeHead(403).end()
+          })
+          try {
+            await new Promise<void>(resolve => other.listen(0, '127.0.0.1', resolve))
+            const address = other.address()
+            if (!address || typeof address === 'string') throw Error('Unapproved synthetic fixture unavailable.')
+            const wrongTarget = await runPortable({
+              ...portableEnv,
+              APPRAISE_BASE_URL: 'http://127.0.0.1:' + address.port + '/',
+            })
+            checkNoSecrets(wrongTarget.stdout + wrongTarget.stderr)
+            expect(wrongTarget.code).toBe(1)
+            expect(unapprovedHits).toBe(0)
+            expect(owned.hits).toMatchObject({ loginPosts: 0, roleA: 0, roleB: 0, anonymous: 0, rejected: 0 })
+          } finally {
+            other.closeAllConnections()
+            if (other.listening) await new Promise<void>(resolve => other.close(() => resolve()))
+          }
           for (const file of retained.artifact.files)
             expect(await readFile(path.join(exported, file.path), 'utf8')).toBe(file.source)
         }

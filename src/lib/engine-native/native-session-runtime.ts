@@ -21,15 +21,22 @@ function cancellationCheck(){
 }
 function preflight(refs){
   cancellationCheck()
-  targetURL()
+  const target=targetURL()
+  if(process.env.APPRAISE_NATIVE_SESSION_APPROVED_ORIGIN!==target.origin||
+    process.env.APPRAISE_NATIVE_SESSION_APPROVED_TARGET!==target.href)throw Error(SAFE)
+  if(['HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','http_proxy','https_proxy','all_proxy','GLOBAL_AGENT_HTTP_PROXY','NODE_USE_ENV_PROXY'].some(key=>process.env[key])||
+    Object.keys(process.env).some(key=>key.startsWith('APPRAISE_NATIVE_API_CLIENT_')))throw Error(SAFE)
   if(process.env.APPRAISE_ALLOW_CHANGES!=='true'||process.env.APPRAISE_NATIVE_POLICY||process.env.APPRAISE_NATIVE_CREDENTIAL_MODE||
     process.env.APPRAISE_NATIVE_PERMISSION_MODE||process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY||
     process.env.SELENIUM_REMOTE_URL||['DEBUG','NODE_DEBUG','SELENIUM_DEBUG','CHROMEDRIVER_VERBOSE','CHROME_LOG_FILE','PWDEBUG','PLAYWRIGHT_DEBUG','NODE_OPTIONS'].some(k=>process.env[k])||
     process.execArgv.some(arg=>/^(?:--inspect|--cpu-prof|--heap-prof|--report|--trace)/.test(arg)))throw Error(SAFE)
   // Identical reference set explicitly approved at ordinary run/export invocation.
   let approved
-  try{approved=JSON.parse(process.env.APPRAISE_NATIVE_SESSION_APPROVED_REFS??'[]')}catch{throw Error(SAFE)}
+  try{approved=JSON.parse(process.env.APPRAISE_NATIVE_SESSION_APPROVED_REFS)}catch{throw Error(SAFE)}
   if(!Array.isArray(approved)||!exact(approved,refs)||new Set(refs).size!==refs.length||refs.some(ref=>!identityRef.test(ref)))throw Error(SAFE)
+  const identityKeys=refs.flatMap(ref=>['APPRAISE_NATIVE_IDENTITY_'+ref+'_USERNAME','APPRAISE_NATIVE_IDENTITY_'+ref+'_PASSWORD']).sort()
+  const ambientIdentityKeys=Object.keys(process.env).filter(key=>key.startsWith('APPRAISE_NATIVE_IDENTITY_')).sort()
+  if(!exact(identityKeys,ambientIdentityKeys))throw Error(SAFE)
   for(const ref of refs)credential(ref)
 }
 function credential(ref){

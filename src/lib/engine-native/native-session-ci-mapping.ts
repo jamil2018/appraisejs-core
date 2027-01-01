@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import {
   sessionIdentityApproval,
+  sessionApprovedTargetEnvironment,
   type SessionIdentityApprovalScope,
   type SessionResourceManifest,
 } from './native-session-artifact-support'
@@ -98,6 +99,7 @@ export function sessionCiSecretEnvironment(
   const review = sessionCiSecretReview(scope, manifest, mapping)
   if (approvalHash !== review.hash) throw Error('CI native identity secret alias review changed or was not approved.')
   return {
+    ...sessionApprovedTargetEnvironment(review.value.baseUrl),
     APPRAISE_NATIVE_SESSION_APPROVED_REFS: JSON.stringify(review.value.refs),
     ...Object.fromEntries(
       review.value.identities.flatMap(item => [
