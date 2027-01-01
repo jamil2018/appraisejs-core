@@ -58,7 +58,9 @@ async function register(page: Page, engine: Engine, origin: string) {
   await register.getByLabel('Project name').fill(displayName)
   await register.getByRole('button', { name: 'Register project' }).click()
   await expect(register).toBeHidden()
-  const project = await prisma.targetProject.findFirstOrThrow({ where: { displayName } })
+  const project = await prisma.targetProject.findFirstOrThrow({
+    where: { displayName, normalizedRemoteOrigin: origin },
+  })
   expect(project.automationFramework).toBe(engine)
   const environment = await prisma.environment.findFirstOrThrow({
     where: { targetProjectId: project.id, baseUrl: origin },
@@ -303,7 +305,7 @@ async function review(page: Page, engine: Engine, edited: Awaited<ReturnType<typ
   return { start, prepared }
 }
 
-async function checkReportIntegrity(page: Page, href: string, id: string) {
+async function checkReportIntegrity(page: Page, href: string, testRunId: string, id: string) {
   // Attach a valid metric to a click that never emitted one in this disposable report.
   const injected = JSON.stringify(
     advancedMetricSchema.parse({
@@ -313,23 +315,40 @@ async function checkReportIntegrity(page: Page, href: string, id: string) {
   )
   await page.goto(href)
   const evidence = page.getByLabel('Step evidence')
-  await expect(evidence.getByText(title, { exact: true })).toBeVisible()
-  await prisma.reportStep.update({
-    where: { id, nativeAdvancedMetricJson: null },
-    data: { nativeAdvancedMetricJson: injected },
-  })
-  try {
-    await page.reload()
-    await expect(page.getByRole('heading', { name: 'Couldn’t verify native report' })).toBeVisible()
-    await expect(evidence).toHaveCount(0)
-  } finally {
-    await prisma.reportStep.update({
-      where: { id, nativeAdvancedMetricJson: injected },
-      data: { nativeAdvancedMetricJson: null },
-    })
+  async function verifyOriginal() {
+    await expect(evidence.getByText(title, { exact: true })).toBeVisible()
+    await expect(page.getByText('The current report artifact could not be verified.')).toHaveCount(0)
   }
-  await page.reload()
-  await expect(evidence.getByText(title, { exact: true })).toBeVisible()
+  async function rejectChange(setChanged: (changed: boolean) => Promise<unknown>) {
+    await setChanged(true)
+    try {
+      await page.reload()
+      await expect(page.getByRole('heading', { name: 'Couldn’t verify native report' })).toBeVisible()
+      await expect(evidence).toHaveCount(0)
+    } finally {
+      await setChanged(false)
+    }
+    await page.reload()
+    await verifyOriginal()
+  }
+  await verifyOriginal()
+  for (const [field, value] of [
+    ['nativeAdvancedMetricJson', injected],
+    ['errorMessage', 'Unexpected click failure'],
+  ] as const) {
+    await rejectChange(changed =>
+      prisma.reportStep.update({
+        where: { id, [field]: changed ? null : value },
+        data: { [field]: changed ? value : null },
+      }),
+    )
+  }
+  await rejectChange(changed =>
+    prisma.engineNativeQualificationReceipt.update({
+      where: { testRunId, status: changed ? 'COMPLETED' : 'ERROR' },
+      data: { status: changed ? 'ERROR' : 'COMPLETED' },
+    }),
+  )
 }
 
 for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
@@ -417,7 +436,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
       await page.reload()
       await expect(evidence).toBeVisible()
       await replayReviewedFlow(page, run.id, prepared, statuses, address.port)
-      await checkReportIntegrity(page, report, records[1].id)
+      await checkReportIntegrity(page, report, run.id, records[1].id)
       expect(visits).toEqual([...expected, ...expected])
       expect(await prisma.engineNativeArtifact.findMany({ where })).toEqual([prepared])
       expect(await prisma.testRun.count({ where })).toBe(1)

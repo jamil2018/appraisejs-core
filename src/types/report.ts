@@ -24,7 +24,7 @@ export const reportDetailInclude = {
     include: {
       ...runRelations,
       runtimeCapsule: { select: { id: true } },
-      engineNativeQualification: { select: { id: true } },
+      engineNativeQualification: { select: { id: true, status: true } },
     },
   },
   features: { include: { tags: true, scenarios: { include: scenarioExecution } } },

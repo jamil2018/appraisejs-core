@@ -133,7 +133,9 @@ const ViewReport = async ({
       : null
   if (
     nativeReport &&
-    (!testRun.engineNativeQualification || !currentEvidence || currentEvidence.evidenceHealth.startsWith('invalid_'))
+    (testRun.engineNativeQualification?.status !== 'COMPLETED' ||
+      !currentEvidence ||
+      currentEvidence.evidenceHealth.startsWith('invalid_'))
   ) {
     return (
       <AuthoringLoadError
@@ -515,7 +517,7 @@ const ViewReport = async ({
         <p className="mt-1 text-sm text-muted-foreground">
           Recorded evidence status: {testRun.evidenceHealth.replaceAll('_', ' ')}
         </p>
-        {currentEvidence && (
+        {!nativeReport && currentEvidence && (
           <p className="text-sm text-muted-foreground">
             {currentEvidence.reportByteVerification &&
             (currentEvidence.reportByteVerification === 'mismatch' || currentEvidence.evidenceHealth === 'valid')

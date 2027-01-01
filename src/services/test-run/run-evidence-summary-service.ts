@@ -510,6 +510,12 @@ async function summarizeNativeRunEvidence(testRun: TestRunForEvidence, client: E
                 ? 'SKIPPED'
                 : 'UNDEFINED'
         if (
+          s.errorMessage !==
+            (expected.status === 'failed'
+              ? 'Native assertion failed.'
+              : expected.status === 'error'
+                ? 'Native execution error.'
+                : null) ||
           s.nativeFlowSkipReason !== (expected.status === 'skipped' ? (expected.skipReason ?? null) : null) ||
           s.nativeDiagnosticJson !==
             ('diagnostic' in expected && expected.diagnostic !== undefined
