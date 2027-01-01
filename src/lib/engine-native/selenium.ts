@@ -1,3 +1,12 @@
+import {
+  prepareNativeFlow,
+  renderNativeFlow,
+  nativeFlowInputSource,
+  nativeScenarioFlowSchema,
+  nativeVisualGroupsSchema,
+  type NativeScenarioFlow,
+  type NativeVisualGroups,
+} from './native-scenario-flow'
 import { isPassiveNativeJourneyOperation, isSingleClickPermissionJourney } from './journey-passive-operations'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
@@ -58,7 +67,14 @@ type Step = {
   inputs: Record<string, Input>
   action: ActionReference
 }
-type Case = { caseId: string; scenarioRevisionId: string; title: string; steps: Step[] }
+type Case = {
+  caseId: string
+  scenarioRevisionId: string
+  title: string
+  steps: Step[]
+  flow?: NativeScenarioFlow
+  visualGroups?: NativeVisualGroups
+}
 type File = { path: string; source: string }
 
 const id = z.string().regex(/^[A-Za-z0-9._:-]{1,200}$/)
@@ -81,6 +97,8 @@ const testCase = z
     scenarioRevisionId: id,
     title: z.string().min(1).max(500),
     steps: z.array(step).min(1).max(128),
+    flow: nativeScenarioFlowSchema.optional(),
+    visualGroups: nativeVisualGroupsSchema.optional(),
   })
   .strict()
 const plan = z
@@ -246,6 +264,8 @@ export function prepareSeleniumArtifact(value: {
     permissionMode,
     credentialSubmissionPath,
   } = plan.parse(value)
+  if (permissionMode && cases.some(c => !!c.flow))
+    throw Error('Executable native flow cannot use managed request permission.')
   if (
     permissionMode &&
     !credentialSubmissionPath &&
@@ -339,7 +359,9 @@ export function prepareSeleniumArtifact(value: {
   let mutates = false
   const stepMappings: Array<{ caseId: string; scenarioRevisionId: string; stepId: string; action: ActionReference }> =
     []
-  const specs = cases.map(c => {
+  const specs = cases.map(original => {
+    const preparedFlow = prepareNativeFlow(original)
+    const c = { ...original, steps: preparedFlow.steps }
     if (new Set(c.steps.map(s => s.stepId)).size !== c.steps.length) throw new Error('Duplicate step ID')
     const lines = c.steps.map((s, index) => {
       if (s.reviewedExtension) {
@@ -400,15 +422,17 @@ export function prepareSeleniumArtifact(value: {
         stepId: s.stepId,
         action: s.action,
       })
-      return `    // Action ${literal(s.action)}\n    await actions.${entry[2]}(context, ${literal(inputs)})\n`
+      return `    // Action ${literal(s.action)}\n    await actions.${entry[2]}(context, ${preparedFlow.dynamicInputSources.has(s.stepId) ? nativeFlowInputSource(inputs as Record<string, unknown>, preparedFlow.dynamicInputSources.get(s.stepId)) : literal(inputs)})\n`
     })
     // Test names carry stable case/step IDs. Failed steps throw naturally and do not run successors.
-    const calls = lines
-      .map(
-        (line, i) =>
-          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n        actions.beginArtifactStep(context,identity.stepId)\n        await cancellation.step(async () => {\n          await policy.check()\n          await actions.flushDialog(context)\n          const hadPendingDialog = context.pendingDialog !== null\n          await policy.beginStep(identity,${c.steps[i].operationId === 'browser.mouse.click' && !c.steps[i].reviewedExtension},driver,${literal(c.steps[i].operationId)})\n          try {\n${line}            await actions.flushDialog(context,false,hadPendingDialog)\n          } catch(error) { await policy.check(); throw error } finally { await policy.endStep() }\n          await policy.check()\n        })\n        const artifactReceipts=await cancellation.step(()=>actions.verifyArtifactStep(context,identity.stepId))\n        cancellation.check()\n        record({...identity, status:'passed', durationMs:performance.now()-started})\n        for(const receipt of artifactReceipts)recordArtifact(receipt)\n      } catch (error) {\n        if(error?.code === 'ERR_ASSERTION') {\n          try { policyReceipt=await cancellation.step(() => policy.finish()) } catch(policyError) { error=policyError }\n        }\n        const message = ${credentialProtected ? "cancellation.signal.aborted?'Credential-protected native execution cancelled.':actions.credentialSafeMessage" : 'String(error?.message ?? error).slice(0,4000)'}\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        ${credentialProtected ? 'throw actions.credentialStepError(identity.stepId,cancellation.signal.aborted)' : `throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})`}\n      } finally { actions.endArtifactStep(context) }\n    }\n`,
-      )
-      .join('')
+    const individualCalls = lines.map(
+      (line, i) =>
+        `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n        actions.beginArtifactStep(context,identity.stepId)\n        await cancellation.step(async () => {\n          await policy.check()\n          await actions.flushDialog(context)\n          const hadPendingDialog = context.pendingDialog !== null\n          await policy.beginStep(identity,${c.steps[i].operationId === 'browser.mouse.click' && !c.steps[i].reviewedExtension},driver,${literal(c.steps[i].operationId)})\n          try {\n${line}            await actions.flushDialog(context,false,hadPendingDialog)\n          } catch(error) { await policy.check(); throw error } finally { await policy.endStep() }\n          await policy.check()\n        })\n        const artifactReceipts=await cancellation.step(()=>actions.verifyArtifactStep(context,identity.stepId))\n        cancellation.check()\n        record({...identity, status:'passed', durationMs:performance.now()-started})\n        for(const receipt of artifactReceipts)recordArtifact(receipt)\n      } catch (error) {\n        if(error?.code === 'ERR_ASSERTION') {\n          try { policyReceipt=await cancellation.step(() => policy.finish()) } catch(policyError) { error=policyError }\n        }\n        const message = ${credentialProtected ? "cancellation.signal.aborted?'Credential-protected native execution cancelled.':actions.credentialSafeMessage" : 'String(error?.message ?? error).slice(0,4000)'}\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        ${credentialProtected ? 'throw actions.credentialStepError(identity.stepId,cancellation.signal.aborted)' : `throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})`}\n      } finally { actions.endArtifactStep(context) }\n    }\n`,
+    )
+    const calls =
+      preparedFlow.evidence || preparedFlow.visualGroups.size
+        ? renderNativeFlow(preparedFlow, individualCalls, 'selenium')
+        : individualCalls.join('')
     return { c, calls }
   })
   if (usedExtensions.size !== extensions.length) throw new Error('Unused reviewed Selenium Action supplied')

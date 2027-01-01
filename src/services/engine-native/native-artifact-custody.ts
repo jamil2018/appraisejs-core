@@ -248,6 +248,7 @@ export function readNativeArtifactDescriptors(
     exitCode: raw.exitCode,
     expectedCases: retained.artifact.cases.map(c => ({
       caseId: c.caseId,
+      ...(c.flow ? { flow: c.flow } : {}),
       stepIds: retained.artifact.stepMappings.filter(s => s.caseId === c.caseId).map(s => s.stepId),
     })),
     expectedArtifactSteps: expectedNativeArtifactSteps(retained),

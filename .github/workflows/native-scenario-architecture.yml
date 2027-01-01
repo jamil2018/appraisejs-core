@@ -1,0 +1,49 @@
+name: Engine-native scenario architecture
+on:
+  push:
+    branches: [codex/native-scenario-architecture]
+permissions:
+  contents: read
+jobs:
+  flow:
+    name: Engine-native typed flow in both actual browsers
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      APPRAISE_NATIVE_FLOW_BROWSER_PROOF: '1'
+      DATABASE_URL: file:./native-flow-qualification.db
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Native Chrome and matching WebDriver
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+          google-chrome --version
+          chromedriver --version
+      - run: npx --no-install vitest run src/lib/engine-native/native-scenario-flow.test.ts src/lib/engine-native/artifact.test.ts src/lib/engine-native/playwright-result.test.ts src/lib/engine-native/selenium-result.test.ts --reporter=default
+  app:
+    name: Saved flows, exact authored grouping and migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: file:./native-flow-qualification.db
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run migration:inventory:check && npm run validate:migrations
+      - run: npx --no-install vitest run src/services/engine-native/saved-scenario-source.sqlite.integration.test.ts src/services/engine-native/native-scenario-flow-service.sqlite.integration.test.ts --reporter=default
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install tsc -p tsconfig.native-flow-check.json --noEmit

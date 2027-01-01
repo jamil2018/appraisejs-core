@@ -270,6 +270,10 @@ async function projectTestCases(
 ) {
   const records: CollaborationRecord[] = []
   for (const item of entities.testCases) {
+    if (item.nativeFlowJson)
+      throw Error(
+        'Executable native flow is not yet supported by scenario Git exchange; export reviewed native source instead.',
+      )
     const content = await projectScenarioContent(transaction, item.steps, item.flowBlocks, portable, {
       stepTable: 'testCaseStep',
       blockTable: 'testCaseFlowBlock',
