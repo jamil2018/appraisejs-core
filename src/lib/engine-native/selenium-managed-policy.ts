@@ -85,7 +85,11 @@ async function createManagedPolicy(target,options,configuration={}){
   const mode=process.env.APPRAISE_NATIVE_POLICY
   const permission=permissionConfiguration(mode,configuration)
   const credentialMode=configuration.credentialProtected?process.env.APPRAISE_NATIVE_CREDENTIAL_MODE:null
-  if(configuration.credentialProtected&&(mode!=='1'||permission||!['isolated-dom-v1','brokered-http-loopback-v1'].includes(credentialMode)))
+  const credentialAuthPath=configuration.credentialSubmissionPath
+  if(credentialAuthPath&&(!configuration.credentialProtected||credentialMode!=='brokered-http-loopback-v1'||!permission||
+    typeof credentialAuthPath!=='string'||!/^[/][A-Za-z0-9._/-]{1,160}$/.test(credentialAuthPath)||credentialAuthPath.includes('//')||credentialAuthPath.split('/').some(segment=>segment==='.'||segment==='..')))
+    throw Error('Invalid explicit native credential auth submission path')
+  if(configuration.credentialProtected&&(mode!=='1'||(!credentialAuthPath&&permission)||!['isolated-dom-v1','brokered-http-loopback-v1'].includes(credentialMode)))
     throw Error('Invalid protected native credential policy')
   if(!configuration.credentialProtected&&process.env.APPRAISE_NATIVE_CREDENTIAL_MODE)
     throw Error('Credential runtime requires a protected artifact')
@@ -99,6 +103,10 @@ async function createManagedPolicy(target,options,configuration={}){
     throw new Error('Managed Selenium policy does not admit unrestricted reviewed custom driver Actions')
   const origin=target.origin
   let credentialShield=false,credentialFillCount=0,credentialWasLoaded=false,credentialRequestId=null
+  const credentialKinds=new Set(),credentialAuthHashes=new Set()
+  const safeAuthHeaderNames=new Set(['host','connection','proxy-connection','content-type','content-length','accept','accept-encoding','accept-language','origin','referer','user-agent','priority','cache-control','pragma','dnt','sec-gpc','sec-ch-ua','sec-ch-ua-mobile','sec-ch-ua-platform','sec-fetch-site','sec-fetch-mode','sec-fetch-dest','sec-fetch-user'])
+  const exactCredentialAuthUrl=url=>!!credentialAuthPath&&url.origin===origin&&url.pathname===credentialAuthPath&&!url.search&&!url.username&&!url.password&&!url.hash
+  const exactCredentialFields=()=>credentialWasLoaded&&credentialFillCount===2&&credentialKinds.has('username')&&credentialKinds.has('password')&&credentialAuthHashes.size>0
   const shieldError='Credential-protected native network request blocked'
   const signal=configuration.signal
   let currentStep=null,grant=null,collector=null,permissionRequests=0,permissionApprovals=0,permissionConsumes=0,permissionViolations=0
@@ -151,12 +159,12 @@ async function createManagedPolicy(target,options,configuration={}){
     }
     let url,wireGrant,body=Buffer.alloc(0)
     try{url=new URL(request.url)}catch{return refuse()}
-    if(credentialShield){
+    if(credentialShield&&!(credentialAuthPath&&request.method==='POST'&&exactCredentialAuthUrl(url))){
       if(url.hostname==='127.0.0.1')violate(shieldError)
       else unscopedDenied++
       return refuse()
     }
-    const read=allowedRequest(origin,request.method,request.url)&&Number(request.headers['content-length']??0)===0&&!request.headers['transfer-encoding']
+    const read=!credentialShield&&allowedRequest(origin,request.method,request.url)&&Number(request.headers['content-length']??0)===0&&!request.headers['transfer-encoding']
     if(read){
       if(Object.keys(request.headers).some(reserved)){denyPermission('Managed native policy denied a reserved permission header');return refuse()}
       if(armed)proxiedAllowed++
@@ -166,6 +174,10 @@ async function createManagedPolicy(target,options,configuration={}){
           body=await boundedBody(request)
           if(wireGrant.step.invalid||wireGrant.step!==currentStep||signal?.aborted||Date.now()>wireGrant.expires||
             !acceptedTypes.has(wireType(request))||wireType(request)!==wireGrant.contentType||digest(body)!==wireGrant.bodyHash)
+            throw Error()
+          if(wireGrant.credentialAuth&&(!credentialShield||!exactCredentialAuthUrl(url)||!exactCredentialFields()||
+            wireType(request)!=='application/json'||!credentialAuthHashes.has(digest(body))||
+            Object.keys(request.headers).some(name=>name!==GRANT_HEADER&&!safeAuthHeaderNames.has(name.toLowerCase()))))
             throw Error()
           permissionConsumes++
           wireGrant.step.consumed=true
@@ -182,7 +194,9 @@ async function createManagedPolicy(target,options,configuration={}){
         return refuse()
       }
     }
-    const headers={...filteredHeaders(request.headers),host:target.host}
+    const headers=wireGrant?.credentialAuth?
+      {host:target.host,'content-type':'application/json','content-length':String(body.length),accept:'application/json',origin}:
+      {...filteredHeaders(request.headers),host:target.host}
     let upstream
     try{upstream=http.request({hostname:'127.0.0.1',port:Number(target.port),method:request.method,path:url.pathname+url.search,headers,agent:false},remote=>{
       response.writeHead(remote.statusCode,remote.statusMessage,filteredHeaders(remote.headers))
@@ -256,6 +270,10 @@ async function createManagedPolicy(target,options,configuration={}){
       !Array.isArray(request.headers)||request.headers.some(header=>typeof header?.name!=='string'||reserved(header.name)))
       return refuse('Managed native policy denied an out-of-scope or duplicate mutation')
     const url=new URL(request.url),exactPath=requestPath(url)
+    const credentialAuth=credentialShield&&!!credentialAuthPath
+    if(credentialShield&&(!credentialAuth||!exactCredentialAuthUrl(url)||!exactCredentialFields()||
+      request.headers.some(header=>!safeAuthHeaderNames.has(header.name.toLowerCase()))))
+      return refuse('Credential-protected native auth request outside reviewed path or header scope')
     if(exactPath===undefined||!Number.isSafeInteger(request.bodySize)||request.bodySize<0||request.bodySize>MAX_WRITE_BYTES)
       return refuse('Managed native policy denied an unsupported mutation URL or body size')
     step.claimed=true
@@ -275,6 +293,8 @@ async function createManagedPolicy(target,options,configuration={}){
         if(body.length!==request.bodySize||body.length>MAX_WRITE_BYTES)throw Error()
       }
     }catch{return refuse('Managed native policy could not verify exact native mutation bytes')}
+    if(credentialAuth&&(contentType!=='application/json'||!credentialAuthHashes.has(digest(body))))
+      return refuse('Credential-protected native auth body differed from exact approved credential form')
     if(step.invalid||signal?.aborted||currentStep!==step)return refuse('Managed native mutation permission expired before broker request')
     permissionRequests++
     const requestId=randomUUID()
@@ -285,7 +305,7 @@ async function createManagedPolicy(target,options,configuration={}){
     const nonce=randomUUID()
     let resolve
     const consumed=new Promise(r=>{resolve=r})
-    const item={nonce,requestId,step,method:request.method,path:exactPath,bodyHash:digest(body),contentType,expires:Date.now()+1500,resolve}
+    const item={nonce,requestId,step,credentialAuth,method:request.method,path:exactPath,bodyHash:digest(body),contentType,expires:Date.now()+1500,resolve}
     grant=item
     try{
       await domain.continueRequest({request:request.request,headers:[...request.headers,{name:GRANT_HEADER,value:{type:'string',value:nonce}}]})
@@ -311,17 +331,25 @@ async function createManagedPolicy(target,options,configuration={}){
       if(!nativeAllowed||!proxiedAllowed)throw Error('Native credential selected deployment was not observed')
       credentialShield=true
     },
-    credentialLoaded(id){
+    credentialLoaded(id,authHashes){
       if(!credentialShield||credentialWasLoaded||
         (credentialMode==='brokered-http-loopback-v1'?!/^[a-f0-9-]{36}$/.test(id??''):id!==null))
         throw Error('Native credential load identity invalid')
+      if(credentialAuthPath){
+        if(!Array.isArray(authHashes)||authHashes.length!==2||authHashes.some(value=>typeof value!=='string'||!/^[a-f0-9]{64}$/.test(value)))
+          throw Error('Native credential auth body binding unavailable')
+        for(const hash of authHashes)credentialAuthHashes.add(hash)
+      }else if(authHashes!==undefined)throw Error('Unexpected native credential auth form binding')
       credentialWasLoaded=true;credentialRequestId=id
     },
-    credentialFilled(){
+    credentialFilled(kind){
       if(!credentialShield||!credentialWasLoaded||credentialFillCount>=128)throw Error('Native credential fill evidence invalid')
+      if(credentialAuthPath&&(!['username','password'].includes(kind)||credentialKinds.has(kind)))throw Error('Native auth requires exactly one fill per credential field kind')
+      credentialKinds.add(kind)
       credentialFillCount++
     },
     permissionMode:permission?'per-request-v1':null,
+    credentialAuthSubmission:!!credentialAuthPath,
     async beginStep(identity,eligible,driver){
       if(!permission)return
       if(currentStep||identity.caseId!==configuration.caseId||typeof identity.stepId!=='string')throw Error('Managed native Action permission overlap or identity mismatch')
@@ -404,7 +432,7 @@ async function createManagedPolicy(target,options,configuration={}){
             await domain.failRequest({request:request.request});return
           }
           if(!allowed||credentialShield){
-            if(permission&&!credentialShield)return decideMutation(event,request)
+            if(permission&&(!credentialShield||credentialAuthPath))return decideMutation(event,request)
             violate(credentialShield?shieldError:explain(origin,request.method,request.url))
             await domain.failRequest({request:request.request});return
           }
@@ -451,12 +479,15 @@ async function createManagedPolicy(target,options,configuration={}){
       await sleep(300)
       await check()
       if(credentialMode&&(!credentialShield||!credentialWasLoaded||credentialFillCount<1))throw Error('Native credential DOM fill evidence unavailable')
-      return {scope:credentialMode?'http-loopback-credential-dom-v1':permission?'http-loopback-per-request-v1':'http-loopback-get-head-v1',continuedReadRequests:nativeAllowed,proxiedReadAttempts:proxiedAllowed,unscopedWireDenials:unscopedDenied,...(permission?{permissionMode:'per-request-v1',permissionRequests,permissionApprovals,permissionConsumes,permissionViolations,permissionRequestIds,permissionConsumedIds}:{}),...(credentialMode?{credentialMode,credentialFillCount,...(credentialRequestId?{credentialRequestId}:{})}:{})}
+      if(credentialAuthPath&&(!exactCredentialFields()||permissionRequests!==1||permissionApprovals!==1||permissionConsumes!==1||permissionViolations!==0))
+        throw Error('Native credential auth submission evidence incomplete')
+      return {scope:credentialAuthPath?'http-loopback-credential-auth-v1':credentialMode?'http-loopback-credential-dom-v1':permission?'http-loopback-per-request-v1':'http-loopback-get-head-v1',continuedReadRequests:nativeAllowed,proxiedReadAttempts:proxiedAllowed,unscopedWireDenials:unscopedDenied,...(permission?{permissionMode:'per-request-v1',permissionRequests,permissionApprovals,permissionConsumes,permissionViolations,permissionRequestIds,permissionConsumedIds}:{}),...(credentialMode?{credentialMode,credentialFillCount,...(credentialRequestId?{credentialRequestId}:{})}:{})}
     },
     async close(){
       // The native driver is already being quit or failed to start. Destroy only
       // this case's owned forwarding sockets; never touch another process.
       revoke()
+      credentialAuthHashes.clear()
       for(const request of upstreams)request.destroy()
       for(const socket of deniedSockets)socket.destroy()
       proxy.closeAllConnections()

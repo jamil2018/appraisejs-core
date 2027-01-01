@@ -13,6 +13,7 @@ import {
   seleniumCredentialSource,
   seleniumCredentialReporter,
   isSeleniumCredentialPlan,
+  seleniumCredentialSubmissionPath,
 } from './selenium-credential'
 import { seleniumManagedPolicySource } from './selenium-managed-policy'
 import { seleniumStockSelector, seleniumSelectorSource, parseSeleniumNativeLocator } from './selenium-selector'
@@ -77,6 +78,7 @@ const plan = z
     cases: z.array(testCase).min(1).max(256),
     changesData: z.boolean().optional(),
     permissionMode: z.literal('per-request-v1').optional(),
+    credentialSubmissionPath: seleniumCredentialSubmissionPath.optional(),
     reviewedExtensions: z.array(reviewedExtensionSchema).max(256).optional(),
   })
   .strict()
@@ -214,11 +216,19 @@ export function prepareSeleniumArtifact(value: {
   cases: Case[]
   changesData?: boolean
   permissionMode?: 'per-request-v1'
+  credentialSubmissionPath?: string
   reviewedExtensions?: SeleniumReviewedExtension[]
 }) {
-  const { cases, changesData = false, reviewedExtensions = [], permissionMode } = plan.parse(value)
+  const {
+    cases,
+    changesData = false,
+    reviewedExtensions = [],
+    permissionMode,
+    credentialSubmissionPath,
+  } = plan.parse(value)
   if (
     permissionMode &&
+    !credentialSubmissionPath &&
     (!changesData ||
       reviewedExtensions.length ||
       cases.length !== 1 ||
@@ -229,12 +239,14 @@ export function prepareSeleniumArtifact(value: {
   if (
     credentialProtected &&
     (!changesData ||
-      permissionMode ||
+      (credentialSubmissionPath ? permissionMode !== 'per-request-v1' : !!permissionMode) ||
       reviewedExtensions.length ||
       cases.length !== 1 ||
-      !isSeleniumCredentialPlan(cases[0].steps))
+      !isSeleniumCredentialPlan(cases[0].steps, !!credentialSubmissionPath))
   )
     throw Error('Native Selenium credential-protected plan requires one isolated DOM credential scenario.')
+  if (credentialSubmissionPath && !credentialProtected)
+    throw Error('Explicit native credential submission requires credential Actions.')
   const extensions = reviewedExtensions.map(prepareSeleniumReviewedExtension)
   const byAction = new Map(extensions.map(ext => [seleniumExtensionKey(ext.extension.action), ext]))
   if (byAction.size !== extensions.length) throw new Error('Duplicate reviewed Selenium Action')
@@ -370,7 +382,7 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   const record = event => t.diagnostic('APPRAISE_SELENIUM_STEP ' + JSON.stringify(event))
   const recordArtifact = receipt => t.diagnostic('APPRAISE_SELENIUM_ARTIFACT '+JSON.stringify(receipt))
   const recordLifecycle = event => t.diagnostic('APPRAISE_SELENIUM_LIFECYCLE ' + JSON.stringify({caseId:${literal(c.caseId)},event}))
-  ${credentialProtected ? 'try { actions.credentialPreflight()' : "if(process.env.APPRAISE_NATIVE_CREDENTIAL_MODE||process.env.APPRAISE_ENV_PASSWORD||process.env.APPRAISE_ENV_USERNAME)throw Error('Runtime credentials require a protected native artifact')"}
+  ${credentialProtected ? `try { actions.credentialPreflight(${!!credentialSubmissionPath})` : "if(process.env.APPRAISE_NATIVE_CREDENTIAL_MODE||process.env.APPRAISE_ENV_PASSWORD||process.env.APPRAISE_ENV_USERNAME)throw Error('Runtime credentials require a protected native artifact')"}
   const target = new URL(process.env.APPRAISE_BASE_URL)
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.hash)
     throw new Error('Invalid deployment target')
@@ -401,7 +413,7 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   }
   try {
     cancellation.check()
-    policy = await createManagedPolicy(target,options,{caseId:${literal(c.caseId)},signal:cancellation.signal,credentialProtected:${credentialProtected},reviewedCustom:${c.steps.some(s => s.reviewedExtension === true)}})
+    policy = await createManagedPolicy(target,options,{caseId:${literal(c.caseId)},signal:cancellation.signal,credentialProtected:${credentialProtected},credentialSubmissionPath:${literal(credentialSubmissionPath ?? null)},reviewedCustom:${c.steps.some(s => s.reviewedExtension === true)}})
     const builder = new Builder().forBrowser('chrome').setChromeOptions(options)
     if (process.env.CHROMEDRIVER_PATH) {
       const service=new chrome.ServiceBuilder(process.env.CHROMEDRIVER_PATH)
