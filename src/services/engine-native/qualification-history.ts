@@ -1,11 +1,17 @@
 import { createHash } from 'node:crypto'
+import { nativeCredentialLoginScope } from '@/lib/engine-native/credential-login-scope'
 import type { PrismaClient, EngineNativeQualificationReceipt } from '@prisma/client'
 import { z } from 'zod'
 import { independentNativeTargetScope, readIndependentNativeTargetReview } from '@/lib/engine-native/independent-target'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import type { SealedNativeArtifact } from '@/lib/engine-native/artifact'
-import { readNativePermissionProofs, verifyHistoricalNativeResult } from '@/lib/engine-native/result'
+import {
+  readNativeCredentialProof,
+  playwrightCredentialScope,
+  readNativePermissionProofs,
+  verifyHistoricalNativeResult,
+} from '@/lib/engine-native/result'
 import { readNativeArtifactDescriptors } from './native-artifact-custody'
 import { verifyStoredNativeRunArtifacts } from './native-artifact-storage'
 
@@ -40,6 +46,7 @@ export async function readLatestNativeQualification(client: PrismaClient, projec
     const retained = await repository.readHistorical({ projectId, engine, artifactHash: row.artifactHash })
     const result = verifyNativeQualificationReceipt(row, retained)
     await verifyNativeQualificationPermissionLedger(client, row, retained)
+    await verifyNativeQualificationCredentialLedger(client, row, retained)
     await verifyNativeQualificationArtifactLedger(client, row, retained, result)
     return { id: row.id, status: 'COMPLETED', result, message: null, testRunRunId: row.testRun?.runId ?? null }
   } catch {
@@ -66,6 +73,13 @@ export function verifyNativeQualificationReceipt(
     row.artifactHash !== retained.artifactHash
   )
     throw Error('Native qualification receipt is not bound to this artifact.')
+  if (
+    (row.policyScope === playwrightCredentialScope || row.policyScope === nativeCredentialLoginScope) &&
+    (!row.credentialIssueHash ||
+      row.credentialScopeVersion === null ||
+      row.credentialMode !== 'brokered-http-loopback-v1')
+  )
+    throw Error('Native credential issue evidence is incomplete.')
   const closure = closureSchema.parse(JSON.parse(row.closureJson ?? 'null'))
   if (!row.reportText || !row.reportHash || !row.resultJson || !row.receiptHash || !row.completedAt)
     throw Error('Incomplete native qualification receipt.')
@@ -98,6 +112,13 @@ export function verifyNativeQualificationReceipt(
           ...(row.policyScope ? { policyScope: row.policyScope } : {}),
           ...(row.targetReviewHash ? { targetReviewHash: row.targetReviewHash } : {}),
           ...(row.artifactManifestHash ? { artifactManifestHash: row.artifactManifestHash } : {}),
+          ...(row.credentialIssueHash
+            ? {
+                credentialIssueHash: row.credentialIssueHash,
+                credentialScopeVersion: row.credentialScopeVersion,
+                credentialMode: row.credentialMode,
+              }
+            : {}),
           exitCode: row.exitCode,
           reportHash: row.reportHash,
           closure,
@@ -116,7 +137,13 @@ export function verifyNativeQualificationReceipt(
       reportHash: row.reportHash,
       closure,
     },
-    row.policyScope ? { scope: row.policyScope, requireNavigation: Boolean(row.journeyExecutionCycleId) } : undefined,
+    row.policyScope
+      ? {
+          scope: row.policyScope,
+          requireNavigation: Boolean(row.journeyExecutionCycleId),
+          ...(row.credentialMode ? { credentialEnvironmentId: row.environmentId } : {}),
+        }
+      : undefined,
   )
   if (canonicalContractJson(result) !== canonicalContractJson(JSON.parse(row.resultJson)))
     throw Error('Native qualification result changed.')
@@ -131,7 +158,7 @@ export async function verifyNativeQualificationPermissionLedger(
   row: EngineNativeQualificationReceipt,
   retained: SealedNativeArtifact,
 ) {
-  if (row.policyScope !== 'http-loopback-per-request-v1') return
+  if (row.policyScope !== 'http-loopback-per-request-v1' && row.policyScope !== nativeCredentialLoginScope) return
   if (!row.reportText || (row.engine !== 'playwright' && row.engine !== 'selenium'))
     throw Error('Native permission evidence is incomplete.')
   const { assertNativePermissionConsumption } = await import('./native-run-permission-service')
@@ -158,4 +185,29 @@ export async function verifyNativeQualificationArtifactLedger(
     exitCode: row.exitCode,
   })
   return verifyStoredNativeRunArtifacts(client, row, retained, result, descriptors)
+}
+
+export async function verifyNativeQualificationCredentialLedger(
+  client: Pick<PrismaClient, 'engineNativeCredentialIssue'>,
+  row: EngineNativeQualificationReceipt,
+  retained: SealedNativeArtifact,
+) {
+  if (row.policyScope !== playwrightCredentialScope && row.policyScope !== nativeCredentialLoginScope) return
+  if (!row.reportText || row.engine !== 'playwright' || !row.credentialIssueHash)
+    throw Error('Native credential issue evidence is incomplete.')
+  const { proof } = readNativeCredentialProof(
+    retained,
+    { engine: row.engine, reportText: row.reportText, exitCode: row.exitCode },
+    row.environmentId,
+    row.policyScope === nativeCredentialLoginScope ? 'login' : 'dom',
+  )
+  const { verifyNativeCredentialIssue } = await import('./native-credential-issue-service')
+  const hash = await verifyNativeCredentialIssue(client, row, {
+    version: 1,
+    requestId: proof.requestId,
+    caseId: proof.caseId,
+    environmentId: proof.environmentId,
+    origin: row.fixtureOrigin,
+  })
+  if (hash !== row.credentialIssueHash) throw Error('Native credential issue evidence changed.')
 }

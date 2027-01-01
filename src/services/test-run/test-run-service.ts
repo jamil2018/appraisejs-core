@@ -978,7 +978,36 @@ export async function prepareNativeFixtureRunSource(
     { timeout: 30000 },
   )
   let targetReview: { hash: string; baseUrl: string; changesData: boolean } | undefined
-  if (independentTarget) {
+  let credentialReview: { hash: string; baseUrl: string; scopeVersion: number } | undefined
+  const needsCredential = prepared.artifact.stepMappings.some(
+    m => m.action.id === 'browser.forms.fill.configured.credential',
+  )
+  if (needsCredential) {
+    if (process.env.APPRAISE_ENGINE_NATIVE_CREDENTIAL_QUALIFICATION !== '1')
+      throw new ServiceError('Managed native credentials are not enabled.', 'CONFLICT', 409)
+    const env = await prisma.environment.findFirst({
+      where: {
+        id: value.environmentId,
+        targetProjectId,
+        archivedAt: null,
+        credentialState: 'REFERENCE_CONFIGURED',
+        passwordEnvironmentVariable: { not: null },
+        discoveryAuthTransitPolicyJson: null,
+      },
+      select: { id: true, baseUrl: true, scopeVersion: true },
+    })
+    if (!env)
+      throw new ServiceError('Select an owned environment with a private credential reference.', 'CONFLICT', 409)
+    const { credentialTargetReview } = await import('@/lib/engine-native/credential-target-review')
+    credentialReview = credentialTargetReview({
+      projectId: targetProjectId,
+      environmentId: env.id,
+      scopeVersion: env.scopeVersion,
+      baseUrl: env.baseUrl,
+      engine: prepared.artifact.engine,
+      artifactHash: prepared.artifactHash,
+    })
+  } else if (independentTarget) {
     if (process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS !== '1')
       throw new ServiceError('Independent native target review is not enabled.', 'CONFLICT', 409)
     const env = await prisma.environment.findFirst({
@@ -1015,6 +1044,7 @@ export async function prepareNativeFixtureRunSource(
     files: prepared.artifact.files.map(({ path, source }) => ({ path, source })),
     caseCount: prepared.artifact.cases.length,
     targetReview,
+    credentialReview,
   }
 }
 export async function startNativeFixtureRunFromValue(
@@ -1025,6 +1055,7 @@ export async function startNativeFixtureRunFromValue(
   moduleId?: string,
   independentTargetHash?: string,
   approveDataChanges?: boolean,
+  credentialTargetHash?: string,
 ) {
   const selection = await resolveNativeFixtureSelection(value, targetProjectId, moduleId)
   const { startSavedNativeQualification, defaultNativeQualificationRoot } =
@@ -1038,6 +1069,8 @@ export async function startNativeFixtureRunFromValue(
     requestId,
     independentTargetHash,
     approveDataChanges,
+    credentialTargetHash,
+    requireCredentialTargetReview: true,
     managedRoot: defaultNativeQualificationRoot(),
     createQualificationTestRun: true,
     runSelection: {

@@ -10,6 +10,7 @@ import { exportRetainedNativeArtifact } from '@/lib/engine-native/export'
 import { zipNativeCiPackage } from '@/lib/engine-native/ci-package'
 import {
   verifyNativeQualificationPermissionLedger,
+  verifyNativeQualificationCredentialLedger,
   verifyNativeQualificationArtifactLedger,
   verifyNativeQualificationReceipt,
 } from '@/services/engine-native/qualification-history'
@@ -160,6 +161,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       if (receipt.status === 'COMPLETED') {
         const result = verifyNativeQualificationReceipt(receipt, retained)
         await verifyNativeQualificationPermissionLedger(prisma, receipt, retained)
+        await verifyNativeQualificationCredentialLedger(prisma, receipt, retained)
         const artifacts = await verifyNativeQualificationArtifactLedger(prisma, receipt, retained, result)
         archive.push({ name: engine + '-native-report.json', bytes: Buffer.from(receipt.reportText!) })
         if (artifacts.length) {

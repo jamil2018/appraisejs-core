@@ -1,4 +1,5 @@
 import { playwrightPermissionSource } from './playwright-per-request-permission'
+import { nativeCredentialLoginMarker } from './credential-login-scope'
 import { chromiumOriginGuard } from '@/lib/native-compiler/chromium-origin-guard'
 
 /** Reuse the existing owner-scoped Chromium forward proxy, but restrict the
@@ -21,12 +22,29 @@ const proxySource = [
     `  const target = new URL(baseUrl)
   if(target.protocol!=='http:' || target.hostname!=='127.0.0.1' || !target.port || target.username || target.password || target.search || target.hash)
     throw Error('Managed native origin policy currently requires an explicit HTTP loopback environment.')
-  let blocked=0, proxiedReadAttempts=0, proxiedMutationAttempts=0
+  let blocked=0, proxiedReadAttempts=0, proxiedMutationAttempts=0, credentialViolations=0
+  let protectedCredential
+  function protectCredentials(values) {
+    if(!permission||protectedCredential||typeof values.password!=='string')throw Error('Managed credential transport scope is unavailable.')
+    const raw=[values.password,values.username,values.username?values.username+':'+values.password:undefined].filter(Boolean)
+    protectedCredential=new Set(raw.flatMap(value=>[value,encodeURIComponent(value),new URLSearchParams({v:value}).toString().slice(2),Buffer.from(value).toString('base64'),Buffer.from(value).toString('base64url')]))
+  }
+  function containsCredential(value) {
+    if(!protectedCredential)return false
+    const text=String(value)
+    let decoded=text
+    try{decoded=decodeURIComponent(text)}catch{}
+    return [...protectedCredential].some(secret=>text.includes(secret)||decoded.includes(secret))
+  }
+  function credentialHeadersAllowed(headers) {
+    return !protectedCredential||!Object.entries(headers).some(([name,value])=>name!==GRANT_HEADER&&containsCredential(value))
+  }
+  function clearCredentialMaterial(){protectedCredential=undefined}
   const recordDenial=()=>{blocked++}
   const permission=createPermissionGate(target.origin,allowChanges)
   const allowedMethods=new Set(allowChanges?['GET','HEAD','POST','PUT','PATCH','DELETE']:['GET','HEAD'])
   function permits(raw,method,hasBody=false) {
-    try { const url=new URL(raw); return url.protocol==='http:' && url.origin===target.origin && !url.username && !url.password && allowedMethods.has(method) && (!['GET','HEAD'].includes(method)||!hasBody) }
+    try { const url=new URL(raw); return url.protocol==='http:' && url.origin===target.origin && !url.username && !url.password && !containsCredential(url.href) && allowedMethods.has(method) && (!['GET','HEAD'].includes(method)||!hasBody) }
     catch { return false }
   }`,
   ],
@@ -41,6 +59,7 @@ const proxySource = [
   [
     "    if (destination.origin !== target.origin || destination.protocol !== 'http:' || destination.username || destination.password) {\n      response.writeHead(403).end(); return\n    }",
     `    const hasBody = request.headers['transfer-encoding'] !== undefined || (request.headers['content-length'] !== undefined && request.headers['content-length'] !== '0')
+    if(!credentialHeadersAllowed(request.headers)){credentialViolations++;permission?.deny();recordDenial();response.writeHead(403).end();return}
     if (!permits(destination.href,request.method,hasBody)) {
       if(permission && request.headers[GRANT_HEADER]) permission.deny()
       recordDenial(); response.writeHead(403).end(); return
@@ -68,6 +87,16 @@ const proxySource = [
     "    if (['GET','HEAD'].includes(request.method)) proxiedReadAttempts++; else proxiedMutationAttempts++;\n    const upstream = http.request(destination, { method: request.method, headers, timeout: timeoutMs }, received => {",
   ],
   [
+    '      response.writeHead(received.statusCode, received.headers)',
+    `      // Credential-protected writes never authorize a redirect successor,
+      // including a same-origin GET after 302/303. No Location reaches Chromium.
+      if(protectedCredential && authorizedBody!==undefined && received.statusCode>=300 && received.statusCode<400){
+        credentialViolations++; permission?.deny(); recordDenial();
+        received.resume(); response.writeHead(403).end(); return
+      }
+      response.writeHead(received.statusCode, received.headers)`,
+  ],
+  [
     "  server.on('upgrade', (_request, socket) => socket.destroy())",
     "  server.on('upgrade', (_request, socket) => { recordDenial(); socket.destroy() })",
   ],
@@ -91,12 +120,13 @@ const proxySource = [
   ['    close: async () => {', '    close: async () => {\n      permission?.close()'],
   [
     '  return {\n    args:',
-    '  return {\n    permits, recordDenial, denials:()=>blocked, mutationAllowed:allowChanges, permission, stats:()=>({proxiedReadAttempts,proxiedMutationAttempts,blocked}),\n    args:',
+    '  return {\n    permits, recordDenial, denials:()=>blocked, mutationAllowed:allowChanges, permission, protectCredentials, clearCredentialMaterial, stats:()=>({proxiedReadAttempts,proxiedMutationAttempts,blocked,credentialViolations}),\n    args:',
   ],
 ].reduce((source, [from, to]) => replaceOnce(source, from, to), chromiumOriginGuard)
 
 export const playwrightOriginPolicySource = `// appraise-native-policy: http-loopback-origin-method-v1
 // appraise-native-per-request-permission: v1
+${nativeCredentialLoginMarker}
 ${playwrightPermissionSource}
 ${proxySource}
 
@@ -150,7 +180,9 @@ async function guardContext(context,policy,use,testInfo) {
     // Close before reading counts; do not mark a failed close as success.
     let closeFailure
     try { await context.close() } catch(error){closeFailure=error}
+    policy.clearCredentialMaterial()
     const after=policy.stats()
+    deniedRequests+=after.credentialViolations-before.credentialViolations
     const permissionAfter=policy.permission?.snapshot()
     const permissionReceipt=permissionBefore&&permissionAfter?{
       permissionMode:'per-request-v1',

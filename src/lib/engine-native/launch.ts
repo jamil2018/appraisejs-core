@@ -5,6 +5,7 @@ import path from 'node:path'
 import { spawnOwnedProcessGroup, stopOwnedProcessGroup } from '@/lib/process/owned-process-stop'
 import type { SpawnedProcess } from '@/lib/process/task-spawner'
 import type { EngineNativeArtifactRepository } from './repository'
+import { nativeCredentialLoginMarker } from './credential-login-scope'
 import { hasManagedNativePolicy, type NativeEngine } from './artifact'
 import { independentNativeTargetUrl } from './independent-target'
 import type { materializeRetainedNativeArtifact } from './materialize'
@@ -72,6 +73,7 @@ export async function launchMaterializedNativeQualification(input: {
   allowFixtureChanges?: boolean
   enforceManagedPolicy?: boolean
   permission?: { socketPath: string; token: string; waitMs: number }
+  credential?: { socketPath: string; token: string; environmentId: string; login?: boolean }
   onControl?: (control: NativeCancellationControl) => Promise<void>
 }) {
   const windows = process.platform === 'win32'
@@ -80,7 +82,8 @@ export async function launchMaterializedNativeQualification(input: {
     (process.env.APPRAISE_NATIVE_WINDOWS_QUALIFICATION !== '1' ||
       !input.enforceManagedPolicy ||
       input.allowFixtureChanges ||
-      input.permission)
+      input.permission ||
+      input.credential)
   )
     throw Error('Native Windows qualification admits only the exact managed read-only fixture.')
   const target = new URL(input.baseUrl)
@@ -91,6 +94,7 @@ export async function launchMaterializedNativeQualification(input: {
       input.allowFixtureChanges ||
       input.enforceManagedPolicy ||
       input.permission ||
+      input.credential ||
       independentNativeTargetUrl(input.approvedIndependentTarget, true) !== target.href ||
       target.origin !== input.approvedFixtureOrigin
     )
@@ -116,6 +120,18 @@ export async function launchMaterializedNativeQualification(input: {
       input.permission.waitMs > 600000)
   )
     throw Error('Native request permission requires exact owned fixture admission.')
+  if (
+    input.credential &&
+    (input.engine !== 'playwright' ||
+      !input.permission ||
+      !input.enforceManagedPolicy ||
+      !input.allowFixtureChanges ||
+      target.hostname !== '127.0.0.1' ||
+      !/^\/[a-zA-Z0-9._/ -]{1,200}$/.test(input.credential.socketPath) ||
+      !/^[a-f0-9]{64}$/.test(input.credential.token) ||
+      !/^[A-Za-z0-9._-]{1,128}$/.test(input.credential.environmentId))
+  )
+    throw Error('Native credential execution requires exact owned fixture admission.')
   const retained = await input.repository.read(input)
   const { artifact } = retained
   if (
@@ -129,6 +145,20 @@ export async function launchMaterializedNativeQualification(input: {
     input.materialized.executableHash !== artifact.executableHash
   )
     throw Error('Materialized native execution does not match its retained artifact.')
+  if (
+    input.credential &&
+    (!artifact.files.some(
+      f => f.path === 'actions.cjs' && f.source.includes('// appraise-native-managed-credential-broker: v1'),
+    ) ||
+      !artifact.files.some(f => f.path === 'credential-reporter.cjs') ||
+      artifact.cases.length !== 1)
+  )
+    throw Error('Retained source lacks qualified managed credential protection.')
+  if (
+    input.credential?.login &&
+    !artifact.files.some(f => f.path === 'managed-policy.cjs' && f.source.includes(nativeCredentialLoginMarker))
+  )
+    throw Error('Retained source lacks qualified credential login redirect protection.')
   const root = await realpath(input.materialized.root)
   for (const file of artifact.files) {
     const resolved = await realpath(path.join(root, file.path))
@@ -164,7 +194,18 @@ export async function launchMaterializedNativeQualification(input: {
     env.APPRAISE_NATIVE_PERMISSION_WAIT_MS = String(input.permission.waitMs)
   }
 
-  for (const key of runtimeFields) if (process.env[key]) env[key] = process.env[key]!
+  if (input.credential) {
+    env.APPRAISE_NATIVE_CREDENTIAL_MODE = 'brokered-http-loopback-v1'
+    env.APPRAISE_NATIVE_CREDENTIAL_SOCKET = input.credential.socketPath
+    env.APPRAISE_NATIVE_CREDENTIAL_TOKEN = input.credential.token
+    env.APPRAISE_NATIVE_CREDENTIAL_ENVIRONMENT_ID = input.credential.environmentId
+  }
+  for (const key of runtimeFields)
+    if (
+      process.env[key] &&
+      !(input.credential && ['CHROME_BIN', 'PLAYWRIGHT_BROWSERS_PATH', 'CHROMEDRIVER_PATH'].includes(key))
+    )
+      env[key] = process.env[key]!
   if (windows) {
     env.APPRAISE_NATIVE_WINDOWS_QUALIFICATION = '1'
     for (const key of [

@@ -138,5 +138,10 @@ function beginPermissionAction(page,caseId,stepId,action) {
 async function finishPermissionAction(handle) {
   if(handle)await handle.finish()
 }
-module.exports = { test,beginPermissionAction,finishPermissionAction }
+function bindManagedCredentialScope(page,values) {
+  const policy=managedPolicies.get(page.context().browser())
+  if(!policy?.permission)throw Error('Managed credential transport requires exact native permission scope.')
+  policy.protectCredentials(values)
+}
+module.exports = { test,beginPermissionAction,finishPermissionAction,bindManagedCredentialScope }
 `

@@ -26,12 +26,34 @@ const policyReceiptSchema = z
   })
   .strict()
 export type PlaywrightNativePolicyReceipt = z.infer<typeof policyReceiptSchema>
+const credentialReceiptSchema = z
+  .object({
+    version: z.literal('1'),
+    scope: z.literal('http-loopback-credential-broker-v1'),
+    caseId: z.string().min(1).max(1000),
+    environmentId: z.string().regex(/^[A-Za-z0-9._-]{1,128}$/),
+    requestId: z.string().uuid(),
+  })
+  .strict()
+const credentialFillSchema = z
+  .object({
+    caseId: z.string().min(1).max(1000),
+    stepId: z.string().min(1).max(1000),
+    field: z.enum(['username', 'password']),
+  })
+  .strict()
+export type PlaywrightNativeCredentialReceipt = z.infer<typeof credentialReceiptSchema>
+export type PlaywrightNativeCredentialFill = z.infer<typeof credentialFillSchema>
+
 type PlaywrightNativeReportInput = {
   reportText: string
   exitCode: number | null
   expectedCases: Array<{ caseId: string; stepIds: string[] }>
   requireManagedPolicy?: boolean
   requireManagedPermission?: boolean
+  requireManagedCredentials?: boolean
+  expectedCredentialEnvironmentId?: string
+  expectedCredentialSteps?: Array<{ caseId: string; stepId: string }>
 }
 
 const annotation = z.object({ type: z.string(), description: z.string().optional() })
@@ -90,6 +112,11 @@ function boundedMessage(error: z.infer<typeof failure>): string | undefined {
 function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
   cases: CaseResult[]
   policyEvidence: Array<{ caseId: string; policyReceipt: PlaywrightNativePolicyReceipt | null }>
+  credentialEvidence: Array<{
+    caseId: string
+    credentialReceipt: PlaywrightNativeCredentialReceipt | null
+    fills: PlaywrightNativeCredentialFill[]
+  }>
 } {
   requireEvidence(input.reportText.length <= 8 * 1024 * 1024, 'report exceeds size bound')
   requireEvidence(input.exitCode === 0 || input.exitCode === 1, 'missing or unsupported process exit status')
@@ -106,6 +133,23 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
   const parsed = report.parse(JSON.parse(input.reportText))
   const projected = new Map<string, CaseResult>()
   const policyByCase = new Map<string, PlaywrightNativePolicyReceipt | null>()
+  const credentialsByCase = new Map<
+    string,
+    { credentialReceipt: PlaywrightNativeCredentialReceipt | null; fills: PlaywrightNativeCredentialFill[] }
+  >()
+  const expectedCredentialSteps = new Map<string, Set<string>>()
+  if (input.expectedCredentialSteps) {
+    requireEvidence(input.expectedCredentialSteps.length <= 256 * 128, 'too many expected credential Actions')
+    for (const item of input.expectedCredentialSteps) {
+      const steps = expectedCredentialSteps.get(item.caseId) ?? new Set<string>()
+      requireEvidence(
+        expected.get(item.caseId)?.includes(item.stepId) && !steps.has(item.stepId),
+        'invalid expected credential Action',
+      )
+      steps.add(item.stepId)
+      expectedCredentialSteps.set(item.caseId, steps)
+    }
+  }
   for (const suite of parsed.suites) {
     for (const spec of suite.specs) {
       const test = spec.tests[0]
@@ -226,6 +270,56 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
           )
       }
       policyByCase.set(caseId, policyReceipt)
+      const credentialDescriptors = dialogIDs(attempt.annotations, 'appraise.credentialReceipt')
+      const fillDescriptors = dialogIDs(attempt.annotations, 'appraise.credentialFill')
+      requireEvidence(
+        JSON.stringify(dialogIDs(test.annotations, 'appraise.credentialReceipt')) ===
+          JSON.stringify(credentialDescriptors) &&
+          credentialDescriptors.length <= 1 &&
+          credentialDescriptors.every(s => typeof s === 'string' && s.length <= 2000) &&
+          JSON.stringify(dialogIDs(test.annotations, 'appraise.credentialFill')) === JSON.stringify(fillDescriptors) &&
+          fillDescriptors.length <= 128 &&
+          fillDescriptors.every(s => typeof s === 'string' && s.length <= 2300),
+        'contradictory managed credential evidence',
+      )
+      let credentialReceipt: PlaywrightNativeCredentialReceipt | null = null
+      let fills: PlaywrightNativeCredentialFill[] = []
+      try {
+        if (credentialDescriptors.length)
+          credentialReceipt = credentialReceiptSchema.parse(JSON.parse(credentialDescriptors[0]!))
+        fills = fillDescriptors.map(s => credentialFillSchema.parse(JSON.parse(s!)))
+      } catch {
+        throw Error('Invalid Playwright native report: malformed credential receipt')
+      }
+      requireEvidence(
+        (!!credentialReceipt || !fills.length) &&
+          (!credentialReceipt ||
+            (credentialReceipt.caseId === caseId &&
+              (!input.expectedCredentialEnvironmentId ||
+                credentialReceipt.environmentId === input.expectedCredentialEnvironmentId))) &&
+          new Set(fills.map(f => f.stepId)).size === fills.length &&
+          fills.every(
+            f =>
+              f.caseId === caseId &&
+              observed.some(s => s.title === f.stepId && !s.error && s.duration >= 0) &&
+              (!input.expectedCredentialSteps || expectedCredentialSteps.get(caseId)?.has(f.stepId)),
+          ),
+        'credential evidence differs from the reviewed case, environment or completed Action',
+      )
+      if (input.expectedCredentialSteps && credentialReceipt)
+        for (const stepId of expectedCredentialSteps.get(caseId) ?? []) {
+          requireEvidence(
+            observed.some(s => s.title === stepId && !s.error && s.duration >= 0) ===
+              fills.some(f => f.stepId === stepId),
+            'missing managed credential fill receipt',
+          )
+        }
+      credentialsByCase.set(caseId, { credentialReceipt, fills })
+      const hasManagedCredentialEvidence =
+        !!credentialReceipt &&
+        fills.some(f => f.field === 'password') &&
+        policyReceipt?.scope === 'http-loopback-per-request-v1' &&
+        policyReceipt.permissionMode === 'per-request-v1'
 
       const unhandledDialogs = dialogIntents.filter(id => !handledDialogs.includes(id))
       const stoppedAt = observed.findIndex(s => s.error || s.duration < 0)
@@ -243,6 +337,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
             !policyDenied &&
             (!input.requireManagedPolicy || !!policyReceipt) &&
             (!input.requireManagedPermission || policyReceipt?.permissionMode === 'per-request-v1') &&
+            (!input.requireManagedCredentials || hasManagedCredentialEvidence) &&
             (!policyReceipt?.permissionMode ||
               (policyReceipt.permissionViolations === 0 &&
                 policyReceipt.permissionRequests === policyReceipt.permissionApprovals &&
@@ -289,6 +384,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
             !!observed[stoppedAt].error &&
             !unhandledDialogs.length &&
             !policyDenied &&
+            (!input.requireManagedCredentials || hasManagedCredentialEvidence) &&
             attempt.errors.length === 1 &&
             !!attempt.error &&
             (observed[stoppedAt].error?.message ?? observed[stoppedAt].error?.value) ===
@@ -336,6 +432,10 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
   requireEvidence(unsuccessful === (input.exitCode === 1), 'case statuses contradict process exit code')
   return {
     cases,
+    credentialEvidence: input.expectedCases.map(({ caseId }) => ({
+      caseId,
+      ...(credentialsByCase.get(caseId) ?? { credentialReceipt: null, fills: [] }),
+    })),
     policyEvidence: input.expectedCases.map(({ caseId }) => ({
       caseId,
       policyReceipt: policyByCase.get(caseId) ?? null,
@@ -489,4 +589,16 @@ export function parsePlaywrightNativeArtifactEvidence(input: ArtifactEvidenceInp
       receiptsByCase.set(caseId, receipts)
     }
   return { cases: input.expectedCases.map(({ caseId }) => ({ caseId, artifacts: receiptsByCase.get(caseId) ?? [] })) }
+}
+
+/** Credential broker receipts are value-free and scoped to completed native
+ * Actions. Root owns the exact environment/case capability and admission. */
+export function parsePlaywrightNativeCredentialEvidence(input: PlaywrightNativeReportInput): {
+  cases: Array<{
+    caseId: string
+    credentialReceipt: PlaywrightNativeCredentialReceipt | null
+    fills: PlaywrightNativeCredentialFill[]
+  }>
+} {
+  return { cases: projectPlaywrightNativeReport(input).credentialEvidence }
 }

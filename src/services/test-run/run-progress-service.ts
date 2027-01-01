@@ -1,3 +1,4 @@
+import { nativeCredentialLoginScope } from '@/lib/engine-native/credential-login-scope'
 import prisma from '@/config/db-config'
 import { processManager } from '@/lib/test-run/process-manager'
 import { answeredRunPermission } from './run-permission-service'
@@ -101,7 +102,8 @@ export async function readTestRunProgress(
     run.status !== 'RUNNING'
       ? undefined
       : run.engineNativeQualification
-        ? run.engineNativeQualification.policyScope === nativePermissionScope
+        ? run.engineNativeQualification.policyScope === nativePermissionScope ||
+          run.engineNativeQualification.policyScope === nativeCredentialLoginScope
           ? await readNativePendingRunPermission(prisma, run.runId, targetProjectId)
           : undefined
         : readRunPermission(lines)

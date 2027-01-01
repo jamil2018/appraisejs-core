@@ -1,9 +1,11 @@
 import prisma from '@/config/db-config'
+import { nativeCredentialLoginScope } from '@/lib/engine-native/credential-login-scope'
 import { EvidenceDisclosure } from '@/components/data-state/evidence-disclosure'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import {
   verifyNativeQualificationArtifactLedger,
   verifyNativeQualificationPermissionLedger,
+  verifyNativeQualificationCredentialLedger,
   verifyNativeQualificationReceipt,
 } from '@/services/engine-native/qualification-history'
 
@@ -36,6 +38,17 @@ export async function RetainedNativeSourcePanel({
     const query = new URLSearchParams({ targetProjectId: projectId, artifact: 'native-source' })
     let artifacts: Awaited<ReturnType<typeof verifyNativeQualificationArtifactLedger>> = []
     let custodyUnavailable = false
+    let credentialEvidence: 'verified' | 'unavailable' | undefined
+    if (receipt.status === 'COMPLETED' && receipt.credentialMode) {
+      try {
+        verifyNativeQualificationReceipt(receipt, retained)
+        await verifyNativeQualificationPermissionLedger(prisma, receipt, retained)
+        await verifyNativeQualificationCredentialLedger(prisma, receipt, retained)
+        credentialEvidence = 'verified'
+      } catch {
+        credentialEvidence = 'unavailable'
+      }
+    }
     if (
       receipt.status === 'COMPLETED' &&
       (receipt.artifactManifestHash ||
@@ -46,6 +59,7 @@ export async function RetainedNativeSourcePanel({
       try {
         const result = verifyNativeQualificationReceipt(receipt, retained)
         await verifyNativeQualificationPermissionLedger(prisma, receipt, retained)
+        await verifyNativeQualificationCredentialLedger(prisma, receipt, retained)
         artifacts = await verifyNativeQualificationArtifactLedger(prisma, receipt, retained, result)
       } catch {
         custodyUnavailable = true
@@ -62,11 +76,15 @@ export async function RetainedNativeSourcePanel({
         <p className="text-xs text-muted-foreground">
           {receipt.policyScope === 'portable-independent-reviewed-target-v1'
             ? 'Standard independent native engine · reviewed environment (not managed network guard)'
-            : receipt.policyScope === 'http-loopback-per-request-v1'
-              ? 'Managed per-request permission policy'
-              : receipt.policyScope
-                ? 'Managed read-only policy'
-                : 'Owned fixture preview without managed policy qualification'}
+            : receipt.policyScope === nativeCredentialLoginScope
+              ? 'Managed credential login · one explicitly approved fixture request'
+              : receipt.credentialMode
+                ? 'Managed DOM-only credential policy'
+                : receipt.policyScope === 'http-loopback-per-request-v1'
+                  ? 'Managed per-request permission policy'
+                  : receipt.policyScope
+                    ? 'Managed read-only policy'
+                    : 'Owned fixture preview without managed policy qualification'}
         </p>
         <p className="break-all font-mono text-xs">Source {retained.artifact.executableHash}</p>
         {active && run.intent === 'INDEPENDENT' && (
@@ -108,6 +126,12 @@ export async function RetainedNativeSourcePanel({
           <p className="text-xs text-muted-foreground">
             Historical source only. This revision is no longer eligible for executable download.
           </p>
+        )}
+        {credentialEvidence === 'verified' && (
+          <p className="text-xs text-muted-foreground">Verified credential issue and native execution evidence.</p>
+        )}
+        {credentialEvidence === 'unavailable' && (
+          <p role="alert">Native credential execution evidence could not be verified.</p>
         )}
         {custodyUnavailable && <p role="alert">Native staged artifact evidence could not be verified.</p>}
         {artifacts.length > 0 && (

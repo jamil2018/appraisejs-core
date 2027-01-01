@@ -1,7 +1,7 @@
 name: Native scaffold without Cucumber dependency
 on:
   push:
-    branches: [codex/engine-native-only-scaffold]
+    branches: [codex/engine-native-only-scaffold, codex/engine-native-runtime-review]
 permissions:
   contents: read
 jobs:

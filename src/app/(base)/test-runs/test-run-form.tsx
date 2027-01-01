@@ -106,6 +106,7 @@ const TestRunForm = ({
     files: { path: string; source: string }[]
     caseCount: number
     targetReview?: { hash: string; baseUrl: string; changesData: boolean }
+    credentialReview?: { hash: string; baseUrl: string; scopeVersion: number }
   }
   const [nativePrepared, setNativePrepared] = useState<NativePrepared | null>(null)
   const [nativeFile, setNativeFile] = useState('')
@@ -162,6 +163,7 @@ const TestRunForm = ({
               projectId,
               moduleId,
               independentTargetHash: nativePrepared.targetReview?.hash,
+              credentialTargetHash: nativePrepared.credentialReview?.hash,
               approveDataChanges:
                 !!nativePrepared.targetReview?.changesData &&
                 approvedNativeChanges === nativePrepared.targetReview.hash,
@@ -511,6 +513,21 @@ const TestRunForm = ({
                               {currentNative.engine} · {currentNative.caseCount} scenarios ·{' '}
                               {currentNative.executableHash.slice(0, 19)}
                             </p>
+                            {currentNative.credentialReview && (
+                              <p className="text-xs text-muted-foreground">
+                                Reviewed credential environment: {currentNative.credentialReview.baseUrl} · version{' '}
+                                {currentNative.credentialReview.scopeVersion}
+                              </p>
+                            )}
+                            {currentNative.files.some(f => f.path === 'credential-reporter.cjs') && (
+                              <p className="rounded border bg-muted p-3 text-sm" role="note">
+                                {currentNative.files.some(
+                                  f => f.path.startsWith('tests/') && f.source.includes('"id":"browser.mouse.click"'),
+                                )
+                                  ? 'Managed credential login preview: one reviewed POST /login on the owned fixture requires your explicit permission. No redirect or second write is allowed.'
+                                  : 'Managed credential preview: fill the configured credential only on the owned fixture. The credential is resolved privately at runtime. Network writes are refused.'}
+                              </p>
+                            )}
                             <Label htmlFor="native-source-file">Review executable file</Label>
                             <select
                               id="native-source-file"
