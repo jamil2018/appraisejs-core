@@ -310,6 +310,7 @@ model TestCase {
   collaborationManaged Boolean             @default(false)
   archiveVersion       Int                 @default(0)
   nativeSessionResourceJson String?
+  nativeApiClientResourceJson String?
 
   @@index([targetProjectId])
 }
@@ -657,6 +658,7 @@ model EngineNativeQualificationReceipt {
   credentialMode String?
   credentialScopeVersion Int?
   credentialIssueHash String?
+  apiClientIdentityApprovalHash String?
   exitCode          Int?
   errorMessage      String?
   artifact          EngineNativeArtifact @relation(fields: [targetProjectId, artifactHash], references: [targetProjectId, artifactHash], onDelete: Cascade)
@@ -2946,6 +2948,7 @@ model ReportStep {
   nativeFlowSkipReason String?
   errorTrace       String?
   nativeDiagnosticJson String?
+  nativeAdvancedMetricJson String?
   screenshotPath   String?
   hidden           Boolean        @default(false)
   order            Int

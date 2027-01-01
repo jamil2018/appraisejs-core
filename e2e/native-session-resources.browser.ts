@@ -1,3 +1,4 @@
+import { verifyProtectedNativeCiExport } from './helpers/native-protected-ci-proof'
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import prisma from '../src/config/db-config'
@@ -6,19 +7,25 @@ import { ensureBuiltInStepDefinitionReadiness } from '../src/services/step-defin
 import { createTestCaseFromInputInTransaction } from '../src/services/test-case/test-case-service'
 import { builtInStepDefinitions, computeStepReferenceHash } from '../packages/cucumber-runtime/src/step-definitions'
 import { nativeSessionFixture } from '../src/test/native-session-fixture'
-import { nativeSessionTestPlan } from '../src/lib/engine-native/native-session-test-plans'
+import { nativeSessionTestPlan, nativeSessionFlowTestPlan } from '../src/lib/engine-native/native-session-test-plans'
+import type { EngineNativePlan } from '../src/lib/engine-native/artifact'
+import type { FlowNode } from '../src/lib/engine-native/native-scenario-flow'
 import { isNativeSessionOperation } from '../src/lib/engine-native/native-session-contract'
 import { type NativeSessionConfiguration } from '../src/lib/engine-native/native-session-authoring'
 
 const selected = process.env.APPRAISE_NATIVE_SESSION_ENGINE?.toUpperCase()
+const composed = process.env.APPRAISE_NATIVE_SESSION_FLOW_PROOF === '1'
 const engines = (selected === 'PLAYWRIGHT' || selected === 'SELENIUM' ? [selected] : ['PLAYWRIGHT', 'SELENIUM']) as (
   'PLAYWRIGHT' | 'SELENIUM'
 )[]
 for (const engine of engines)
   test(
-    'author explicit ' + engine + ' session resources, approve named identities, run and reopen retained report',
+    'author explicit ' +
+      engine +
+      (composed ? ' session and typed flow resources' : ' session resources') +
+      ', approve named identities, run and reopen retained report',
     async ({ page, context, baseURL }) => {
-      test.setTimeout(300000)
+      test.setTimeout(420000)
       if (
         !process.env.APPRAISE_E2E_CHAT_JOURNEY_DB ||
         process.env.DATABASE_URL !== 'file:' + process.env.APPRAISE_E2E_CHAT_JOURNEY_DB
@@ -41,12 +48,12 @@ for (const engine of engines)
           automationFramework: engine,
         })
         await prisma.environment.create({ data: { targetProjectId, name: 'Owned session fixture', baseUrl: target } })
-        const module = await prisma.module.create({ data: { targetProjectId, name: 'Session module' } })
+        const testModule = await prisma.module.create({ data: { targetProjectId, name: 'Session module' } })
         const suite = await prisma.testSuite.create({
-          data: { targetProjectId, moduleId: module.id, name: 'Native identity suite' },
+          data: { targetProjectId, moduleId: testModule.id, name: 'Native identity suite' },
         })
         const role = await prisma.locator.create({ data: { targetProjectId, name: 'Role status', value: '#role' } })
-        const plan = nativeSessionTestPlan()
+        const plan: EngineNativePlan = composed ? nativeSessionFlowTestPlan() : nativeSessionTestPlan()
         await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
         for (const planned of plan.cases) {
           const stock = planned.steps.filter(s => !isNativeSessionOperation(s.operationId))
@@ -115,6 +122,35 @@ for (const engine of engines)
               { timeout: 30000 },
             )
             .toBe(true)
+          if (planned.flow) {
+            const templates = new Map(stock.map((step, i) => [step.stepId, actual[i].id]))
+            for (const event of events) templates.set(event.id, 'session:' + event.id)
+            const remap = (node: FlowNode): FlowNode => {
+              if (node.kind === 'action') {
+                const stepId = templates.get(node.stepId)
+                if (!stepId) throw Error('Missing exact saved Action template')
+                return { ...node, stepId }
+              }
+              if (node.kind === 'if') return { ...node, then: node.then.map(remap), else: node.else.map(remap) }
+              return { ...node, children: node.children.map(remap) }
+            }
+            const flow = {
+              ...planned.flow,
+              setup: planned.flow.setup.map(remap),
+              body: planned.flow.body.map(remap),
+              teardown: planned.flow.teardown.map(remap),
+            }
+            await page.goto('/test-cases/' + authored.id + '?project=' + targetProjectId)
+            const editor = page.getByLabel('Native flow JSON', { exact: true })
+            await expect(editor).toBeEnabled()
+            await editor.fill(JSON.stringify(flow))
+            await page.getByRole('button', { name: 'Save executable flow', exact: true }).click()
+            await expect
+              .poll(async () => !!(await prisma.testCase.findUnique({ where: { id: authored.id } }))?.nativeFlowJson, {
+                timeout: 30000,
+              })
+              .toBe(true)
+          }
         }
         await page.goto('/test-runs/create?project=' + targetProjectId)
         await page.getByLabel('Name', { exact: true }).fill('Native reviewed identity run')
@@ -179,6 +215,21 @@ for (const engine of engines)
         }
         await page.reload()
         await expect(page.getByText('Native reviewed identity run', { exact: true })).toBeVisible()
+        await verifyProtectedNativeCiExport({
+          page,
+          artifactHash: receipt.artifactHash,
+          artifactJson: retained.artifactJson,
+          engine: engine.toLowerCase() as 'playwright' | 'selenium',
+          target,
+          privateValues: owned.values.flatMap(v => [v.username, v.password]),
+          resolveAlias: alias => {
+            for (const value of owned.values) {
+              if (alias.endsWith('_' + value.ref + '_USERNAME')) return value.username
+              if (alias.endsWith('_' + value.ref + '_PASSWORD')) return value.password
+            }
+            return undefined
+          },
+        })
         await page.goto('/reports/' + run.reports[0].id + '?project=' + targetProjectId)
         await expect(page.getByText(plan.cases[0].title, { exact: true })).toBeVisible()
         await expect(page.getByText(plan.cases[1].title, { exact: true })).toBeVisible()
@@ -193,6 +244,26 @@ for (const engine of engines)
             },
           }),
         ).toBe(4)
+        if (composed) {
+          expect(
+            await prisma.reportStep.count({
+              where: {
+                status: 'SKIPPED',
+                nativeFlowSkipReason: 'branch',
+                reportScenario: { reportFeature: { reportId: run.reports[0].id } },
+              },
+            }),
+          ).toBe(2)
+          expect(
+            await prisma.reportStep.count({
+              where: {
+                name: 'browser.session.close',
+                status: 'PASSED',
+                reportScenario: { reportFeature: { reportId: run.reports[0].id } },
+              },
+            }),
+          ).toBe(3)
+        }
       } finally {
         owned.server.closeAllConnections()
         if (owned.server.listening) await new Promise<void>(resolve => owned.server.close(() => resolve()))

@@ -56,7 +56,7 @@ async function scanAccessibility(context,input){
   const result=await context.driver.executeAsyncScript(function(selector,done){
     (async()=>{
       const matches=document.querySelectorAll(selector);
-      if(matches.length!==1||!window.axe)throw Error();
+      if(matches.length!==1||window.axe?.version!=='4.14.1')throw Error();
       const results=await Promise.race([window.axe.run(matches[0],{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']},iframes:false}),new Promise((_,reject)=>setTimeout(()=>reject(Error()),10000))]);
       return {violations:results.violations.map(r=>({id:r.id,nodes:r.nodes.map(()=>({}))})),incomplete:results.incomplete.map(r=>({id:r.id,nodes:r.nodes.map(()=>({}))})),passes:results.passes.map(()=>({})),inapplicable:results.inapplicable.map(()=>({}))};
     })().then(done,()=>done(null));

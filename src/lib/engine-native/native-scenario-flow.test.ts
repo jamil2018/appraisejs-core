@@ -239,6 +239,7 @@ describe('native scenario flow preparation and retained identity', () => {
       caseId: 'typed-list',
       steps: [
         steps[0],
+        action('get', 'api.request.get', { path: '/items', responseName: 'response' }),
         action('extract', 'api.response.extract.json', {
           responseName: 'response',
           pointer: '/names',
@@ -249,7 +250,7 @@ describe('native scenario flow preparation and retained identity', () => {
       ],
       flow: {
         version: 1,
-        setup: [n('open', 'open'), n('extract', 'extract')],
+        setup: [n('open', 'open'), n('get', 'get'), n('extract', 'extract')],
         body: [
           {
             kind: 'foreachStored',
@@ -271,10 +272,10 @@ describe('native scenario flow preparation and retained identity', () => {
       } as NativeScenarioFlow,
     }
     const actual = prepareNativeFlow(list)
-    expect(actual.steps).toHaveLength(5)
+    expect(actual.steps).toHaveLength(6)
     expect(actual.evidence!.branches).toHaveLength(3)
     expect(actual.redactedInputSteps.size).toBe(3)
-    expect(new Set(actual.steps.map(s => s.stepId)).size).toBe(5)
+    expect(new Set(actual.steps.map(s => s.stepId)).size).toBe(6)
     const change = structuredClone(list)
     const loop = change.flow.body[0] as Extract<FlowNode, { kind: 'foreachStored' }>
     loop.children.push(n('overwrite', 'extract'))

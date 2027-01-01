@@ -5,6 +5,8 @@ import {
   builtInStepDefinitions,
 } from '../../../packages/cucumber-runtime/src/step-definitions'
 import {
+  nativeAdvancedActionDefinitions,
+  nativeAdvancedActionIds,
   projectNativeActionSource,
   adaptNativeCapabilityDescriptor,
   trustedNativeActionConformance,
@@ -78,4 +80,14 @@ it('classifies opaque native outputs as explicit named references and preserves 
       { playwright: 'one', selenium: 'two' },
     ),
   ).toThrow(/Unknown native Action output type/)
+})
+
+it('publishes exactly the reviewed advanced operation union without colliding with the 127 historical IDs', () => {
+  expect(nativeAdvancedActionIds).toHaveLength(23)
+  expect(nativeAdvancedActionDefinitions).toHaveLength(23)
+  expect(nativeAdvancedActionIds.filter(id => builtInStepDefinitions.some(d => d.identity.id === id))).toEqual([])
+  for (const definition of nativeAdvancedActionDefinitions) {
+    expect(trustedNativeActionConformance(definition)).toMatch(/^sha256:[a-f0-9]{64}$/)
+    expect(definition.execution).toMatchObject({ kind: 'native-operation', admission: 'independent' })
+  }
 })

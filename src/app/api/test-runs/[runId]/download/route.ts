@@ -1,3 +1,4 @@
+import { nativeCiIdentityCandidate, nativeCiIdentityReview } from '@/lib/engine-native/native-ci-identity-review'
 import { nativeCiExecutionChoice } from '@/lib/engine-native/ci-eligibility'
 import { NextRequest, NextResponse } from 'next/server'
 import { zipBuffer, type ZipFile } from '@/lib/zip-buffer'
@@ -132,12 +133,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       }
       if (request.nextUrl.searchParams.get('artifact') === 'native-ci') {
         const choice = nativeCiExecutionChoice(receipt)
+        const protectedCandidate = nativeCiIdentityCandidate(receipt)
+        const identityReviewHash = request.nextUrl.searchParams.get('ciIdentityReviewHash')
         if (
           testRun.intent !== 'INDEPENDENT' ||
           testRun.status !== 'COMPLETED' ||
           testRun.result !== 'PASSED' ||
           receipt.status !== 'COMPLETED' ||
-          !choice
+          (!choice && !protectedCandidate)
         )
           throw new ServiceError(
             'A passing independent native run with a verified standard target or managed read-only scope is required.',
@@ -150,7 +153,18 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           throw new ServiceError('Native result is not passing.', 'CONFLICT', 409)
         await verifyNativeQualificationPermissionLedger(prisma, receipt, active)
         await verifyNativeQualificationArtifactLedger(prisma, receipt, active, result)
-        return new NextResponse(new Uint8Array(await zipNativeCiPackage(active, choice)), {
+        const identityReview = protectedCandidate ? nativeCiIdentityReview(active, receipt) : null
+        if (
+          (protectedCandidate && (!identityReview || identityReview.approval.hash !== identityReviewHash)) ||
+          (!protectedCandidate && identityReviewHash !== null)
+        )
+          throw new ServiceError(
+            'Explicit reviewed protected CI secret-reference approval is required.',
+            'CONFLICT',
+            409,
+          )
+        const options = identityReview ? { allowDataChanges: true, identityApproval: identityReview.approval } : choice!
+        return new NextResponse(new Uint8Array(await zipNativeCiPackage(active, options)), {
           headers: {
             'Content-Type': 'application/zip',
             'Content-Disposition': 'attachment;filename="appraise-' + engine + '-native-ci.zip"',
@@ -174,7 +188,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
             })
           archive.push({
             name: 'native-artifacts/manifest.json',
-            bytes: Buffer.from(JSON.stringify(artifacts.map(({ bytes, ...descriptor }) => descriptor))),
+            bytes: Buffer.from(JSON.stringify(artifacts.map(({ bytes, ...descriptor }) => {
+              void bytes
+              return descriptor
+            }))),
           })
         }
       }

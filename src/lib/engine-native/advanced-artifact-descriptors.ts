@@ -2,7 +2,7 @@ import { advancedArtifactOperations, advancedArtifactDependencyVersions } from '
 import { advancedArtifactRuntime, advancedPdfWorker } from './advanced-artifact-runtime'
 import { playwrightAdvancedArtifactFunctions, playwrightAdvancedArtifactSource } from './playwright-advanced-artifacts'
 import { seleniumAdvancedArtifactSource } from './selenium-advanced-artifacts'
-import lock from './advanced-artifact-package-lock.json'
+import lock from './advanced-artifact-package-lock.json' with { type: 'json' }
 type Input = {
   name: string
   type: 'string' | 'number' | 'locator'

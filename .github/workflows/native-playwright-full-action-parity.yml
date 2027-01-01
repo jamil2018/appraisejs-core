@@ -1,7 +1,7 @@
 name: Native Playwright full Action parity
 on:
   push:
-    branches: [codex/playwright-native-full-action-parity, codex/engine-native-full-action-parity-review, codex/native-full-action-parity-review]
+    branches: [codex/playwright-native-full-action-parity, codex/engine-native-full-action-parity-review, codex/native-full-action-parity-review, codex/native-advanced-automation-review]
 permissions:
   contents: read
 jobs:

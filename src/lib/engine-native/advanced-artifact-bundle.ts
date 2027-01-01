@@ -1,4 +1,4 @@
-import advancedLock from './advanced-artifact-package-lock.json'
+import advancedLock from './advanced-artifact-package-lock.json' with { type: 'json' }
 import { advancedArtifactDependencyVersions } from './advanced-artifact-contracts'
 import { advancedArtifactRuntime, advancedPdfWorker } from './advanced-artifact-runtime'
 import { z } from 'zod'
@@ -52,6 +52,7 @@ const accessibility = z
   .strict()
   .refine(
     p =>
+      (p.passRules > 0 || p.violationCount > 0 || p.incompleteCount > 0) &&
       p.violationCount === p.violations.reduce((n, r) => n + r.count, 0) &&
       p.incompleteCount === p.incomplete.reduce((n, r) => n + r.count, 0),
   )
@@ -98,4 +99,15 @@ export function validateAdvancedMetricReceiptSet(
     if (!stepIds.includes(item.stepId) || passedSteps.includes(item.stepId) !== map.has(item.stepId))
       throw Error('Reviewed advanced metric evidence missing.')
   return map
+}
+
+/** Read only the exact safe normalized metric payload, never raw runner logs. */
+export function readNativeAdvancedMetric(json: string | null | undefined) {
+  if (!json) return null
+  try {
+    const parsed = advancedMetricSchema.safeParse(JSON.parse(json))
+    return parsed.success ? parsed.data : null
+  } catch {
+    return null
+  }
 }

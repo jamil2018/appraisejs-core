@@ -1,3 +1,4 @@
+import { advancedMetricSchema } from '@/lib/engine-native/advanced-artifact-bundle'
 import type { Prisma } from '@prisma/client'
 import { nativeVariableDiagnostic } from '@/lib/engine-native/native-variable-diagnostic'
 import type { SealedNativeArtifact } from '@/lib/engine-native/artifact'
@@ -80,6 +81,23 @@ export async function persistNativeTestRunReport(
         throw Error('Native variable diagnostic is not bound to an explicit successful log Action.')
       return JSON.stringify(nativeVariableDiagnostic.parse(step.diagnostic))
     })
+    const advancedMetrics = c.steps.map((step, i) => {
+      const actionId = mappings[i].action.id
+      const expected =
+        actionId === 'browser.visual.compare.baseline'
+          ? 'visual'
+          : actionId === 'browser.accessibility.scan'
+            ? 'accessibility'
+            : undefined
+      if (!('advancedMetric' in step) || step.advancedMetric === undefined) {
+        if (expected && step.status === 'passed') throw Error('Required native metric is missing.')
+        return null
+      }
+      const metric = advancedMetricSchema.parse(step.advancedMetric)
+      if (step.status !== 'passed' || metric.kind !== expected)
+        throw Error('Native metric does not match its reviewed Action.')
+      return JSON.stringify(metric)
+    })
     const scenario = await tx.reportScenario.create({
       data: {
         reportFeatureId: feature.id,
@@ -106,6 +124,7 @@ export async function persistNativeTestRunReport(
                     : 'UNDEFINED',
             duration: String(Math.round((s.durationMs ?? 0) * 1e6)),
             nativeDiagnosticJson: diagnostics[i],
+            nativeAdvancedMetricJson: advancedMetrics[i],
             ...(s.status === 'skipped' && s.skipReason ? { nativeFlowSkipReason: s.skipReason } : {}),
             errorMessage:
               s.status === 'failed'

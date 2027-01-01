@@ -4,8 +4,6 @@ import { nativeFlowEvidenceSchema, type NativeFlowEvidence } from './native-scen
 const id = z.string().regex(/^[A-Za-z0-9._:-]{1,200}$/)
 export const flowSkipReceiptSchema = z.object({ stepId: id, reason: z.enum(['branch', 'blocked']) }).strict()
 export const flowDecisionReceiptSchema = z.object({ id, arm: z.enum(['then', 'else', 'error']) }).strict()
-export type FlowSkipReceipt = z.infer<typeof flowSkipReceiptSchema>
-export type FlowDecisionReceipt = z.infer<typeof flowDecisionReceiptSchema>
 type Observed = { stepId: string; failed: boolean }
 
 /** Flow-specific evidence is opt-in through retained metadata. A historical flat

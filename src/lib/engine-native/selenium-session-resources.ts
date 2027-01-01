@@ -109,8 +109,10 @@ function createSessions(resources,cancellation,refs){
           await username.clear();await username.sendKeys(values.username)
           await password.clear();await password.sendKeys(values.password)
           await submit.click()
-          proxy.assertLogin()
+          // Native click can resolve before navigation/redirect receipt settle.
+          // Verify exact success first, then the exact wire ticket, both bounded.
           await verifySuccess(driver,origin,contract)
+          proxy.assertLogin()
           const cookies=(await driver.manage().getCookies()).filter(cookie=>cookie.name===contract.cookieName)
           if(cookies.length!==1)throw Error(custody.SAFE)
           custody.retainCookie(origin,contract,cookies[0])
@@ -145,7 +147,7 @@ module.exports={createSessions}
  * Never forwards raw stdout, stderr, snippets, runtime values, errors or stack.
  */
 export const seleniumSessionReporterSource = String.raw`module.exports=async function*(source){
-  const invalid=[],cases=new Map()
+  const invalid=[],cases=new Map(),terminalAssertions=new Map()
   let summary
   const id=/^[A-Za-z0-9._:-]{1,200}$/
   const row=caseId=>{if(!id.test(caseId))throw Error();if(!cases.has(caseId))cases.set(caseId,{caseId,steps:[]});return cases.get(caseId)}
@@ -159,6 +161,16 @@ export const seleniumSessionReporterSource = String.raw`module.exports=async fun
         row(value.caseId).steps.push({caseId:value.caseId,stepId:value.stepId,status:value.status,durationMs:value.durationMs,
           ...(value.status==='passed'?{}:{error:safeMessage})})
       }
+      for(const [prefix,key] of [['APPRAISE_SELENIUM_FLOW_SKIP ','flowSkips'],['APPRAISE_SELENIUM_FLOW_DECISION ','flowDecisions']]){
+        if(type!=='test:diagnostic'||!data.message.startsWith(prefix))continue
+        const value=JSON.parse(data.message.slice(prefix.length)),skip=key==='flowSkips'
+        if(data.nesting!==0||!id.test(value.caseId)||Object.keys(value).length!==3||
+          !(skip?id.test(value.stepId)&&['branch','blocked'].includes(value.reason):id.test(value.id)&&['then','else','error'].includes(value.arm)))throw Error()
+        const entry=row(value.caseId)
+        entry[key]??=[]
+        if(entry[key].length>=128)throw Error()
+        entry[key].push(skip?{stepId:value.stepId,reason:value.reason}:{id:value.id,arm:value.arm})
+      }
       if(type==='test:diagnostic'&&data.message.startsWith('APPRAISE_SELENIUM_LIFECYCLE ')){
         const value=JSON.parse(data.message.slice('APPRAISE_SELENIUM_LIFECYCLE '.length))
         if(data.nesting!==0||!id.test(value.caseId)||!['launch-intent','session-created','driver-quit-completed'].includes(value.event))throw Error()
@@ -170,15 +182,23 @@ export const seleniumSessionReporterSource = String.raw`module.exports=async fun
         const entry=row(match[1]);if(entry.outcome){invalid.push('duplicate test');continue}
         entry.outcome=data.skip?'skipped':type==='test:pass'?'passed':'failed'
         if(entry.outcome==='failed'){
-          const last=entry.steps[entry.steps.length-1]
-          // Out-of-band terminal failure does not earn a native assertion.
+          // Node can emit the terminal event before the associated diagnostics.
+          // Retain only a canonical safe step identity, never native error text.
           const failure=data.details?.error?.cause?.message||data.details?.error?.message
-          const canonical=last&&last.status==='failed'?'Step '+last.stepId+' failed: '+safeMessage:null
-          entry.error=canonical&&failure===canonical?canonical:safeMessage
+          const canonical=typeof failure==='string'&&/^Step ([A-Za-z0-9._:-]{1,200}) failed: Native session resource execution failed\.$/.exec(failure)
+          if(canonical)terminalAssertions.set(match[1],canonical[1])
+          entry.error=safeMessage
         }
       }
       if(type==='test:summary'&&!data.file){if(summary)throw Error();summary={success:data.success,counts:data.counts}}
     }catch{invalid.push('invalid native session evidence')}
+  }
+  // Only the matching native terminal receipt and last failed diagnostic
+  // establish an assertion. A driver/setup/teardown error cannot launder one.
+  for(const entry of cases.values()){
+    const matching=entry.steps.find(step=>step.status==='failed'&&step.stepId===terminalAssertions.get(entry.caseId))
+    if(entry.outcome==='failed'&&matching)
+      entry.error='Step '+matching.stepId+' failed: '+safeMessage
   }
   yield JSON.stringify({version:1,engine:'selenium',cases:[...cases.values()],invalid,summary})+'\n'
 }

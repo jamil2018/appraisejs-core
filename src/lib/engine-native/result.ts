@@ -1,3 +1,4 @@
+import { requiresReviewedDownloadScope } from './native-reviewed-download'
 import {
   isNativeHttpsPolicyScope,
   isNativeDirectHttpsPolicyScope,
@@ -40,8 +41,12 @@ function expectedNativeDiagnosticSteps(retained: SealedNativeArtifact) {
 
 export function expectedAdvancedMetricSteps(retained: SealedNativeArtifact) {
   return retained.artifact.stepMappings.flatMap(s => {
-    const kind = s.action.id === 'browser.visual.compare.baseline' ? 'visual' as const
-      : s.action.id === 'browser.accessibility.scan' ? 'accessibility' as const : undefined
+    const kind =
+      s.action.id === 'browser.visual.compare.baseline'
+        ? ('visual' as const)
+        : s.action.id === 'browser.accessibility.scan'
+          ? ('accessibility' as const)
+          : undefined
     return s.action.version === '1' && kind ? [{ caseId: s.caseId, stepId: s.stepId, kind }] : []
   })
 }
@@ -385,6 +390,11 @@ export function verifyHistoricalNativeResult(
     expectedDiagnosticSteps: expectedNativeDiagnosticSteps(retained),
     expectedAdvancedMetricSteps: expectedAdvancedMetricSteps(retained),
   }
+  const reviewedDownloads = requiresReviewedDownloadScope(retained.artifact.stepMappings.map(s => s.action.id))
+  // File assertions carry the same-origin read-only proof even when admitted
+  // through an ordinary exact independent target review.
+  if (reviewedDownloads && policy?.scope === independentNativeTargetScope)
+    policy = { scope: nativePolicyScope(result.engine), requireNavigation: true }
   if (!policy || policy.scope === independentNativeTargetScope)
     return result.engine === 'playwright' ? parsePlaywrightNativeResult(payload) : parseSeleniumNativeResult(payload)
   if (policy.scope === nativeCredentialLoginScopeForEngine(result.engine) && policy.credentialEnvironmentId)

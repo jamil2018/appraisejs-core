@@ -8,6 +8,8 @@ on:
         codex/native-session-report-typecheck,
         codex/engine-native-runtime-review,
         codex/native-full-action-parity-review,
+        codex/native-advanced-automation-review,
+        codex/native-stock-integration-runtime-fixes,
       ]
 permissions:
   contents: read
@@ -83,6 +85,27 @@ jobs:
           await createProject({ directory, template, packageManager: 'npm', runInstall: false, playwrightBrowsers: [] })
           NODE
           }
+          verify_advanced_schema() {
+            node --input-type=module - "$PWD/prisma/dev.db" <<'NODE'
+          import { DatabaseSync } from 'node:sqlite'
+          import assert from 'node:assert/strict'
+          const db = new DatabaseSync(process.argv[2], { readOnly: true })
+          const columns = {
+            TestCase: ['nativeFlowJson', 'nativeSessionResourceJson', 'nativeApiClientResourceJson'],
+            EngineNativeQualificationReceipt: ['sessionIdentityApprovalHash', 'apiClientIdentityApprovalHash'],
+            ReportStep: ['nativeFlowSkipReason', 'nativeAdvancedMetricJson'],
+          }
+          for (const [table, names] of Object.entries(columns)) {
+            const fields = db.prepare('SELECT name, type FROM pragma_table_info(?)').all(table)
+            for (const name of names) assert.equal(fields.find(f => f.name === name)?.type, 'TEXT', table + '.' + name)
+            const populated = names.map(name => name + ' IS NOT NULL').join(' OR ')
+            assert.equal(db.prepare('SELECT count(*) AS n FROM ' + table + ' WHERE ' + populated).get().n, 0)
+          }
+          assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
+          db.close()
+          console.log('Verified five advanced migrations and no implicit grants or evidence.')
+          NODE
+          }
           start_app() {
             setsid npm run start -- --port 3224 > "$qualification/app.log" 2>&1 &
             app_pid=$!
@@ -119,6 +142,7 @@ jobs:
           test ! -e cucumber.mjs
           test ! -e packages/cucumber-runtime/dist
           npm run setup:db
+          verify_advanced_schema
           npm run build:local
           start_app
           node "$qualification/native-installed-first.mjs" 3224 "$PWD/prisma/dev.db" "$ENGINE" "$qualification/native-source.zip"
@@ -131,6 +155,7 @@ jobs:
           cp "$qualification/old-app/prisma/dev.db" prisma/dev.db
           cp -a "$qualification/old-app/.appraise" .appraise
           npm run migrate-db
+          verify_advanced_schema
           start_app
           APPRAISE_E2E_NATIVE_CONTINUATION=1 node "$qualification/native-historical-reopen.mjs" reopen 3224 "$PWD/prisma/dev.db" "$qualification/old-evidence.json"
           stop_app

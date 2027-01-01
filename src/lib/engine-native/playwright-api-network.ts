@@ -37,6 +37,8 @@ async function nativePlaywrightApiRequest(baseURL,state,input,method){
   const headers={accept:'application/json','accept-encoding':'identity',...JSON.parse(input.headersJson)}
   const data=Object.hasOwn(input,'bodyJson')?Buffer.from(input.bodyJson,'utf8'):undefined
   if(data)headers['content-type']='application/json'
+  const auth=typeof apiClientResourceModule==='undefined'?null:apiClientResourceModule.authorization(state,input,method,target)
+  if(auth)headers.authorization=auth.authorization
   // No browser cookies, shared session, or ambient credential values enter this
   // isolated Playwright native APIRequestContext.
   const {request}=require('@playwright/test')
@@ -48,6 +50,7 @@ async function nativePlaywrightApiRequest(baseURL,state,input,method){
     if(retrieved['content-encoding']&&retrieved['content-encoding'].toLowerCase()!=='identity')throw Error()
     if(retrieved['content-length']&&(!/^\d+$/.test(retrieved['content-length'])||Number(retrieved['content-length'])>apiResponseLimit)&&method!=='HEAD')throw Error()
     const bytes=method==='HEAD'?Buffer.alloc(0):await response.body()
+    if(auth)apiClientResourceModule.ensureResponseDoesNotEcho(auth,retrieved,bytes)
     rememberApiResponse(state,input.responseName,response.status(),retrieved['content-type']??'',Object.entries(retrieved),bytes)
   } catch {throw Error('Reviewed native Playwright API request failed or exceeded its bounds.')}
   finally{try{if(response)await response.dispose()}finally{if(context)await context.dispose()}}

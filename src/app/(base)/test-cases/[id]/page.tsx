@@ -20,8 +20,10 @@ import {
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { ServiceError } from '@/services/shared/errors'
 import { NativeSourceReview } from './native-source-review'
-import { NativeFlowEditor } from './native-flow-editor'
 import { NativeSessionResourceEditor } from './native-session-resource-editor'
+import { NativeFlowEditor } from './native-flow-editor'
+import { NativeApiClientResourceEditor } from './native-api-client-resource-editor'
+import { parseNativeSessionConfiguration } from '@/lib/engine-native/native-session-authoring'
 import { readLatestNativeQualification } from '@/services/engine-native/qualification-history'
 
 export const metadata = { title: 'Test Scenario' }
@@ -146,22 +148,9 @@ function TestCaseDetails({
           <TestCaseSteps steps={testCase.steps} locatorNames={locatorNames} />
         </CardContent>
       </Card>
-      {nativeReview &&
-        !embedded &&
-        !testCase.collaborationManaged &&
-        process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS === '1' && (
-          <NativeFlowEditor
-            key={testCase.updatedAt.toISOString()}
-            projectId={projectId}
-            caseId={testCase.id}
-            expectedUpdatedAt={testCase.updatedAt.toISOString()}
-            flowJson={testCase.nativeFlowJson}
-            steps={testCase.steps.toSorted((a, b) => a.order - b.order).map(s => ({ id: s.id, label: s.label }))}
-          />
-        )}
       {nativeReview && !embedded && canEdit && (
         <NativeSessionResourceEditor
-          key={testCase.updatedAt.toISOString()}
+          key={'native-session:' + testCase.updatedAt.toISOString()}
           projectId={projectId}
           caseId={testCase.id}
           expectedUpdatedAt={testCase.updatedAt.toISOString()}
@@ -171,13 +160,43 @@ function TestCaseDetails({
             .map(s => ({ id: s.id, label: s.label || s.gherkinStep }))}
         />
       )}
-      {nativeReview && !embedded && (
-        <NativeSourceReview
-          key={testCase.updatedAt.toISOString()}
+      {nativeReview &&
+        !embedded &&
+        !testCase.collaborationManaged &&
+        process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS === '1' && (
+          <NativeFlowEditor
+            key={'native-flow:' + testCase.updatedAt.toISOString()}
+            projectId={projectId}
+            caseId={testCase.id}
+            expectedUpdatedAt={testCase.updatedAt.toISOString()}
+            flowJson={testCase.nativeFlowJson}
+            steps={[
+              ...testCase.steps.toSorted((a, b) => a.order - b.order).map(s => ({ id: s.id, label: s.label })),
+              ...(parseNativeSessionConfiguration(testCase.nativeSessionResourceJson)?.events ?? []).map(e => ({
+                id: 'session:' + e.id,
+                label: e.operation + ' ' + e.session,
+              })),
+            ]}
+            sessionResources={!!testCase.nativeSessionResourceJson}
+          />
+        )}
+      {/* Native review already verifies independent authoring coverage; pre-Journey cases are intentionally not flagged outside Journeys. */}
+      {nativeReview && !embedded && canEdit && !testCase.collaborationManaged && (
+        <NativeApiClientResourceEditor
+          key={'api-client:' + testCase.updatedAt.toISOString()}
           projectId={projectId}
           caseId={testCase.id}
           expectedUpdatedAt={testCase.updatedAt.toISOString()}
-          runEnabled={nativeRunEnabled}
+          configuration={testCase.nativeApiClientResourceJson}
+        />
+      )}
+      {nativeReview && !embedded && (
+        <NativeSourceReview
+          key={'native-source:' + testCase.updatedAt.toISOString()}
+          projectId={projectId}
+          caseId={testCase.id}
+          expectedUpdatedAt={testCase.updatedAt.toISOString()}
+          runEnabled={nativeRunEnabled && !testCase.nativeApiClientResourceJson && !testCase.nativeSessionResourceJson}
           independentTargets={process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS === '1'}
           previousRun={previousNativeRun}
         />

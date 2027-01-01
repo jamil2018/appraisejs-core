@@ -241,14 +241,14 @@ export function designPlan(origin: string, check: Check, nativeEngine?: 'seleniu
   return { check, steps, operations, resources, intent }
 }
 type SinglePlan = ReturnType<typeof designPlan> & { discoveryObservationId: string }
-export type DesignPlan = SinglePlan &
+export type ScenarioDesignPlan = SinglePlan &
   ({ searchSetup?: never; followUpCriterion?: never } | { searchSetup: SinglePlan; followUpCriterion: number })
 
-export function designScenarioKey(plan: DesignPlan) {
+export function designScenarioKey(plan: ScenarioDesignPlan) {
   return plan.searchSetup ? 'search_follow_up_' + plan.followUpCriterion : plan.check.probe.id
 }
 
-export function designObservations(plan: DesignPlan) {
+export function designObservations(plan: ScenarioDesignPlan) {
   return plan.searchSetup
     ? [plan.searchSetup.discoveryObservationId, plan.discoveryObservationId].sort()
     : [plan.discoveryObservationId]
@@ -256,7 +256,7 @@ export function designObservations(plan: DesignPlan) {
 
 // Both checks retain their own evidence. Only the opening navigation of the
 // second check is omitted so its assertion runs in the first search's state.
-export function repeatSearch(setup: SinglePlan, result: SinglePlan, criterion: number): DesignPlan {
+export function repeatSearch(setup: SinglePlan, result: SinglePlan, criterion: number): ScenarioDesignPlan {
   const steps = [...setup.steps, ...result.steps.slice(1)]
   return {
     ...result,
@@ -326,7 +326,7 @@ function mapping(action: Action, stepId: string, revisionId: string, evidenceHas
 }
 
 export function designMapping(
-  plan: DesignPlan,
+  plan: ScenarioDesignPlan,
   scenario: Pick<Scenario, 'scenarioRevisionId' | 'behavioralIntent'>,
 ): Materialization {
   const {
@@ -374,7 +374,10 @@ function digest(mapping: Materialization) {
 function verification({ id: verificationId, claimRevisionId, observationId, evidenceHash }: Check) {
   return { verificationId, claimRevisionId, observationId, evidenceHash }
 }
-export function designPin(plan: DesignPlan, scenario: Pick<Scenario, 'scenarioRevisionId' | 'behavioralIntent'>) {
+export function designPin(
+  plan: ScenarioDesignPlan,
+  scenario: Pick<Scenario, 'scenarioRevisionId' | 'behavioralIntent'>,
+) {
   return json(
     pinSchema.parse({
       kind,
@@ -406,10 +409,10 @@ export function matchesDesignMapping(scenario: Scenario, mapping: Materializatio
   const proof = designProof(scenario)
   return !!proof && mapping.scenarioRevisionId === scenario.scenarioRevisionId && proof.mappingHash === digest(mapping)
 }
-function assignedCriteria(plan: DesignPlan) {
+function assignedCriteria(plan: ScenarioDesignPlan) {
   return plan.followUpCriterion === undefined ? plan.check.probe.criterionIndices : [plan.followUpCriterion]
 }
-export function designChoices(plans: DesignPlan[]) {
+export function designChoices(plans: ScenarioDesignPlan[]) {
   return plans.map(plan => ({
     ...(assignedCriteria(plan) && { criterionIndices: assignedCriteria(plan) }),
     scenarioKey: designScenarioKey(plan),
@@ -454,7 +457,7 @@ export function requireConcrete(text: string, field: string) {
   if (placeholder.test(text) || text.trim().length < 4 || /css=|sha256:|\bbrowser\.[\w.]+/i.test(text))
     throw new DesignFieldError(field, 'Describe the specific behavior and observable result.')
 }
-export function assertDesignIntent(plan: DesignPlan, intent: Scenario['behavioralIntent'], index: number) {
+export function assertDesignIntent(plan: ScenarioDesignPlan, intent: Scenario['behavioralIntent'], index: number) {
   const path = `scenarios[${index}].behavioralIntent`
   requireConcrete(intent.title, path + '.title')
   requireConcrete(intent.narrative, path + '.narrative')

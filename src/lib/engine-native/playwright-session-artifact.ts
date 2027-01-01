@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { prepareNativeFlow, renderNativeFlow } from './native-scenario-flow'
 import type { PlaywrightArtifactInput, PlaywrightArtifactStep } from './playwright'
 import type { PlaywrightNativeFunction } from './playwright-coverage'
 import {
@@ -16,7 +17,7 @@ import {
 } from './playwright-session-resources'
 import { playwrightLifecycleSource } from './playwright-lifecycle'
 import { sessionManifest, sessionManifestPath } from './native-session-artifact-support'
-import playwrightPackageLock from './playwright-package-lock.json'
+import playwrightPackageLock from './playwright-package-lock.json' with { type: 'json' }
 
 const json = JSON.stringify
 const directNames = {
@@ -44,7 +45,8 @@ export function preparePlaywrightSessionArtifact(
     seenCases.add(c.caseId)
     const seenSteps = new Set<string>()
     const lines = []
-    for (const s of c.steps) {
+    const prepared = prepareNativeFlow(c)
+    for (const s of prepared.steps) {
       if (
         s.version !== '1' ||
         !s.stepId ||
@@ -93,8 +95,9 @@ export function preparePlaywrightSessionArtifact(
   const baseURL=custody.targetURL().href
   const sessions=createSessions(browser,${json(c.sessions)},test.info(),${json(refs)})
   let activePage
+  ${prepared.evidence ? 'const state={variables:new Map()}' : ''}
   try{
-${lines.join('\n')}
+${prepared.evidence ? renderNativeFlow(prepared, lines, 'playwright') : lines.join('\n')}
   }finally{await sessions.finish()}
 })`)
   }

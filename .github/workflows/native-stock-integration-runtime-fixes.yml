@@ -1,0 +1,61 @@
+name: Native stock integration runtime qualification
+on:
+  push:
+    branches: [codex/native-stock-integration-runtime-fixes, codex/native-full-action-parity-review, codex/native-advanced-automation-review]
+permissions:
+  contents: read
+jobs:
+  historical-typed:
+    name: Historical typed Chat permission and retained evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: file:./e2e-runtime-fix.db
+      DISPLAY: ':99'
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm --prefix packages/appraisejs ci
+      - run: npx prisma generate
+      - run: npx --no-install vitest run src/services/test-run/test-run-status-service.test.ts src/services/test-run/test-run-summary.test.ts --maxWorkers=1
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+      - run: Xvfb :99 -screen 0 1280x720x24 &
+      - run: npx --no-install playwright test e2e/quality-journey-chat-execution.spec.ts --workers=1
+  native-typed:
+    name: Native exact typed Chat permission (${{ matrix.engine }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [Playwright, Selenium]
+    env:
+      E2E_PORT: '3219'
+      APPRAISE_ENGINE_NATIVE_REVIEW: '1'
+      APPRAISE_ENGINE_NATIVE_JOURNEY_RUN_QUALIFICATION: '1'
+      APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME: '1'
+      APPRAISE_E2E_NATIVE_TYPED_PERMISSION: '1'
+      APPRAISE_NATIVE_FIXTURE_ORIGIN: http://127.0.0.1:43218
+      NEXT_TELEMETRY_DISABLED: '1'
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.native-playwright-browsers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install playwright install --with-deps chromium
+      - if: matrix.engine == 'Selenium'
+        run: |
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+      - run: npx --no-install playwright test --config=e2e/journey-design.playwright.config.ts --grep 'read-only approved Journey runs exact native ${{ matrix.engine }} source' --workers=1

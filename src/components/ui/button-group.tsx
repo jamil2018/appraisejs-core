@@ -65,4 +65,4 @@ function ButtonGroupText({ className, ...props }: React.ComponentProps<'div'>) {
   )
 }
 
-export { ButtonGroup, ButtonGroupSeparator, ButtonGroupText, buttonGroupVariants }
+export { ButtonGroup, ButtonGroupSeparator, ButtonGroupText }

@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { NativeFlowResourceStore, writesNativeFlowValue } from './native-flow-resources'
+import { assertReviewedDownloadPlan, reviewedDownloadRuntime } from './native-reviewed-download'
 
 /** Scenario authoring is declarative. This module is imported only by preparation,
  * never by a materialized native package. Runtime source contains ordinary JS. */
@@ -196,7 +198,7 @@ type StepTemplate = {
   reviewedExtension?: boolean
   locatorMode?: string
 }
-export type FlowGuard = { id: string; arm: 'then' | 'else' }
+type FlowGuard = { id: string; arm: 'then' | 'else' }
 export const nativeFlowEvidenceSchema = z
   .object({
     version: z.literal(1),
@@ -254,22 +256,7 @@ const sample = (t: FlowType): FlowValue =>
   t === 'string' ? 'sample' : t === 'number' ? 1 : t === 'string[]' ? ['sample'] : true
 const rank: Record<FlowSensitivity, number> = { synthetic: 0, observed: 1, sensitive: 2 }
 const join = (a: FlowSensitivity, b: FlowSensitivity) => (rank[a] > rank[b] ? a : b)
-const knownStored = new Map<string, FlowSensitivity>([
-  ...[
-    'browser.store.store.element.text',
-    'browser.store.store.text.input.text',
-    'browser.store.store.textarea.text',
-    'browser.data.diagnostics.store.element.attribute',
-    'browser.data.diagnostics.store.page.title',
-    'browser.data.diagnostics.store.current.url',
-    'browser.synchronization.wait.for.dialog',
-  ].map(x => [x, 'observed'] as const),
-  ...['address', 'email', 'first.name', 'full.name', 'last.name', 'phone', 'unique.text'].map(
-    x => ['browser.random.data.generate.random.' + x + '.and.save.in.variable', 'synthetic'] as const,
-  ),
-  ['browser.random.data.generate.random.password.and.save.in.variable', 'sensitive'],
-])
-type Store = Map<string, { type: FlowType; sensitivity: FlowSensitivity }>
+type Store = NativeFlowResourceStore
 const typedInputAllowlist: Record<string, Record<string, FlowType>> = {
   'browser.forms.fill': { value: 'string' },
   'browser.assertions.text': { text: 'string' },
@@ -339,7 +326,7 @@ function compileExpression(expr: FlowExpression, bindings: Bindings, store: Stor
       if (literalType(v) !== expr.type) throw Error('Missing or incorrectly typed scenario binding.')
       return { type: expr.type, sensitivity: 'synthetic', source: q(v), constant: v }
     }
-    const v = store.get(expr.name)
+    const v = store.scalar(expr.name)
     if (!v || v.type !== expr.type || v.sensitivity === 'sensitive')
       throw Error('Stored flow value must be definitely assigned, typed and non-secret.')
     return {
@@ -431,66 +418,12 @@ function compileExpression(expr: FlowExpression, bindings: Bindings, store: Stor
   throw Error('Invalid scenario transformation input type.')
 }
 
-function intersectAssigned(a: Store, b: Store): Store {
-  return new Map(
-    [...a].flatMap(([k, v]) => {
-      const other = b.get(k)
-      return other?.type === v.type
-        ? [[k, { type: v.type, sensitivity: join(v.sensitivity, other.sensitivity) }] as const]
-        : []
-    }),
-  )
-}
-function addStore(step: StepTemplate, store: Store) {
-  const variable = step.inputs.variableName
-  if (
-    [
-      'browser.input.fill.input.with.stored.value',
-      'browser.text.assertion.assert.element.contains.stored.variable.text',
-      'browser.browser.state.navigate.to.stored.url',
-      'browser.browser.state.set.storage.from.variable',
-      'browser.data.diagnostics.log.stored.variable',
-      'browser.forms.upload.stored.file',
-      'browser.download.assertion.assert.downloaded.filename',
-      'browser.download.assertion.assert.stored.download.filename',
-      'browser.download.assertion.assert.download.path.available',
-    ].includes(step.operationId)
-  )
-    return
-  // Unknown/opaque writes invalidate prior typing; no implicit promotion.
-  for (const key of [
-    'variableName',
-    'filenameVariable',
-    'pathVariable',
-    'responseVariable',
-    'artifactVariable',
-    'responseName',
-    'outputName',
-  ]) {
-    const name = step.inputs[key]
-    if (typeof name === 'string') store.delete(name)
-  }
-  if (step.operationId === 'api.response.extract.json') {
-    const name = step.inputs.outputName,
-      kind = step.inputs.outputType
-    if (
-      typeof name === 'string' &&
-      safeVariable.test(name) &&
-      !sensitive.test(name) &&
-      ['string', 'number', 'boolean', 'string[]'].includes(String(kind))
-    )
-      store.set(name, { type: kind as FlowType, sensitivity: 'observed' })
-    return
-  }
-  if (typeof variable !== 'string') return
-  const sensitivity = knownStored.get(step.operationId)
-  if (sensitivity && safeVariable.test(variable)) store.set(variable, { type: 'string', sensitivity })
-}
-
 export function prepareNativeFlow<T extends StepTemplate>(testCase: {
   steps: T[]
   flow?: NativeScenarioFlow
   visualGroups?: NativeVisualGroups
+  sessions?: readonly unknown[]
+  apiClients?: readonly unknown[]
 }): PreparedFlow<T> {
   const templates = new Map(testCase.steps.map(s => [s.stepId, s]))
   if (templates.size !== testCase.steps.length) throw Error('Duplicate scenario Action templates.')
@@ -512,6 +445,7 @@ export function prepareNativeFlow<T extends StepTemplate>(testCase: {
     visualGroups,
   }
   if (!testCase.flow) return delta
+  assertReviewedDownloadPlan([testCase])
   if (
     testCase.steps.some(
       s =>
@@ -555,7 +489,7 @@ export function prepareNativeFlow<T extends StepTemplate>(testCase: {
     guards: FlowGuard[],
     groups: string[],
   ): { nodes: CompiledNode[]; store: Store } {
-    let store = new Map(initial)
+    let store = initial.clone()
     const code: CompiledNode[] = []
     for (const n of nodes) {
       const path = prefix + '/' + n.id
@@ -586,7 +520,7 @@ export function prepareNativeFlow<T extends StepTemplate>(testCase: {
         flattened.push(occurrence)
         if (flattened.length > 128) throw Error('Native flow exceeds 128 statically bounded Action occurrences.')
         evidence.steps.push({ stepId, templateStepId: n.stepId, phase, guards })
-        addStore(occurrence, store)
+        store.apply(occurrence)
         code.push({
           kind: 'action',
           stepId,
@@ -600,26 +534,18 @@ export function prepareNativeFlow<T extends StepTemplate>(testCase: {
         evidence.branches.push({ id, phase, guards, at: flattened.length })
         const t = compile(n.then, phase, path + '/then', bindings, store, [...guards, { id, arm: 'then' }], groups)
         const e = compile(n.else, phase, path + '/else', bindings, store, [...guards, { id, arm: 'else' }], groups)
-        store = intersectAssigned(t.store, e.store)
+        store = NativeFlowResourceStore.intersect(t.store, e.store)
         code.push({ kind: 'branch', id, source: v.source, then: t.nodes, else: e.nodes })
       } else if (n.kind === 'foreachStored') {
         if (bindings.has(n.binding) || sensitive.test(n.binding) || sensitive.test(n.source))
           throw Error('Stored-list scope has an invalid binding or source.')
-        const v = store.get(n.source)
+        const v = store.scalar(n.source)
         if (!v || v.type !== 'string[]' || v.sensitivity === 'sensitive')
           throw Error('Stored-list foreach requires a definitely assigned non-secret typed list.')
         const writesSource = (child: FlowNode): boolean => {
           if (child.kind === 'action') {
             const step = templates.get(child.stepId)!
-            return [
-              'variableName',
-              'filenameVariable',
-              'pathVariable',
-              'responseName',
-              'outputName',
-              'responseVariable',
-              'artifactVariable',
-            ].some(k => step.inputs[k] === n.source)
+            return writesNativeFlowValue(step, n.source)
           }
           if (child.kind === 'if') return [...child.then, ...child.else].some(writesSource)
           return child.children.some(writesSource)
@@ -645,7 +571,7 @@ export function prepareNativeFlow<T extends StepTemplate>(testCase: {
             [...groups, 'Stored list item ' + (i + 1)],
           )
           // Optional iterations cannot establish definite values for their successors.
-          store = intersectAssigned(t.store, store)
+          store = NativeFlowResourceStore.intersect(t.store, store)
           code.push({ kind: 'branch', id, source: '(' + source + ').length > ' + i, then: t.nodes, else: [] })
         }
       } else if (n.kind === 'group') {
@@ -680,18 +606,21 @@ export function prepareNativeFlow<T extends StepTemplate>(testCase: {
     }
     return { nodes: code, store }
   }
-  const setup = compile(flow.setup, 'setup', 'setup', new Map(), new Map(), [], [])
+  const setup = compile(flow.setup, 'setup', 'setup', new Map(), new NativeFlowResourceStore(), [], [])
   const body = compile(flow.body, 'body', 'body', new Map(), setup.store, [], [])
   // Setup/body may fail before writing any variable. Teardown cannot consume a
   // value that is only conditionally or partially established.
-  const teardown = compile(flow.teardown, 'teardown', 'teardown', new Map(), new Map(), [], [])
+  const teardown = compile(flow.teardown, 'teardown', 'teardown', new Map(), body.store.forTeardown(), [], [])
+  body.store.assertComplete()
+  teardown.store.assertComplete()
   if (
     !flattened.length ||
     evidence.steps[0].guards.length ||
     evidence.steps[0].phase === 'teardown' ||
-    !['browser.navigation.goto', 'browser.navigation.navigate.to.environment.base.url'].includes(
+    (!['browser.navigation.goto', 'browser.navigation.navigate.to.environment.base.url'].includes(
       flattened[0].operationId,
-    )
+    ) &&
+      !(testCase.sessions?.length && flattened[0].operationId === 'browser.session.open'))
   )
     throw Error('First native flow occurrence must unconditionally open the selected environment.')
   return {
@@ -720,7 +649,7 @@ export function nativeFlowInputSource(inputs: Record<string, unknown>, dynamic?:
   )
 }
 
-export function renderNativeVisualGroups(calls: string[], steps: StepTemplate[], groups: Map<string, string>) {
+function renderNativeVisualGroups(calls: string[], steps: StepTemplate[], groups: Map<string, string>) {
   return calls
     .map((call, i) =>
       groups.has(steps[i].stepId) ? '  // Visual group ' + q(groups.get(steps[i].stepId)) + '\n' + call : call,
@@ -735,6 +664,8 @@ export function renderNativeFlow<T extends StepTemplate>(
   prepared: PreparedFlow<T>,
   calls: string[],
   engine: 'playwright' | 'selenium',
+  resourceScope?: { caseId: string },
+  reviewedDownloads = false,
 ) {
   if (!prepared.evidence) return renderNativeVisualGroups(calls, prepared.steps, prepared.visualGroups)
   const byId = new Map(prepared.steps.map((s, i) => [s.stepId, calls[i]]))
@@ -743,8 +674,8 @@ export function renderNativeFlow<T extends StepTemplate>(
     engine === 'playwright'
       ? `const flowSkipped=(id,reason)=>test.info().annotations.push({type:'appraise.flowSkip',description:JSON.stringify({stepId:id,reason})})
   const flowDecision=(id,arm)=>test.info().annotations.push({type:'appraise.flowDecision',description:JSON.stringify({id,arm})})`
-      : `const flowSkipped=(id,reason)=>t.diagnostic('APPRAISE_SELENIUM_FLOW_SKIP '+JSON.stringify({stepId:id,reason}))
-  const flowDecision=(id,arm)=>t.diagnostic('APPRAISE_SELENIUM_FLOW_DECISION '+JSON.stringify({id,arm}))`
+      : `const flowSkipped=(id,reason)=>t.diagnostic('APPRAISE_SELENIUM_FLOW_SKIP '+JSON.stringify({${resourceScope ? 'caseId:' + q(resourceScope.caseId) + ',' : ''}stepId:id,reason}))
+  const flowDecision=(id,arm)=>t.diagnostic('APPRAISE_SELENIUM_FLOW_DECISION '+JSON.stringify({${resourceScope ? 'caseId:' + q(resourceScope.caseId) + ',' : ''}id,arm}))`
   const skip = (nodes: CompiledNode[], reason: 'branch' | 'blocked'): string =>
     nodes
       .map(n =>
@@ -809,7 +740,14 @@ export function renderNativeFlow<T extends StepTemplate>(
       })
       .join('\n')
   return `  // Flow v1: exact bounded authored occurrence program; no runtime graph or code generation.
-  if(process.env.APPRAISE_NATIVE_POLICY==='1'||process.env.APPRAISE_NATIVE_PERMISSION_MODE||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY) throw Error('Executable native flow is only qualified for standard reviewed independent targets.')
+  ${
+    reviewedDownloads
+      ? `// Recheck the sealed owned HTTP loopback read-only download policy, never enabling a different grant.
+  if(process.env.APPRAISE_NATIVE_POLICY!=='1') throw Error('Reviewed download flow requires its activated owning policy.')
+  {${reviewedDownloadRuntime}}
+`
+      : "if(process.env.APPRAISE_NATIVE_POLICY==='1'||process.env.APPRAISE_NATIVE_PERMISSION_MODE||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY) throw Error('Executable native flow is only qualified for standard reviewed independent targets.')"
+  }
   let flowPrimaryError, flowCleanupError
   ${record}
   const flowInput=(v,kind)=>{if(kind==='string[]'){if(!Array.isArray(v)||v.length>128||v.some(x=>typeof x!=='string'||x.length>2000||/[\\u0000-\\u001f\\u007f]/.test(x)))throw Error('Native flow list does not satisfy its typed contract.');return v.slice()}if(typeof v!==kind||(kind==='number'&&!Number.isFinite(v))||(kind==='string'&&(v.length>2000||/[\\u0000-\\u001f\\u007f]/.test(v))))throw Error('Native flow value does not satisfy its typed contract.');return v}
@@ -827,7 +765,7 @@ ${render(prepared.body, 'body')}
   } finally {
 ${render(prepared.teardown, 'teardown')}
   }
-  if(flowCleanupError) throw Error('Native flow teardown failed.')
+${reviewedDownloads && engine === 'selenium' ? '  if(flowPrimaryError||flowCleanupError) policyReceipt=await cancellation.step(()=>policy.finish())\n' : ''}  if(flowCleanupError) throw Error('Native flow teardown failed.')
   if(flowPrimaryError) throw flowPrimaryError
 `
 }

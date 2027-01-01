@@ -7,6 +7,12 @@ import {
   nativeFlowEvidenceSchema,
 } from './native-scenario-flow'
 import {
+  nativeApiClientResourceListSchema,
+  validateNativeApiClientCases,
+  readNativeApiClientManifest,
+  nativeApiClientManifest,
+} from './native-api-client-contract'
+import {
   isNativeCredentialLoginActionSequence,
   nativeCredentialLoginPath,
   hasNativeCredentialLoginSource,
@@ -56,6 +62,7 @@ const caseSchema = z
     scenarioRevisionId: opaque,
     title: z.string().min(1).max(2000),
     sessions: nativeSessionResourceListSchema.optional(),
+    apiClients: nativeApiClientResourceListSchema.optional(),
     steps: z.array(stepSchema).min(1).max(128),
     flow: nativeScenarioFlowSchema.optional(),
     visualGroups: nativeVisualGroupsSchema.optional(),
@@ -300,6 +307,21 @@ export function sealNativeArtifact(input: {
     )
       throw Error('Generated native session resource scope differs from the reviewed plan.')
   } else if (sessionResourceManifest) throw Error('Unexpected native session resource manifest.')
+  const hasApiClients = validateNativeApiClientCases(plan.cases)
+  const apiClientManifest = readNativeApiClientManifest(generated.files)
+  if (hasApiClients) {
+    if (
+      !apiClientManifest ||
+      hasSessions ||
+      plan.changesData !== true ||
+      plan.permissionMode ||
+      plan.credentialSubmissionPath ||
+      plan.reviewedExtensions?.length ||
+      plan.fixtures?.length ||
+      canonical(apiClientManifest) !== canonical(nativeApiClientManifest(plan.cases))
+    )
+      throw Error('Generated native API client scope differs from the reviewed plan.')
+  } else if (apiClientManifest) throw Error('Unexpected native API client manifest.')
   if (engine !== generated.engine) throw new Error('Generated engine differs from the project engine.')
   if (plan.credentialSubmissionPath && (engine !== 'selenium' || !hasNativeCredentialLoginSource(generated)))
     throw Error('Native credential submission source does not match its reviewed scope.')

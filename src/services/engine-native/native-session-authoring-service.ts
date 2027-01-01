@@ -72,6 +72,8 @@ export async function saveNativeSessionConfiguration(
       id: true,
       updatedAt: true,
       collaborationManaged: true,
+      nativeApiClientResourceJson: true,
+      nativeFlowJson: true,
       steps: { select: { id: true, invocationJson: true, order: true }, orderBy: { order: 'asc' } },
       flowBlocks: { select: { id: true }, take: 1 },
     },
@@ -79,9 +81,11 @@ export async function saveNativeSessionConfiguration(
   if (!current) throw Error('The scenario changed; reopen it before editing session resources.')
   if (current.collaborationManaged)
     throw Error('Native session resources are not yet qualified for collaborative scenario exchange.')
+  if (current.nativeFlowJson)
+    throw Error('Remove the reviewed executable flow before changing its session resource events.')
   const config = parseNativeSessionConfiguration(input.configuration)
   if (config) {
-    if (current.flowBlocks.length)
+    if (current.flowBlocks.length || current.nativeApiClientResourceJson || current.nativeFlowJson)
       throw Error('Native session resources are not yet admitted with authored grouped flow blocks.')
     const steps = current.steps.map(s => {
       const invocation = stepInvocationSchema.parse(JSON.parse(s.invocationJson))

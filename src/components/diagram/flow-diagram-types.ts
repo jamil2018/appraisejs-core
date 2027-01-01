@@ -11,6 +11,7 @@ export type FlowDiagramProps = {
   locatorGroups: Array<Pick<LocatorGroup, 'id' | 'name' | 'route' | 'moduleId'>>
   environments: Array<Pick<Environment, 'id' | 'name'>>
   modules: Array<Pick<Module, 'id' | 'name' | 'parentId'>>
+  nativeFixtureProjectId?: string
   onInlineLocatorSave?: (result: InlineLocatorSaveResult) => void
   defaultValueInput?: boolean
   parameterMode?: 'values' | 'hidden'

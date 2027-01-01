@@ -1,7 +1,7 @@
 name: Engine-native scenario architecture
 on:
   push:
-    branches: [codex/native-scenario-architecture]
+    branches: [codex/native-advanced-automation-astra-final, codex/native-advanced-automation-review, codex/native-scenario-architecture]
 permissions:
   contents: read
 jobs:

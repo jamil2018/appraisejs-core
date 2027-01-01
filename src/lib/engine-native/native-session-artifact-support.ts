@@ -47,7 +47,7 @@ export function readSessionManifest(
   return manifest
 }
 
-export function exactSessionTarget(value: string) {
+function exactSessionTarget(value: string) {
   const target = new URL(value)
   if (
     target.protocol !== 'http:' ||
@@ -60,6 +60,14 @@ export function exactSessionTarget(value: string) {
   )
     throw Error('Native session resources require their exact reviewed owned HTTP fixture.')
   return target.href
+}
+
+export function sessionApprovedTargetEnvironment(baseUrl: string): Record<string, string> {
+  const canonical = exactSessionTarget(baseUrl)
+  return {
+    APPRAISE_NATIVE_SESSION_APPROVED_ORIGIN: new URL(canonical).origin,
+    APPRAISE_NATIVE_SESSION_APPROVED_TARGET: canonical,
+  }
 }
 
 export type SessionIdentityApprovalScope = {
@@ -125,6 +133,7 @@ export function sessionIdentityEnvironment(
   )
     throw Error('Native session identity approval does not match its exact reviewed artifact.')
   const result: Record<string, string> = {
+    ...sessionApprovedTargetEnvironment(scope.baseUrl),
     APPRAISE_NATIVE_SESSION_APPROVED_REFS: JSON.stringify(manifest.identityRefs),
   }
   for (const binding of grant.values) {

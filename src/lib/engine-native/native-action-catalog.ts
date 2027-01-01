@@ -176,10 +176,12 @@ export const nativeAdvancedActionSourceDescriptors: readonly NativeActionSourceD
       selenium: { scope: material.scope, commonSource: material.commonSource, ...material.selenium },
     })
   }),
-  ...advancedArtifactDescriptors.map(descriptor => adaptNativeCapabilityDescriptor(descriptor, {
-    playwright: advancedArtifactImplementationMaterial(descriptor.id, 'playwright'),
-    selenium: advancedArtifactImplementationMaterial(descriptor.id, 'selenium'),
-  })),
+  ...advancedArtifactDescriptors.map(descriptor =>
+    adaptNativeCapabilityDescriptor(descriptor, {
+      playwright: advancedArtifactImplementationMaterial(descriptor.id, 'playwright'),
+      selenium: advancedArtifactImplementationMaterial(descriptor.id, 'selenium'),
+    }),
+  ),
 ]
 export const nativeAdvancedActionDefinitions = nativeAdvancedActionSourceDescriptors.map(projectNativeActionSource)
 const definitions = new Map(

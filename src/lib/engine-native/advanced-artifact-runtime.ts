@@ -93,6 +93,7 @@ function accessibilityMetrics(results) {
   };
   const violations=summarize(results.violations), incomplete=summarize(results.incomplete);
   if(!Array.isArray(results.passes)||!Array.isArray(results.inapplicable))throw Error('Incomplete accessibility audit.');
+  if(!violations.length&&!incomplete.length&&!results.passes.length)throw Error('No applicable accessibility rules in reviewed scope.');
   return {violations,incomplete,violationCount:violations.reduce((n,x)=>n+x.count,0),incompleteCount:incomplete.reduce((n,x)=>n+x.count,0),passRules:results.passes.length};
 }
 function assertAccessibility(metrics,maxViolations,maxIncomplete) {

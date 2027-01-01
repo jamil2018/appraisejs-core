@@ -47,6 +47,7 @@ const TestCaseFlow = ({
           environments={resources.environments}
           modules={resources.modules}
           onInlineLocatorSave={resources.onInlineLocatorSave}
+          nativeFixtureProjectId={resources.nativeFixtureProjectId}
           onNodeOrderChange={next => onNodeOrderChange(next as NodeOrderMap)}
           flowBlocks={flowBlocks}
           onFlowBlocksChange={onFlowBlocksChange}
@@ -64,6 +65,7 @@ const TestCaseFlow = ({
           environments={resources.environments}
           modules={resources.modules}
           onInlineLocatorSave={resources.onInlineLocatorSave}
+          nativeFixtureProjectId={resources.nativeFixtureProjectId}
           enableNodeSearch
           enableNodeGrouping
           flowBlocks={flowBlocks}

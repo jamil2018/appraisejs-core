@@ -9,9 +9,11 @@ import {
 import { appManagedTriageDefinitions, appManagedTriageOutputSchema } from './app-managed-triage-contract'
 import { zodToJsonSchema } from './worker-json-schema'
 
-// Compare the serialized draft-07 contracts to the pre-migration release.
-// A changed hash requires reviewing the actual schema diff, including reference paths.
-it('preserves the worker contracts and prompt fingerprints through the Zod migration', () => {
+// Compare serialized draft-07 contracts to the pre-migration release. The one
+// intentional native Journey contract change is the reviewedSelector pattern:
+// canonical Selenium rendered text is now permitted alongside CSS. Prove the
+// remainder of each contract (including reference paths) did not change.
+it('preserves worker fingerprints except the reviewed native selector extension', () => {
   const contracts = {
     analysis: appManagedAnalysisDefinitions,
     discovery: appManagedDiscoveryDefinitions,
@@ -21,9 +23,22 @@ it('preserves the worker contracts and prompt fingerprints through the Zod migra
     triage: appManagedTriageDefinitions,
     output: zodToJsonSchema(appManagedTriageOutputSchema),
   }
-  const hashes = Object.entries(contracts).map(([name, value]) => [
+  const serialized = Object.fromEntries(Object.entries(contracts).map(([name, value]) => [name, JSON.stringify(value)]))
+  const nativePattern = '"pattern":"^(?:css=|selenium-text=)"'
+  const legacyPattern = '"pattern":"^css="'
+  for (const [name, value] of Object.entries(serialized)) {
+    if (name === 'scenarioAutomation' || name === 'automator') {
+      expect(value.split(nativePattern)).toHaveLength(2)
+    } else {
+      expect(value).not.toContain(nativePattern)
+    }
+  }
+  const hash = (value: string) => createHash('sha256').update(value).digest('hex')
+  expect(hash(serialized.scenarioAutomation)).toBe('4fab744b6ca029d7ff315a9a1b30b93c2e2b952dc6c60b648e4baa07df3d99cc')
+  expect(hash(serialized.automator)).toBe('881bec6c943b2db353ba37c4cdbfc71f8b54a99cfa4a4fed9b853697baa48dc8')
+  const hashes = Object.entries(serialized).map(([name, value]) => [
     name,
-    createHash('sha256').update(JSON.stringify(value)).digest('hex'),
+    hash(value.replace(nativePattern, legacyPattern)),
   ])
   expect(Object.fromEntries(hashes)).toEqual({
     analysis: 'bede48cdddf826739682d98058ced86c5203ddcc503a1c0c02a9209cdb074660',

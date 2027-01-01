@@ -35,7 +35,7 @@ const expectedText = z
   .refine(text => !expectedTextIssue(text))
 // Issued only by the server from approved, public discovery. A client may
 // submit a fixed example but cannot supply its own runtime selection rule.
-export const publicDataRuleSchema = z
+const publicDataRuleSchema = z
   .object({
     source: z.literal('public'),
     articlesOnly: z.boolean(),

@@ -15,8 +15,8 @@ const identity = (ref: string) => ({
   cookieName: 'fixtureAuth',
   reuse: 'suite' as const,
 })
-export const alice: NativeSessionResource = { name: 'alice', identity: identity('ROLE_A') }
-export const bob: NativeSessionResource = { name: 'bob', identity: identity('ROLE_B') }
+const alice: NativeSessionResource = { name: 'alice', identity: identity('ROLE_A') }
+const bob: NativeSessionResource = { name: 'bob', identity: identity('ROLE_B') }
 const guest: NativeSessionResource = { name: 'guest' }
 export function nativeSessionTestPlan() {
   const make = (id: string, operationId: string, inputs: Record<string, string | number | boolean | string[]>) => ({
@@ -73,4 +73,94 @@ export function nativeSessionTestPlan() {
     },
   ]
   return { cases, changesData: true } satisfies EngineNativePlan
+}
+
+/** All identity operations are literal and occur exactly once. The shared
+ * occurrence compiler owns only typed, bounded synthetic control flow. */
+export function nativeSessionFlowTestPlan(): EngineNativePlan {
+  const base = nativeSessionTestPlan()
+  const make = (stepId: string, operationId: string, inputs: Record<string, string | number | boolean | string[]>) => ({
+    stepId,
+    operationId,
+    version: '1' as const,
+    inputs,
+    action: { id: operationId, version: '1', definitionHash: 'sha256:' + 'a'.repeat(64) },
+  })
+  const event = (id: string, operationId: string, session: string) => make(id, operationId, { session })
+  const role = (id: string, text: string) => make(id, 'browser.assertions.text', { target: '#role', text })
+  const setup = [
+    event('open-alice', op.open, 'alice'),
+    event('auth-alice', op.authenticate, 'alice'),
+    event('open-bob', op.open, 'bob'),
+    event('auth-bob', op.authenticate, 'bob'),
+    event('open-anonymous', op.open, 'guest'),
+    event('switch-first-alice', op.switch, 'alice'),
+  ]
+  const body = [
+    role('check-primary', 'Role A'),
+    role('check-secondary', 'Role A'),
+    event('switch-current-bob', op.switch, 'bob'),
+    role('check-bob-repeat', 'Role B'),
+    event('switch-anonymous', op.switch, 'guest'),
+    make('open-account', 'browser.navigation.goto', { url: '/account' }),
+    role('check-anonymous', 'Anonymous'),
+    event('switch-last-alice', op.switch, 'alice'),
+    role('check-alice-again', 'Role A'),
+  ]
+  const teardown = [
+    event('close-anonymous', op.close, 'guest'),
+    event('close-bob', op.close, 'bob'),
+    event('close-alice', op.close, 'alice'),
+  ]
+  const ref = (stepId: string, id = stepId) => ({ kind: 'action' as const, id, stepId })
+  return {
+    changesData: true,
+    cases: [
+      {
+        caseId: 'case-composed-identities',
+        scenarioRevisionId: 'revision-composed-identities',
+        title: 'Named identities follow typed branch and repeat evidence',
+        sessions: [alice, bob, guest],
+        steps: [...setup, ...body, ...teardown],
+        flow: {
+          version: 1,
+          setup: setup.map(s => ref(s.stepId)),
+          body: [
+            {
+              kind: 'parameters',
+              id: 'synthetic-role-checks',
+              rows: [
+                { id: 'first', values: { primary: true, expected: 'Role A' } },
+                { id: 'second', values: { primary: false, expected: 'Role A' } },
+              ],
+              children: [
+                {
+                  kind: 'if',
+                  id: 'choose-assertion',
+                  condition: { kind: 'reference', name: 'primary', source: 'binding', type: 'boolean' },
+                  then: [
+                    {
+                      ...ref('check-primary'),
+                      inputs: { text: { kind: 'reference', name: 'expected', source: 'binding', type: 'string' } },
+                    },
+                  ],
+                  else: [
+                    {
+                      ...ref('check-secondary'),
+                      inputs: { text: { kind: 'reference', name: 'expected', source: 'binding', type: 'string' } },
+                    },
+                  ],
+                },
+              ],
+            },
+            ref('switch-current-bob'),
+            { kind: 'repeat', id: 'repeat-role-check', count: 2, children: [ref('check-bob-repeat')] },
+            ...body.slice(4).map(s => ref(s.stepId)),
+          ],
+          teardown: teardown.map(s => ref(s.stepId)),
+        },
+      },
+      base.cases[1],
+    ],
+  }
 }

@@ -53,6 +53,7 @@ const steps = [
     delayMs: 0,
   }),
   action('fetch', 'browser.mouse.click', { target: '#load' }),
+  action('waitMock', 'browser.synchronization.wait.for.element.text', { elementName: '#mock', expectedText: 'Mocked' }),
   action('assertMock', 'browser.assertions.text', { target: '#mock', text: 'Mocked' }),
   action('mockHits', 'browser.network.mock.assert.hits', { mockName: 'itemsMock' }),
   action('mockRemove', 'browser.network.mock.remove', { mockName: 'itemsMock' }),
@@ -62,11 +63,13 @@ const steps = [
 ]
 const flow: NativeScenarioFlow = {
   version: 1,
-  setup: ['open', 'get', 'extract', 'mock', 'fetch', 'assertMock', 'mockHits', 'mockRemove'].map(stepId => ({
-    kind: 'action',
-    id: stepId,
-    stepId,
-  })),
+  setup: ['open', 'get', 'extract', 'mock', 'fetch', 'waitMock', 'assertMock', 'mockHits', 'mockRemove'].map(
+    stepId => ({
+      kind: 'action',
+      id: stepId,
+      stepId,
+    }),
+  ),
   body: [
     {
       kind: 'foreachStored',

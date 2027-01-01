@@ -30,6 +30,7 @@ export type LinearStepEditorProps = {
   locatorGroups?: Array<Pick<LocatorGroup, 'id' | 'name' | 'route' | 'moduleId'>>
   environments?: Array<Pick<Environment, 'id' | 'name'>>
   modules?: Array<Pick<Module, 'id' | 'name' | 'parentId'>>
+  nativeFixtureProjectId?: string
   onInlineLocatorSave?: (result: InlineLocatorSaveResult) => void
   flowBlocks?: FlowBlock[]
   onFlowBlocksChange?: (flowBlocks: FlowBlock[]) => void
@@ -147,6 +148,7 @@ export function LinearStepEditor({
   environments = EMPTY_RESOURCES,
   modules = EMPTY_RESOURCES,
   onInlineLocatorSave,
+  nativeFixtureProjectId,
   invocationController,
   showReusableSteps,
 }: LinearStepEditorProps) {
@@ -181,7 +183,7 @@ export function LinearStepEditor({
       </div>
       <FlowInvocationEditor
         controller={editor}
-        resources={{ locators, locatorGroups, environments, modules, onInlineLocatorSave }}
+        resources={{ locators, locatorGroups, environments, modules, onInlineLocatorSave, nativeFixtureProjectId }}
       />
     </section>
   )

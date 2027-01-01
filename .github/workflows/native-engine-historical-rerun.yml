@@ -1,7 +1,7 @@
 name: Native historical Journey rerun
 on:
   push:
-    branches: [codex/engine-native-historical-rerun, codex/engine-native-runtime-review, codex/native-full-action-parity-review]
+    branches: [codex/engine-native-historical-rerun, codex/engine-native-runtime-review, codex/native-full-action-parity-review, codex/native-advanced-automation-review]
 permissions:
   contents: read
 jobs:

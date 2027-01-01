@@ -14,8 +14,10 @@ export function nativeCiExecutionChoice(receipt: {
   targetReviewHash: string | null
   credentialMode?: string | null
   sessionIdentityApprovalHash?: string | null
+  apiClientIdentityApprovalHash?: string | null
 }): { allowDataChanges: boolean } | null {
-  if (receipt.credentialMode || receipt.sessionIdentityApprovalHash) return null
+  if (receipt.credentialMode || receipt.sessionIdentityApprovalHash || receipt.apiClientIdentityApprovalHash)
+    return null
   if (receipt.policyScope === 'http-loopback-origin-method-v1' || receipt.policyScope === 'http-loopback-get-head-v1')
     return { allowDataChanges: false }
   if (receipt.policyScope !== independentNativeTargetScope || !receipt.targetReviewJson || !receipt.targetReviewHash)

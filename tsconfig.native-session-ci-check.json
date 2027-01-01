@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.build.json",
+  "include": [
+    "src/lib/engine-native/native-session-ci-mapping.ts",
+    "src/lib/engine-native/native-session-ci-mapping.test.ts",
+    "src/lib/engine-native/native-session-resources.integration.test.ts"
+  ],
+  "compilerOptions": { "incremental": false, "noEmit": true, "skipLibCheck": true }
+}
