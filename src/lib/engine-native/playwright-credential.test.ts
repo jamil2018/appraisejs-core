@@ -34,9 +34,9 @@ function scenario(caseId: string, actions: Action[]) {
     })),
   }
 }
-function noSecrets(text: string | Buffer) {
+function noSecrets(text: string | Buffer, source = 'credential evidence') {
   for (const value of [password, wrongPassword, username])
-    expect(Buffer.from(text).includes(Buffer.from(value))).toBe(false)
+    expect(Buffer.from(text).includes(Buffer.from(value)), source).toBe(false)
 }
 it('uses runtime environment credentials, a value-free reporter and explicit standalone restrictions', () => {
   const artifact = preparePlaywrightArtifact({ cases: [scenario('case', [open, fillUser, fillPassword, verify])] })
@@ -149,7 +149,7 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
           noSecrets(execution.stderr || '')
           expect(execution.code).toBe(expected)
           for (const f of artifact.files) expect(await readFile(path.join(cwd, f.path), 'utf8')).toBe(f.source)
-          for (const f of await filesBelow(cwd)) noSecrets(await readFile(f))
+          for (const f of await filesBelow(cwd)) noSecrets(await readFile(f), path.relative(cwd, f))
           if (extraArgs.includes('--reporter=list')) return null
           const reportText = await readFile(path.join(cwd, 'test-results/report.json'), 'utf8')
           noSecrets(reportText)

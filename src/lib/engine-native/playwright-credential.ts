@@ -48,7 +48,7 @@ function assertCredentialRuntime(info) {
   if(reporters.length!==1||reporters[0][0]!==expected)
     throw Error('Credential-protected execution requires its value-free reporter.')
   const use=info.project.use
-  if(use.trace!=='off'||use.screenshot!=='off'||use.video!=='off')
+  if(use.trace!=='off'||use.screenshot!=='off'||use.video!=='off'||process.env.PLAYWRIGHT_NO_COPY_PROMPT!=='1')
     throw Error('Trace and media capture are incompatible with credential-protected execution.')
 }`
 

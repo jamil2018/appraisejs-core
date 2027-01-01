@@ -241,7 +241,7 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     try { ${call} }
     catch (error) {
       if (error?.constructor?.name === 'ExpectError' && typeof error.matcherResult?.pass === 'boolean') test.info().annotations.push({ type: 'appraise.assertionFailure', description: ${stringify(step.stepId)} })
-      throw error
+      ${credentialProtected ? "throw Error('Credential-protected native action or runner error.')" : 'throw error'}
     }
   })`
     })
@@ -335,7 +335,7 @@ module.exports = { environmentURL, ${credentialProtected ? 'assertCredentialRunt
     {
       path: 'playwright.config.cjs',
       source: `const { defineConfig } = require('@playwright/test')
-module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, timeout: 60000,
+${credentialProtected ? "process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1'\n" : ''}module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, timeout: 60000,
   use: { browserName: 'chromium', headless: true, ...(process.env.APPRAISE_NATIVE_POLICY === '1' ? {serviceWorkers:'block'} : {}) ${credentialProtected ? ", trace:'off', screenshot:'off', video:'off'" : ''} },
   reporter: ${credentialProtected ? "[['./credential-reporter.cjs']]" : "[['list'], ['json', { outputFile: 'test-results/report.json' }]]"} })
 `,
