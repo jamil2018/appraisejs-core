@@ -30,6 +30,7 @@ export const seleniumDownloadOperationIds = new Set<string>(seleniumArtifactOper
 export const seleniumArtifactOperationIds = new Set<string>(seleniumArtifactOperations.map(op => op[0]))
 
 export const seleniumArtifactSource = `
+// appraise-native-artifact-custody: v1
 // Private runtime output, never source code or arbitrary reviewed local paths.
 const { randomUUID: artifactUUID, createHash: artifactHash } = require('node:crypto')
 const { mkdtemp: artifactDir, mkdir: artifactMkdir, writeFile: artifactWrite, rm: artifactRemove, lstat: artifactStat, readdir: artifactList, open: artifactOpen }=require('node:fs/promises')
