@@ -231,6 +231,7 @@ enum StepDefinitionStatus {
 
 enum StepExecutionKind {
   operation
+  native_operation
   composition
   reviewed_extension
 }

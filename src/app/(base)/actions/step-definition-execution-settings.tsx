@@ -21,6 +21,7 @@ import type { DraftDefinition, PatchDefinition, SetDefinition } from '@/lib/step
 type Runtime = 'browser' | 'api' | 'node' | 'database'
 
 const executionLabels: Record<DraftDefinition['execution']['kind'], string> = {
+  'native-operation': 'Reviewed native Action',
   'reviewed-extension': 'Your own code',
   operation: 'Existing AppraiseJS handler',
   composition: 'Combine published actions',
@@ -407,7 +408,9 @@ function CompositionFields({
 }
 
 function executionRuntime(definition: DraftDefinition): Runtime {
-  return definition.execution.kind === 'reviewed-extension' || definition.execution.kind === 'operation'
+  return definition.execution.kind === 'reviewed-extension' ||
+    definition.execution.kind === 'operation' ||
+    definition.execution.kind === 'native-operation'
     ? definition.execution.runtime
     : 'node'
 }
