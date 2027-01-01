@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
+import { promisify } from 'node:util'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -257,12 +258,23 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
             }
             delete env.APPRAISE_NATIVE_POLICY
             execFileSync('npm', ['ci', '--ignore-scripts'], { cwd: packageDir, env, timeout: 120000, stdio: 'pipe' })
-            const output = execFileSync('npm', ['test', '--silent'], {
+            // The owned fixture HTTP server is in this test process; do not
+            // block its event loop while an external native browser requests it.
+            const output = await promisify(execFile)('npm', ['test', '--silent'], {
               cwd: packageDir,
               env,
               timeout: 120000,
               encoding: 'utf8',
             })
+              .then(value => value.stdout)
+              .catch(error => {
+                console.error(
+                  'Owned native CI command failed:',
+                  String(error.stdout ?? '').slice(0, 3000),
+                  String(error.stderr ?? '').slice(0, 3000),
+                )
+                throw error
+              })
             const expectedCases = artifact.cases.map((c: { caseId: string }) => ({
               caseId: c.caseId,
               stepIds: artifact.stepMappings
