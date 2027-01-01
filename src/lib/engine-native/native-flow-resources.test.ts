@@ -248,6 +248,8 @@ describe('explicit native flow resource metadata', () => {
     expect(() => prepareNativeFlow({ steps: loopSteps, flow: listFlow })).toThrow(/write-once/)
     const fileSteps = [...steps, step('file', action('artifact.file.assert.json.equals', { variableName: 'file' }))]
     flow.body.push(n('file'))
-    expect(() => prepareNativeFlow({ steps: fileSteps, flow })).toThrow(/Reviewed file assertions/)
+    expect(() => prepareNativeFlow({ steps: fileSteps, flow })).toThrow(
+      /Reviewed file assertions cannot mix direct API/,
+    )
   })
 })
