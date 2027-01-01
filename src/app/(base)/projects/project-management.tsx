@@ -94,7 +94,7 @@ export default function ProjectManagement({
     />
   )
   if (!projects.length) {
-    return <FirstJourneyStart providers={providers} registration={registration} />
+    return <FirstJourneyStart providers={providers} registration={registration} nativeReview={nativeReview} />
   }
 
   return (

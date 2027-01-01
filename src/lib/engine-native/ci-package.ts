@@ -1,0 +1,100 @@
+import { zipBuffer } from '@/lib/zip-buffer'
+import { nativeArtifactFiles, nativeArtifactJson, type SealedNativeArtifact } from './artifact'
+
+/** Add the CI wrapper outside the retained executable tree. No generator is called,
+ * and the exact standard engine package is copied without modification. */
+export function nativeCiPackageFiles(retained: SealedNativeArtifact) {
+  const { artifact, artifactHash } = retained
+  const suffix = artifactHash.slice(7)
+  if (!/^[a-f0-9]{64}$/.test(suffix)) throw Error('Invalid retained native source.')
+  const id = 'native-' + artifact.engine + '-' + suffix
+  const directory = 'appraise-tests/' + id
+  const manifest = '.github/appraise-source/' + id + '.sha256'
+  const workflowPath = '.github/workflows/appraise-' + id + '.yml'
+  const files = nativeArtifactFiles({
+    projectId: artifact.projectId,
+    engine: artifact.engine,
+    artifactHash,
+    artifactJson: nativeArtifactJson(retained),
+  })
+  const packagePaths = files.map(file => ({ name: directory + '/' + file.path, bytes: file.bytes }))
+  const hashes = files.map(file => file.hash.slice(7) + '  ' + directory + '/' + file.path).join('\n') + '\n'
+  const selenium = artifact.engine === 'selenium'
+  const reportPath = selenium ? directory + '/native-report.json' : directory + '/test-results/report.json'
+  const workflow = `# Copy of the retained ${artifact.engine} package, not a compiled export.
+name: Appraise ${artifact.engine} ${suffix.slice(0, 12)}
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Authorized test environment URL (no credentials)
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  native-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${directory}
+    env:
+      APPRAISE_BASE_URL: \${{ inputs.base_url }}
+      APPRAISE_ALLOW_CHANGES: 'false'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Verify exact reviewed source
+        working-directory: .
+        run: sha256sum --check --strict ${manifest}
+      - run: npm ci --ignore-scripts
+${
+  selenium
+    ? `      - name: Require native Chrome and ChromeDriver
+        run: |
+          set -euo pipefail
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+      - run: |
+          set -o pipefail
+          npm test --silent | tee native-report.json
+`
+    : `      - run: npx --no-install playwright install --with-deps chromium
+      - run: npm test
+`
+}      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: appraise-${artifact.engine}-${suffix.slice(0, 12)}-report
+          path: ${reportPath}
+          if-no-files-found: warn
+          retention-days: 7
+`
+  const readme = `# AppraiseJS native ${artifact.engine} CI package
+
+This is the exact retained executable package, plus a separate manual GitHub Actions workflow. Source identity: ${artifact.executableHash}.
+
+Copy these files into a clean branch of your authorized test repository and review the diff before committing. The workflow runs only when you explicitly dispatch it with the URL of an environment you are permitted to test. It does not use AppraiseJS, Cucumber, an AI provider, or an export-time compiler. It does not include environment credentials. Do not add credentials to the URL. The portable runner executes in the CI environment; it is not the managed AppraiseJS browser permission sandbox. Its native report can contain information about the page under test; review the visibility of the repository and Actions artifacts before dispatching.
+
+The workflow verifies the copied source bytes before installing the pinned dependencies and runs the standard engine command. A changed source file fails the identity check: prepare and review a new AppraiseJS revision rather than changing this manifest to conceal a modification.
+`
+  return [
+    ...packagePaths,
+    { name: manifest, bytes: Buffer.from(hashes) },
+    { name: workflowPath, bytes: Buffer.from(workflow) },
+    { name: 'appraise-ci-' + id + '.md', bytes: Buffer.from(readme) },
+  ]
+}
+
+export async function zipNativeCiPackage(retained: SealedNativeArtifact) {
+  return zipBuffer(
+    nativeCiPackageFiles(retained).map(file => ({ ...file, date: new Date('2000-01-01T00:00:00Z') })),
+    { store: true, forceLocalTime: false },
+  )
+}

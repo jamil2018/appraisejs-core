@@ -84,7 +84,11 @@ export function DashboardStartPanel({
       {state === 'empty' && firstTestAddress && (
         <CardContent className="space-y-2 border-t border-border p-0 pt-4">
           <h3 className="text-sm font-medium">Or get a first passing test without AI</h3>
-          <FirstTestForm projectId={projectId} defaultAddress={firstTestAddress} />
+          <FirstTestForm
+            projectId={projectId}
+            defaultAddress={firstTestAddress}
+            nativeReview={process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1'}
+          />
         </CardContent>
       )}
     </Card>

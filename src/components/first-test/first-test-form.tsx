@@ -14,12 +14,14 @@ type FirstTestFormProps = {
   /** Keep the test in this project instead of finding or registering one for the address. */
   projectId?: string
   defaultAddress?: string
+  nativeReview?: boolean
 }
 
-export default function FirstTestForm({ projectId, defaultAddress = '' }: FirstTestFormProps) {
+export default function FirstTestForm({ projectId, defaultAddress = '', nativeReview = false }: FirstTestFormProps) {
   const { push } = useRouter()
   const id = useId()
   const [address, setAddress] = useState(defaultAddress)
+  const [automationFramework, setAutomationFramework] = useState<'PLAYWRIGHT' | 'SELENIUM'>('PLAYWRIGHT')
   const [error, setError] = useState('')
   const [isPending, startTransition] = useTransition()
 
@@ -28,17 +30,42 @@ export default function FirstTestForm({ projectId, defaultAddress = '' }: FirstT
     if (isPending) return
     setError('')
     startTransition(async () => {
-      const result = await createFirstTestAction({ address, targetProjectId: projectId }).catch(() => ({
+      const result = await createFirstTestAction({
+        address,
+        targetProjectId: projectId,
+        ...(nativeReview && !projectId ? { automationFramework } : {}),
+      }).catch(() => ({
         success: false as const,
         error: 'Lost contact with AppraiseJS. Check that it is still running, then try again.',
       }))
-      if (result.success) push(withProjectScope(`/test-runs/${result.testRunId}?firstTest=1`, result.projectId))
+      if (result.success)
+        push(
+          withProjectScope(
+            result.testCaseId ? `/test-cases/${result.testCaseId}` : `/test-runs/${result.testRunId}?firstTest=1`,
+            result.projectId,
+          ),
+        )
       else setError(result.error)
     })
   }
 
   return (
     <form onSubmit={submit} className="flex w-full min-w-0 max-w-xl flex-col gap-2 text-left">
+      {nativeReview && !projectId && (
+        <div className="space-y-1">
+          <Label htmlFor={`${id}-engine`}>Automation engine</Label>
+          <select
+            id={`${id}-engine`}
+            value={automationFramework}
+            onChange={event => setAutomationFramework(event.target.value === 'SELENIUM' ? 'SELENIUM' : 'PLAYWRIGHT')}
+            disabled={isPending}
+            className="rounded-md border border-border bg-background px-3 py-2 text-sm"
+          >
+            <option value="PLAYWRIGHT">Playwright</option>
+            <option value="SELENIUM">Selenium</option>
+          </select>
+        </div>
+      )}
       <Label htmlFor={`${id}-address`}>Web address</Label>
       <div className="flex flex-col gap-2 sm:flex-row">
         <Input
@@ -56,7 +83,7 @@ export default function FirstTestForm({ projectId, defaultAddress = '' }: FirstT
           aria-describedby={`${id}-help${error ? ` ${id}-error` : ''}`}
         />
         <Button type="submit" className="shrink-0" disabled={isPending || !address.trim()}>
-          {isPending ? 'Creating test…' : 'Create and run test'}
+          {isPending ? 'Creating test…' : nativeReview ? 'Create and review test' : 'Create and run test'}
           {isPending ? (
             <LoaderCircle aria-hidden="true" className="motion-safe:animate-spin" />
           ) : (

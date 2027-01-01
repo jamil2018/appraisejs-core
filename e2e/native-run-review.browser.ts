@@ -1,10 +1,14 @@
-import { execFileSync } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { execFile, execFileSync } from 'node:child_process'
+import { promisify } from 'node:util'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { expect, test } from '@playwright/test'
+import { parse as parseYaml } from 'yaml'
+import { parsePlaywrightNativeResult } from '../src/lib/engine-native/playwright-result'
+import { parseSeleniumNativeResult } from '../src/lib/engine-native/selenium-result'
 import prisma from '../src/config/db-config'
 import { createTargetProjectFixture } from '../src/test/migrated-test-database'
 import { ensureBuiltInStepDefinitionReadiness } from '../src/services/step-definition/built-in-readiness-service'
@@ -247,6 +251,87 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
                 ]),
               ).toEqual(Buffer.from(captured[0].bytes))
             }
+          } finally {
+            await rm(dir, { recursive: true, force: true })
+          }
+        }
+        if (process.env.APPRAISE_E2E_NATIVE_CI === '1') {
+          await page.goto('/collaboration/export-ci?project=' + targetProjectId)
+          await page
+            .getByRole('region', { name: 'Reviewed native CI packages' })
+            .getByRole('link', { name: 'Review source and CI package' })
+            .click()
+          const link = page.getByRole('link', { name: 'Download exact native CI package' })
+          const response = await page.request.get((await link.getAttribute('href'))!)
+          expect(response.ok()).toBe(true)
+          const dir = await mkdtemp(join(tmpdir(), 'native-ci-download-'))
+          try {
+            const archive = join(dir, 'ci.zip')
+            await writeFile(archive, await response.body())
+            execFileSync('unzip', ['-q', archive, '-d', dir])
+            const artifact = JSON.parse(retained.artifactJson)
+            const id = 'native-' + engine.toLowerCase() + '-' + retained.artifactHash.slice(7)
+            const packageDir = join(dir, 'appraise-tests', id)
+            const manifest = '.github/appraise-source/' + id + '.sha256'
+            const workflow = parseYaml(await readFile(join(dir, '.github/workflows/appraise-' + id + '.yml'), 'utf8'))
+            expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch'])
+            expect(workflow.permissions).toEqual({ contents: 'read' })
+            expect(workflow.jobs['native-tests'].env.APPRAISE_BASE_URL).toBe('${{ inputs.base_url }}')
+            for (const f of artifact.files)
+              expect(await readFile(join(packageDir, f.path))).toEqual(Buffer.from(f.source))
+            execFileSync('sha256sum', ['--check', '--strict', manifest], { cwd: dir })
+            const actions = join(packageDir, 'actions.cjs')
+            const bytes = await readFile(actions)
+            await writeFile(actions, Buffer.concat([bytes, Buffer.from('\n// local edit')]))
+            expect(() =>
+              execFileSync('sha256sum', ['--check', '--strict', manifest], { cwd: dir, stdio: 'pipe' }),
+            ).toThrow()
+            await writeFile(actions, bytes)
+            execFileSync('sha256sum', ['--check', '--strict', manifest], { cwd: dir })
+            const env: NodeJS.ProcessEnv = {
+              ...process.env,
+              APPRAISE_BASE_URL: 'http://127.0.0.1:43217',
+              APPRAISE_ALLOW_CHANGES: 'false',
+              NODE_PATH: '',
+              NODE_OPTIONS: '',
+            }
+            delete env.APPRAISE_NATIVE_POLICY
+            execFileSync('npm', ['ci', '--ignore-scripts'], { cwd: packageDir, env, timeout: 120000, stdio: 'pipe' })
+            // The owned fixture HTTP server is in this test process; do not
+            // block its event loop while an external native browser requests it.
+            const output = await promisify(execFile)('npm', ['test', '--silent'], {
+              cwd: packageDir,
+              env,
+              timeout: 120000,
+              encoding: 'utf8',
+            })
+              .then(value => value.stdout)
+              .catch(error => {
+                console.error(
+                  'Owned native CI command failed:',
+                  String(error.stdout ?? '').slice(0, 3000),
+                  String(error.stderr ?? '').slice(0, 3000),
+                )
+                throw error
+              })
+            const expectedCases = artifact.cases.map((c: { caseId: string }) => ({
+              caseId: c.caseId,
+              stepIds: artifact.stepMappings
+                .filter((s: { caseId: string }) => s.caseId === c.caseId)
+                .map((s: { stepId: string }) => s.stepId),
+            }))
+            const result =
+              engine === 'PLAYWRIGHT'
+                ? parsePlaywrightNativeResult({
+                    reportText: await readFile(join(packageDir, 'test-results/report.json'), 'utf8'),
+                    exitCode: 0,
+                    expectedCases,
+                  })
+                : parseSeleniumNativeResult({ reportText: output, exitCode: 0, expectedCases })
+            expect(result.cases).toHaveLength(1)
+            expect(result.cases[0].status).toBe('passed')
+            expect(result.cases[0].steps.map(step => step.status)).toEqual(['passed', 'passed'])
+            expect(await prisma.engineNativeArtifact.count({ where: { targetProjectId } })).toBe(1)
           } finally {
             await rm(dir, { recursive: true, force: true })
           }

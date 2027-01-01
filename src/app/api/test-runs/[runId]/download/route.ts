@@ -7,6 +7,7 @@ import { ServiceError } from '@/services/shared/errors'
 import { opaqueArtifactError } from '@/app/api/test-runs/artifact-route-error'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import { exportRetainedNativeArtifact } from '@/lib/engine-native/export'
+import { zipNativeCiPackage } from '@/lib/engine-native/ci-package'
 import {
   verifyNativeQualificationPermissionLedger,
   verifyNativeQualificationArtifactLedger,
@@ -124,6 +125,34 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
             'Content-Type': 'application/zip',
             'Content-Disposition': 'attachment;filename="appraise-' + engine + '-native.zip"',
             'Cache-Control': 'no-store',
+          },
+        })
+      }
+      if (request.nextUrl.searchParams.get('artifact') === 'native-ci') {
+        if (
+          testRun.intent !== 'INDEPENDENT' ||
+          testRun.status !== 'COMPLETED' ||
+          testRun.result !== 'PASSED' ||
+          receipt.status !== 'COMPLETED' ||
+          !['http-loopback-origin-method-v1', 'http-loopback-get-head-v1'].includes(receipt.policyScope ?? '')
+        )
+          throw new ServiceError(
+            'A completed passing independent native read-only run is required for this CI package.',
+            'CONFLICT',
+            409,
+          )
+        const active = await repository.read(scope)
+        const result = verifyNativeQualificationReceipt(receipt, active)
+        if (!result.cases.every(item => item.status === 'passed'))
+          throw new ServiceError('Native result is not passing.', 'CONFLICT', 409)
+        await verifyNativeQualificationPermissionLedger(prisma, receipt, active)
+        await verifyNativeQualificationArtifactLedger(prisma, receipt, active, result)
+        return new NextResponse(new Uint8Array(await zipNativeCiPackage(active)), {
+          headers: {
+            'Content-Type': 'application/zip',
+            'Content-Disposition': 'attachment;filename="appraise-' + engine + '-native-ci.zip"',
+            'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
           },
         })
       }
