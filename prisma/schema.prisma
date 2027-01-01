@@ -635,12 +635,16 @@ model EngineNativeQualificationReceipt {
   closureJson       String?
   receiptHash       String?
   artifactManifestHash String?
+  credentialMode String?
+  credentialScopeVersion Int?
+  credentialIssueHash String?
   exitCode          Int?
   errorMessage      String?
   artifact          EngineNativeArtifact @relation(fields: [targetProjectId, artifactHash], references: [targetProjectId, artifactHash], onDelete: Cascade)
   permissions       EngineNativeRunPermission[]
 
   runArtifacts EngineNativeRunArtifact[]
+  credentialIssue EngineNativeCredentialIssue?
 
   @@index([targetProjectId, caseId, startedAt])
   @@unique([targetProjectId, requestId])
@@ -667,6 +671,24 @@ model EngineNativeRunPermission {
   qualificationReceipt     EngineNativeQualificationReceipt @relation(fields: [qualificationReceiptId], references: [id], onDelete: Cascade)
   @@index([qualificationReceiptId, status])
   @@index([targetProjectId, testRunId, status])
+}
+
+/// A one-use credential issue is not a successful DOM fill or login. No values or reference names.
+model EngineNativeCredentialIssue {
+  qualificationReceiptId String @id
+  requestId String @unique
+  targetProjectId String
+  testRunId String
+  caseId String
+  environmentId String
+  environmentScopeVersion Int
+  origin String
+  engine String
+  artifactHash String
+  issuedAt DateTime @default(now())
+  issueHash String
+  qualificationReceipt EngineNativeQualificationReceipt @relation(fields: [qualificationReceiptId], references: [id], onDelete: Cascade)
+  @@index([targetProjectId, testRunId])
 }
 
 model EngineNativeRunArtifact {
