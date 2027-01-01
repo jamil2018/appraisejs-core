@@ -81,17 +81,21 @@ export async function RetainedNativeSourcePanel({
               ? 'Managed credential login · one explicitly approved fixture request'
               : receipt.credentialMode
                 ? 'Managed DOM-only credential policy'
-                : receipt.policyScope === 'https-direct-authorized-per-request-v1'
-                  ? 'Managed direct HTTPS · one explicitly reviewed request (independent TLS)'
-                  : receipt.policyScope === 'https-direct-authorized-read-v1'
-                    ? 'Managed direct HTTPS · anonymous GET/HEAD (independent TLS)'
-                    : ['http-loopback-per-request-v1', 'https-loopback-per-request-v1'].includes(
-                          receipt.policyScope ?? '',
-                        )
-                      ? 'Managed per-request permission policy'
-                      : receipt.policyScope
-                        ? 'Managed read-only policy'
-                        : 'Owned fixture preview without managed policy qualification'}
+                : receipt.policyScope === 'https-direct-session-authorized-per-request-v1'
+                  ? 'Managed direct HTTPS · isolated session, one explicitly reviewed request'
+                  : receipt.policyScope === 'https-direct-session-authorized-read-v1'
+                    ? 'Managed direct HTTPS · isolated session, GET/HEAD'
+                    : receipt.policyScope === 'https-direct-authorized-per-request-v1'
+                      ? 'Managed direct HTTPS · one explicitly reviewed request (independent TLS)'
+                      : receipt.policyScope === 'https-direct-authorized-read-v1'
+                        ? 'Managed direct HTTPS · anonymous GET/HEAD (independent TLS)'
+                        : ['http-loopback-per-request-v1', 'https-loopback-per-request-v1'].includes(
+                              receipt.policyScope ?? '',
+                            )
+                          ? 'Managed per-request permission policy'
+                          : receipt.policyScope
+                            ? 'Managed read-only policy'
+                            : 'Owned fixture preview without managed policy qualification'}
         </p>
         <p className="break-all font-mono text-xs">Source {retained.artifact.executableHash}</p>
         {active && run.intent === 'INDEPENDENT' && (

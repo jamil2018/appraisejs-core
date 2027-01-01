@@ -1,0 +1,85 @@
+name: Native direct HTTPS isolated session Journey admission
+on:
+  push:
+    branches: [codex/engine-native-direct-session-app, codex/engine-native-runtime-review]
+permissions:
+  contents: read
+jobs:
+  journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [Playwright, Selenium]
+        mode: [read, permission]
+    env:
+      E2E_PORT: '3231'
+      APPRAISE_ENGINE_NATIVE_REVIEW: '1'
+      APPRAISE_ENGINE_NATIVE_JOURNEY_RUN_QUALIFICATION: '1'
+      APPRAISE_E2E_NATIVE_HTTPS_JOURNEY: '1'
+      APPRAISE_E2E_NATIVE_DIRECT_HTTPS_JOURNEY: '1'
+      APPRAISE_E2E_NATIVE_DIRECT_SESSION_JOURNEY: '1'
+      APPRAISE_NATIVE_PERMISSION_BROKER_SOCKET_PROOF: '1'
+      APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME: ${{ matrix.mode == 'read' && '1' || '0' }}
+      APPRAISE_E2E_NATIVE_MUTATION_PERMISSION: ${{ matrix.mode == 'permission' && '1' || '0' }}
+      APPRAISE_ENGINE_NATIVE_JOURNEY_PERMISSION_QUALIFICATION: ${{ matrix.mode == 'permission' && '1' || '0' }}
+      NEXT_TELEMETRY_DISABLED: '1'
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.native-playwright-browsers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run migration:inventory:check && npx --no-install vitest run src/lib/engine-native/direct-session.test.ts src/lib/engine-native/managed-policy-result.test.ts src/services/engine-native/managed-https-admission.test.ts src/services/engine-native/native-permission-broker.test.ts src/services/report/journey-assertion-lineage.test.ts src/services/conversation/chat-historical-rerun.test.ts --reporter=default
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Create private owned fixture TLS material and trust
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libnss3-tools
+          tls="$(realpath "$RUNNER_TEMP")/appraise-owned-native-tls"
+          mkdir -m 700 "$tls"
+          umask 077
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tls/ca-key.pem" -out "$tls/ca.pem" -days 1 -subj '/CN=Appraise owned fixture CA'
+          openssl req -newkey rsa:2048 -nodes -keyout "$tls/private-key.pem" -out "$tls/server.csr" -subj '/CN=127.0.0.1'
+          printf 'subjectAltName=IP:127.0.0.1\nbasicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\n' > "$tls/leaf.ext"
+          openssl x509 -req -in "$tls/server.csr" -CA "$tls/ca.pem" -CAkey "$tls/ca-key.pem" -CAcreateserial -out "$tls/certificate.pem" -days 1 -extfile "$tls/leaf.ext"
+          rm "$tls/ca-key.pem" "$tls/server.csr" "$tls/leaf.ext" "$tls/ca.srl"
+          chmod 600 "$tls"/*.pem
+          public="$(realpath "$RUNNER_TEMP")/appraise-direct-public-root"
+          mkdir -m 700 "$public"
+          cp "$tls/ca.pem" "$public/ca.pem"
+          chmod 600 "$public/ca.pem"
+          echo "APPRAISE_E2E_NATIVE_HTTPS_FIXTURE_DIR=$tls" >> "$GITHUB_ENV"
+          echo "APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE=$public/ca.pem" >> "$GITHUB_ENV"
+          echo "NODE_EXTRA_CA_CERTS=$public/ca.pem" >> "$GITHUB_ENV"
+          hash="$(node -e 'const {createHash,X509Certificate}=require("node:crypto"),fs=require("node:fs"),base=process.argv[1],sha=x=>createHash("sha256").update(x).digest();console.log("sha256:"+createHash("sha256").update("appraise-native-direct-https-ca-v1\n").update(sha(new X509Certificate(fs.readFileSync(base+"/ca.pem")).raw)).digest("hex"))' "$tls")"
+          echo "APPRAISE_E2E_NATIVE_DIRECT_HTTPS_TRUST_HASH=$hash" >> "$GITHUB_ENV"
+          sudo cp "$tls/ca.pem" /usr/local/share/ca-certificates/appraise-owned-native-fixture.crt
+          sudo update-ca-certificates
+      - name: Require installed native Chrome and driver
+        if: matrix.engine == 'Selenium'
+        run: |
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+      - name: Actual reviewed direct HTTPS Journey
+        env:
+          APPRAISE_ENGINE_NATIVE_MANAGED_DIRECT_HTTPS_QUALIFICATION: '1'
+          APPRAISE_ENGINE_NATIVE_DIRECT_HTTPS_SESSION_QUALIFICATION: '1'
+          APPRAISE_NATIVE_DIRECT_HTTPS_SESSION_POLICY: ephemeral-exact-origin-cookie-v1
+          APPRAISE_NATIVE_DIRECT_HTTPS_ORIGIN: https://127.0.0.1:43218
+          APPRAISE_NATIVE_DIRECT_HTTPS_POLICY: authorized-request-v1
+          APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK: '1'
+        shell: bash
+        run: |
+          if [ "${{ matrix.mode }}" = read ]; then
+            grep='read-only approved Journey runs exact native ${{ matrix.engine }} source'
+          else
+            grep='native approved ${{ matrix.engine }} one-click permission'
+          fi
+          npx --no-install playwright test --config=e2e/journey-design.playwright.config.ts --grep "$grep" --workers=1

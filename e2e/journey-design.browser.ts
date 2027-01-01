@@ -20,6 +20,7 @@ const shop = '00000000-0000-4000-8000-000000000222'
 
 const httpsJourney = process.env.APPRAISE_E2E_NATIVE_HTTPS_JOURNEY === '1'
 const directHttpsJourney = process.env.APPRAISE_E2E_NATIVE_DIRECT_HTTPS_JOURNEY === '1'
+const directSessionJourney = process.env.APPRAISE_E2E_NATIVE_DIRECT_SESSION_JOURNEY === '1'
 const tlsTrustHash = directHttpsJourney
   ? process.env.APPRAISE_E2E_NATIVE_DIRECT_HTTPS_TRUST_HASH
   : process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH
@@ -39,11 +40,22 @@ async function product(inventoryOnly = false, port = 0) {
   let changed = false
   let exploreHeading = 'Explore'
   let stock = '<button>Show stock</button>'
-  const counts = { explore: 0, detail: 0, inventory: 0, denied: 0 }
+  const counts = { explore: 0, detail: 0, inventory: 0, denied: 0, sessionProof: 0 }
+  const sessionFixture = directSessionJourney && port === 43218
+  const sessions = new Set<string>()
   const server = await ownedJourneyServer(port, (req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
     if (req.method === 'GET') {
+      if (sessionFixture && req.url === '/session-proof') {
+        const token = /visitor=([A-Za-z0-9_-]+)/.exec(req.headers.cookie ?? '')?.[1] ?? ''
+        if (!sessions.has(token)) {
+          counts.denied++
+          return res.writeHead(403).end('No session')
+        }
+        counts.sessionProof++
+        return res.end(exploreHeading)
+      }
       if (inventoryOnly && req.url === '/inventory') {
         counts.inventory++
         return res.end('<title>Warehouse</title><main>' + stock + '</main>')
@@ -54,12 +66,18 @@ async function product(inventoryOnly = false, port = 0) {
       }
       if (!inventoryOnly && req.url === '/explore') {
         counts.explore++
+        if (sessionFixture && !sessions.has(/visitor=([A-Za-z0-9_-]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '')) {
+          const token = randomUUID()
+          sessions.add(token)
+          res.setHeader('Set-Cookie', 'visitor=' + token + '; Secure; HttpOnly; Path=/; SameSite=Strict')
+        }
         return res.end(`<!DOCTYPE html><title>Blogen</title>
         ${changed ? '' : '<header><input type="search" aria-label="Search posts"></header>'}
-        <main><h1>${exploreHeading}</h1><form action="/explore">
+        <main><h1>${sessionFixture ? '' : exploreHeading}</h1><form action="/explore">
           <input type="search" aria-label="Find a post" name="q"><button>Search</button>
         </form><section></section></main>
         <script>
+          ${sessionFixture ? "fetch('/session-proof').then(r=>{if(r.ok)return r.text();throw Error('No session')}).then(text=>document.querySelector('h1').textContent=text)" : ''}
           document.forms[0].onsubmit = event => {
             event.preventDefault()
             const query = event.target.q.value.trim()
@@ -277,6 +295,7 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
             [native.preparedCapsuleId]: native.artifactHash,
           })
           const beforeNativeHits = site.counts.explore
+          const beforeNativeSessionProof = site.counts.sessionProof
           if (rerunNative) site.setExploreHeading('Temporarily unavailable')
           await allow.click()
           await expect
@@ -346,15 +365,17 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
           })
           expect(run.engineNativeQualification).toMatchObject({
             engine: engine.toLowerCase(),
-            policyScope: directHttpsJourney
-              ? 'https-direct-authorized-read-v1'
-              : httpsJourney
-                ? engine === 'PLAYWRIGHT'
-                  ? 'https-loopback-origin-method-v1'
-                  : 'https-loopback-get-head-v1'
-                : engine === 'PLAYWRIGHT'
-                  ? 'http-loopback-origin-method-v1'
-                  : 'http-loopback-get-head-v1',
+            policyScope: directSessionJourney
+              ? 'https-direct-session-authorized-read-v1'
+              : directHttpsJourney
+                ? 'https-direct-authorized-read-v1'
+                : httpsJourney
+                  ? engine === 'PLAYWRIGHT'
+                    ? 'https-loopback-origin-method-v1'
+                    : 'https-loopback-get-head-v1'
+                  : engine === 'PLAYWRIGHT'
+                    ? 'http-loopback-origin-method-v1'
+                    : 'http-loopback-get-head-v1',
             artifactHash: native.artifactHash,
             status: 'COMPLETED',
             journeyExecutionCycleId: cycle.id,
@@ -371,6 +392,10 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
             evidenceHealth: 'valid',
           })
           if (httpsJourney) expect(run.engineNativeQualification?.tlsTrustHash).toBe(tlsTrustHash)
+          if (directSessionJourney) {
+            expect(site.counts.sessionProof).toBeGreaterThan(beforeNativeSessionProof)
+            expect(run.engineNativeQualification?.reportText).toContain('ephemeral-exact-origin-cookie-v1')
+          }
           expect(await prisma.runtimeCapsule.count({ where: { testRunId: run.id } })).toBe(0)
           expect(
             (await prisma.qualityJourneyExecutionConsent.findUniqueOrThrow({ where: { id: consent.id } })).status,
@@ -1235,7 +1260,7 @@ test('a cart brief says which page it cannot check, before and after approval', 
 
 /** Cookie-bearing real-shop analogue by default. Direct anonymous transport uses a single
  * isolated synthetic fixture state only; a separate negative proves cookie-bearing responses cannot produce a verdict. */
-async function cartShop(port = 0, anonymous = false) {
+async function cartShop(port = 0, anonymous = false, session = false, invalidSession = false) {
   const products: Record<string, string> = { '/jam': 'Apricot Jam', '/cake': 'Plum Cake', '/bread': 'Rye Bread' }
   const changes: string[] = []
   const carts = new Map<string, string>()
@@ -1255,7 +1280,10 @@ async function cartShop(port = 0, anonymous = false) {
       const visitor = randomUUID()
       carts.set(visitor, products[JSON.parse(body).product])
       return res
-        .writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': `visitor=${visitor}; Path=/; HttpOnly` })
+        .writeHead(200, {
+          'Content-Type': 'application/json',
+          'Set-Cookie': `visitor=${visitor}; Path=/; HttpOnly${session ? '; Secure; SameSite=Strict' : ''}${invalidSession ? '; Domain=127.0.0.1' : ''}`,
+        })
         .end('{"ok":true}')
     }
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
@@ -1296,7 +1324,12 @@ if (process.env.APPRAISE_E2E_NATIVE_MUTATION_PERMISSION === '1') {
       const label = engine === 'PLAYWRIGHT' ? 'Playwright' : 'Selenium'
       test('native approved ' + label + ' one-click permission ' + decision, async ({ page, baseURL }) => {
         test.setTimeout(360000)
-        const site = await cartShop(43218, directHttpsJourney && decision !== 'COOKIE_BLOCKED')
+        const site = await cartShop(
+          43218,
+          directHttpsJourney && !directSessionJourney && decision !== 'COOKIE_BLOCKED',
+          directSessionJourney,
+          directSessionJourney && decision === 'COOKIE_BLOCKED',
+        )
         const allowWrite = decision !== 'REFUSED'
         const workspace = await mkdtemp(join(tmpdir(), 'native-cart-permission-'))
         const id = randomUUID()
@@ -1325,11 +1358,13 @@ if (process.env.APPRAISE_E2E_NATIVE_MUTATION_PERMISSION === '1') {
           await expect(allowRun).toBeEnabled()
           const consent = await prisma.qualityJourneyExecutionConsent.findFirstOrThrow({ where })
           expect(JSON.parse(consent.scopeJson).nativePolicyScopes).toEqual({
-            [binding.preparedCapsuleId]: directHttpsJourney
-              ? 'https-direct-authorized-per-request-v1'
-              : httpsJourney
-                ? 'https-loopback-per-request-v1'
-                : 'http-loopback-per-request-v1',
+            [binding.preparedCapsuleId]: directSessionJourney
+              ? 'https-direct-session-authorized-per-request-v1'
+              : directHttpsJourney
+                ? 'https-direct-authorized-per-request-v1'
+                : httpsJourney
+                  ? 'https-loopback-per-request-v1'
+                  : 'http-loopback-per-request-v1',
           })
           if (httpsJourney) {
             expect(JSON.parse(consent.scopeJson).nativeTlsTrustHashes).toEqual({
@@ -1367,16 +1402,21 @@ if (process.env.APPRAISE_E2E_NATIVE_MUTATION_PERMISSION === '1') {
           expect(row.decisionSource).toBe('UI')
           expect(site.changes).toEqual(allowWrite ? ['/api/items /jam'] : [])
           if (directHttpsJourney) {
-            expect(site.counts.cookieRequests).toBe(beforeDecision.cookieRequests)
+            if (directSessionJourney && decision === 'ALLOWED') {
+              expect(site.counts.cookieRequests).toBeGreaterThan(beforeDecision.cookieRequests)
+              expect(run.engineNativeQualification?.reportText).toContain('ephemeral-exact-origin-cookie-v1')
+            } else expect(site.counts.cookieRequests).toBe(beforeDecision.cookieRequests)
             if (decision !== 'ALLOWED') expect(site.counts.cartReads).toBe(beforeDecision.cartReads)
             else expect(site.counts.cartReads).toBeGreaterThan(beforeDecision.cartReads)
           }
           expect(run.engineNativeQualification?.policyScope).toBe(
-            directHttpsJourney
-              ? 'https-direct-authorized-per-request-v1'
-              : httpsJourney
-                ? 'https-loopback-per-request-v1'
-                : 'http-loopback-per-request-v1',
+            directSessionJourney
+              ? 'https-direct-session-authorized-per-request-v1'
+              : directHttpsJourney
+                ? 'https-direct-authorized-per-request-v1'
+                : httpsJourney
+                  ? 'https-loopback-per-request-v1'
+                  : 'http-loopback-per-request-v1',
           )
           if (httpsJourney) expect(run.engineNativeQualification?.tlsTrustHash).toBe(tlsTrustHash)
           expect(await prisma.runtimeCapsule.count({ where: { testRunId: run.id } })).toBe(0)

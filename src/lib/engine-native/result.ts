@@ -1,6 +1,9 @@
 import {
   isNativeHttpsPolicyScope,
   isNativeDirectHttpsPolicyScope,
+  isNativeDirectSessionScope,
+  nativeDirectSessionReadScope,
+  nativeDirectSessionPermissionScope,
   nativeDirectHttpsPermissionScope,
   nativeDirectHttpsReadScope,
   isNativeJourneyPermissionScope,
@@ -8,6 +11,7 @@ import {
   ownedNativeJourneyPolicyScope,
 } from './managed-policy-scope'
 import { z } from 'zod'
+import { DIRECT_SESSION_POLICY } from './direct-session'
 import {
   isNativeCredentialLoginActionSequence,
   nativeCredentialLoginScopeForEngine,
@@ -34,7 +38,12 @@ export function nativePolicyScope(engine: 'playwright' | 'selenium') {
 const permissionProofSchema = z
   .object({
     caseId: z.string(),
-    scope: z.enum(['http-loopback-per-request-v1', 'https-loopback-per-request-v1', nativeDirectHttpsPermissionScope]),
+    scope: z.enum([
+      'http-loopback-per-request-v1',
+      'https-loopback-per-request-v1',
+      nativeDirectHttpsPermissionScope,
+      nativeDirectSessionPermissionScope,
+    ]),
     tlsTrustHash: z
       .string()
       .regex(/^sha256:[a-f0-9]{64}$/)
@@ -67,7 +76,12 @@ const permissionProofSchema = z
 
 const directProof = z
   .object({
-    scope: z.enum([nativeDirectHttpsReadScope, nativeDirectHttpsPermissionScope]),
+    scope: z.enum([
+      nativeDirectHttpsReadScope,
+      nativeDirectHttpsPermissionScope,
+      nativeDirectSessionReadScope,
+      nativeDirectSessionPermissionScope,
+    ]),
     directTrustHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
     mutationAllowed: z.boolean(),
     continuedReadRequests: z.literal(0),
@@ -91,15 +105,30 @@ function assertDirectProof(value: unknown, scope: string, trustHash: string | un
     p.scope !== scope ||
     !trustHash ||
     p.directTrustHash !== trustHash ||
-    p.mutationAllowed !== (scope === nativeDirectHttpsPermissionScope) ||
+    p.mutationAllowed !== isNativeJourneyPermissionScope(scope) ||
     p.directAuthorizedReadRequests !== p.directUpstreamReadAttempts ||
     p.directAuthorizedMutationRequests !== p.directUpstreamMutationAttempts ||
     p.directFulfilledResponses !== p.directUpstreamReadAttempts + p.directUpstreamMutationAttempts ||
     p.tlsVerifiedRequests !== p.directFulfilledResponses ||
-    (scope === nativeDirectHttpsReadScope && p.directUpstreamMutationAttempts !== 0) ||
+    (!isNativeJourneyPermissionScope(scope) && p.directUpstreamMutationAttempts !== 0) ||
     (requireNavigation && p.directUpstreamReadAttempts === 0)
   )
     throw Error('Native direct HTTPS guard did not prove the reviewed navigation or exact trusted request.')
+  if (isNativeDirectSessionScope(scope)) {
+    const session = z
+      .object({
+        directSessionPolicy: z.literal(DIRECT_SESSION_POLICY),
+        directSessionAcceptedCookies: z.literal(1),
+        directSessionStrippedCookieResponses: z.literal(1),
+        directSessionCookieRequests: z.number().int().min(1),
+        directSessionRejectedCookies: z.literal(0),
+      })
+      .passthrough()
+      .parse(value)
+    if (session.directSessionCookieRequests > p.directUpstreamReadAttempts + p.directUpstreamMutationAttempts - 1)
+      throw Error('Native session custody counts differ from verified transport.')
+  } else if (Object.keys(p).some(key => key.startsWith('directSession')))
+    throw Error('Unexpected native session custody evidence on anonymous scope.')
   return p
 }
 
@@ -108,14 +137,19 @@ export function readNativePermissionProofs(
   result: { reportText: string; exitCode: number | null; engine: 'playwright' | 'selenium' },
   tlsTrustHash?: string,
   directHttps = false,
+  directSession = false,
 ) {
+  if (directSession && !directHttps) throw Error('Session permission evidence requires direct HTTPS.')
   if (retained.artifact.engine !== result.engine) throw Error('Native permission evidence engine differs.')
   const payload = {
     reportText: result.reportText,
     exitCode: result.exitCode,
     ...(tlsTrustHash
       ? directHttps
-        ? { expectedDirectHttpsTrustHash: tlsTrustHash }
+        ? {
+            expectedDirectHttpsTrustHash: tlsTrustHash,
+            expectedDirectHttpsSessionPolicy: directSession ? DIRECT_SESSION_POLICY : null,
+          }
         : { expectedHttpsTrustHash: tlsTrustHash }
       : {}),
     expectedCases: retained.artifact.cases.map(c => ({
@@ -129,7 +163,7 @@ export function readNativePermissionProofs(
     requireManagedPermission: true,
     ...(tlsTrustHash
       ? directHttps
-        ? { requireManagedDirectHttpsPolicy: true }
+        ? { requireManagedDirectHttpsPolicy: true, requireManagedDirectHttpsSessionPolicy: directSession }
         : { requireManagedHttpsPolicy: true }
       : {}),
   }
@@ -146,7 +180,12 @@ export function readNativePermissionProofs(
       const proof = permissionProofSchema.parse(raw)
       if (proof.caseId !== c.caseId) throw Error('Native permission proof case differs.')
       if (directHttps) {
-        const direct = assertDirectProof(raw, nativeDirectHttpsPermissionScope, tlsTrustHash, true)
+        const direct = assertDirectProof(
+          raw,
+          directSession ? nativeDirectSessionPermissionScope : nativeDirectHttpsPermissionScope,
+          tlsTrustHash,
+          true,
+        )
         if (proof.permissionConsumes !== direct.directUpstreamMutationAttempts)
           throw Error('Direct HTTPS permission consumption differs.')
       } else if (
@@ -326,25 +365,33 @@ export function verifyHistoricalNativeResult(
     return readNativeCredentialProof(retained, result, policy.credentialEnvironmentId).projected
   const https = isNativeHttpsPolicyScope(policy.scope)
   const directHttps = isNativeDirectHttpsPolicyScope(policy.scope)
+  const directSession = isNativeDirectSessionScope(policy.scope)
   if (https !== !!policy.tlsTrustHash) throw Error('Native HTTPS proof requires the exact reviewed TLS trust digest.')
   if (isNativeJourneyPermissionScope(policy.scope))
-    return readNativePermissionProofs(retained, result, policy.tlsTrustHash, directHttps).projected
+    return readNativePermissionProofs(retained, result, policy.tlsTrustHash, directHttps, directSession).projected
   const expectedScope = https
-    ? ownedNativeJourneyPolicyScope(result.engine, false, true, directHttps)
+    ? ownedNativeJourneyPolicyScope(result.engine, false, true, directHttps, directSession)
     : nativePolicyScope(result.engine)
   if (policy.scope !== expectedScope) throw Error('Native policy scope differs from the admitted engine.')
   const httpsPayload = policy.tlsTrustHash
     ? {
         ...payload,
         ...(directHttps
-          ? { expectedDirectHttpsTrustHash: policy.tlsTrustHash }
+          ? {
+              expectedDirectHttpsTrustHash: policy.tlsTrustHash,
+              expectedDirectHttpsSessionPolicy: directSession ? DIRECT_SESSION_POLICY : null,
+            }
           : { expectedHttpsTrustHash: policy.tlsTrustHash }),
       }
     : payload
   const pwPayload = {
     ...httpsPayload,
     requireManagedPolicy: true,
-    ...(https ? (directHttps ? { requireManagedDirectHttpsPolicy: true } : { requireManagedHttpsPolicy: true }) : {}),
+    ...(https
+      ? directHttps
+        ? { requireManagedDirectHttpsPolicy: true, requireManagedDirectHttpsSessionPolicy: directSession }
+        : { requireManagedHttpsPolicy: true }
+      : {}),
   }
   const projected =
     result.engine === 'playwright' ? parsePlaywrightNativeResult(pwPayload) : parseSeleniumNativeResult(httpsPayload)
@@ -357,7 +404,7 @@ export function verifyHistoricalNativeResult(
       if (c.status === 'passed' || c.status === 'failed')
         assertDirectProof(
           proofs.find(p => p.caseId === c.caseId)?.proof,
-          nativeDirectHttpsReadScope,
+          directSession ? nativeDirectSessionReadScope : nativeDirectHttpsReadScope,
           policy.tlsTrustHash,
           policy.requireNavigation,
         )

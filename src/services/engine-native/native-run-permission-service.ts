@@ -2,6 +2,7 @@ import {
   isNativeJourneyPermissionScope,
   isNativeHttpsPolicyScope,
   isNativeDirectHttpsPolicyScope,
+  isNativeDirectSessionScope,
 } from '@/lib/engine-native/managed-policy-scope'
 import type { EngineNativeQualificationReceipt, Prisma, PrismaClient } from '@prisma/client'
 import { hashRuntimeCapsuleValue } from '@/lib/runtime-capsule/contracts'
@@ -289,7 +290,11 @@ export async function startNativeRunPermissionSession(input: {
   const broker = await startNativePermissionBroker({
     origin: receipt.fixtureOrigin,
     ...(receipt.tlsTrustHash
-      ? { httpsTrustHash: receipt.tlsTrustHash, directHttps: isNativeDirectHttpsPolicyScope(receipt.policyScope) }
+      ? {
+          httpsTrustHash: receipt.tlsTrustHash,
+          directHttps: isNativeDirectHttpsPolicyScope(receipt.policyScope),
+          directSession: isNativeDirectSessionScope(receipt.policyScope),
+        }
       : {}),
     approvedSteps: input.approvedSteps,
     timeoutMs: input.timeoutMs,
