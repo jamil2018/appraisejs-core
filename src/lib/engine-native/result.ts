@@ -141,7 +141,7 @@ export function readNativePermissionProofs(
 ) {
   if (directSession && !directHttps) throw Error('Session permission evidence requires direct HTTPS.')
   if (retained.artifact.engine !== result.engine) throw Error('Native permission evidence engine differs.')
-  const payload = {
+  const payload: Parameters<typeof parseSeleniumNativeResult>[0] = {
     reportText: result.reportText,
     exitCode: result.exitCode,
     ...(tlsTrustHash
@@ -373,7 +373,7 @@ export function verifyHistoricalNativeResult(
     ? ownedNativeJourneyPolicyScope(result.engine, false, true, directHttps, directSession)
     : nativePolicyScope(result.engine)
   if (policy.scope !== expectedScope) throw Error('Native policy scope differs from the admitted engine.')
-  const httpsPayload = policy.tlsTrustHash
+  const httpsPayload: Parameters<typeof parseSeleniumNativeResult>[0] = policy.tlsTrustHash
     ? {
         ...payload,
         ...(directHttps

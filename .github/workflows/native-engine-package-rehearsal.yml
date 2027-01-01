@@ -1,7 +1,13 @@
 name: Existing saved suite native package upgrade
 on:
   push:
-    branches: [codex/engine-native-existing-suite-upgrade, codex/native-upgrade-qualification-lock, codex/engine-native-runtime-review]
+    branches:
+      [
+        codex/engine-native-existing-suite-upgrade,
+        codex/native-upgrade-qualification-lock,
+        codex/native-session-report-typecheck,
+        codex/engine-native-runtime-review,
+      ]
 permissions:
   contents: read
 jobs:
