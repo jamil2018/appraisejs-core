@@ -542,7 +542,7 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
                   const file = path.join(directory, item.name)
                   if (item.isDirectory()) await scan(file)
                   else if (item.isFile())
-                    expect((await readFile(file)).includes(Buffer.from(protectedValue))).toBe(false)
+                    expect((await readFile(file)).includes(Buffer.from(protectedValue)), 'Protected value in native synthetic output file '+path.relative(cwd,file)).toBe(false)
                 }
               }
               await scan(cwd)
