@@ -1,0 +1,57 @@
+# Direct verified HTTPS transport for native Selenium
+
+An explicitly selected independent request transport, not the owned TLS relay
+and not a claim that Chromium connected to the real HTTPS server. Tests still
+execute native WebDriver Actions in a real browser; a protected Node HTTPS
+request supplies each approved response through native WebDriver BiDi
+`network.provideResponse`. No target leaf certificate or server private key
+is required in the native test worker.
+
+- Selection requires `APPRAISE_NATIVE_POLICY=1` and
+  `APPRAISE_NATIVE_DIRECT_HTTPS_POLICY=authorized-request-v1` plus
+  exact admitted `APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH`. A supplied
+  `APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE` is only bounded public CA PEM from
+  a private-owned no-follow file, not a target private key. With no supplied
+  file, the explicit ordered Node builtin CA certificates are used, not
+  augmented ambient trust. Digest: `sha256:` + lowercase hex SHA-256 of UTF-8
+  prefix `appraise-native-direct-https-ca-v1\n` then ordered raw 32-byte
+  SHA-256(CA X.509 DER) for each selected root certificate.
+- Exact selected HTTPS origin, normal CA chain/hostname or IP verification
+  in Node, isolated explicit agent, no redirects or automatic retries. DNS
+  host resolution is pinned to a validated public IPv4 address for the case;
+  private/mixed/reserved answers fail closed except the separately qualified
+  literal IPv4 loopback fixture with explicit port. The actual native
+  qualification exercises only the disposable loopback fixture, not arbitrary
+  real websites.
+- Before any browser navigation, install global native network interception
+  and a deny-all browser wire proxy (no CONNECT or WebSocket forwarder),
+  disable direct DNS/QUIC and non-proxied WebRTC, and bypass native cache.
+  Every approved top-level-context request is forwarded independently by
+  verified Node HTTPS; unknown/background/worker/frame requests are not
+  forwarded. Browser traffic without interception cannot use the proxy to
+  escape. No browser certificate bypass flags.
+- GET/HEAD only, or exactly one explicitly reviewed, separately consented
+  bounded POST. The actual native request body comes from BiDi, the exact
+  selected origin/method/path scope is approved by the authenticated broker,
+  and a verified upstream response, not a UI decision or replay, establishes
+  actual one-use consumption. No raw grant header is forwarded.
+- Bounded response: maximum 2 MiB per response, 16 MiB / 128 requests per case,
+  explicit identity encoding, bounded headers, no redirects, no cookies or
+  credential-bearing request headers, no custom Actions or managed credential
+  mode. Browser responses are fulfilled only after certificate verification and
+  response validation. A cookie-bearing or compressed/oversized response is
+  rejected, not silently translated. Browser timing, server TLS security
+  details, cookie/session/authentication behavior, cross-frame/worker network,
+  streaming, downloads, and browser security protocol equivalence are outside
+  this bounded response-fulfillment qualification.
+
+Distinct evidence scopes `https-direct-authorized-read-v1` and
+`https-direct-authorized-per-request-v1` carry `directTrustHash`,
+`directTrustMode`, authorized/actual upstream/fulfilled response counts,
+`tlsVerifiedRequests`, response bounds and opaque permission request and
+consumed IDs for the separately approved write. Legacy browser relay
+continued/proxied counters remain zero. A failed assertion is valid only when
+all required direct trust evidence agrees; an infrastructure or policy
+denial cannot become a product pass. No claim of general production
+authorization or implicit application admission follows from this engine
+qualification.

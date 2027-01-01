@@ -17,6 +17,7 @@ import {
 } from './selenium-credential'
 import { seleniumManagedPolicySource } from './selenium-managed-policy'
 import { seleniumOwnedHttpsSource } from './selenium-owned-https'
+import { seleniumDirectHttpsSource } from './selenium-direct-https'
 import { seleniumStockSelector, seleniumSelectorSource, parseSeleniumNativeLocator } from './selenium-selector'
 import seleniumPackageLock from './selenium-lock.json'
 import seleniumCustomPackageLock from './selenium-custom-lock.json'
@@ -286,6 +287,7 @@ export function prepareSeleniumArtifact(value: {
     { path: 'lifecycle.cjs', source: seleniumLifecycleSource },
     { path: 'managed-policy.cjs', source: seleniumManagedPolicySource },
     { path: 'owned-https.cjs', source: seleniumOwnedHttpsSource },
+    { path: 'direct-https.cjs', source: seleniumDirectHttpsSource },
     {
       path: 'package.json',
       source: format({
@@ -429,7 +431,7 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
     const builder = new Builder().forBrowser('chrome').setChromeOptions(options)
     if (process.env.CHROMEDRIVER_PATH) {
       const service=new chrome.ServiceBuilder(process.env.CHROMEDRIVER_PATH)
-      ${credentialProtected ? 'service.setEnvironment(actions.credentialChildEnvironment())' : "if(process.env.APPRAISE_NATIVE_PERMISSION_MODE||process.env.APPRAISE_NATIVE_LIFECYCLE_TOKEN||process.env.APPRAISE_NATIVE_HTTPS_POLICY){service.setEnvironment(Object.fromEntries(Object.entries(process.env).filter(([name])=>!name.startsWith('APPRAISE_NATIVE_PERMISSION_')&&!name.startsWith('APPRAISE_NATIVE_HTTPS_')&&name!=='APPRAISE_NATIVE_LIFECYCLE_TOKEN')))}"}
+      ${credentialProtected ? 'service.setEnvironment(actions.credentialChildEnvironment())' : "if(process.env.APPRAISE_NATIVE_PERMISSION_MODE||process.env.APPRAISE_NATIVE_LIFECYCLE_TOKEN||process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY){service.setEnvironment(Object.fromEntries(Object.entries(process.env).filter(([name])=>!name.startsWith('APPRAISE_NATIVE_PERMISSION_')&&!name.startsWith('APPRAISE_NATIVE_HTTPS_')&&!name.startsWith('APPRAISE_NATIVE_DIRECT_HTTPS_')&&name!=='APPRAISE_NATIVE_LIFECYCLE_TOKEN')))}"}
       builder.setChromeService(service)
     }
     cancellation.check()

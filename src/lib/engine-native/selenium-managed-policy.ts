@@ -3,6 +3,7 @@
 export const seleniumManagedPolicySource = `// APPRAISE_NATIVE_SELENIUM_POLICY_V1
 const http=require('node:http')
 const {ownedHttpsConfiguration,createOwnedHttpsRelay}=require('./owned-https.cjs')
+const {createDirectHttpsPolicy}=require('./direct-https.cjs')
 const net=require('node:net')
 const fs=require('node:fs')
 const path=require('node:path')
@@ -85,6 +86,8 @@ function explain(origin,method,raw){
 async function createManagedPolicy(target,options,configuration={}){
   const mode=process.env.APPRAISE_NATIVE_POLICY
   const permission=permissionConfiguration(mode,configuration)
+  const directRuntime=process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE
+  if(directRuntime)return createDirectHttpsPolicy(target,options,configuration,{permission,askPermission,requestPath})
   const credentialMode=configuration.credentialProtected?process.env.APPRAISE_NATIVE_CREDENTIAL_MODE:null
   const credentialAuthPath=configuration.credentialSubmissionPath
   const brokeredCredential=['brokered-http-loopback-v1','brokered-https-loopback-v1'].includes(credentialMode)
