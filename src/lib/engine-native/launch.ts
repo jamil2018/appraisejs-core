@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { readFile, realpath, stat, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { createRequire } from 'node:module'
 import path from 'node:path'
 import { spawnOwnedProcessGroup, stopOwnedProcessGroup } from '@/lib/process/owned-process-stop'
 import type { SpawnedProcess } from '@/lib/process/task-spawner'
@@ -125,8 +124,10 @@ export async function launchMaterializedNativeQualification(input: {
   const pkg = JSON.parse(artifact.files.find(f => f.path === 'package.json')!.source)
   const wanted = input.engine === 'playwright' ? '@playwright/test' : 'selenium-webdriver'
   const version = { ...pkg.dependencies, ...pkg.devDependencies }[wanted]
-  const runtime = createRequire(path.join(root, 'package.json'))
-  const packagePath = await realpath(runtime.resolve(wanted + '/package.json'))
+  // Resolve the manifest in the materialized engine's own node_modules directly.
+  // A production web bundler can rewrite createRequire resolution against the
+  // coordinator's dependencies even when cwd points to a separate native tree.
+  const packagePath = await realpath(path.join(root, 'node_modules', wanted, 'package.json'))
   if (
     !packagePath.startsWith(path.join(root, 'node_modules') + path.sep) ||
     JSON.parse(await readFile(packagePath, 'utf8')).version !== version
