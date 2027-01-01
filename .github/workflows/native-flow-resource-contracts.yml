@@ -1,0 +1,28 @@
+name: Native flow resource contracts and composed physical proof
+on:
+  push:
+    branches: [codex/native-flow-resource-contracts]
+permissions:
+  contents: read
+jobs:
+  typed-resources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      APPRAISE_NATIVE_FLOW_API_PROOF: '1'
+      APPRAISE_NATIVE_FLOW_BROWSER_PROOF: '1'
+      APPRAISE_NATIVE_ARTIFACT_FLOW_PROOF: '1'
+      DATABASE_URL: file:./native-flow-resource-contracts.db
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: |
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+      - run: npx --no-install vitest run src/lib/engine-native/native-flow-resources.test.ts src/lib/engine-native/native-scenario-flow.test.ts src/lib/engine-native/native-flow-api-composition.integration.test.ts src/lib/engine-native/native-flow-artifact-composition.integration.test.ts src/lib/engine-native/native-api-network.test.ts src/lib/engine-native/native-reviewed-download.test.ts --reporter=default
+      - run: npx --no-install tsc -p tsconfig.native-flow-check.json --noEmit
