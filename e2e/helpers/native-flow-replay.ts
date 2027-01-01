@@ -15,6 +15,7 @@ import { expectedAdvancedMetricSteps } from '../../src/lib/engine-native/result'
 import {
   captureNativeRunArtifacts,
   expectedNativeArtifactSteps,
+  hasNativeArtifactCustody,
   readNativeArtifactDescriptors,
 } from '../../src/services/engine-native/native-artifact-custody'
 
@@ -119,7 +120,13 @@ export async function replayReviewedFlow(
     expect(result.cases[0].status).toBe('passed')
     expect(result.cases[0].steps.map(s => s.status.toUpperCase())).toEqual(statuses)
     const descriptors = readNativeArtifactDescriptors(retained, { engine, reportText, exitCode: 0 })
-    const { artifacts } = await captureNativeRunArtifacts(cwd, retained, result, descriptors)
+    // A flat scenario without file-producing Actions has no artifact custody manifest.
+    if (descriptors === undefined) {
+      expect(hasNativeArtifactCustody(retained)).toBe(false)
+      expect(artifact.cases.every(c => !c.flow)).toBe(true)
+      expect(input.expectedArtifactSteps).toEqual([])
+    }
+    const { artifacts } = await captureNativeRunArtifacts(cwd, retained, result, descriptors ?? [])
     expect(new Set(artifacts.map(a => a.stepId))).toEqual(new Set(input.expectedArtifactSteps.map(s => s.stepId)))
     await verify(cwd)
   } finally {
