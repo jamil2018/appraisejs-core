@@ -180,7 +180,8 @@ function TestCaseDetails({
             sessionResources={!!testCase.nativeSessionResourceJson}
           />
         )}
-      {nativeReview && !embedded && canEdit && outsideJourneys && !testCase.collaborationManaged && (
+      {/* Native review already verifies independent authoring coverage; pre-Journey cases are intentionally not flagged outside Journeys. */}
+      {nativeReview && !embedded && canEdit && !testCase.collaborationManaged && (
         <NativeApiClientResourceEditor
           key={'api-client:' + testCase.updatedAt.toISOString()}
           projectId={projectId}

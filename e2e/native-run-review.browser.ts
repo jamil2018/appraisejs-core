@@ -38,6 +38,8 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
       )
         throw Error('Require disposable test database.')
       const targetProjectId = randomUUID()
+      // Selenium classifies viewport changes as requiring explicit activation.
+      const requiresChanges = independentMutation || fileProof || (advanced && engine === 'SELENIUM')
       let writes = 0
       let wrongVisual = false
       let probeMutation = false
@@ -402,12 +404,18 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           if (independentReviewed) {
             await expect(source.getByText('Reviewed target:', { exact: false })).toContainText(fixtureUrl)
             const allow = source.getByRole('checkbox', { name: /Allow these reviewed tests to change data/ })
-            if (independentMutation || fileProof) {
+            if (requiresChanges) {
               await expect(offer.getByRole('button', { name: 'Start reviewed native run', exact: true })).toBeDisabled()
               await allow.check()
             }
+            await expect(offer.getByRole('button', { name: 'Start reviewed native run', exact: true })).toBeEnabled({
+              timeout: 15000,
+            })
             const env = await prisma.environment.findFirstOrThrow({ where: { targetProjectId } })
             await prisma.environment.update({ where: { id: env.id }, data: { scopeVersion: { increment: 1 } } })
+            await expect(offer.getByRole('button', { name: 'Start reviewed native run', exact: true })).toBeEnabled({
+              timeout: 15000,
+            })
             await offer.getByRole('button', { name: 'Start reviewed native run', exact: true }).click()
             await expect(offer.getByRole('button', { name: 'Review native source', exact: true })).toBeVisible({
               timeout: 60000,
@@ -416,7 +424,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
             expect(writes).toBe(0)
             await offer.getByRole('button', { name: 'Review native source', exact: true }).click()
             await expect(source).toBeVisible()
-            if (independentMutation || fileProof) {
+            if (requiresChanges) {
               await expect(allow).not.toBeChecked()
               await allow.check()
             }
@@ -450,13 +458,19 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           expect(retained.engine).toBe(engine.toLowerCase())
           if (independentReviewed) {
             await expect(page.getByText('Reviewed target:', { exact: false })).toContainText(fixtureUrl)
-            if (independentMutation || fileProof) {
+            if (requiresChanges) {
               await expect(page.getByRole('button', { name: 'Start reviewed native run', exact: true })).toBeDisabled()
               expect(writes).toBe(0)
               await page.getByRole('checkbox', { name: /Allow these reviewed tests to change data/ }).check()
             }
+            await expect(page.getByRole('button', { name: 'Start reviewed native run', exact: true })).toBeEnabled({
+              timeout: 15000,
+            })
             const env = await prisma.environment.findFirstOrThrow({ where: { targetProjectId } })
             await prisma.environment.update({ where: { id: env.id }, data: { scopeVersion: { increment: 1 } } })
+            await expect(page.getByRole('button', { name: 'Start reviewed native run', exact: true })).toBeEnabled({
+              timeout: 15000,
+            })
             await page.getByRole('button', { name: 'Start reviewed native run', exact: true }).click()
             await expect(page.getByRole('button', { name: 'Review native source', exact: true })).toBeVisible({
               timeout: 60000,
@@ -468,7 +482,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
             })
             expect(await prisma.engineNativeArtifact.count({ where: { targetProjectId } })).toBe(1)
             expect(writes).toBe(0)
-            if (independentMutation || fileProof) {
+            if (requiresChanges) {
               await expect(
                 page.getByRole('checkbox', { name: /Allow these reviewed tests to change data/ }),
               ).not.toBeChecked()
@@ -507,9 +521,9 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           expect(run.engineNativeQualification?.policyScope).toBe('portable-independent-reviewed-target-v1')
           expect(JSON.parse(run.engineNativeQualification!.targetReviewJson!).baseUrl).toBe(fixtureUrl + '/')
           expect(run.engineNativeQualification?.targetReviewHash).toMatch(/^sha256:/)
-          if (independentMutation || fileProof) {
+          if (requiresChanges) {
             expect(JSON.parse(run.engineNativeQualification!.targetReviewJson!).allowDataChanges).toBe(true)
-            expect(writes).toBe(fileProof ? 0 : 1)
+            expect(writes).toBe(independentMutation ? 1 : 0)
           }
         } else if (process.env.APPRAISE_ENGINE_NATIVE_MANAGED_POLICY === '1') {
           expect(run.engineNativeQualification?.policyScope).toBe(
@@ -652,7 +666,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
             const guard = workflow.jobs['native-tests'].steps.find(
               (step: { name?: string }) => step.name === 'Require explicit data-changing execution approval',
             )
-            if (independentMutation || fileProof) {
+            if (requiresChanges) {
               expect(workflow.on.workflow_dispatch.inputs.allow_data_changes).toMatchObject({
                 type: 'boolean',
                 default: false,
@@ -665,7 +679,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
                   stdio: 'pipe',
                 }),
               ).toThrow()
-              expect(writes).toBe(fileProof ? 0 : 1)
+              expect(writes).toBe(independentMutation ? 1 : 0)
               execFileSync('bash', ['-c', guard.run], { env: { ...process.env, APPRAISE_ALLOW_CHANGES: 'true' } })
             } else {
               expect(workflow.jobs['native-tests'].env.APPRAISE_ALLOW_CHANGES).toBe('false')
@@ -686,7 +700,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
             const env: NodeJS.ProcessEnv = {
               ...process.env,
               APPRAISE_BASE_URL: fixtureUrl,
-              APPRAISE_ALLOW_CHANGES: independentMutation || fileProof ? 'true' : 'false',
+              APPRAISE_ALLOW_CHANGES: requiresChanges ? 'true' : 'false',
               NODE_PATH: '',
               NODE_OPTIONS: '',
             }

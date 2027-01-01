@@ -64,6 +64,7 @@ for (const engine of engines)
     'review and privately approve exact ' + engine + ' API clients, run and reopen value-free evidence',
     async ({ page, context, baseURL }) => {
       test.setTimeout(420000)
+      page.setDefaultTimeout(30000)
       if (
         !process.env.APPRAISE_E2E_CHAT_JOURNEY_DB ||
         process.env.DATABASE_URL !== 'file:' + process.env.APPRAISE_E2E_CHAT_JOURNEY_DB
@@ -157,7 +158,8 @@ for (const engine of engines)
         await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
         await page.goto('/test-cases/' + authored.id + '?project=' + targetProjectId)
         const editor = page.getByLabel('Reviewed API client declarations')
-        await editor.fill(JSON.stringify(resources))
+        await expect(editor).toBeVisible({ timeout: 30000 })
+        await editor.fill(JSON.stringify(resources), { timeout: 15000 })
         await page.getByRole('button', { name: 'Save API clients', exact: true }).click()
         await expect
           .poll(
