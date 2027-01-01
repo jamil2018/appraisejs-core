@@ -39,7 +39,6 @@ const cases = [
       wait(100),
     ],
   },
-  { caseId: 'local-only', steps: [wait(50)] },
   { caseId: 'redirect', steps: [go('/redirect')] },
   { caseId: 'subresource', steps: [go('/subresource'), wait(400)] },
   {
@@ -225,8 +224,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
             status: 'failed',
             steps: [{ status: 'passed' }, { status: 'failed' }, { status: 'skipped' }],
           })
-          expect(parsed.cases.find(c => c.caseId === 'local-only')?.status).toBe('passed')
-          for (const c of parsed.cases.slice(3)) {
+          for (const c of parsed.cases.slice(2)) {
             expect(c.status, c.caseId + ' ' + JSON.stringify(c)).toBe('error')
             expect(
               c.steps.some(s => s.error?.includes('Managed native policy denied')),
@@ -247,13 +245,45 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH)(
           const changed = policyProof.find(item => item.caseId === 'changed-expected')?.policy
           expect(changed?.continuedReadRequests).toBeGreaterThan(0)
           expect(changed?.proxiedReadAttempts).toBeGreaterThan(0)
-          expect(policyProof.find(item => item.caseId === 'local-only')?.policy).toMatchObject({
+          // The existing stock plan requires opening deployment first. Qualify
+          // the retained policy's zero-read contract independently with a
+          // real fresh WebDriver and no navigation (not a synthetic receipt).
+          const localOnly = await run(
+            [
+              '-e',
+              `
+            const {Builder}=require('selenium-webdriver')
+            const chrome=require('selenium-webdriver/chrome')
+            const {createManagedPolicy}=require('./managed-policy.cjs')
+            ;(async()=>{
+              const options=new chrome.Options().addArguments('--headless=new')
+              options.setChromeBinaryPath(process.env.CHROME_BIN)
+              const policy=await createManagedPolicy(new URL(process.env.APPRAISE_BASE_URL),options)
+              let driver
+              try {
+                driver=await new Builder().forBrowser('chrome').setChromeOptions(options).setChromeService(new chrome.ServiceBuilder(process.env.CHROMEDRIVER_PATH)).build()
+                await policy.attach(driver)
+                const proof=await policy.finish()
+                await driver.quit()
+                driver=undefined
+                await policy.check()
+                console.log(JSON.stringify(proof))
+              } finally {
+                try { if(driver)await driver.quit() } finally { await policy.close() }
+              }
+            })().catch(error=>{console.error(error);process.exitCode=1})
+          `,
+            ],
+            { APPRAISE_NATIVE_POLICY: '1' },
+          )
+          expect(localOnly.code, localOnly.stdout + '\n' + localOnly.stderr).toBe(0)
+          expect(JSON.parse(localOnly.stdout)).toMatchObject({
             continuedReadRequests: 0,
             proxiedReadAttempts: 0,
           })
           expect(
             policyProof
-              .filter(item => !['read', 'changed-expected', 'local-only'].includes(item.caseId))
+              .filter(item => !['read', 'changed-expected'].includes(item.caseId))
               .every(item => item.policy === null),
           ).toBe(true)
           expect(externalHits).toBe(0)
