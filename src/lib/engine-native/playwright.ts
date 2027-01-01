@@ -19,8 +19,8 @@ import {
 } from './advanced-artifact-contracts'
 import { advancedArtifactFiles, mergeAdvancedArtifactLock } from './advanced-artifact-bundle'
 import { playwrightAdvancedArtifactFunctions, playwrightAdvancedArtifactSource } from './playwright-advanced-artifacts'
-import playwrightPackageLock from './playwright-package-lock.json'
-import playwrightFakerPackageLock from './playwright-faker-package-lock.json'
+import playwrightPackageLock from './playwright-package-lock.json' with { type: 'json' }
+import playwrightFakerPackageLock from './playwright-faker-package-lock.json' with { type: 'json' }
 import {
   credentialOperationId,
   credentialFunction,

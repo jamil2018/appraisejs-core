@@ -6,8 +6,8 @@ import { playwrightFixtureSource } from './playwright-lifecycle'
 import { nativeApiNetworkRuntime } from './native-api-network-runtime'
 import { playwrightApiNetworkFunctions, playwrightApiNetworkSource } from './playwright-api-network'
 import { seleniumApiNetworkOperations, seleniumApiNetworkSource } from './selenium-api-network'
-import playwrightPackageLock from './playwright-package-lock.json'
-import seleniumPackageLock from './selenium-lock.json'
+import playwrightPackageLock from './playwright-package-lock.json' with { type: 'json' }
+import seleniumPackageLock from './selenium-lock.json' with { type: 'json' }
 
 /** Canonical material for a source-owned native Action definition hash. The
  * exact common helper/adapter bodies, direct action body/name, and dependency
