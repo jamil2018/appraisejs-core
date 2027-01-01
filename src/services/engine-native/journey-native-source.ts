@@ -3,7 +3,12 @@ import { z } from 'zod'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import { normalizeReviewedJourney } from '@/lib/runtime-capsule/journey-native-plan'
-import { engineNativePlanSchema, hashReviewedNativePlan, type NativeEngine } from '@/lib/engine-native/artifact'
+import {
+  engineNativePlanSchema,
+  hashReviewedNativePlan,
+  ENGINE_NATIVE_COMPILER_REVISION,
+  type NativeEngine,
+} from '@/lib/engine-native/artifact'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import { prepareReviewedEngineSource } from '@/lib/engine-native/prepare'
 import { exportRetainedNativeArtifact } from '@/lib/engine-native/export'
@@ -65,6 +70,7 @@ async function readJourneyNativePlan(tx: Prisma.TransactionClient, input: Reques
     source.changesData ||
     steps.some(s => (engine === 'playwright' ? isNativePlaywrightMutating : isNativeSeleniumMutating)(s.operationId))
   const plan = engineNativePlanSchema.parse({
+    compilerRevision: ENGINE_NATIVE_COMPILER_REVISION,
     changesData,
     cases: [
       {
@@ -81,6 +87,7 @@ async function readJourneyNativePlan(tx: Prisma.TransactionClient, input: Reques
     preparedCapsuleHash: input.capsuleHash,
     environmentHash: input.environmentHash,
     engine,
+    preparationRevision: ENGINE_NATIVE_COMPILER_REVISION,
   }
   return { engine, plan, bindingIdentity, approvalHash: hashCanonical({ approval: source.approval, approvedStepIds }) }
 }
@@ -94,7 +101,10 @@ export async function prepareJourneyNativeSource(tx: Prisma.TransactionClient, i
     plan: read.plan,
   })
   const existing = await tx.engineNativeJourneyBinding.findUnique({
-    where: { targetProjectId_preparedCapsuleId_preparedCapsuleHash_environmentHash_engine: read.bindingIdentity },
+    where: {
+      targetProjectId_preparedCapsuleId_preparedCapsuleHash_environmentHash_engine_preparationRevision:
+        read.bindingIdentity,
+    },
   })
   if (existing) {
     if (
@@ -117,10 +127,13 @@ export async function prepareJourneyNativeSource(tx: Prisma.TransactionClient, i
   return prepared
 }
 
-export async function readRetainedJourneyNativeSource(tx: Prisma.TransactionClient, input: Request) {
+export async function readRetainedJourneyNativePreparation(tx: Prisma.TransactionClient, input: Request) {
   const read = await readJourneyNativePlan(tx, input)
   const binding = await tx.engineNativeJourneyBinding.findUnique({
-    where: { targetProjectId_preparedCapsuleId_preparedCapsuleHash_environmentHash_engine: read.bindingIdentity },
+    where: {
+      targetProjectId_preparedCapsuleId_preparedCapsuleHash_environmentHash_engine_preparationRevision:
+        read.bindingIdentity,
+    },
   })
   if (
     !binding ||
@@ -137,7 +150,10 @@ export async function readRetainedJourneyNativeSource(tx: Prisma.TransactionClie
   })
   if (artifact.artifact.planHash !== hashReviewedNativePlan(read.engine, read.plan))
     throw Error('Retained native Journey source differs from the current approved plan.')
-  return artifact
+  return { artifact, binding, plan: read.plan }
+}
+export async function readRetainedJourneyNativeSource(tx: Prisma.TransactionClient, input: Request) {
+  return (await readRetainedJourneyNativePreparation(tx, input)).artifact
 }
 export async function downloadRetainedJourneyNativeSource(client: PrismaClient, input: Request) {
   return client.$transaction(

@@ -184,8 +184,28 @@ function behavior(origin: string, { probe, bindings }: Check) {
   return steps
 }
 
-export function designPlan(origin: string, check: Check) {
-  const steps = behavior(origin, check)
+export function designPlan(origin: string, check: Check, nativeEngine?: 'selenium' | 'playwright') {
+  const steps = behavior(origin, check).map(step => ({
+    ...step,
+    actions: step.actions.map(action => {
+      // A selected Selenium project explicitly reviews a rendered-text result locator,
+      // not a reinterpretation of an existing arbitrary Playwright selector.
+      const expected = check.probe.expected
+      if (
+        nativeEngine === 'selenium' &&
+        expected &&
+        action.css === ':text-is(' + JSON.stringify(expected) + '):visible' &&
+        [
+          'browser.assertions.visible',
+          'browser.synchronization.wait.for.element.state',
+          'browser.text.assertion.assert.element.equals.text',
+        ].includes(action.id)
+      ) {
+        return { ...action, css: 'selenium-text=' + JSON.stringify(expected) }
+      }
+      return action
+    }),
+  }))
   for (const [index, step] of steps.entries()) {
     requireConcrete(step.action, `steps[${index}].action`)
     requireConcrete(step.expected, `steps[${index}].expected`)
@@ -270,10 +290,12 @@ function mapping(action: Action, stepId: string, revisionId: string, evidenceHas
   const locator = op.inputs.find(input => input.type === 'locator')
   const reviewedSelector = css
     ? {
-        selector: 'css=' + css,
-        reason: css.startsWith(':text-is(')
-          ? 'Check the exact approved text during execution.'
-          : 'Verified by the current Journey in the approved environment.',
+        selector: css.startsWith('selenium-text=') ? css : 'css=' + css,
+        reason: css.startsWith('selenium-text=')
+          ? 'Check the exact approved rendered text using the selected Selenium engine.'
+          : css.startsWith(':text-is(')
+            ? 'Check the exact approved text during execution.'
+            : 'Verified by the current Journey in the approved environment.',
         evidenceHash,
       }
     : null

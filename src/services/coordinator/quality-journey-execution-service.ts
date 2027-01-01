@@ -78,6 +78,7 @@ type FrozenPreparedCapsules = Array<
   Awaited<ReturnType<typeof freezePreparedCapsules>>[number] & {
     nativeTarget?: 'playwright' | 'selenium'
     nativePreflight?: 'typed-v1'
+    retainedNativeSource?: { bindingId: string; artifactHash: string; environmentHash: string; approvalHash: string }
   }
 >
 type ExecutionReservationReplay = { replayed: true; executionCycleId: string }
@@ -252,7 +253,7 @@ function consentScope(input: {
   environmentId: string
   environmentSnapshotHash: string
   browserEngine: 'CHROMIUM' | 'FIREFOX' | 'WEBKIT'
-  automationFramework?: 'PLAYWRIGHT'
+  automationFramework?: 'PLAYWRIGHT' | 'SELENIUM'
   frozen: FrozenPreparedCapsules
   proposalId?: string
   predecessorExecutionCycleId?: string
@@ -264,6 +265,13 @@ function consentScope(input: {
     checkpoint: `START_EXECUTION:${input.environmentId}:${input.browserEngine}`,
     ...(input.automationFramework ? { automationFramework: input.automationFramework } : {}),
     ...(input.frozen[0]?.nativeTarget ? { nativeTarget: input.frozen[0].nativeTarget } : {}),
+    ...(input.frozen.every(c => c.retainedNativeSource)
+      ? {
+          nativeSourceHashes: Object.fromEntries(
+            input.frozen.map(c => [c.preparedCapsuleId, c.retainedNativeSource!.artifactHash]),
+          ),
+        }
+      : {}),
     ...(input.frozen[0]?.nativePreflight ? { nativePreflight: input.frozen[0].nativePreflight } : {}),
     targetProjectId: input.targetProjectId,
     targetFingerprint: input.targetFingerprint,
@@ -501,14 +509,81 @@ async function reserveExecution(
       source.browserEngine !== input.browserEngine)
   )
     throw conflict('The original run target changed. Review the current target in the Journey before rerunning.')
-  if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1')
-    throw conflict(
-      'Native Journey execution is not qualified for this review build. Review retained source; no legacy runner will be substituted.',
+  const retainedNativeMode = process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1'
+  if (retainedNativeMode) {
+    if (rerun) throw conflict('Native Journey historical rerun qualification remains gated.')
+    if (process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_RUN_QUALIFICATION !== '1')
+      throw conflict(
+        'Native Journey execution is not qualified for this review build. Review retained source; no legacy runner will be substituted.',
+      )
+    const engine =
+      target.automationFramework === 'PLAYWRIGHT'
+        ? 'playwright'
+        : target.automationFramework === 'SELENIUM'
+          ? 'selenium'
+          : null
+    const configured = process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN
+    const base = new URL(environment.baseUrl)
+    if (
+      !engine ||
+      !configured ||
+      process.platform === 'win32' ||
+      base.protocol !== 'http:' ||
+      base.hostname !== '127.0.0.1' ||
+      base.origin !== new URL(configured).origin ||
+      environment.archivedAt ||
+      environment.credentialState !== 'NONE' ||
+      environment.username ||
+      environment.passwordEnvironmentVariable ||
+      environment.discoveryAuthTransitPolicyJson ||
+      input.browserEngine !== 'CHROMIUM'
     )
-  requireCompatibleProjectAutomation(input.targetProjectId, target.automationFramework)
+      throw conflict('Native Journey fixture qualification requires the exact anonymous owned HTTP environment.')
+    const { readRetainedJourneyNativePreparation } = await import('@/services/engine-native/journey-native-source')
+    const { environmentChoice } = await import('./prepared-native-export')
+    const { hasManagedNativePolicy } = await import('@/lib/engine-native/artifact')
+    const envHash = environmentChoice(environment).hash
+    const sources: FrozenPreparedCapsules = []
+    for (const item of frozen) {
+      // No substitute for existing verified effect/lifecycle permission. Initial runtime scope is read-only.
+      if (
+        !item.harmless &&
+        item.actions.some(action => action !== 'MATERIAL_OR_UNREVIEWED_EFFECT:browser.navigation.goto@1')
+      )
+        throw conflict('Native Journey fixture execution is limited to reviewed read-only Actions.')
+      const retained = await readRetainedJourneyNativePreparation(tx, {
+        targetProjectId: input.targetProjectId,
+        journeyId: input.journeyId,
+        capsuleId: item.preparedCapsuleId,
+        capsuleHash: item.capsuleHash,
+        environmentId: environment.id,
+        environmentHash: envHash,
+        target: engine,
+      })
+      if (
+        retained.plan.changesData ||
+        retained.artifact.artifact.extensions?.length ||
+        !hasManagedNativePolicy(retained.artifact.artifact)
+      )
+        throw conflict('Prepare policy-capable read-only native source for this exact approved check.')
+      sources.push({
+        ...item,
+        nativeTarget: engine,
+        retainedNativeSource: {
+          bindingId: retained.binding.id,
+          artifactHash: retained.artifact.artifactHash,
+          environmentHash: envHash,
+          approvalHash: retained.binding.approvalHash,
+        },
+      })
+    }
+    frozen = sources
+  } else requireCompatibleProjectAutomation(input.targetProjectId, target.automationFramework)
   const nativeFrameworkRequested =
-    target.automationFramework === 'PLAYWRIGHT' && process.env.APPRAISE_NATIVE_JOURNEY_PROJECT === input.targetProjectId
-  if (!design && !source && !executionScope && target.kind === 'LOCAL_WORKSPACE') {
+    !retainedNativeMode &&
+    target.automationFramework === 'PLAYWRIGHT' &&
+    process.env.APPRAISE_NATIVE_JOURNEY_PROJECT === input.targetProjectId
+  if (!retainedNativeMode && !design && !source && !executionScope && target.kind === 'LOCAL_WORKSPACE') {
     const nativePreflight =
       process.env.APPRAISE_NATIVE_TYPED_PREFLIGHT_PROJECT === input.targetProjectId ? ('typed-v1' as const) : undefined
     const candidates = frozen.map(capsule => {
@@ -556,7 +631,11 @@ async function reserveExecution(
             environmentId: input.environmentId,
             environmentSnapshotHash: environmentSnapshot.hash,
             browserEngine: input.browserEngine,
-            automationFramework: target.automationFramework === 'PLAYWRIGHT' ? 'PLAYWRIGHT' : undefined,
+            automationFramework:
+              target.automationFramework === 'PLAYWRIGHT' ||
+              (retainedNativeMode && target.automationFramework === 'SELENIUM')
+                ? target.automationFramework
+                : undefined,
             frozen,
             proposalId: extra.proposalId,
             predecessorExecutionCycleId: extra.predecessorExecutionCycleId,

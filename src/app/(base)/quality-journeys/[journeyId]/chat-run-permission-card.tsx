@@ -70,6 +70,18 @@ export function ChatRunPermissionCard({
           <dd className="break-all">{permission.scope.actions.join(', ')}</dd>
           <dt>Prepared test IDs</dt>
           <dd className="break-all">{permission.scope.preparedRuntimeCapsuleIds.join(', ')}</dd>
+          {permission.scope.nativeSourceHashes && (
+            <>
+              <dt>Retained native source</dt>
+              <dd className="break-all font-mono">
+                {Object.entries(permission.scope.nativeSourceHashes).map(([id, hash]) => (
+                  <div key={id}>
+                    {id}: {hash}
+                  </div>
+                ))}
+              </dd>
+            </>
+          )}
           <dt>Scope hash</dt>
           <dd className="break-all font-mono">{permission.scopeHash}</dd>
           <dt>Execution inputs hash</dt>

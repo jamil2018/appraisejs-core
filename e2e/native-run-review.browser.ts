@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { expect, test } from '@playwright/test'
@@ -117,11 +121,44 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
         })
         expect(run.reports).toHaveLength(1)
         expect(run.engineNativeQualification?.artifactHash).toBe(retained.artifactHash)
+        if (process.env.APPRAISE_ENGINE_NATIVE_MANAGED_POLICY === '1') {
+          expect(run.engineNativeQualification?.policyScope).toBe(
+            engine === 'PLAYWRIGHT' ? 'http-loopback-origin-method-v1' : 'http-loopback-get-head-v1',
+          )
+        }
         expect(await prisma.engineNativeArtifact.count({ where: { targetProjectId } })).toBe(1)
         expect(await prisma.runtimeCapsule.count({ where: { testRunId: run.id } })).toBe(0)
         await page.reload()
         await expect(page.getByText('Native reviewed run', { exact: true })).toBeVisible()
         await expect(page.getByText(new RegExp('Native ' + engine.toLowerCase() + ' ·'))).toBeVisible()
+        if (process.env.APPRAISE_E2E_NATIVE_RETAINED_RUN_UI === '1') {
+          const section = page.getByRole('region', { name: 'Native source' })
+          await expect(section.getByText(/retained, not regenerated/)).toBeVisible()
+          const downloadLink = section.getByRole('link', { name: 'Download exact native source' })
+          const href = await downloadLink.getAttribute('href')
+          expect(href).toBeTruthy()
+          const response = await page.request.get(href!)
+          expect(response.ok()).toBe(true)
+          const dir = await mkdtemp(join(tmpdir(), 'native-run-download-'))
+          try {
+            const zip = join(dir, 'source.zip')
+            await writeFile(zip, await response.body())
+            const artifact = JSON.parse(retained.artifactJson)
+            for (const f of artifact.files) {
+              expect(execFileSync('unzip', ['-p', zip, f.path])).toEqual(Buffer.from(f.source))
+            }
+            const raw = await page.request.get(
+              '/api/test-runs/' + run.runId + '/download?targetProjectId=' + targetProjectId,
+            )
+            expect(raw.ok()).toBe(true)
+            await writeFile(zip, await raw.body())
+            expect(execFileSync('unzip', ['-p', zip, engine.toLowerCase() + '-native-report.json']).toString()).toEqual(
+              run.engineNativeQualification!.reportText,
+            )
+          } finally {
+            await rm(dir, { recursive: true, force: true })
+          }
+        }
         await page.goto('/reports/' + run.reports[0].id + '?project=' + targetProjectId)
         await expect(page.getByText('Checkout native title', { exact: true })).toBeVisible()
       } finally {

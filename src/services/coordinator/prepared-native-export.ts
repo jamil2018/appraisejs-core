@@ -38,7 +38,7 @@ export const preparedSourceRequest = z
   .strict()
 const conflict = (message: string) => new ServiceError(message, 'CONFLICT', 409)
 type Env = { id: string; targetProjectId: string; name: string; baseUrl: string; scopeVersion: number }
-function environmentChoice(row: Env) {
+export function environmentChoice(row: Env) {
   return {
     id: row.id,
     name: row.name,

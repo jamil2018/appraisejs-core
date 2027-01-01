@@ -43,6 +43,15 @@ const sourceSchema = z
   .object({
     nativeTarget: z.enum(['playwright', 'selenium']).optional(),
     nativePreflight: z.literal('typed-v1').optional(),
+    retainedNativeSource: z
+      .object({
+        bindingId: z.string().min(1),
+        artifactHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+        environmentHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+        approvalHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+      })
+      .strict()
+      .optional(),
     preparedCapsuleId: z.string(),
     members: z.never().optional(),
     preparedCapsuleIds: z.never().optional(),
@@ -95,9 +104,15 @@ async function verifyTypedExecutionConsent(
     scope.environmentSnapshotHash !== cycle.environmentSnapshotHash ||
     scope.checkpoint !== `START_EXECUTION:${cycle.environmentId}:${cycle.browserEngine}` ||
     scope.preparedRuntimeCapsuleIds.length !== sources.length ||
+    (source.retainedNativeSource &&
+      (!scope.nativeSourceHashes ||
+        scope.nativeSourceHashes[source.preparedCapsuleId] !== source.retainedNativeSource.artifactHash)) ||
     sources.some(
       item =>
         item.nativePreflight !== source.nativePreflight ||
+        (!!source.retainedNativeSource &&
+          (!item.retainedNativeSource ||
+            scope.nativeSourceHashes?.[item.preparedCapsuleId] !== item.retainedNativeSource.artifactHash)) ||
         item.nativeTarget !== source.nativeTarget ||
         !scope.preparedRuntimeCapsuleIds.includes(item.preparedCapsuleId) ||
         scope.resourceHashes[item.preparedCapsuleId] !== hashRuntimeCapsuleValue(item.resourceHashes),
@@ -166,7 +181,7 @@ async function verifyPreparedSource(
     !hasVerifiedPreparedIntent(row) ||
     designer.environmentId !== cycle.environmentId ||
     cycle.browserEngine !== 'CHROMIUM' ||
-    source.nativeTarget ||
+    (source.nativeTarget && !source.retainedNativeSource) ||
     row.scenarioRevision.contentHash !== source.scenarioContentHash ||
     row.journeyId !== cycle.journeyId ||
     row.targetProjectId !== cycle.targetProjectId ||
@@ -193,7 +208,10 @@ async function verifyPreparedSource(
   if (
     !setup &&
     designPin(
-      { ...designPlan(design.origin, check), discoveryObservationId: scenario.enrichment.observationIds[0] },
+      {
+        ...designPlan(design.origin, check, source.retainedNativeSource ? source.nativeTarget : undefined),
+        discoveryObservationId: scenario.enrichment.observationIds[0],
+      },
       scenario,
     ) !== scenario.enrichment.feasibilityNotes[0]
   )
@@ -349,7 +367,8 @@ export async function loadJourneyCapsuleSourceInTransaction(client: Prisma.Trans
     requireCompatibleProjectAutomation(cycle.targetProjectId, project?.automationFramework, source.nativeTarget)
     const policy = await verifyPreparedSource(client, source, cycle, designs)
     if (policy) policies.push(policy)
-    if (source.nativePreflight) await verifyTypedExecutionConsent(client, source, cycle, sources)
+    if (source.nativePreflight || source.retainedNativeSource)
+      await verifyTypedExecutionConsent(client, source, cycle, sources)
     selection.push(...reviewedJourneySelection(await readBinding(client, cycle, source)))
   }
   if (policies.length && policies.length !== members.length)

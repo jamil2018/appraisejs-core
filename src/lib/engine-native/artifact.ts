@@ -3,6 +3,8 @@ import { z } from 'zod'
 import { stepDefinitionSchema } from '../../../packages/cucumber-runtime/src/step-definitions/contracts'
 
 export type NativeEngine = 'playwright' | 'selenium'
+/** Explicit preparation version: old sealed source remains readable; new code is a reviewable successor. */
+export const ENGINE_NATIVE_COMPILER_REVISION = 'native-v2-managed-policy-receipt'
 const engineSchema = z.enum(['playwright', 'selenium'])
 const opaque = z
   .string()
@@ -53,6 +55,7 @@ const reviewedExtensionSchema = z
 export const engineNativePlanSchema = z
   .object({
     cases: z.array(caseSchema).min(1).max(50),
+    compilerRevision: opaque.optional(),
     changesData: z.boolean().optional(),
     reviewedExtensions: z.array(reviewedExtensionSchema).max(128).optional(),
   })
@@ -192,6 +195,22 @@ function executableHash(files: { path: string; hash: string; size: number }[]) {
   return digest(canonical(files.map(({ path, hash, size }) => ({ path, hash, size }))))
 }
 
+/** Policy-capable prepared native source only. Older standalone artifacts never
+ * silently gain managed browser permission just by receiving an environment flag. */
+export function hasManagedNativePolicy(artifact: NativeArtifact) {
+  const file = artifact.files.find(f => f.path === 'managed-policy.cjs')
+  if (!file) return false
+  if (artifact.engine === 'playwright') {
+    return (
+      file.source.includes('appraise-native-policy: http-loopback-origin-method-v1') &&
+      artifact.files.some(f => f.path === 'playwright-fixtures.cjs' && f.source.includes('managed-policy.cjs'))
+    )
+  }
+  return (
+    file.source.includes('APPRAISE_NATIVE_SELENIUM_POLICY_V1') &&
+    artifact.files.some(f => f.path.startsWith('tests/') && f.source.includes('managed-policy.cjs'))
+  )
+}
 export function hashReviewedNativePlan(engine: NativeEngine, plan: EngineNativePlan) {
   return digest(canonical({ engine, plan: engineNativePlanSchema.parse(plan) }))
 }

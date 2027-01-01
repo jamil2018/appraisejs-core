@@ -3,18 +3,24 @@ import { createHash } from 'node:crypto'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
 import { promisify } from 'node:util'
 import path from 'node:path'
-import type { PrismaClient } from '@prisma/client'
+import type { PrismaClient, EngineNativeQualificationReceipt } from '@prisma/client'
+import { hasManagedNativePolicy, hashReviewedNativePlan, type NativeEngine } from '@/lib/engine-native/artifact'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import { materializeRetainedNativeArtifact } from '@/lib/engine-native/materialize'
 import { launchMaterializedNativeQualification, NativeQualificationCancelled } from '@/lib/engine-native/launch'
-import { readNativeQualificationResult } from '@/lib/engine-native/result'
+import { nativePolicyScope, readNativeQualificationResult } from '@/lib/engine-native/result'
 import { persistNativeTestRunReport } from './native-test-run-report'
-import { registerNativeFixtureRunControl, unregisterNativeFixtureRunControl } from './native-test-run-stop'
+import {
+  registerNativeFixtureRunControl,
+  unregisterNativeFixtureRunControl,
+  beginNativeFixtureOwnership,
+  endNativeFixtureOwnership,
+} from './native-test-run-stop'
 import { readSavedNativeSelectionPlan } from './saved-scenario-source'
 
 const exec = promisify(execFile)
 /** Explicit in-app qualification of an exact artifact on an operator-configured,
- * anonymous owned fixture. Not a standard TestRun or Journey proof yet. */
+ * anonymous owned fixture. Explicit policy admission is separately gated. */
 export async function runSavedNativeQualification(input: {
   client: PrismaClient
   projectId: string
@@ -43,14 +49,14 @@ export async function runSavedNativeQualification(input: {
   const disallowed = new Set([process.env.PORT ?? '3000', process.env.APPRAISE_MCP_PORT ?? '3010'])
   if (
     origin.protocol !== 'http:' ||
-    !['127.0.0.1', '[::1]'].includes(origin.hostname) ||
+    origin.hostname !== '127.0.0.1' ||
     origin.href !== origin.origin + '/' ||
     origin.username ||
     origin.password ||
     disallowed.has(origin.port)
   )
     throw Error('Native qualification requires an exact owned loopback origin, not AppraiseJS itself.')
-  const repository = new EngineNativeArtifactRepository(input.client)
+  const enforceManagedPolicy = process.env.APPRAISE_ENGINE_NATIVE_MANAGED_POLICY === '1'
   const { receipt, engine, baseUrl } = await input.client.$transaction(
     async tx => {
       const { engine, plan } = await readSavedNativeSelectionPlan(tx, {
@@ -65,12 +71,15 @@ export async function runSavedNativeQualification(input: {
         artifactHash: input.artifactHash,
       })
       if (
+        retained.artifact.planHash !== hashReviewedNativePlan(engine, plan) ||
         retained.artifact.cases.length !== plan.cases.length ||
         retained.artifact.cases.some(
           (c, i) => c.caseId !== plan.cases[i].caseId || c.scenarioRevisionId !== plan.cases[i].scenarioRevisionId,
         )
       )
         throw Error('Prepared native source is stale. Review a new native revision first.')
+      if (enforceManagedPolicy && (!hasManagedNativePolicy(retained.artifact) || retained.artifact.extensions?.length))
+        throw Error('This reviewed source is not eligible for the qualified managed runtime.')
       const eligible = await tx.environment.findMany({
         where: {
           targetProjectId: input.projectId,
@@ -208,6 +217,7 @@ export async function runSavedNativeQualification(input: {
           caseId: input.caseId,
           environmentId: env.id,
           fixtureOrigin: origin.origin,
+          policyScope: enforceManagedPolicy ? nativePolicyScope(engine) : null,
           engine,
           status: 'RUNNING',
         },
@@ -223,6 +233,50 @@ export async function runSavedNativeQualification(input: {
     })
     input.onAdmitted(run)
   }
+  return executeAdmittedNativeFixtureReceipt({
+    client: input.client,
+    receipt,
+    engine,
+    baseUrl,
+    managedRoot: input.managedRoot,
+    enforceManagedPolicy,
+  })
+}
+
+/** Internal execution boundary, only from an owning committed TestRun/fixture reservation.
+ * No compiler, no mutable scenario resolution, no raw provider input. */
+export async function executeAdmittedNativeFixtureReceipt(input: {
+  client: PrismaClient
+  receipt: EngineNativeQualificationReceipt
+  engine: NativeEngine
+  baseUrl: string
+  managedRoot: string
+  enforceManagedPolicy?: boolean
+}) {
+  const { receipt, engine, baseUrl } = input
+  const persisted = await input.client.engineNativeQualificationReceipt.findUniqueOrThrow({ where: { id: receipt.id } })
+  if (
+    persisted.status !== 'RUNNING' ||
+    persisted.artifactHash !== receipt.artifactHash ||
+    persisted.engine !== engine ||
+    persisted.targetProjectId !== receipt.targetProjectId ||
+    persisted.testRunId !== receipt.testRunId ||
+    persisted.journeyExecutionCycleId !== receipt.journeyExecutionCycleId ||
+    persisted.fixtureOrigin !== receipt.fixtureOrigin ||
+    persisted.policyScope !== receipt.policyScope ||
+    persisted.ownedProcessGroupId !== null
+  )
+    throw Error('Native fixture receipt is not the current reserved execution.')
+  if (
+    receipt.policyScope !== (input.enforceManagedPolicy ? nativePolicyScope(engine) : null) ||
+    (receipt.journeyExecutionCycleId && !input.enforceManagedPolicy)
+  )
+    throw Error('Native run policy does not match its exact admitted scope.')
+  const repository = new EngineNativeArtifactRepository(input.client)
+  const ownerRun = receipt.testRunId
+    ? await input.client.testRun.findUniqueOrThrow({ where: { id: receipt.testRunId }, select: { runId: true } })
+    : null
+  beginNativeFixtureOwnership(receipt.id, receipt.testRunId, ownerRun?.runId ?? null)
   const requested = async () =>
     receipt.testRunId
       ? (
@@ -234,7 +288,7 @@ export async function runSavedNativeQualification(input: {
       : false
   try {
     if (await requested()) throw new NativeQualificationCancelled(null)
-    const scope = { repository, projectId: input.projectId, engine, artifactHash: input.artifactHash }
+    const scope = { repository, projectId: receipt.targetProjectId, engine, artifactHash: receipt.artifactHash }
     const materialized = await materializeRetainedNativeArtifact({ ...scope, managedRoot: input.managedRoot })
     // Exact engine dependency installation, with package lifecycle scripts disabled.
     // No generation/transpilation and no need to install or invoke Cucumber.
@@ -248,7 +302,8 @@ export async function runSavedNativeQualification(input: {
       ...scope,
       materialized,
       baseUrl,
-      approvedFixtureOrigin: origin.origin,
+      approvedFixtureOrigin: receipt.fixtureOrigin,
+      ...(input.enforceManagedPolicy ? { enforceManagedPolicy: true } : {}),
       ...(receipt.testRunId
         ? {
             onControl: async control => {
@@ -264,7 +319,14 @@ export async function runSavedNativeQualification(input: {
         : {}),
     })
     if (await requested()) throw new NativeQualificationCancelled(launched.closure)
-    const result = await readNativeQualificationResult({ repository, projectId: input.projectId, result: launched })
+    const result = await readNativeQualificationResult({
+      repository,
+      projectId: receipt.targetProjectId,
+      result: launched,
+      ...(receipt.policyScope
+        ? { policy: { scope: receipt.policyScope, requireNavigation: Boolean(receipt.journeyExecutionCycleId) } }
+        : {}),
+    })
     const receiptHash =
       'sha256:' +
       createHash('sha256')
@@ -272,11 +334,13 @@ export async function runSavedNativeQualification(input: {
           canonicalContractJson({
             id: receipt.id,
             ...(receipt.testRunId ? { testRunId: receipt.testRunId, caseTitle: receipt.caseTitle } : {}),
+            ...(receipt.journeyExecutionCycleId ? { journeyExecutionCycleId: receipt.journeyExecutionCycleId } : {}),
             artifactHash: launched.artifactHash,
             executableHash: launched.executableHash,
             engine,
             environmentId: receipt.environmentId,
-            fixtureOrigin: origin.origin,
+            fixtureOrigin: receipt.fixtureOrigin,
+            ...(receipt.policyScope ? { policyScope: receipt.policyScope } : {}),
             exitCode: launched.exitCode,
             reportHash: launched.reportHash,
             closure: launched.closure,
@@ -305,16 +369,17 @@ export async function runSavedNativeQualification(input: {
       }
       if (receipt.testRunId) {
         const retained = await new EngineNativeArtifactRepository(tx).read({
-          projectId: input.projectId,
+          projectId: receipt.targetProjectId,
           engine,
-          artifactHash: input.artifactHash,
+          artifactHash: receipt.artifactHash,
         })
         await persistNativeTestRunReport(tx, {
           testRunId: receipt.testRunId,
-          projectId: input.projectId,
+          projectId: receipt.targetProjectId,
           artifact: retained,
           result,
           completedAt,
+          journeyExecutionCycleId: receipt.journeyExecutionCycleId ?? undefined,
         })
       }
     })
@@ -373,6 +438,7 @@ export async function runSavedNativeQualification(input: {
     throw Error(message)
   } finally {
     if (receipt.testRunId) unregisterNativeFixtureRunControl(receipt.testRunId)
+    endNativeFixtureOwnership(receipt.id)
   }
 }
 

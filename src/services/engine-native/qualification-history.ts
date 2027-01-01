@@ -71,11 +71,13 @@ export function verifyNativeQualificationReceipt(
         canonicalContractJson({
           id: row.id,
           ...(row.testRunId ? { testRunId: row.testRunId, caseTitle: row.caseTitle } : {}),
+          ...(row.journeyExecutionCycleId ? { journeyExecutionCycleId: row.journeyExecutionCycleId } : {}),
           artifactHash: row.artifactHash,
           executableHash: retained.artifact.executableHash,
           engine,
           environmentId: row.environmentId,
           fixtureOrigin: row.fixtureOrigin,
+          ...(row.policyScope ? { policyScope: row.policyScope } : {}),
           exitCode: row.exitCode,
           reportHash: row.reportHash,
           closure,
@@ -83,15 +85,19 @@ export function verifyNativeQualificationReceipt(
       )
       .digest('hex')
   if (hash !== row.receiptHash) throw Error('Native qualification receipt changed.')
-  const result = verifyHistoricalNativeResult(retained, {
-    artifactHash: row.artifactHash,
-    executableHash: retained.artifact.executableHash,
-    engine,
-    exitCode: row.exitCode,
-    reportText: row.reportText,
-    reportHash: row.reportHash,
-    closure,
-  })
+  const result = verifyHistoricalNativeResult(
+    retained,
+    {
+      artifactHash: row.artifactHash,
+      executableHash: retained.artifact.executableHash,
+      engine,
+      exitCode: row.exitCode,
+      reportText: row.reportText,
+      reportHash: row.reportHash,
+      closure,
+    },
+    row.policyScope ? { scope: row.policyScope, requireNavigation: Boolean(row.journeyExecutionCycleId) } : undefined,
+  )
   if (canonicalContractJson(result) !== canonicalContractJson(JSON.parse(row.resultJson)))
     throw Error('Native qualification result changed.')
 

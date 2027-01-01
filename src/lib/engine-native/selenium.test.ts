@@ -39,6 +39,9 @@ describe('engine-native Selenium artifact', () => {
     )
     expect(built.entrypoint.slice(0, 3)).toEqual(['node', '--test', '--test-concurrency=1'])
     expect(built.files.map(f => f.path)).toContain('package-lock.json')
+    expect(built.files.find(f => f.path === 'managed-policy.cjs')?.source).toContain(
+      'APPRAISE_NATIVE_SELENIUM_POLICY_V1',
+    )
     const source = built.files.find(f => f.path.endsWith('.test.cjs'))!.source
     expect(source).toContain("require('selenium-webdriver')")
     expect(source).toContain("require('node:test')")
@@ -57,9 +60,11 @@ describe('engine-native Selenium artifact', () => {
     for (const bad of [
       make('browser.unknown', {}),
       make('browser.assertions.text', { target: 'text=Free', text: 'Free' }),
-      { ...fixture.steps[1], locatorMode: 'journey' as const },
+      { ...make('browser.mouse.click', { target: '#submit' }), locatorMode: 'journey' as const },
     ])
-      expect(() => prepareSeleniumArtifact({ cases: [{ ...fixture, steps: [open, bad] }] })).toThrow()
+      expect(() =>
+        prepareSeleniumArtifact({ cases: [{ ...fixture, steps: [open, bad] }], changesData: true }),
+      ).toThrow()
   })
 
   it('requires explicit classification for data-changing actions, and preserves portable opt-in', () => {

@@ -6,7 +6,7 @@ import path from 'node:path'
 import { spawnOwnedProcessGroup, stopOwnedProcessGroup } from '@/lib/process/owned-process-stop'
 import type { SpawnedProcess } from '@/lib/process/task-spawner'
 import type { EngineNativeArtifactRepository } from './repository'
-import type { NativeEngine } from './artifact'
+import { hasManagedNativePolicy, type NativeEngine } from './artifact'
 import type { materializeRetainedNativeArtifact } from './materialize'
 
 export type NativeCancellationControl = { groupId: number; requestCancellation: () => Promise<void> }
@@ -68,6 +68,7 @@ export async function launchMaterializedNativeQualification(input: {
   timeoutMs?: number
   /** Explicitly allowed only on the approved owned synthetic fixture. */
   allowFixtureChanges?: boolean
+  enforceManagedPolicy?: boolean
   onControl?: (control: NativeCancellationControl) => Promise<void>
 }) {
   if (process.platform === 'win32') throw Error('Native browser ownership still requires Windows qualification.')
@@ -84,6 +85,11 @@ export async function launchMaterializedNativeQualification(input: {
     throw Error('Native qualification runs only on their exact anonymous owned loopback fixture.')
   const retained = await input.repository.read(input)
   const { artifact } = retained
+  if (
+    input.enforceManagedPolicy &&
+    (!hasManagedNativePolicy(artifact) || artifact.extensions?.length || target.hostname !== '127.0.0.1')
+  )
+    throw Error('Retained source lacks qualified managed origin policy for this fixture.')
   if (
     input.materialized.artifactHash !== input.artifactHash ||
     input.materialized.engine !== input.engine ||
@@ -118,6 +124,7 @@ export async function launchMaterializedNativeQualification(input: {
   const argv = cli ? [cli, ...artifact.entrypoint.slice(1)] : artifact.entrypoint.slice(1)
   const env: Record<string, string> = { APPRAISE_BASE_URL: target.href }
   if (input.allowFixtureChanges === true) env.APPRAISE_ALLOW_CHANGES = 'true'
+  if (input.enforceManagedPolicy) env.APPRAISE_NATIVE_POLICY = '1'
   for (const key of runtimeFields) if (process.env[key]) env[key] = process.env[key]!
   // This bounded fixture qualification does not auto-grant data-changing operations.
   const bridge = path.resolve('scripts/engine-native-browser-bridge.mjs')

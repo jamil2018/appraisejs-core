@@ -11,7 +11,11 @@ import { prepareReviewedEngineSource } from '@/lib/engine-native/prepare'
 import { isNativePlaywrightMutating, nativePlaywrightOperationIds } from '@/lib/engine-native/playwright'
 import { isNativeSeleniumMutating, seleniumSupportedOperationIds } from '@/lib/engine-native/selenium'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
-import { engineNativePlanSchema, type NativeEngine } from '@/lib/engine-native/artifact'
+import {
+  engineNativePlanSchema,
+  ENGINE_NATIVE_COMPILER_REVISION,
+  type NativeEngine,
+} from '@/lib/engine-native/artifact'
 import { ServiceError } from '@/services/shared/errors'
 import { isIndependentNativePreview } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 
@@ -217,6 +221,7 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
     .digest('hex')
   const scenarioRevisionId = testCase.id + ':' + revisionDigest
   const plan = engineNativePlanSchema.parse({
+    compilerRevision: ENGINE_NATIVE_COMPILER_REVISION,
     cases: [{ caseId: testCase.id, scenarioRevisionId, title: testCase.title, steps }],
     changesData,
     ...(reviewedExtensions.length ? { reviewedExtensions } : {}),
@@ -271,6 +276,7 @@ export async function readSavedNativeSelectionPlan(tx: Prisma.TransactionClient,
     }
   }
   const plan = engineNativePlanSchema.parse({
+    compilerRevision: ENGINE_NATIVE_COMPILER_REVISION,
     cases: individual.flatMap(r => r.plan.cases),
     changesData: individual.some(r => r.plan.changesData),
     ...(extensions.size ? { reviewedExtensions: [...extensions.values()] } : {}),

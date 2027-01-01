@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { parseSeleniumNativeResult, parseSeleniumBrowserLifecycle, seleniumNativeReporter } from './selenium-result'
+import {
+  parseSeleniumNativeResult,
+  parseSeleniumBrowserLifecycle,
+  parseSeleniumNativePolicyEvidence,
+  seleniumNativeReporter,
+} from './selenium-result'
 import { execFile } from 'node:child_process'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -29,6 +34,34 @@ const parse = (value: unknown, exitCode: number | null = 0) =>
   parseSeleniumNativeResult({ reportText: JSON.stringify(value), exitCode, expectedCases })
 
 describe('native Selenium report', () => {
+  it('preserves only exact actual managed policy evidence; ordinary exports have none', () => {
+    const validCase = { caseId: 'a', outcome: 'passed', steps: [passed, { ...passed, stepId: 'two' }] }
+    const policy = {
+      caseId: 'a',
+      scope: 'http-loopback-get-head-v1',
+      continuedReadRequests: 2,
+      proxiedReadAttempts: 2,
+      unscopedWireDenials: 3,
+    }
+    const evidence = (value: unknown) =>
+      parseSeleniumNativePolicyEvidence({ reportText: JSON.stringify(value), exitCode: 0, expectedCases })
+    expect(evidence(report([validCase], 'passed'))).toEqual([{ caseId: 'a', policy: null }])
+    expect(evidence(report([{ ...validCase, policy }], 'passed'))).toEqual([{ caseId: 'a', policy }])
+    expect(() => evidence(report([{ ...validCase, policy: { ...policy, caseId: 'foreign' } }], 'passed'))).toThrow(
+      /identity/,
+    )
+    const noReadPolicy = { ...policy, continuedReadRequests: 0, proxiedReadAttempts: 0 }
+    expect(evidence(report([{ ...validCase, policy: noReadPolicy }], 'passed'))).toEqual([
+      { caseId: 'a', policy: noReadPolicy },
+    ])
+    expect(() =>
+      evidence(report([{ ...validCase, policy: { ...policy, continuedReadRequests: -1 } }], 'passed')),
+    ).toThrow()
+    expect(() => evidence(report([{ ...validCase, outcome: 'skipped', steps: [], policy }], 'skipped'))).toThrow(
+      /contradictory policy/,
+    )
+  })
+
   it('preserves exact pass and assertion failure with skipped successors', () => {
     expect(
       parse(report([{ caseId: 'a', outcome: 'passed', steps: [passed, { ...passed, stepId: 'two' }] }], 'passed'))
