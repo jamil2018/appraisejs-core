@@ -1,7 +1,7 @@
-name: Selenium worker native HTTPS qualification
+name: Selenium worker owned HTTPS credential qualification
 on:
   push:
-    branches: [codex/engine-native-selenium-managed-https]
+    branches: [codex/engine-native-selenium-https-credentials]
 permissions:
   contents: read
 jobs:
