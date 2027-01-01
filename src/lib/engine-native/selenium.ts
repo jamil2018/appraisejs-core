@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { seleniumStockSelector, seleniumSelectorSource, parseSeleniumNativeLocator } from './selenium-selector'
 import seleniumPackageLock from './selenium-lock.json'
 import seleniumCustomPackageLock from './selenium-custom-lock.json'
 import {
@@ -67,7 +68,7 @@ const plan = z
 const text = z.string().max(2000)
 // The first slice deliberately excludes Playwright's custom selector syntax. Native engine selection
 // must not reinterpret saved locators: admit simple reviewed CSS and reject everything else.
-const selector = z.string().regex(/^(?:css=)?(?:[.#][A-Za-z_][A-Za-z0-9_-]*|[a-z][a-z0-9-]*)$/)
+const selector = seleniumStockSelector
 const path = text.regex(/^\/(?![/\\])/).refine(value => !/[\\\r\n\t]/.test(value))
 const operations = {
   navigate: ['browser.navigation.navigate.to.environment.base.url', z.object({}).strict(), 'navigate', false],
@@ -131,11 +132,11 @@ const actions = `// Reviewed reusable Selenium WebDriver functions. No Cucumber 
 const { By } = require('selenium-webdriver')
 const assert = require('node:assert/strict')
 const {setTimeout: sleep} = require('node:timers/promises')
-const css = selector => selector.replace(/^css=/, '')
+${seleniumSelectorSource}
 
 async function one(driver, selector) {
   return driver.wait(async () => {
-    const items = await driver.findElements(By.css(css(selector)))
+    const items = await findNativeElements(driver,selector)
     if (items.length > 1) throw new Error('Reviewed selector resolved to multiple elements')
     return items[0] || false
   }, 5000, 'Reviewed selector did not resolve to one element')
@@ -275,6 +276,17 @@ export function prepareSeleniumArtifact(value: {
       if (s.locatorMode === 'journey' && entry[2] !== 'goToPath')
         throw new Error('Journey Selenium operation not qualified: ' + s.operationId)
       const inputs = entry[1].parse(s.inputs)
+      if (
+        entry[3] &&
+        Object.entries(inputs as Record<string, unknown>).some(
+          ([key, value]) =>
+            ['target', 'elementName', 'fieldName', 'sourceName', 'targetName', 'frameName'].includes(key) &&
+            typeof value === 'string' &&
+            parseSeleniumNativeLocator(value)?.kind === 'rendered-text',
+        )
+      )
+        throw new Error('Native rendered-text locators are only qualified for read-only result operations')
+
       mutates ||= entry[3]
       stepMappings.push({
         caseId: c.caseId,

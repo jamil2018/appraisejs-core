@@ -86,11 +86,30 @@ async function launchReservedRun(
   })
   if (!claimed) return
   try {
-    await new RuntimeCapsuleTestRunService(client, appraiseRoot).startJourneyPrepared({
-      testRunDbId: claimed.testRunDbId,
-      expectedExecutionIdentity: claimed,
-      onTerminal: () => reconcileQualityJourneyExecutionRuntime(input, client, appraiseRoot),
+    const planned = await client.qualityJourneyExecutionCycle.findUniqueOrThrow({
+      where: { id: input.executionCycleId },
+      select: { preparedCapsulesJson: true },
     })
+    if (
+      JSON.parse(planned.preparedCapsulesJson).some(
+        (s: { preparedCapsuleId: string; retainedNativeSource?: unknown }) =>
+          s.preparedCapsuleId === binding.preparedCapsuleId && s.retainedNativeSource,
+      )
+    ) {
+      const { startReservedNativeJourneyFixture } = await import('@/services/engine-native/native-journey-run')
+      await startReservedNativeJourneyFixture({
+        client,
+        testRunId: claimed.testRunDbId,
+        executionCycleId: input.executionCycleId,
+        managedRoot: path.join(appraiseRoot, 'engine-native-qualification'),
+        onTerminal: () => reconcileQualityJourneyExecutionRuntime(input, client, appraiseRoot),
+      })
+    } else
+      await new RuntimeCapsuleTestRunService(client, appraiseRoot).startJourneyPrepared({
+        testRunDbId: claimed.testRunDbId,
+        expectedExecutionIdentity: claimed,
+        onTerminal: () => reconcileQualityJourneyExecutionRuntime(input, client, appraiseRoot),
+      })
     await client.qualityJourneyExecutionTestRun.updateMany({
       where: { id: binding.id, status: 'LAUNCHING' },
       data: { status: 'RUNNING' },
@@ -144,6 +163,37 @@ export async function cancelQualityJourneyExecutionRuntime(
     throw conflict('Cancellation includes a run outside this cycle.')
   for (const binding of cycle.testRuns.filter(item => selected.includes(item.testRunId))) {
     if (terminal(binding.testRun.status)) continue
+    const native = JSON.parse(cycle.preparedCapsulesJson).find(
+      (s: { preparedCapsuleId: string; retainedNativeSource?: unknown }) =>
+        s.preparedCapsuleId === binding.preparedCapsuleId && s.retainedNativeSource,
+    )
+    if (native) {
+      const { requestNativeFixtureRunCancellation } = await import('@/services/engine-native/native-test-run-stop')
+      if (binding.status === 'RESERVED') {
+        const stopped = await client.$transaction(async tx => {
+          const claim = await tx.qualityJourneyExecutionTestRun.updateMany({
+            where: { id: binding.id, status: 'RESERVED' },
+            data: { status: 'CANCELLED' },
+          })
+          if (claim.count !== 1) return false
+          const current = await tx.testRun.updateMany({
+            where: { id: binding.testRunId, status: 'QUEUED' },
+            data: { status: 'CANCELLED', result: 'CANCELLED', completedAt: new Date() },
+          })
+          if (current.count !== 1) throw conflict('Native Journey cancellation launch state changed.')
+          await tx.testRunTestCase.updateMany({
+            where: { testRunId: binding.testRunId, status: 'PENDING' },
+            data: { status: 'CANCELLED', result: 'UNTESTED' },
+          })
+          return true
+        })
+        if (!stopped) throw conflict('Native Journey execution launch ownership changed.')
+      } else {
+        if (!(await requestNativeFixtureRunCancellation(client, binding.testRunId, cycle.id)))
+          throw conflict('Native Journey launch admission is not yet available; retry cancellation after admission.')
+      }
+      continue
+    }
     if (binding.status !== 'RESERVED' && !processManager.get(binding.runId)) {
       await client.qualityJourneyExecutionTestRun.update({
         where: { id: binding.id },
@@ -467,7 +517,11 @@ async function collectEvidence(client: PrismaClient, executionCycleId: string, a
   if (!cycle.testRuns.length || cycle.testRuns.some(binding => !terminal(binding.testRun.status))) return null
   // A cancellation request is nonterminal until owned stop is observed.
   // Final output collection and process cleanup must precede evidence sealing.
-  if (cycle.testRuns.some(binding => processManager.get(binding.runId))) return null
+  const { hasNativeFixtureRunControl } = await import('@/services/engine-native/native-test-run-stop')
+  if (
+    cycle.testRuns.some(binding => processManager.get(binding.runId) || hasNativeFixtureRunControl(binding.testRunId))
+  )
+    return null
   const selection = cycle.testRuns.flatMap(binding => verifyEvidencePreparedMembership(cycle, binding))
   if (
     selection.length !== JSON.parse(cycle.preparedCapsulesJson).length ||
@@ -477,7 +531,14 @@ async function collectEvidence(client: PrismaClient, executionCycleId: string, a
   const access = new TestRunArtifactAccessService(client, appraiseRoot)
   const receipts = []
   for (const binding of cycle.testRuns) {
-    receipts.push(await collectRunEvidence(access, cycle, binding))
+    const selected = JSON.parse(cycle.preparedCapsulesJson).find(
+      (s: { preparedCapsuleId: string; retainedNativeSource?: unknown }) =>
+        s.preparedCapsuleId === binding.preparedCapsuleId,
+    )
+    if (selected?.retainedNativeSource) {
+      const { readNativeJourneyEvidence } = await import('@/services/engine-native/native-journey-evidence')
+      receipts.push((await readNativeJourneyEvidence(client, binding.testRunId, cycle.id)).receipt)
+    } else receipts.push(await collectRunEvidence(access, cycle, binding))
   }
   return { cycle, receipts }
 }

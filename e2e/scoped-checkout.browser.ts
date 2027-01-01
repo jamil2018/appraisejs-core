@@ -186,7 +186,7 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
             (error, stdout, stderr) => {
               if (error && typeof error.code !== 'number') reject(error)
               else if (error && error.code !== 1) reject(Error(stdout + '\n' + stderr))
-              else resolve(error?.code ?? 0)
+              else resolve(typeof error?.code === 'number' ? error.code : 0)
             },
           ),
         )

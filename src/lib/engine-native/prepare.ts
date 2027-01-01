@@ -12,11 +12,12 @@ export async function prepareReviewedEngineSource(input: {
   plan: EngineNativePlan
 }) {
   const plan = engineNativePlanSchema.parse(input.plan)
+  const nativePlan = { cases: plan.cases, changesData: plan.changesData, reviewedExtensions: plan.reviewedExtensions }
   const generated =
     input.engine === 'playwright'
-      ? preparePlaywrightArtifact(plan)
+      ? preparePlaywrightArtifact(nativePlan)
       : input.engine === 'selenium'
-        ? prepareSeleniumArtifact(plan)
+        ? prepareSeleniumArtifact(nativePlan)
         : null
   if (!generated) throw new Error('Unsupported selected native engine.')
   return input.repository.prepare({

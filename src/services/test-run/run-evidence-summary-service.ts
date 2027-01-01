@@ -22,6 +22,7 @@ import {
 } from './journey-report-seal'
 import { testRunEvidenceLinks } from './test-run-evidence-links'
 import { readNativeArtifact } from '@/lib/engine-native/artifact'
+import { hashRuntimeCapsuleValue } from '@/lib/runtime-capsule/contracts'
 import { verifyNativeQualificationReceipt } from '@/services/engine-native/qualification-history'
 
 export type TestRunEvidenceHealthValue =
@@ -326,11 +327,46 @@ async function summarizeNativeRunEvidence(testRun: TestRunForEvidence, client: E
     !receipt ||
     receipt.testRunId !== testRun.id ||
     receipt.environmentId !== testRun.environmentId ||
-    testRun.intent !== 'INDEPENDENT' ||
     testRun.runtimeCapsule ||
     testRun.runtimeCapsuleExecutionAttempt
   )
-    return invalid('Native TestRun has no exact independent receipt binding.')
+    return invalid('Native TestRun has no exact receipt binding.')
+  if (testRun.intent === 'QUALITY_JOURNEY') {
+    try {
+      const binding = testRun.qualityJourneyExecutionBinding
+      const cycle = binding?.executionCycle
+      if (
+        !binding ||
+        !cycle ||
+        receipt.journeyExecutionCycleId !== cycle.id ||
+        testRun.environmentSnapshotHash !== cycle.environmentSnapshotHash ||
+        testRun.environmentSnapshotJson !== cycle.environmentSnapshotJson
+      )
+        throw Error('Native Journey cycle')
+      const frozen = JSON.parse(cycle.preparedCapsulesJson)
+      if (hashRuntimeCapsuleValue(frozen) !== cycle.preparedCapsulesHash) throw Error('Native Journey frozen scope')
+      const selected = frozen.find(
+        (s: { preparedCapsuleId: string }) => s.preparedCapsuleId === binding.preparedCapsuleId,
+      )
+      if (
+        selected?.retainedNativeSource?.artifactHash !== receipt.artifactHash ||
+        selected.nativeTarget !== receipt.engine
+      )
+        throw Error('Native Journey source')
+      if (testRun.qualityJourneyExecutionEvidence) {
+        const envelope = JSON.parse(testRun.qualityJourneyExecutionEvidence.evidenceJson)
+        if (
+          hashRuntimeCapsuleValue(envelope) !== testRun.qualityJourneyExecutionEvidence.receiptHash ||
+          envelope.nativeReceiptHash !== receipt.receiptHash ||
+          envelope.nativeArtifactHash !== receipt.artifactHash
+        )
+          throw Error('Native Journey evidence seal')
+      }
+    } catch {
+      return invalid('Native Journey run does not match its frozen execution authority.')
+    }
+  } else if (receipt.journeyExecutionCycleId) return invalid('Native Journey evidence is not an independent run.')
+
   if (receipt.cancelledAt && testRun.status === 'CANCELLED' && testRun.result === 'CANCELLED') {
     if (receipt.ownedProcessGroupId !== null) {
       try {

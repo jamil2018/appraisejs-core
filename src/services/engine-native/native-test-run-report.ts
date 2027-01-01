@@ -13,18 +13,31 @@ export async function persistNativeTestRunReport(
     artifact: SealedNativeArtifact
     result: NativeResult
     completedAt: Date
+    journeyExecutionCycleId?: string
   },
 ) {
   const run = await tx.testRun.findFirst({
-    where: { id: input.testRunId, targetProjectId: input.projectId, status: 'RUNNING', intent: 'INDEPENDENT' },
+    where: {
+      id: input.testRunId,
+      targetProjectId: input.projectId,
+      status: 'RUNNING',
+      intent: input.journeyExecutionCycleId ? 'QUALITY_JOURNEY' : 'INDEPENDENT',
+    },
     include: {
       testCases: { include: { testCase: { select: { title: true } } } },
       reports: true,
       engineNativeQualification: true,
+      qualityJourneyExecutionBinding: true,
     },
   })
   if (!run || run.reports.length || run.engineNativeQualification?.artifactHash !== input.artifact.artifactHash)
     throw Error('Native TestRun does not own this exact reserved artifact.')
+  if (
+    input.journeyExecutionCycleId &&
+    (run.qualityJourneyExecutionBinding?.executionCycleId !== input.journeyExecutionCycleId ||
+      run.engineNativeQualification?.journeyExecutionCycleId !== input.journeyExecutionCycleId)
+  )
+    throw Error('Native Journey report is not owned by its reserved execution cycle.')
   const membership = new Map(run.testCases.map(c => [c.testCaseId, c]))
   if (
     membership.size !== run.testCases.length ||

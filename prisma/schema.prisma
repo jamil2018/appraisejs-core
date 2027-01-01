@@ -600,11 +600,12 @@ model EngineNativeJourneyBinding {
   environmentId String
   environmentHash String
   approvalHash String
+  preparationRevision String @default("legacy")
   artifactHash String
   createdAt DateTime @default(now())
   artifact EngineNativeArtifact @relation(fields:[targetProjectId,artifactHash],references:[targetProjectId,artifactHash],onDelete:Cascade)
   preparedCapsule QualityJourneyPreparedRuntimeCapsule @relation(fields:[preparedCapsuleId],references:[id],onDelete:Cascade)
-  @@unique([targetProjectId,preparedCapsuleId,preparedCapsuleHash,environmentHash,engine])
+  @@unique([targetProjectId,preparedCapsuleId,preparedCapsuleHash,environmentHash,engine,preparationRevision])
   @@index([targetProjectId,artifactHash])
 }
 
@@ -616,6 +617,7 @@ model EngineNativeQualificationReceipt {
   ownedProcessGroupId Int?
   cancellationRequestedAt DateTime?
   cancelledAt DateTime?
+  journeyExecutionCycleId String?
   testRun           TestRun? @relation(fields: [testRunId], references: [id], onDelete: Cascade)
   targetProjectId   String
   artifactHash      String

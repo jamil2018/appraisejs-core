@@ -556,6 +556,14 @@
     {
       "name": "20270101047000_native_journey_preparation_binding",
       "checksum": "d183cb297007a02faa063efca4d2d67e49134e11ef1834779c24374e6c1a6e59"
+    },
+    {
+      "name": "20270101048000_native_journey_execution_receipt_scope",
+      "checksum": "8619d7afd50b4c5babbe1a374eb040237ca197eab3b33f32b6be7fb3efddb454"
+    },
+    {
+      "name": "20270101049000_native_journey_source_preparation_revision",
+      "checksum": "e0e877fcc543cfebdcab254039c49e6f77fd7b09d79ef1325dd2a2579446b4ba"
     }
   ]
 }

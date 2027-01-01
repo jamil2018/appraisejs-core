@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { Builder, By, type WebDriver, type WebElement } from 'selenium-webdriver'
-import chrome from 'selenium-webdriver/chrome'
+import chrome from 'selenium-webdriver/chrome.js'
 import type { StepDefinition } from '../../../packages/cucumber-runtime/src/step-definitions/contracts'
 import { seleniumReviewedInputs } from '@/lib/engine-native/selenium-custom-action'
 import { browserArguments, type ActionTryPage, type ActionTryResult } from './action-try'

@@ -1,0 +1,27 @@
+name: Native read-only Journey execution qualification
+on:
+  push:
+    branches: [codex/engine-native-journey-runtime-qualification]
+permissions:
+  contents: read
+jobs:
+  native-journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      E2E_PORT: '3219'
+      APPRAISE_ENGINE_NATIVE_REVIEW: '1'
+      APPRAISE_ENGINE_NATIVE_JOURNEY_RUN_QUALIFICATION: '1'
+      APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME: '1'
+      APPRAISE_NATIVE_FIXTURE_ORIGIN: http://127.0.0.1:43218
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: npx --no-install playwright test --config=e2e/journey-design.playwright.config.ts --grep 'read-only approved Journey runs exact native Playwright source' --workers=1

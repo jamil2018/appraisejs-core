@@ -152,6 +152,14 @@ export async function currentDesignPlans(scope: Scope, tx: Db) {
     throw new DesignFieldError('observations', 'The discovery bundle no longer matches the verified states.')
   // Observations are grouped by page. Within a page they keep the order of the checks.
   const remaining = [...bundle.observations]
+  const project =
+    process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1'
+      ? await tx.targetProject.findUnique({
+          where: { id: scope.targetProjectId },
+          select: { automationFramework: true },
+        })
+      : null
+  const nativeEngine = project?.automationFramework === 'SELENIUM' ? 'selenium' : undefined
   const plans = design.checks.map((check, index) => {
     const position = remaining.findIndex(item => item.routeId === check.probe.route)
     const [observed] = position < 0 ? [] : remaining.splice(position, 1)
@@ -163,7 +171,7 @@ export async function currentDesignPlans(scope: Scope, tx: Db) {
       observed.fact !== [check.subject, check.signal].join(' · ')
     )
       throw new DesignFieldError(`observations[${index}]`, 'Confirm this transition in the approved environment.')
-    return { ...designPlan(design.origin, check), discoveryObservationId: observed.observationId }
+    return { ...designPlan(design.origin, check, nativeEngine), discoveryObservationId: observed.observationId }
   })
   const { resources } = JSON.parse(revision.resourceScopeJson) as {
     resources: Array<{ id: string; contentHash: string }>

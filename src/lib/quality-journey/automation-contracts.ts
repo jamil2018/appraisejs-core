@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { parseSeleniumNativeLocator } from '@/lib/engine-native/selenium-selector'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { qualityJourneyContractVersion, qualityJourneyIdentifierSchema, workerResultEnvelopeSchema } from './contracts'
 
@@ -82,7 +83,10 @@ const locatorRequirementSchema = z
           .string()
           .min(5)
           .max(2000)
-          .regex(/^css=/)
+          .regex(/^(?:css=|selenium-text=)/)
+          .refine(
+            value => !value.startsWith('selenium-text=') || parseSeleniumNativeLocator(value)?.kind === 'rendered-text',
+          )
           .refine(value => !value.includes('>>') && !/[\r\n]/.test(value)),
         reason: z.string().min(1).max(2000),
         evidenceHash: digest.optional(),

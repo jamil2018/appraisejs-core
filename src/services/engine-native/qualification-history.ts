@@ -71,6 +71,7 @@ export function verifyNativeQualificationReceipt(
         canonicalContractJson({
           id: row.id,
           ...(row.testRunId ? { testRunId: row.testRunId, caseTitle: row.caseTitle } : {}),
+          ...(row.journeyExecutionCycleId ? { journeyExecutionCycleId: row.journeyExecutionCycleId } : {}),
           artifactHash: row.artifactHash,
           executableHash: retained.artifact.executableHash,
           engine,

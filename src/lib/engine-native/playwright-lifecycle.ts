@@ -97,6 +97,8 @@ module.exports = { withOwnedBrowser }
 
 export const playwrightFixtureSource = `const { test: base } = require('@playwright/test')
 const { withOwnedBrowser } = require('./lifecycle.cjs')
+const { startOriginProxy, guardContext } = require('./managed-policy.cjs')
+const managedPolicies = new WeakMap()
 
 // The native context/page fixtures remain Playwright-owned. Override only the
 // worker-scoped browser fixture so the exact launcher and close are observed.
@@ -104,8 +106,25 @@ const test = base.extend({
   browser: [async ({ playwright, browserName, connectOptions }, use) => {
     if (browserName !== 'chromium' || connectOptions)
       throw Error('This artifact requires a locally launched Chromium browser.')
-    await withOwnedBrowser(() => playwright.chromium.launch(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : {}), use)
+    const policy = process.env.APPRAISE_NATIVE_POLICY === '1'
+      ? await startOriginProxy(process.env.APPRAISE_BASE_URL, process.env.APPRAISE_ALLOW_CHANGES === 'true')
+      : undefined
+    try {
+      await withOwnedBrowser(async () => {
+        const browser = await playwright.chromium.launch({
+          ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : {}),
+          ...(policy ? { args: policy.args } : {}),
+        })
+        if(policy) managedPolicies.set(browser,policy)
+        return browser
+      }, use)
+    } finally { if(policy) await policy.close() }
   }, { scope: 'worker', timeout: 60000 }],
+  context: async ({ context, browser }, use, testInfo) => {
+    const policy=managedPolicies.get(browser)
+    if(policy) await guardContext(context,policy,use,testInfo)
+    else await use(context)
+  },
 })
 module.exports = { test }
 `

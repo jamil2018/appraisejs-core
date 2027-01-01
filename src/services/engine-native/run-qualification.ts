@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
 import { promisify } from 'node:util'
 import path from 'node:path'
-import type { PrismaClient } from '@prisma/client'
+import type { PrismaClient, EngineNativeQualificationReceipt } from '@prisma/client'
+import { hashReviewedNativePlan, type NativeEngine } from '@/lib/engine-native/artifact'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import { materializeRetainedNativeArtifact } from '@/lib/engine-native/materialize'
 import { launchMaterializedNativeQualification, NativeQualificationCancelled } from '@/lib/engine-native/launch'
@@ -50,7 +51,6 @@ export async function runSavedNativeQualification(input: {
     disallowed.has(origin.port)
   )
     throw Error('Native qualification requires an exact owned loopback origin, not AppraiseJS itself.')
-  const repository = new EngineNativeArtifactRepository(input.client)
   const { receipt, engine, baseUrl } = await input.client.$transaction(
     async tx => {
       const { engine, plan } = await readSavedNativeSelectionPlan(tx, {
@@ -65,6 +65,7 @@ export async function runSavedNativeQualification(input: {
         artifactHash: input.artifactHash,
       })
       if (
+        retained.artifact.planHash !== hashReviewedNativePlan(engine, plan) ||
         retained.artifact.cases.length !== plan.cases.length ||
         retained.artifact.cases.some(
           (c, i) => c.caseId !== plan.cases[i].caseId || c.scenarioRevisionId !== plan.cases[i].scenarioRevisionId,
@@ -223,6 +224,42 @@ export async function runSavedNativeQualification(input: {
     })
     input.onAdmitted(run)
   }
+  return executeAdmittedNativeFixtureReceipt({
+    client: input.client,
+    receipt,
+    engine,
+    baseUrl,
+    managedRoot: input.managedRoot,
+    enforceManagedPolicy: true,
+  })
+}
+
+/** Internal execution boundary, only from an owning committed TestRun/fixture reservation.
+ * No compiler, no mutable scenario resolution, no raw provider input. */
+export async function executeAdmittedNativeFixtureReceipt(input: {
+  client: PrismaClient
+  receipt: EngineNativeQualificationReceipt
+  engine: NativeEngine
+  baseUrl: string
+  managedRoot: string
+  enforceManagedPolicy?: boolean
+}) {
+  const { receipt, engine, baseUrl } = input
+  const persisted = await input.client.engineNativeQualificationReceipt.findUniqueOrThrow({ where: { id: receipt.id } })
+  if (
+    persisted.status !== 'RUNNING' ||
+    persisted.artifactHash !== receipt.artifactHash ||
+    persisted.engine !== engine ||
+    persisted.targetProjectId !== receipt.targetProjectId ||
+    persisted.testRunId !== receipt.testRunId ||
+    persisted.journeyExecutionCycleId !== receipt.journeyExecutionCycleId ||
+    persisted.fixtureOrigin !== receipt.fixtureOrigin ||
+    persisted.ownedProcessGroupId !== null
+  )
+    throw Error('Native fixture receipt is not the current reserved execution.')
+  if (receipt.journeyExecutionCycleId && !input.enforceManagedPolicy)
+    throw Error('Native Journey qualification requires managed origin policy.')
+  const repository = new EngineNativeArtifactRepository(input.client)
   const requested = async () =>
     receipt.testRunId
       ? (
@@ -234,7 +271,7 @@ export async function runSavedNativeQualification(input: {
       : false
   try {
     if (await requested()) throw new NativeQualificationCancelled(null)
-    const scope = { repository, projectId: input.projectId, engine, artifactHash: input.artifactHash }
+    const scope = { repository, projectId: receipt.targetProjectId, engine, artifactHash: receipt.artifactHash }
     const materialized = await materializeRetainedNativeArtifact({ ...scope, managedRoot: input.managedRoot })
     // Exact engine dependency installation, with package lifecycle scripts disabled.
     // No generation/transpilation and no need to install or invoke Cucumber.
@@ -248,7 +285,8 @@ export async function runSavedNativeQualification(input: {
       ...scope,
       materialized,
       baseUrl,
-      approvedFixtureOrigin: origin.origin,
+      approvedFixtureOrigin: receipt.fixtureOrigin,
+      ...(input.enforceManagedPolicy ? { enforceManagedPolicy: true } : {}),
       ...(receipt.testRunId
         ? {
             onControl: async control => {
@@ -264,7 +302,11 @@ export async function runSavedNativeQualification(input: {
         : {}),
     })
     if (await requested()) throw new NativeQualificationCancelled(launched.closure)
-    const result = await readNativeQualificationResult({ repository, projectId: input.projectId, result: launched })
+    const result = await readNativeQualificationResult({
+      repository,
+      projectId: receipt.targetProjectId,
+      result: launched,
+    })
     const receiptHash =
       'sha256:' +
       createHash('sha256')
@@ -272,11 +314,12 @@ export async function runSavedNativeQualification(input: {
           canonicalContractJson({
             id: receipt.id,
             ...(receipt.testRunId ? { testRunId: receipt.testRunId, caseTitle: receipt.caseTitle } : {}),
+            ...(receipt.journeyExecutionCycleId ? { journeyExecutionCycleId: receipt.journeyExecutionCycleId } : {}),
             artifactHash: launched.artifactHash,
             executableHash: launched.executableHash,
             engine,
             environmentId: receipt.environmentId,
-            fixtureOrigin: origin.origin,
+            fixtureOrigin: receipt.fixtureOrigin,
             exitCode: launched.exitCode,
             reportHash: launched.reportHash,
             closure: launched.closure,
@@ -305,16 +348,17 @@ export async function runSavedNativeQualification(input: {
       }
       if (receipt.testRunId) {
         const retained = await new EngineNativeArtifactRepository(tx).read({
-          projectId: input.projectId,
+          projectId: receipt.targetProjectId,
           engine,
-          artifactHash: input.artifactHash,
+          artifactHash: receipt.artifactHash,
         })
         await persistNativeTestRunReport(tx, {
           testRunId: receipt.testRunId,
-          projectId: input.projectId,
+          projectId: receipt.targetProjectId,
           artifact: retained,
           result,
           completedAt,
+          journeyExecutionCycleId: receipt.journeyExecutionCycleId ?? undefined,
         })
       }
     })

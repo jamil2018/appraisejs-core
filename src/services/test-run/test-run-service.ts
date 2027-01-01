@@ -1027,6 +1027,12 @@ export type IndependentAuthoredSelectionInput = {
 
 /** Validates canonical authored authority before a TestRun or capsule exists. */
 export async function createIndependentAuthoredCapsuleTestRun(input: IndependentAuthoredSelectionInput) {
+  if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1')
+    throw new ServiceError(
+      'Review retained native source before execution. The legacy runner is disabled for this review build.',
+      'CONFLICT',
+      409,
+    )
   const selections = [
     ...new Map(input.selections.map(item => [`${item.testSuiteId}:${item.testCaseId}`, item])).values(),
   ]

@@ -1,7 +1,8 @@
 import { z } from 'zod'
+import { seleniumStockSelector } from './selenium-selector'
 
 const text = z.string().max(2000)
-const selector = z.string().regex(/^(?:css=)?(?:[.#][A-Za-z_][A-Za-z0-9_-]*|[a-z][a-z0-9-]*)$/)
+const selector = seleniumStockSelector
 const element = z.object({ elementName: selector }).strict()
 const coordinate = z.number().int().min(0).max(10000)
 const variableName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]{0,100}$/)

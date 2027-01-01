@@ -8,18 +8,31 @@ export function registerNativeFixtureRunControl(testRunId: string, control: Canc
   if (controls.has(testRunId)) throw Error('Native fixture execution is already owned.')
   controls.set(testRunId, control)
 }
+export const hasNativeFixtureRunControl = (testRunId: string) => controls.has(testRunId)
 export function unregisterNativeFixtureRunControl(testRunId: string) {
   controls.delete(testRunId)
 }
 /** Cancellation is a request, not proof of stopping. Only exact supervised closure commits CANCELLED. */
-export async function requestNativeFixtureRunCancellation(client: PrismaClient, testRunId: string) {
+export async function requestNativeFixtureRunCancellation(
+  client: PrismaClient,
+  testRunId: string,
+  journeyExecutionCycleId?: string,
+) {
   const requested = await client.$transaction(async tx => {
     const run = await tx.testRun.findFirst({
-      where: { id: testRunId, intent: 'INDEPENDENT' },
-      include: { engineNativeQualification: true },
+      where: { id: testRunId, intent: journeyExecutionCycleId ? 'QUALITY_JOURNEY' : 'INDEPENDENT' },
+      include: { engineNativeQualification: true, qualityJourneyExecutionBinding: true },
     })
     const receipt = run?.engineNativeQualification
-    if (!run || !receipt || receipt.status !== 'RUNNING' || !['RUNNING', 'CANCELLING'].includes(run.status))
+    if (
+      !run ||
+      !receipt ||
+      (journeyExecutionCycleId &&
+        (receipt.journeyExecutionCycleId !== journeyExecutionCycleId ||
+          run.qualityJourneyExecutionBinding?.executionCycleId !== journeyExecutionCycleId)) ||
+      receipt.status !== 'RUNNING' ||
+      !['RUNNING', 'CANCELLING'].includes(run.status)
+    )
       return false
     if (run.status === 'RUNNING') {
       const changed = await tx.testRun.updateMany({
@@ -52,6 +65,7 @@ export async function recoverInterruptedNativeFixtureRun(client: PrismaClient, t
     row.status !== 'RUNNING' ||
     row.startedAt >= startedBefore ||
     !row.testRun ||
+    row.testRun.intent !== 'INDEPENDENT' ||
     !['RUNNING', 'CANCELLING'].includes(row.testRun.status) ||
     row.ownedProcessGroupId === null
   )
