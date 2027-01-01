@@ -1,7 +1,7 @@
-name: Standalone native scaffold default startup
+name: Existing saved suite native package upgrade
 on:
   push:
-    branches: [codex/engine-native-standalone-package, codex/engine-native-runtime-review]
+    branches: [codex/engine-native-existing-suite-upgrade]
 permissions:
   contents: read
 jobs:
@@ -125,7 +125,7 @@ jobs:
           cp -a "$qualification/old-app/.appraise" .appraise
           npm run migrate-db
           start_app
-          node "$qualification/native-historical-reopen.mjs" reopen 3224 "$PWD/prisma/dev.db" "$qualification/old-evidence.json"
+          APPRAISE_E2E_NATIVE_CONTINUATION=1 node "$qualification/native-historical-reopen.mjs" reopen 3224 "$PWD/prisma/dev.db" "$qualification/old-evidence.json"
           stop_app
           test ! -e node_modules/.bin/cucumber-js
           test ! -e node_modules/@cucumber/cucumber
