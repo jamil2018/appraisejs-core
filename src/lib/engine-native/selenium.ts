@@ -1,4 +1,10 @@
 import { isPassiveNativeJourneyOperation, isSingleClickPermissionJourney } from './journey-passive-operations'
+import { isNativeApiNetworkOperation } from './native-api-network-contracts'
+import {
+  seleniumApiNetworkOperations,
+  seleniumApiNetworkMockIds,
+  seleniumApiNetworkSource,
+} from './selenium-api-network'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import {
@@ -154,9 +160,10 @@ const byId = new Map<string, readonly [string, z.ZodType, string, boolean]>(
     ...diagnosticSeleniumOperations,
     ...seleniumArtifactOperations,
     ...seleniumCredentialOperations,
+    ...seleniumApiNetworkOperations,
   ].map(entry => [entry[0], entry]),
 )
-export const seleniumSupportedOperationIds = [...byId.keys()].sort()
+export const seleniumSupportedOperationIds = [...byId.keys()].filter(id => !isNativeApiNetworkOperation(id)).sort()
 export const isNativeSeleniumMutating = (id: string) => byId.get(id)?.[3] === true
 const actions = `// Reviewed reusable Selenium WebDriver functions. No Cucumber or Playwright.
 const { By } = require('selenium-webdriver')
@@ -255,6 +262,22 @@ export function prepareSeleniumArtifact(value: {
       !isSingleClickPermissionJourney(cases[0].steps.map(s => s.operationId)))
   )
     throw Error('Native Selenium permission preparation requires one exact Journey activation.')
+  const includesApiNetwork = cases.some(c =>
+    c.steps.some(step => !step.reviewedExtension && isNativeApiNetworkOperation(step.operationId)),
+  )
+  if (
+    includesApiNetwork &&
+    (permissionMode ||
+      reviewedExtensions.length ||
+      cases.some(c =>
+        c.steps.some(
+          s => s.reviewedExtension || s.locatorMode === 'journey' || s.operationId === seleniumCredentialOperationId,
+        ),
+      ))
+  )
+    throw Error(
+      'Advanced native API and browser mocks require anonymous independent source, without reviewed extensions.',
+    )
   const credentialProtected = cases.some(c => c.steps.some(s => s.operationId === seleniumCredentialOperationId))
   const usesFaker = cases.some(c => c.steps.some(s => seleniumRandomOperations.some(([id]) => id === s.operationId)))
   const baseLock = reviewedExtensions.length ? seleniumCustomPackageLock : seleniumPackageLock
@@ -308,7 +331,8 @@ export function prepareSeleniumArtifact(value: {
         diagnosticSeleniumActionSource +
         seleniumArtifactSource +
         (credentialProtected ? seleniumCredentialSource : '') +
-        (extensions.length ? seleniumCustomActionRuntime : ''),
+        (extensions.length ? seleniumCustomActionRuntime : '') +
+        (includesApiNetwork ? seleniumApiNetworkSource : ''),
     },
     { path: 'reporter.cjs', source: credentialProtected ? seleniumCredentialReporter : seleniumNativeReporter },
     { path: 'lifecycle.cjs', source: seleniumLifecycleSource },
@@ -370,7 +394,12 @@ export function prepareSeleniumArtifact(value: {
       }
       const entry = byId.get(s.operationId)
       if (!entry) throw new Error('Unsupported Selenium operation: ' + s.operationId)
-      if (index === 0 && entry[2] !== 'navigate' && entry[2] !== 'goToPath')
+      if (
+        index === 0 &&
+        entry[2] !== 'navigate' &&
+        entry[2] !== 'goToPath' &&
+        !(isNativeApiNetworkOperation(s.operationId) && s.operationId.startsWith('api.request.'))
+      )
         throw new Error('First operation must open deployment')
       // Verified passive Journey observations use only native qualified exact
       // structural CSS/rendered-text locators. Every other Journey operation
@@ -415,6 +444,7 @@ export function prepareSeleniumArtifact(value: {
   if (mutates && !changesData)
     throw new Error('Selenium plan contains a modifying operation; explicit changesData classification required')
   for (const { c, calls } of specs) {
+    const usesApiNetwork = c.steps.some(s => !s.reviewedExtension && isNativeApiNetworkOperation(s.operationId))
     const source = `const { test } = require('node:test')
 const { Builder } = require('selenium-webdriver')
 const chrome = require('selenium-webdriver/chrome')
@@ -427,11 +457,12 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   const recordArtifact = receipt => t.diagnostic('APPRAISE_SELENIUM_ARTIFACT '+JSON.stringify(receipt))
   const recordLifecycle = event => t.diagnostic('APPRAISE_SELENIUM_LIFECYCLE ' + JSON.stringify({caseId:${literal(c.caseId)},event}))
   ${credentialProtected ? `try { actions.credentialPreflight(${!!credentialSubmissionPath})` : "if(process.env.APPRAISE_NATIVE_CREDENTIAL_MODE||process.env.APPRAISE_ENV_PASSWORD||process.env.APPRAISE_ENV_USERNAME)throw Error('Runtime credentials require a protected native artifact')"}
+  ${usesApiNetwork ? 'actions.assertApiNetworkRuntimeScope()' : ''}
   const target = new URL(process.env.APPRAISE_BASE_URL)
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.hash)
     throw new Error('Invalid deployment target')
   const options = new chrome.Options().addArguments('--headless=new')
-  ${c.steps.some(step => seleniumBidiOperationIds.has(step.operationId) || seleniumDiagnosticBidiIds.has(step.operationId) || seleniumArtifactOperationIds.has(step.operationId)) ? 'options.enableBidi()' : ''}
+  ${c.steps.some(step => seleniumBidiOperationIds.has(step.operationId) || seleniumDiagnosticBidiIds.has(step.operationId) || seleniumArtifactOperationIds.has(step.operationId) || seleniumApiNetworkMockIds.has(step.operationId)) ? 'options.enableBidi()' : ''}
   ${c.steps.some(s => ['browser.tabs.frames.dialogs.accept.next.dialog', 'browser.tabs.frames.dialogs.dismiss.next.dialog', 'browser.tabs.frames.dialogs.answer.next.prompt.dialog', 'browser.synchronization.wait.for.dialog'].includes(s.operationId)) ? "options.set('unhandledPromptBehavior','ignore')" : ''}
   if (process.env.CHROME_BIN) options.setChromeBinaryPath(process.env.CHROME_BIN)
   const lifecycle = createBrowserLifecycle()
@@ -441,6 +472,7 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   let driver
   let context
   let closePromise
+  ${usesApiNetwork ? 'let apiCaseCompleted=false' : ''}
   const close = () => {
     if (!driver) return
     closePromise ??= (async () => {
@@ -479,10 +511,11 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
     await cancellation.step(()=>actions.startBrowserDiagnostics(context,${literal({ console: c.steps.some(s => s.operationId === 'browser.assertions.no-console-errors'), network: c.steps.some(s => s.operationId === 'browser.assertions.no-failed-network-requests') })}))
 ${calls}    await cancellation.step(() => actions.flushDialog(context,true))
     policyReceipt=await cancellation.step(() => policy.finish())
+    ${usesApiNetwork ? 'apiCaseCompleted=true' : ''}
   } finally {
     try {
       ${credentialProtected ? 'if(context)context.credentialValues=null;' : ''}
-      await close(); if(context)await actions.cleanupArtifactQuarantine(context); cancellation.check(); if(policy)await policy.check()
+      ${usesApiNetwork ? 'try { if(context)await actions.finishNativeApiNetwork(context,!apiCaseCompleted) } finally { await close() }' : 'await close()'}; if(context)await actions.cleanupArtifactQuarantine(context); cancellation.check(); if(policy)await policy.check()
       if(context)await actions.writeArtifactManifest(context)
       if(policyReceipt)t.diagnostic('APPRAISE_SELENIUM_POLICY '+JSON.stringify({caseId:${literal(c.caseId)},...policyReceipt}))
     } finally { try { if(policy)await policy.close() } finally { cancellation.stop() } }

@@ -1,0 +1,44 @@
+name: Advanced native API and browser network Actions
+on:
+  push:
+    branches: [codex/native-api-and-network-actions]
+permissions:
+  contents: read
+jobs:
+  playwright:
+    name: Playwright native request and route APIs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF: '1'
+      DATABASE_URL: file:./native-api-qualification.db
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: npx --no-install vitest run src/lib/engine-native/native-api-network.test.ts src/lib/engine-native/native-api-network.integration.test.ts --maxWorkers=1 --reporter=default
+  selenium:
+    name: Selenium WebDriver BiDi and standard Node HTTP
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: file:./native-api-qualification.db
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Require real matching Chrome and ChromeDriver
+        run: |
+          set -euo pipefail
+          chrome="$(command -v google-chrome)"
+          driver="$(command -v chromedriver)"
+          "$chrome" --version
+          "$driver" --version
+          echo "CHROME_BIN=$chrome" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$driver" >> "$GITHUB_ENV"
+      - run: npx --no-install vitest run src/lib/engine-native/native-api-network.test.ts src/lib/engine-native/native-api-network.integration.test.ts --maxWorkers=1 --reporter=default
