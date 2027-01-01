@@ -41,7 +41,9 @@ async function product(inventoryOnly = false, port = 0) {
   let exploreHeading = 'Explore'
   let stock = '<button>Show stock</button>'
   const counts = { explore: 0, detail: 0, inventory: 0, denied: 0, sessionProof: 0 }
-  const sessionFixture = directSessionJourney && port === 43218
+  // Discovery/design are intentionally passive and cannot establish a session.
+  // Arm the extra synthetic session resource only after exact native source and permission review.
+  let sessionFixture = false
   const sessions = new Set<string>()
   const server = await ownedJourneyServer(port, (req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
@@ -97,6 +99,10 @@ async function product(inventoryOnly = false, port = 0) {
   return {
     origin: nativeJourneyOrigin(port) + (server.address() as AddressInfo).port,
     counts,
+    armSession: () => {
+      if (!directSessionJourney || port !== 43218) throw Error('Unexpected session fixture admission')
+      sessionFixture = true
+    },
     changeInventory: () => {
       stock = '<section><button>Show stock</button></section>'
     },
@@ -297,6 +303,10 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
           })
           const beforeNativeHits = site.counts.explore
           const beforeNativeSessionProof = site.counts.sessionProof
+          if (directSessionJourney) {
+            expect(beforeNativeSessionProof).toBe(0)
+            site.armSession()
+          }
           if (rerunNative) site.setExploreHeading('Temporarily unavailable')
           await allow.click()
           await expect
