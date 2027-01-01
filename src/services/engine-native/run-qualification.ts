@@ -398,6 +398,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
     const materialized = await materializeRetainedNativeArtifact({ ...scope, managedRoot: input.managedRoot })
     // Exact engine dependency installation, with package lifecycle scripts disabled.
     // No generation/transpilation and no need to install or invoke Cucumber.
+    // Include devDependencies explicitly: production app startup may set NODE_ENV=production.
     await exec(
       process.platform === 'win32' ? 'npm.cmd' : 'npm',
       ['ci', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund'],
