@@ -5,7 +5,8 @@ import { once } from 'node:events'
 import { appendFile, mkdtemp, readFile, rm, stat, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { createServer } from 'node:http'
+import { createServer, type RequestListener } from 'node:http'
+import { createServer as createHttpsServer } from 'node:https'
 import type { AddressInfo } from 'node:net'
 import { expect, test, type Page } from '@playwright/test'
 import prisma from '../src/config/db-config'
@@ -17,12 +18,23 @@ import { openSourceExport } from './helpers/source-export'
 const blog = '00000000-0000-4000-8000-000000000111'
 const shop = '00000000-0000-4000-8000-000000000222'
 
+const httpsJourney = process.env.APPRAISE_E2E_NATIVE_HTTPS_JOURNEY === '1'
+async function ownedJourneyServer(port: number, handler: RequestListener) {
+  if (!httpsJourney || port !== 43218) return createServer(handler)
+  const dir = process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY
+  if (!dir) throw Error('Owned fixture TLS directory unavailable')
+  return createHttpsServer(
+    { key: await readFile(join(dir, 'private-key.pem')), cert: await readFile(join(dir, 'certificate.pem')) },
+    handler,
+  )
+}
+const nativeJourneyOrigin = (port: number) => (httpsJourney && port === 43218 ? 'https' : 'http') + '://127.0.0.1:'
 async function product(inventoryOnly = false, port = 0) {
   let changed = false
   let exploreHeading = 'Explore'
   let stock = '<button>Show stock</button>'
   const counts = { explore: 0, detail: 0, inventory: 0, denied: 0 }
-  const server = createServer((req, res) => {
+  const server = await ownedJourneyServer(port, (req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
     if (req.method === 'GET') {
@@ -58,7 +70,7 @@ async function product(inventoryOnly = false, port = 0) {
   server.listen(port, '127.0.0.1')
   await once(server, 'listening')
   return {
-    origin: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
+    origin: nativeJourneyOrigin(port) + (server.address() as AddressInfo).port,
     counts,
     changeInventory: () => {
       stock = '<section><button>Show stock</button></section>'
@@ -311,6 +323,8 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
               evidenceHealth: 'infrastructure_failure',
               missingArtifacts: ['report'],
             })
+            if (httpsJourney)
+              expect(run.engineNativeQualification?.tlsTrustHash).toBe(process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH)
             expect(await prisma.runtimeCapsule.count({ where: { testRunId: run.id } })).toBe(0)
             expect(
               (await prisma.qualityJourneyExecutionConsent.findUniqueOrThrow({ where: { id: consent.id } })).status,
@@ -327,7 +341,13 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
           })
           expect(run.engineNativeQualification).toMatchObject({
             engine: engine.toLowerCase(),
-            policyScope: engine === 'PLAYWRIGHT' ? 'http-loopback-origin-method-v1' : 'http-loopback-get-head-v1',
+            policyScope: httpsJourney
+              ? engine === 'PLAYWRIGHT'
+                ? 'https-loopback-origin-method-v1'
+                : 'https-loopback-get-head-v1'
+              : engine === 'PLAYWRIGHT'
+                ? 'http-loopback-origin-method-v1'
+                : 'http-loopback-get-head-v1',
             artifactHash: native.artifactHash,
             status: 'COMPLETED',
             journeyExecutionCycleId: cycle.id,
@@ -343,6 +363,8 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
             result: rerunNative ? 'FAILED' : 'PASSED',
             evidenceHealth: 'valid',
           })
+          if (httpsJourney)
+            expect(run.engineNativeQualification?.tlsTrustHash).toBe(process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH)
           expect(await prisma.runtimeCapsule.count({ where: { testRunId: run.id } })).toBe(0)
           expect(
             (await prisma.qualityJourneyExecutionConsent.findUniqueOrThrow({ where: { id: consent.id } })).status,
@@ -1210,7 +1232,7 @@ async function cartShop(port = 0) {
   const products: Record<string, string> = { '/jam': 'Apricot Jam', '/cake': 'Plum Cake', '/bread': 'Rye Bread' }
   const changes: string[] = []
   const carts = new Map<string, string>()
-  const server = createServer(async (req, res) => {
+  const server = await ownedJourneyServer(port, async (req, res) => {
     let body = ''
     for await (const chunk of req) body += chunk
     if (req.method === 'POST' && ['/api/items', '/api/orders'].includes(req.url!)) {
@@ -1244,7 +1266,7 @@ async function cartShop(port = 0) {
   server.listen(port, '127.0.0.1')
   await once(server, 'listening')
   return {
-    origin: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
+    origin: nativeJourneyOrigin(port) + (server.address() as AddressInfo).port,
     changes,
     close: () => server.close(),
   }
@@ -1284,8 +1306,15 @@ if (process.env.APPRAISE_E2E_NATIVE_MUTATION_PERMISSION === '1') {
           await expect(allowRun).toBeEnabled()
           const consent = await prisma.qualityJourneyExecutionConsent.findFirstOrThrow({ where })
           expect(JSON.parse(consent.scopeJson).nativePolicyScopes).toEqual({
-            [binding.preparedCapsuleId]: 'http-loopback-per-request-v1',
+            [binding.preparedCapsuleId]: httpsJourney
+              ? 'https-loopback-per-request-v1'
+              : 'http-loopback-per-request-v1',
           })
+          if (httpsJourney) {
+            expect(JSON.parse(consent.scopeJson).nativeTlsTrustHashes).toEqual({
+              [binding.preparedCapsuleId]: process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH,
+            })
+          }
           await allowRun.click()
           const permission = page.getByRole('group', { name: /Allow this test to change data on 127\.0\.0\.1/ })
           await expect(permission).toContainText('POST /api/items', { timeout: 120000 })
@@ -1315,7 +1344,11 @@ if (process.env.APPRAISE_E2E_NATIVE_MUTATION_PERMISSION === '1') {
           expect(row.status).toBe(decision)
           expect(row.decisionSource).toBe('UI')
           expect(site.changes).toEqual(decision === 'ALLOWED' ? ['/api/items /jam'] : [])
-          expect(run.engineNativeQualification?.policyScope).toBe('http-loopback-per-request-v1')
+          expect(run.engineNativeQualification?.policyScope).toBe(
+            httpsJourney ? 'https-loopback-per-request-v1' : 'http-loopback-per-request-v1',
+          )
+          if (httpsJourney)
+            expect(run.engineNativeQualification?.tlsTrustHash).toBe(process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH)
           expect(await prisma.runtimeCapsule.count({ where: { testRunId: run.id } })).toBe(0)
           expect(cycle.evidenceReceipts).toHaveLength(1)
           expect(

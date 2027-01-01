@@ -100,6 +100,15 @@ if (
     ),
   )
 }
+if (controlled && process.env.APPRAISE_E2E_NATIVE_HTTPS_JOURNEY === '1') {
+  const ca = join(process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY, 'ca.pem')
+  const nss = join(app, '.pki', 'nssdb')
+  mkdirSync(nss, { recursive: true, mode: 0o700 })
+  execFileSync('certutil', ['-N', '-d', 'sql:' + nss, '--empty-password'], { stdio: 'inherit' })
+  execFileSync('certutil', ['-A', '-d', 'sql:' + nss, '-n', 'Owned native synthetic CA', '-t', 'C,,', '-i', ca], {
+    stdio: 'inherit',
+  })
+}
 if (controlled) {
   execFileSync(process.execPath, ['--import', 'tsx', 'scripts/sync-step-definitions.ts'], { stdio: 'inherit' })
 }

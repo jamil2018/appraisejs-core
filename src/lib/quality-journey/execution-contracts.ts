@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
+import { nativeJourneyPolicyScopeSchema, isNativeHttpsPolicyScope } from '@/lib/engine-native/managed-policy-scope'
 import { qualityJourneyContractVersion, qualityJourneyIdentifierSchema } from './contracts'
 
 const id = qualityJourneyIdentifierSchema
@@ -67,7 +68,8 @@ export const qualityJourneyExecutionConsentScopeSchema = z
     nativeTarget: z.enum(['playwright', 'selenium']).optional(),
     automationFramework: z.enum(['PLAYWRIGHT', 'SELENIUM']).optional(),
     nativeSourceHashes: z.record(z.string(), digest).optional(),
-    nativePolicyScopes: z.record(z.string(), z.literal('http-loopback-per-request-v1')).optional(),
+    nativePolicyScopes: z.record(z.string(), nativeJourneyPolicyScopeSchema).optional(),
+    nativeTlsTrustHashes: z.record(z.string(), digest).optional(),
     nativePreflight: z.literal('typed-v1').optional(),
     targetProjectId: id,
     targetFingerprint: z.string().min(1).max(512),
@@ -104,6 +106,13 @@ export const qualityJourneyExecutionConsentScopeSchema = z
       scope.automationFramework.toLowerCase() === scope.nativeTarget,
     'The selected project and native runner engines must match.',
   )
+  .refine(scope => {
+    const https = Object.entries(scope.nativePolicyScopes ?? {})
+      .filter(([, policy]) => isNativeHttpsPolicyScope(policy))
+      .map(([id]) => id)
+    const hashes = scope.nativeTlsTrustHashes ?? {}
+    return Object.keys(hashes).length === https.length && https.every(id => !!hashes[id])
+  }, 'HTTPS native consent must bind exact public TLS trust for each HTTPS source.')
 
 /** Runtime remains out of the coordinator transaction. The durable cycle and
  * TestRun reservations are the only launch authority; adapter calls are safe

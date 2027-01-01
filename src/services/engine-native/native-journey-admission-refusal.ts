@@ -1,3 +1,4 @@
+import { isNativeHttpsPolicyScope } from '@/lib/engine-native/managed-policy-scope'
 import type { PrismaClient } from '@prisma/client'
 import { hashRuntimeCapsuleValue } from '@/lib/runtime-capsule/contracts'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
@@ -51,11 +52,17 @@ export async function recordNativeJourneyPrelaunchRefusal(
       const environment = restoreJourneyExecutionEnvironment(run)
       const fixture = new URL(environment.baseUrl)
       const configured = process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN
+      // A changed/missing trust file is a legitimate prelaunch refusal. Verify the
+      // frozen claim and exact literal fixture origin without using the missing trust.
       if (
         !configured ||
         fixture.origin !== new URL(configured).origin ||
-        fixture.protocol !== 'http:' ||
         fixture.hostname !== '127.0.0.1' ||
+        !['http:', 'https:'].includes(fixture.protocol) ||
+        fixture.username ||
+        fixture.password ||
+        fixture.search ||
+        fixture.hash ||
         environment.credentialState !== 'NONE' ||
         environment.username ||
         environment.passwordEnvironmentVariable
@@ -68,6 +75,9 @@ export async function recordNativeJourneyPrelaunchRefusal(
       )
       if (
         !selected?.retainedNativeSource ||
+        isNativeHttpsPolicyScope(selected.retainedNativeSource.policyScope) !== (fixture.protocol === 'https:') ||
+        (fixture.protocol === 'https:' &&
+          !/^sha256:[a-f0-9]{64}$/.test(selected.retainedNativeSource.tlsTrustHash ?? '')) ||
         selected.testCaseId !== run.testCases[0].testCaseId ||
         (selected.nativeTarget !== 'playwright' && selected.nativeTarget !== 'selenium')
       )
@@ -126,10 +136,10 @@ export async function recordNativeJourneyPrelaunchRefusal(
           caseTitle: retained.artifact.cases[0].title,
           environmentId: cycle.environmentId,
           fixtureOrigin: fixture.origin,
-          policyScope:
-            selected.retainedNativeSource.policyScope === 'http-loopback-per-request-v1'
-              ? 'http-loopback-per-request-v1'
-              : nativePolicyScope(selected.nativeTarget),
+          policyScope: selected.retainedNativeSource.policyScope ?? nativePolicyScope(selected.nativeTarget),
+          ...(selected.retainedNativeSource.tlsTrustHash
+            ? { tlsTrustHash: selected.retainedNativeSource.tlsTrustHash }
+            : {}),
           engine: selected.nativeTarget,
           status: 'ERROR',
           completedAt: now,

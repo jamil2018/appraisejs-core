@@ -28,7 +28,8 @@ export const credentialFunction: PlaywrightNativeFunction = {
   } finally { if(field) await field.dispose().catch(()=>{}) }`,
 }
 
-const credentialPreflightSource = `function managedCredentialMode(){return process.env.APPRAISE_NATIVE_CREDENTIAL_MODE==='brokered-http-loopback-v1'}
+const credentialPreflightSource = `function managedHttpsCredentialMode(){return process.env.APPRAISE_NATIVE_CREDENTIAL_MODE==='brokered-https-loopback-v1'}
+function managedCredentialMode(){return process.env.APPRAISE_NATIVE_CREDENTIAL_MODE==='brokered-http-loopback-v1'||managedHttpsCredentialMode()}
 function credentialPreflight() {
   if(process.env.APPRAISE_NATIVE_CREDENTIAL_MODE&&!managedCredentialMode())
     throw Error('Unsupported managed credential mode.')
@@ -36,12 +37,12 @@ function credentialPreflight() {
     let target
     try{target=new URL(process.env.APPRAISE_BASE_URL)}catch{throw Error('Managed credential origin is unavailable.')}
     if(process.env.APPRAISE_NATIVE_POLICY!=='1'||process.env.APPRAISE_NATIVE_PERMISSION_MODE!=='per-request-v1'||!process.env.APPRAISE_NATIVE_LIFECYCLE_SOCKET||process.env.APPRAISE_ALLOW_CHANGES!=='true'||
-      target.protocol!=='http:'||target.hostname!=='127.0.0.1'||!target.port||target.username||target.password||target.search||target.hash||
+      target.protocol!==(managedHttpsCredentialMode()?'https:':'http:')||(managedHttpsCredentialMode()&&process.env.APPRAISE_NATIVE_HTTPS_POLICY!=='owned-loopback-ca-v1')||target.hostname!=='127.0.0.1'||!target.port||target.username||target.password||target.search||target.hash||
       process.env.APPRAISE_ENV_PASSWORD||process.env.APPRAISE_ENV_USERNAME||!process.env.APPRAISE_NATIVE_CREDENTIAL_SOCKET||
       !/^[a-f0-9]{64}$/.test(process.env.APPRAISE_NATIVE_CREDENTIAL_TOKEN||'')||!/^[A-Za-z0-9._-]{1,128}$/.test(process.env.APPRAISE_NATIVE_CREDENTIAL_ENVIRONMENT_ID||''))
       throw Error('Managed credential broker scope is unavailable.')
   }else{
-    if(process.env.APPRAISE_NATIVE_POLICY==='1'||process.env.APPRAISE_NATIVE_LIFECYCLE_SOCKET||process.env.APPRAISE_NATIVE_PERMISSION_MODE)
+    if(process.env.APPRAISE_NATIVE_POLICY==='1'||process.env.APPRAISE_NATIVE_LIFECYCLE_SOCKET||process.env.APPRAISE_NATIVE_PERMISSION_MODE||process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY||process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH)
       throw Error('Configured credentials require an explicit managed credential broker or standalone execution.')
     if(!process.env.APPRAISE_ENV_PASSWORD||process.env.APPRAISE_ENV_PASSWORD.length>4096||
       (process.env.APPRAISE_ENV_USERNAME&&process.env.APPRAISE_ENV_USERNAME.length>4096))
@@ -54,6 +55,7 @@ function credentialPreflight() {
 }`
 
 export const credentialGuardSource = `// appraise-native-managed-credential-broker: v1
+// appraise-native-managed-https-credential-broker: v1
 ${credentialPreflightSource}
 const credentialSessions=new WeakMap()
 function credentialFor(page){
@@ -118,7 +120,7 @@ async function assertCredentialRuntime(info,page,baseURL) {
   // it never forwards that material as metadata or writes it to disk.
   require('./playwright-fixtures.cjs').bindManagedCredentialScope(page,session.values)
   credentialSessions.set(page.context(),{...session,caseId,annotations:info.annotations})
-  info.annotations.push({type:'appraise.credentialReceipt',description:JSON.stringify({version:'1',scope:'http-loopback-credential-broker-v1',caseId,environmentId:session.environmentId,requestId:session.requestId})})
+  info.annotations.push({type:'appraise.credentialReceipt',description:JSON.stringify({version:'1',scope:managedHttpsCredentialMode()?'https-loopback-credential-broker-v1':'http-loopback-credential-broker-v1',caseId,environmentId:session.environmentId,requestId:session.requestId})})
 }
 function recordCredentialFill(page,stepId,field){
   if(!managedCredentialMode())return
@@ -147,10 +149,10 @@ export function credentialFixtureSource(caseCount: number) {
     ],
     [
       '          ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : {}),',
-      "          env:Object.fromEntries(Object.entries(process.env).filter(([name])=>!['APPRAISE_ENV_PASSWORD','APPRAISE_ENV_USERNAME'].includes(name)&&!['APPRAISE_NATIVE_CREDENTIAL_TOKEN','APPRAISE_NATIVE_CREDENTIAL_SOCKET','APPRAISE_NATIVE_PERMISSION_TOKEN','APPRAISE_NATIVE_PERMISSION_SOCKET'].includes(name))),",
+      "          env:Object.fromEntries(Object.entries(process.env).filter(([name])=>!['APPRAISE_ENV_PASSWORD','APPRAISE_ENV_USERNAME'].includes(name)&&!['APPRAISE_NATIVE_CREDENTIAL_TOKEN','APPRAISE_NATIVE_CREDENTIAL_SOCKET','APPRAISE_NATIVE_PERMISSION_TOKEN','APPRAISE_NATIVE_PERMISSION_SOCKET','APPRAISE_NATIVE_HTTPS_DIRECTORY','APPRAISE_NATIVE_HTTPS_TRUST_HASH'].includes(name))),",
     ],
     [
-      "          ...(policy?.permission ? {env:Object.fromEntries(Object.entries(process.env).filter(([name])=>!['APPRAISE_NATIVE_PERMISSION_TOKEN','APPRAISE_NATIVE_PERMISSION_SOCKET'].includes(name)))} : {}),",
+      "          ...(policy?.permission||policy?.httpsMode ? {env:Object.fromEntries(Object.entries(process.env).filter(([name])=>!['APPRAISE_NATIVE_PERMISSION_TOKEN','APPRAISE_NATIVE_PERMISSION_SOCKET','APPRAISE_NATIVE_HTTPS_DIRECTORY','APPRAISE_NATIVE_HTTPS_TRUST_HASH'].includes(name)))} : {}),",
       '',
     ],
   ].reduce((source, [from, to]) => replaceOnce(source, from, to), playwrightFixtureSource)
@@ -177,17 +179,18 @@ function annotations(items,completedSteps) {
       const value=JSON.parse(a.description)
       let safe
       if(a.type==='appraise.policyReceipt'){
-        const counts=['continuedReadRequests','continuedMutationRequests','proxiedReadAttempts','proxiedMutationAttempts','deniedRequests','unscopedWireDenials']
+        const httpsScope=value.scope==='https-loopback-origin-method-v1'||value.scope==='https-loopback-per-request-v1'
+        const counts=['continuedReadRequests','continuedMutationRequests','proxiedReadAttempts','proxiedMutationAttempts','deniedRequests','unscopedWireDenials',...(httpsScope?['tlsVerifiedRequests','tlsRejectedRequests']:[])]
         const permission=value.permissionMode==='per-request-v1'
         const extra=['permissionRequests','permissionApprovals','permissionConsumes','permissionViolations']
         const idKeys=['permissionRequestIds','permissionConsumedIds']
-        const keys=['version','scope','caseId','mutationAllowed',...counts,...(permission?['permissionMode',...extra,...idKeys]:[])]
-        if(value.version!=='1'||value.scope!==(permission?'http-loopback-per-request-v1':'http-loopback-origin-method-v1')||!safeId(value.caseId)||typeof value.mutationAllowed!=='boolean'||
-           Object.keys(value).length!==keys.length||!keys.every(key=>Object.hasOwn(value,key))||!counts.every(key=>safeCount(value[key])))continue
+        const keys=['version','scope','caseId','mutationAllowed',...counts,...(httpsScope?['tlsTrustHash']:[]),...(permission?['permissionMode',...extra,...idKeys]:[])]
+        if(value.version!=='1'||value.scope!==(httpsScope?(permission?'https-loopback-per-request-v1':'https-loopback-origin-method-v1'):(permission?'http-loopback-per-request-v1':'http-loopback-origin-method-v1'))||!safeId(value.caseId)||typeof value.mutationAllowed!=='boolean'||
+           Object.keys(value).length!==keys.length||!keys.every(key=>Object.hasOwn(value,key))||!counts.every(key=>safeCount(value[key]))||(httpsScope&&!/^sha256:[a-f0-9]{64}$/.test(value.tlsTrustHash)))continue
         if(permission&&(!extra.every(key=>safeCount(value[key]))||!idKeys.every(key=>Array.isArray(value[key])&&value[key].length<=128&&value[key].every(id=>typeof id==='string'&&uuid.test(id)))))continue
         safe=Object.fromEntries(keys.map(key=>[key,value[key]]))
       }else if(a.type==='appraise.credentialReceipt'){
-        if(Object.keys(value).length===5&&value.version==='1'&&value.scope==='http-loopback-credential-broker-v1'&&safeId(value.caseId)&&/^[A-Za-z0-9._-]{1,128}$/.test(value.environmentId)&&typeof value.requestId==='string'&&uuid.test(value.requestId))
+        if(Object.keys(value).length===5&&value.version==='1'&&['http-loopback-credential-broker-v1','https-loopback-credential-broker-v1'].includes(value.scope)&&safeId(value.caseId)&&/^[A-Za-z0-9._-]{1,128}$/.test(value.environmentId)&&typeof value.requestId==='string'&&uuid.test(value.requestId))
           safe={version:value.version,scope:value.scope,caseId:value.caseId,environmentId:value.environmentId,requestId:value.requestId}
       }else if(Object.keys(value).length===3&&safeId(value.caseId)&&safeId(value.stepId)&&completedSteps.has(value.stepId)&&['username','password'].includes(value.field)){
         safe={caseId:value.caseId,stepId:value.stepId,field:value.field}

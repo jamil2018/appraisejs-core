@@ -1,3 +1,5 @@
+import { isNativeHttpsPolicyScope, ownedNativeJourneyPolicyScope } from '@/lib/engine-native/managed-policy-scope'
+import { ownedNativeTargetScope } from './managed-https-admission'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
@@ -426,12 +428,28 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
     persisted.fixtureOrigin !== receipt.fixtureOrigin ||
     persisted.policyScope !== receipt.policyScope ||
     persisted.targetReviewHash !== receipt.targetReviewHash ||
+    persisted.tlsTrustHash !== receipt.tlsTrustHash ||
     persisted.targetReviewJson !== receipt.targetReviewJson ||
     persisted.credentialMode !== receipt.credentialMode ||
     persisted.credentialScopeVersion !== receipt.credentialScopeVersion ||
     persisted.ownedProcessGroupId !== null
   )
     throw Error('Native fixture receipt is not the current reserved execution.')
+  const httpsPolicy = isNativeHttpsPolicyScope(receipt.policyScope)
+  if (httpsPolicy) {
+    if (
+      !receipt.tlsTrustHash ||
+      new URL(baseUrl).protocol !== 'https:' ||
+      new URL(baseUrl).origin !== receipt.fixtureOrigin ||
+      !receipt.journeyExecutionCycleId ||
+      !input.enforceManagedPolicy ||
+      input.enforceNativeCredentials ||
+      input.enforceNativeCredentialLogin ||
+      (input.enforceNativePermission && process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_PERMISSION_QUALIFICATION !== '1') ||
+      receipt.policyScope !== ownedNativeJourneyPolicyScope(engine, Boolean(input.enforceNativePermission), true)
+    )
+      throw Error('Reviewed native HTTPS fixture trust changed or scope was not admitted.')
+  } else if (receipt.tlsTrustHash) throw Error('Unexpected TLS trust on non-HTTPS native receipt.')
   const portableTarget = receipt.policyScope === independentNativeTargetScope
   let approvedIndependentChanges = false
   if (portableTarget) {
@@ -460,7 +478,8 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
       throw Error('Reviewed independent native target changed before execution.')
     approvedIndependentChanges = reviewed.allowDataChanges === true
   } else if (
-    receipt.policyScope !==
+    !httpsPolicy &&
+    (receipt.policyScope !==
       (input.enforceNativeCredentials
         ? input.enforceNativeCredentialLogin
           ? nativeCredentialLoginScopeForEngine(engine)
@@ -470,22 +489,23 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
           : input.enforceManagedPolicy
             ? nativePolicyScope(engine)
             : null) ||
-    (receipt.journeyExecutionCycleId && !input.enforceManagedPolicy) ||
-    (input.enforceNativeCredentialLogin &&
-      (!input.enforceNativeCredentials || process.env.APPRAISE_ENGINE_NATIVE_CREDENTIAL_LOGIN_QUALIFICATION !== '1')) ||
-    (input.enforceNativeCredentials &&
-      (!receipt.testRunId ||
-        receipt.journeyExecutionCycleId ||
-        !input.enforceManagedPolicy ||
-        input.enforceNativePermission ||
-        process.env.APPRAISE_ENGINE_NATIVE_CREDENTIAL_QUALIFICATION !== '1' ||
-        receipt.credentialMode !== 'brokered-http-loopback-v1' ||
-        receipt.credentialScopeVersion === null)) ||
-    (!input.enforceNativeCredentials && receipt.credentialMode !== null) ||
-    (input.enforceNativePermission &&
-      (!receipt.journeyExecutionCycleId ||
-        !input.enforceManagedPolicy ||
-        process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_PERMISSION_QUALIFICATION !== '1'))
+      (receipt.journeyExecutionCycleId && !input.enforceManagedPolicy) ||
+      (input.enforceNativeCredentialLogin &&
+        (!input.enforceNativeCredentials ||
+          process.env.APPRAISE_ENGINE_NATIVE_CREDENTIAL_LOGIN_QUALIFICATION !== '1')) ||
+      (input.enforceNativeCredentials &&
+        (!receipt.testRunId ||
+          receipt.journeyExecutionCycleId ||
+          !input.enforceManagedPolicy ||
+          input.enforceNativePermission ||
+          process.env.APPRAISE_ENGINE_NATIVE_CREDENTIAL_QUALIFICATION !== '1' ||
+          receipt.credentialMode !== 'brokered-http-loopback-v1' ||
+          receipt.credentialScopeVersion === null)) ||
+      (!input.enforceNativeCredentials && receipt.credentialMode !== null) ||
+      (input.enforceNativePermission &&
+        (!receipt.journeyExecutionCycleId ||
+          !input.enforceManagedPolicy ||
+          process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_PERMISSION_QUALIFICATION !== '1')))
   )
     throw Error('Native run policy does not match its exact admitted scope.')
   const repository = new EngineNativeArtifactRepository(input.client)
@@ -507,6 +527,11 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
   let denyMutationSession: Awaited<ReturnType<typeof startNativeCredentialDenyMutationSocket>> | undefined
   try {
     if (await requested()) throw new NativeQualificationCancelled(null)
+    if (httpsPolicy) {
+      const actual = await ownedNativeTargetScope(baseUrl)
+      if (!actual.https || actual.trustHash !== receipt.tlsTrustHash || actual.origin !== receipt.fixtureOrigin)
+        throw Error('Reviewed native HTTPS trust changed before launch.')
+    }
     const scope = { repository, projectId: receipt.targetProjectId, engine, artifactHash: receipt.artifactHash }
     if (input.enforceNativeCredentials) {
       const exact = await repository.read(scope)
@@ -593,6 +618,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
       materialized,
       baseUrl,
       approvedFixtureOrigin: receipt.fixtureOrigin,
+      ...(receipt.tlsTrustHash ? { tlsTrustHash: receipt.tlsTrustHash } : {}),
       ...(portableTarget
         ? { approvedIndependentTarget: baseUrl, allowIndependentChanges: approvedIndependentChanges }
         : {}),
@@ -647,6 +673,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
         ? {
             policy: {
               scope: receipt.policyScope,
+              ...(receipt.tlsTrustHash ? { tlsTrustHash: receipt.tlsTrustHash } : {}),
               requireNavigation: Boolean(receipt.journeyExecutionCycleId),
               ...(input.enforceNativeCredentials ? { credentialEnvironmentId: receipt.environmentId } : {}),
             },
@@ -655,7 +682,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
     })
     const retained = await repository.read(scope)
     if (input.enforceNativePermission) {
-      const nativeProof = readNativePermissionProofs(retained, launched)
+      const nativeProof = readNativePermissionProofs(retained, launched, receipt.tlsTrustHash ?? undefined)
       for (const proof of nativeProof.proofs)
         await assertNativePermissionConsumption(
           input.client,
@@ -703,6 +730,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
             fixtureOrigin: receipt.fixtureOrigin,
             ...(receipt.policyScope ? { policyScope: receipt.policyScope } : {}),
             ...(receipt.targetReviewHash ? { targetReviewHash: receipt.targetReviewHash } : {}),
+            ...(receipt.tlsTrustHash ? { tlsTrustHash: receipt.tlsTrustHash } : {}),
             ...(custody ? { artifactManifestHash: custody.manifestHash } : {}),
             ...(credentialIssueHash
               ? {

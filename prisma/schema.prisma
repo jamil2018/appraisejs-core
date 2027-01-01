@@ -637,6 +637,7 @@ model EngineNativeQualificationReceipt {
   artifactManifestHash String?
   targetReviewJson String?
   targetReviewHash String?
+  tlsTrustHash String?
   credentialMode String?
   credentialScopeVersion Int?
   credentialIssueHash String?

@@ -1,3 +1,4 @@
+import { isNativeJourneyPermissionScope } from '@/lib/engine-native/managed-policy-scope'
 import prisma from '@/config/db-config'
 import { isNativeCredentialLoginScope } from '@/lib/engine-native/credential-login-scope'
 import { processManager } from '@/lib/test-run/process-manager'
@@ -5,10 +6,7 @@ import { readRunPermission } from '@/lib/test-run/run-progress'
 import { readJourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import { appendJourneyNote } from '@/services/conversation/journey-conversation-thread-storage'
 import { ServiceError } from '@/services/shared/errors'
-import {
-  answerNativeRunPermission,
-  nativePermissionScope,
-} from '@/services/engine-native/native-run-permission-service'
+import { answerNativeRunPermission } from '@/services/engine-native/native-run-permission-service'
 
 export type RunPermissionAnswer = 'ALLOWED' | 'REFUSED'
 
@@ -37,7 +35,7 @@ export async function answerRunPermission(input: {
   if (run.engineNativeQualification) {
     if (
       run.status !== 'RUNNING' ||
-      (run.engineNativeQualification.policyScope !== nativePermissionScope &&
+      (!isNativeJourneyPermissionScope(run.engineNativeQualification.policyScope) &&
         !isNativeCredentialLoginScope(run.engineNativeQualification.policyScope))
     )
       throw new ServiceError('This native test is not waiting on a qualified request.', 'CONFLICT', 409)

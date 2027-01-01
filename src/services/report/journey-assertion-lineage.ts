@@ -579,6 +579,7 @@ async function readNativeHistoricalRunApproval(
             environmentHash: digest,
             approvalHash: digest,
             policyScope: z.string().optional(),
+            tlsTrustHash: digest.optional(),
           })
           .optional(),
       }),

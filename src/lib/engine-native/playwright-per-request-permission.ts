@@ -57,6 +57,7 @@ function createPermissionGate(origin,allowChanges) {
     throw Error('Native permission wait is outside its bounded interval.')
   let active,requests=0,approvals=0,consumes=0,violations=0
   const requestIds=[],consumedIds=[]
+  const httpsRequestedCases=new Set()
   function snapshot(){return {requests,approvals,consumes,violations,requestIds:[...requestIds],consumedIds:[...consumedIds]}}
   function settle(state,ok){if(state?.settled)return;if(state){state.settled=true;state.settle?.(ok)}}
   function deny(state=active){
@@ -100,6 +101,12 @@ function createPermissionGate(origin,allowChanges) {
     try{url=new URL(request.url());body=request.postDataBuffer()||Buffer.alloc(0)}
     catch{deny(state);return undefined}
     if(!reviewableRequest(url,request.method(),body,headers)){deny(state);return undefined}
+    // First owned HTTPS qualification permits just one write request per case,
+    // even if an artifact asks for a second distinct Action or the broker would grant it.
+    if(origin.startsWith('https://')){
+      if(httpsRequestedCases.has(state.caseId)){deny(state);return undefined}
+      httpsRequestedCases.add(state.caseId)
+    }
     const requestId=permissionUUID()
     requests++;requestIds.push(requestId)
     const allowed=await requestBrokerPermission(socketPath,token,{requestId,caseId:state.caseId,stepId:state.stepId,origin,method:request.method(),path:url.pathname+url.search},state.controller.signal,brokerTimeout)

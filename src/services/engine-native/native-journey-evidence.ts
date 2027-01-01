@@ -53,7 +53,8 @@ export async function readNativeJourneyEvidence(client: PrismaClient, testRunId:
       receipt.targetProjectId !== cycle.targetProjectId ||
       receipt.artifactHash !== retainedHash ||
       receipt.engine !== engine ||
-      receipt.policyScope !== (selected.retainedNativeSource.policyScope ?? nativePolicyScope(engine)))
+      receipt.policyScope !== (selected.retainedNativeSource.policyScope ?? nativePolicyScope(engine)) ||
+      (receipt.tlsTrustHash ?? null) !== (selected.retainedNativeSource.tlsTrustHash ?? null))
   )
     throw Error('Native Journey receipt belongs to a different execution.')
   let result: ReturnType<typeof verifyNativeQualificationReceipt> | null = null
@@ -146,6 +147,7 @@ export async function readNativeJourneyEvidence(client: PrismaClient, testRunId:
     nativeRawReportHash: receipt?.reportHash ?? null,
     nativeExecutableHash: artifact.artifact.executableHash,
     nativePolicyScope: receipt?.policyScope ?? null,
+    ...(receipt?.tlsTrustHash ? { nativeTlsTrustHash: receipt.tlsTrustHash } : {}),
     environmentSnapshotHash: run.environmentSnapshotHash,
     status: run.status,
     result: run.result,

@@ -7,7 +7,12 @@ const policyCount = z.number().int().min(0).max(1_000_000)
 const policyReceiptSchema = z
   .object({
     version: z.literal('1'),
-    scope: z.enum(['http-loopback-origin-method-v1', 'http-loopback-per-request-v1']),
+    scope: z.enum([
+      'http-loopback-origin-method-v1',
+      'http-loopback-per-request-v1',
+      'https-loopback-origin-method-v1',
+      'https-loopback-per-request-v1',
+    ]),
     caseId: z.string().min(1).max(1000),
     mutationAllowed: z.boolean(),
     continuedReadRequests: policyCount,
@@ -16,6 +21,12 @@ const policyReceiptSchema = z
     proxiedMutationAttempts: policyCount,
     deniedRequests: policyCount,
     unscopedWireDenials: policyCount,
+    tlsTrustHash: z
+      .string()
+      .regex(/^sha256:[a-f0-9]{64}$/)
+      .optional(),
+    tlsVerifiedRequests: policyCount.optional(),
+    tlsRejectedRequests: policyCount.optional(),
     permissionMode: z.literal('per-request-v1').optional(),
     permissionRequests: policyCount.optional(),
     permissionApprovals: policyCount.optional(),
@@ -29,7 +40,7 @@ export type PlaywrightNativePolicyReceipt = z.infer<typeof policyReceiptSchema>
 const credentialReceiptSchema = z
   .object({
     version: z.literal('1'),
-    scope: z.literal('http-loopback-credential-broker-v1'),
+    scope: z.enum(['http-loopback-credential-broker-v1', 'https-loopback-credential-broker-v1']),
     caseId: z.string().min(1).max(1000),
     environmentId: z.string().regex(/^[A-Za-z0-9._-]{1,128}$/),
     requestId: z.string().uuid(),
@@ -51,6 +62,8 @@ type PlaywrightNativeReportInput = {
   expectedCases: Array<{ caseId: string; stepIds: string[] }>
   requireManagedPolicy?: boolean
   requireManagedPermission?: boolean
+  requireManagedHttpsPolicy?: boolean
+  expectedHttpsTrustHash?: string
   requireManagedCredentials?: boolean
   expectedCredentialEnvironmentId?: string
   expectedCredentialSteps?: Array<{ caseId: string; stepId: string }>
@@ -121,6 +134,13 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
   requireEvidence(input.reportText.length <= 8 * 1024 * 1024, 'report exceeds size bound')
   requireEvidence(input.exitCode === 0 || input.exitCode === 1, 'missing or unsupported process exit status')
   requireEvidence(input.expectedCases.length > 0 && input.expectedCases.length <= 256, 'invalid expected case count')
+  const requireHttps = Boolean(input.requireManagedHttpsPolicy || input.expectedHttpsTrustHash)
+  if (requireHttps)
+    requireEvidence(
+      typeof input.expectedHttpsTrustHash === 'string' && /^sha256:[a-f0-9]{64}$/.test(input.expectedHttpsTrustHash),
+      'expected HTTPS public trust identity is required',
+    )
+
   const expected = new Map<string, string[]>()
   for (const { caseId, stepIds } of input.expectedCases) {
     requireEvidence(!!caseId && !expected.has(caseId), 'duplicate or empty expected case ID')
@@ -227,9 +247,23 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
           'contradictory managed policy execution counts',
         )
         const p = policyReceipt
+        const httpsScope = p.scope.startsWith('https-')
+        requireEvidence(
+          httpsScope
+            ? p.tlsTrustHash !== undefined &&
+                (!input.expectedHttpsTrustHash || p.tlsTrustHash === input.expectedHttpsTrustHash) &&
+                p.tlsVerifiedRequests !== undefined &&
+                p.tlsRejectedRequests !== undefined &&
+                p.tlsVerifiedRequests <= p.proxiedReadAttempts + p.proxiedMutationAttempts &&
+                (p.tlsRejectedRequests === 0 || p.deniedRequests > 0)
+            : p.tlsTrustHash === undefined &&
+                p.tlsVerifiedRequests === undefined &&
+                p.tlsRejectedRequests === undefined,
+          'contradictory HTTPS transport evidence',
+        )
         if (p.permissionMode) {
           requireEvidence(
-            p.scope === 'http-loopback-per-request-v1' &&
+            (p.scope === 'http-loopback-per-request-v1' || p.scope === 'https-loopback-per-request-v1') &&
               p.mutationAllowed &&
               p.permissionRequests !== undefined &&
               p.permissionApprovals !== undefined &&
@@ -257,7 +291,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
           )
         } else
           requireEvidence(
-            p.scope === 'http-loopback-origin-method-v1' &&
+            (p.scope === 'http-loopback-origin-method-v1' || p.scope === 'https-loopback-origin-method-v1') &&
               [
                 p.permissionRequests,
                 p.permissionApprovals,
@@ -315,12 +349,29 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
           )
         }
       credentialsByCase.set(caseId, { credentialReceipt, fills })
+      if (credentialReceipt && policyReceipt)
+        requireEvidence(
+          credentialReceipt.scope === 'http-loopback-credential-broker-v1'
+            ? policyReceipt?.scope === 'http-loopback-per-request-v1'
+            : policyReceipt?.scope === 'https-loopback-per-request-v1',
+          'credential receipt differs from the exact managed transport scope',
+        )
       const hasManagedCredentialEvidence =
         !!credentialReceipt &&
         fills.some(f => f.field === 'password') &&
-        policyReceipt?.scope === 'http-loopback-per-request-v1' &&
+        ((credentialReceipt.scope === 'http-loopback-credential-broker-v1' &&
+          policyReceipt?.scope === 'http-loopback-per-request-v1') ||
+          (credentialReceipt.scope === 'https-loopback-credential-broker-v1' &&
+            policyReceipt?.scope === 'https-loopback-per-request-v1')) &&
         policyReceipt.permissionMode === 'per-request-v1'
 
+      const hasHttpsEvidence =
+        !!policyReceipt &&
+        policyReceipt.scope.startsWith('https-') &&
+        (policyReceipt.tlsVerifiedRequests ?? 0) > 0 &&
+        policyReceipt.tlsRejectedRequests === 0
+      if (policyReceipt?.scope.startsWith('https-') && !policyDenied)
+        requireEvidence(hasHttpsEvidence, 'HTTPS verdict lacks actual verified transport evidence')
       const unhandledDialogs = dialogIntents.filter(id => !handledDialogs.includes(id))
       const stoppedAt = observed.findIndex(s => s.error || s.duration < 0)
       requireEvidence(stoppedAt < 0 || stoppedAt === observed.length - 1, 'steps recorded after an Action error')
@@ -337,7 +388,8 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
             !policyDenied &&
             (!input.requireManagedPolicy || !!policyReceipt) &&
             (!input.requireManagedPermission || policyReceipt?.permissionMode === 'per-request-v1') &&
-            (!input.requireManagedCredentials || hasManagedCredentialEvidence) &&
+            (!requireHttps || hasHttpsEvidence) &&
+            ((!input.requireManagedCredentials && !credentialReceipt) || hasManagedCredentialEvidence) &&
             (!policyReceipt?.permissionMode ||
               (policyReceipt.permissionViolations === 0 &&
                 policyReceipt.permissionRequests === policyReceipt.permissionApprovals &&
@@ -384,7 +436,8 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
             !!observed[stoppedAt].error &&
             !unhandledDialogs.length &&
             !policyDenied &&
-            (!input.requireManagedCredentials || hasManagedCredentialEvidence) &&
+            ((!input.requireManagedCredentials && !credentialReceipt) || hasManagedCredentialEvidence) &&
+            (!requireHttps || hasHttpsEvidence) &&
             attempt.errors.length === 1 &&
             !!attempt.error &&
             (observed[stoppedAt].error?.message ?? observed[stoppedAt].error?.value) ===

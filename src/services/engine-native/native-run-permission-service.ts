@@ -1,3 +1,4 @@
+import { isNativeJourneyPermissionScope, isNativeHttpsPolicyScope } from '@/lib/engine-native/managed-policy-scope'
 import type { EngineNativeQualificationReceipt, Prisma, PrismaClient } from '@prisma/client'
 import { hashRuntimeCapsuleValue } from '@/lib/runtime-capsule/contracts'
 import { qualityJourneyExecutionConsentScopeSchema } from '@/lib/quality-journey/execution-contracts'
@@ -91,7 +92,7 @@ async function currentScope(tx: Prisma.TransactionClient, receiptId: string, req
     receipt.status !== 'RUNNING' ||
     receipt.testRun.status !== 'RUNNING' ||
     receipt.cancellationRequestedAt ||
-    receipt.policyScope !== nativePermissionScope ||
+    !isNativeJourneyPermissionScope(receipt.policyScope) ||
     (receipt.engine !== 'playwright' && receipt.engine !== 'selenium') ||
     receipt.testRun.intent !== 'QUALITY_JOURNEY' ||
     receipt.testRun.targetProjectId !== receipt.targetProjectId
@@ -122,7 +123,8 @@ async function currentScope(tx: Prisma.TransactionClient, receiptId: string, req
     selected.nativeTarget !== receipt.engine ||
     selected.testCaseId !== receipt.caseId ||
     selected.retainedNativeSource?.artifactHash !== receipt.artifactHash ||
-    selected.retainedNativeSource?.policyScope !== nativePermissionScope
+    selected.retainedNativeSource?.policyScope !== receipt.policyScope ||
+    (selected.retainedNativeSource?.tlsTrustHash ?? null) !== (receipt.tlsTrustHash ?? null)
   )
     throw conflict()
   const grants = await tx.qualityJourneyExecutionConsent.findMany({ where: { executionCycleId: cycle.id } })
@@ -148,7 +150,8 @@ async function currentScope(tx: Prisma.TransactionClient, receiptId: string, req
     scope.environmentSnapshotHash !== cycle.environmentSnapshotHash ||
     scope.nativeTarget !== receipt.engine ||
     scope.nativeSourceHashes?.[owner.preparedCapsuleId] !== receipt.artifactHash ||
-    scope.nativePolicyScopes?.[owner.preparedCapsuleId] !== nativePermissionScope ||
+    scope.nativePolicyScopes?.[owner.preparedCapsuleId] !== receipt.policyScope ||
+    (scope.nativeTlsTrustHashes?.[owner.preparedCapsuleId] ?? null) !== (receipt.tlsTrustHash ?? null) ||
     !scope.preparedRuntimeCapsuleIds.includes(owner.preparedCapsuleId)
   )
     throw conflict()
@@ -179,7 +182,7 @@ export function nativeRequestScopeHash(
     | 'engine'
     | 'policyScope'
   > &
-    Partial<Pick<EngineNativeQualificationReceipt, 'credentialMode' | 'credentialScopeVersion'>>,
+    Partial<Pick<EngineNativeQualificationReceipt, 'credentialMode' | 'credentialScopeVersion' | 'tlsTrustHash'>>,
   request: Pick<
     NativePermissionRequest,
     'requestId' | 'caseId' | 'stepId' | 'origin' | 'method' | 'path' | 'expiresAt'
@@ -194,6 +197,7 @@ export function nativeRequestScopeHash(
     environmentId: receipt.environmentId,
     engine: receipt.engine,
     policyScope: receipt.policyScope,
+    ...(receipt.tlsTrustHash ? { tlsTrustHash: receipt.tlsTrustHash } : {}),
     ...(isNativeCredentialLoginScope(receipt.policyScope)
       ? { credentialMode: receipt.credentialMode, credentialScopeVersion: receipt.credentialScopeVersion }
       : {}),
@@ -423,7 +427,7 @@ export async function assertNativePermissionConsumption(
   consumedIds: string[],
 ) {
   if (
-    (receipt.policyScope !== nativePermissionScope && !isNativeCredentialLoginScope(receipt.policyScope)) ||
+    (!isNativeJourneyPermissionScope(receipt.policyScope) && !isNativeCredentialLoginScope(receipt.policyScope)) ||
     (isNativeCredentialLoginScope(receipt.policyScope) &&
       ((receipt.engine !== 'playwright' && receipt.engine !== 'selenium') ||
         receipt.policyScope !== nativeCredentialLoginScopeForEngine(receipt.engine) ||
@@ -431,6 +435,7 @@ export async function assertNativePermissionConsumption(
         receipt.credentialMode !== 'brokered-http-loopback-v1' ||
         receipt.credentialScopeVersion === null ||
         requestIds.length !== 1)) ||
+    isNativeHttpsPolicyScope(receipt.policyScope) !== !!receipt.tlsTrustHash ||
     caseId !== receipt.caseId ||
     requestIds.length > 128 ||
     new Set(requestIds).size !== requestIds.length ||

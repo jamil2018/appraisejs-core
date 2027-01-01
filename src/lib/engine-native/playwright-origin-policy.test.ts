@@ -39,7 +39,7 @@ it('ships identical source with explicit HTTP loopback scope and no raw policy d
   const artifact = preparePlaywrightArtifact({ cases: [scenario('case', '/read')] })
   expect(artifact.files.find(f => f.path === 'managed-policy.cjs')?.source).toBe(playwrightOriginPolicySource)
   expect(playwrightOriginPolicySource).toContain("target.hostname!=='127.0.0.1'")
-  expect(playwrightOriginPolicySource).toContain("server.on('connect', (_request, socket)")
+  expect(playwrightOriginPolicySource).toContain("server.on('connect', (_request, socket, head)")
   expect(playwrightOriginPolicySource).toContain("routeWebSocket('**/*'")
   expect(playwrightOriginPolicySource).not.toContain('console.log')
   expect(playwrightOriginPolicySource).not.toContain('net.connect')
