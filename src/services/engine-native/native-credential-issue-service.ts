@@ -11,7 +11,17 @@ export const nativeCredentialModes = {
 export const nativeCredentialScopeForEngine = (engine: 'playwright' | 'selenium') =>
   engine === 'playwright' ? 'http-loopback-credential-broker-v1' : 'http-loopback-credential-dom-v1'
 const unavailable = () => Error('Native credential is unavailable for the exact reviewed environment.')
-const credentialReference = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/
+export const privateCredentialReference = (reference: string | null | undefined) =>
+  Boolean(
+    reference &&
+    /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(reference) &&
+    !/^(?:PATH|HOME|TMPDIR|TMP|TEMP|PLAYWRIGHT_BROWSERS_PATH|CHROME_BIN|CHROMEDRIVER_PATH|NODE_OPTIONS|NODE_PATH|APPRAISE_BASE_URL|APPRAISE_ALLOW_CHANGES|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NO_PROXY|GITHUB_TOKEN|GH_TOKEN|NPM_TOKEN|DATABASE_URL)$/i.test(
+      reference,
+    ) &&
+    !/^(?:APPRAISE_NATIVE_|APPRAISE_ENGINE_NATIVE_|APPRAISE_ENV_|NPM_CONFIG_|AWS_|OPENAI_|ANTHROPIC_|GITHUB_|CI_|LD_|DYLD_)/i.test(
+      reference,
+    ),
+  )
 const digest = (value: unknown) => 'sha256:' + createHash('sha256').update(canonicalContractJson(value)).digest('hex')
 
 /** Scope validation never reads a password value. It is safe to perform repeatedly
@@ -57,7 +67,7 @@ async function currentCredentialScope(tx: Prisma.TransactionClient, receiptId: s
   })
   if (
     !env?.passwordEnvironmentVariable ||
-    !credentialReference.test(env.passwordEnvironmentVariable) ||
+    !privateCredentialReference(env.passwordEnvironmentVariable) ||
     env.discoveryAuthTransitPolicyJson
   )
     throw unavailable()

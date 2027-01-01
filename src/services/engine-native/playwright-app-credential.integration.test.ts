@@ -40,7 +40,10 @@ it.runIf(process.platform !== 'win32' && ioEngine === '1')(
     let title = 'Checkout'
     let hold = false
     let heldRequest = false
-    const server = createServer((_, res) => {
+    let triggerWrite = false
+    let targetWrites = 0
+    const server = createServer((request, res) => {
+      if (request.method !== 'GET' && request.method !== 'HEAD') targetWrites++
       res.writeHead(200, { 'Content-Type': 'text/html' })
       if (hold) {
         heldRequest = true
@@ -52,7 +55,10 @@ it.runIf(process.platform !== 'win32' && ioEngine === '1')(
           title +
           '</title><h1 id="status">' +
           title +
-          '</h1><input type="password" id="shipping" />',
+          '</h1><input type="password" id="shipping" />' +
+          (triggerWrite
+            ? '<script>document.querySelector("#shipping").addEventListener("input",()=>fetch("/write",{method:"POST",body:"synthetic"}).catch(()=>{}))</script>'
+            : ''),
       )
     })
     try {
@@ -158,6 +164,24 @@ it.runIf(process.platform !== 'win32' && ioEngine === '1')(
         const extracted = await exec('unzip', ['-p', zipPath, file.path], { encoding: 'buffer' })
         expect(extracted.stdout).toEqual(file.bytes)
       }
+      await client.environment.update({ where: { id: environment.id }, data: { passwordEnvironmentVariable: 'PATH' } })
+      await expect(
+        runSavedNativeQualification({
+          client,
+          createQualificationTestRun: true,
+          projectId: project.id,
+          caseId: saved.id,
+          expectedUpdatedAt: saved.updatedAt,
+          artifactHash: prepared.artifactHash,
+          requestId: randomUUID(),
+          managedRoot: path.join(root, 'runs'),
+        }),
+      ).rejects.toThrow('private runtime credential reference')
+      expect(await client.testRun.count({ where: { targetProjectId: project.id } })).toBe(0)
+      await client.environment.update({
+        where: { id: environment.id },
+        data: { passwordEnvironmentVariable: 'APPRAISE_PW_OWNED_FIXTURE_PASSWORD' },
+      })
       for (const correct of [true, false]) {
         title = correct ? 'Checkout' : 'Wrong title'
         const selection = {
@@ -238,6 +262,29 @@ it.runIf(process.platform !== 'win32' && ioEngine === '1')(
 
       expect((await exportRetainedNativeArtifact(scope)).equals(zip)).toBe(true)
       expect(zip.includes(Buffer.from(password))).toBe(false)
+      triggerWrite = true
+      title = 'Checkout'
+      const deniedRequestId = randomUUID()
+      await expect(
+        runSavedNativeQualification({
+          client,
+          createQualificationTestRun: true,
+          projectId: project.id,
+          caseId: saved.id,
+          expectedUpdatedAt: saved.updatedAt,
+          artifactHash: prepared.artifactHash,
+          requestId: deniedRequestId,
+          managedRoot: path.join(root, 'runs'),
+        }),
+      ).rejects.toThrow('Native credential qualification did not complete')
+      const denied = await client.engineNativeQualificationReceipt.findUniqueOrThrow({
+        where: { targetProjectId_requestId: { targetProjectId: project.id, requestId: deniedRequestId } },
+        include: { testRun: true },
+      })
+      expect(denied.status).toBe('ERROR')
+      expect(denied.testRun?.result).toBe('BLOCKED')
+      expect(targetWrites).toBe(0)
+      triggerWrite = false
       hold = true
       const start = await startSavedNativeQualification({
         client,

@@ -16,7 +16,11 @@ import {
 import { credentialOperationId } from '@/lib/engine-native/playwright-credential'
 import { isPassiveNativeJourneyOperation } from '@/lib/engine-native/journey-passive-operations'
 import { readNativeCredentialProof, playwrightCredentialScope } from '@/lib/engine-native/result'
-import { startNativeRunCredentialSession, verifyNativeCredentialIssue } from './native-credential-issue-service'
+import {
+  startNativeRunCredentialSession,
+  verifyNativeCredentialIssue,
+  privateCredentialReference,
+} from './native-credential-issue-service'
 import { startNativeCredentialDenyMutationSocket } from './native-credential-deny-mutation'
 import { persistNativeTestRunReport } from './native-test-run-report'
 import { captureNativeRunArtifacts, readNativeArtifactDescriptors } from './native-artifact-custody'
@@ -131,7 +135,7 @@ export async function runSavedNativeQualification(input: {
               }
             : { credentialState: 'NONE', username: null, passwordEnvironmentVariable: null }),
         },
-        select: { id: true, baseUrl: true, scopeVersion: true },
+        select: { id: true, baseUrl: true, scopeVersion: true, passwordEnvironmentVariable: true },
         take: 100,
       })
       const matches = eligible.filter(env => {
@@ -144,6 +148,8 @@ export async function runSavedNativeQualification(input: {
       if (matches.length !== 1)
         throw Error('Register exactly one eligible environment at the configured native fixture origin.')
       const env = matches[0]!
+      if (credentialQualification && !privateCredentialReference(env.passwordEnvironmentVariable))
+        throw Error('Configure a private runtime credential reference for the owned fixture.')
       if (input.runSelection) {
         const selection = input.runSelection
         if (
@@ -369,6 +375,29 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
   try {
     if (await requested()) throw new NativeQualificationCancelled(null)
     const scope = { repository, projectId: receipt.targetProjectId, engine, artifactHash: receipt.artifactHash }
+    if (input.enforceNativeCredentials) {
+      const exact = await repository.read(scope)
+      const steps = exact.artifact.stepMappings
+      const environment = await input.client.environment.findFirst({
+        where: {
+          id: receipt.environmentId,
+          targetProjectId: receipt.targetProjectId,
+          archivedAt: null,
+          scopeVersion: receipt.credentialScopeVersion!,
+          credentialState: 'REFERENCE_CONFIGURED',
+        },
+        select: { passwordEnvironmentVariable: true },
+      })
+      if (
+        !environment ||
+        !privateCredentialReference(environment.passwordEnvironmentVariable) ||
+        exact.artifact.cases.length !== 1 ||
+        exact.artifact.extensions?.length ||
+        !steps.some(s => s.action.id === credentialOperationId) ||
+        steps.some(s => s.action.id !== credentialOperationId && !isPassiveNativeJourneyOperation(s.action.id))
+      )
+        throw Error('Native DOM-only credential qualification is unavailable for this exact reviewed case.')
+    }
     const materialized = await materializeRetainedNativeArtifact({ ...scope, managedRoot: input.managedRoot })
     // Exact engine dependency installation, with package lifecycle scripts disabled.
     // No generation/transpilation and no need to install or invoke Cucumber.
