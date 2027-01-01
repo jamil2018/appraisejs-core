@@ -1,7 +1,7 @@
 import { z } from 'zod'
 // Preparation consumes the existing canonical operation metadata only. Artifact
 // JavaScript imports no legacy runtime module, world object or dispatcher.
-import catalog from '../../../packages/cucumber-runtime/src/operations/definitions.json'
+import catalog from '../../../packages/cucumber-runtime/src/operations/definitions.json' with { type: 'json' }
 
 export type PlaywrightNativeFunction = {
   name: string

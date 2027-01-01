@@ -12,7 +12,7 @@ import { nativeSessionRuntimeSource } from './native-session-runtime'
 import { seleniumSessionResourceSource, seleniumSessionReporterSource } from './selenium-session-resources'
 import { seleniumLifecycleSource } from './selenium-lifecycle'
 import { sessionManifest, sessionManifestPath } from './native-session-artifact-support'
-import seleniumPackageLock from './selenium-lock.json'
+import seleniumPackageLock from './selenium-lock.json' with { type: 'json' }
 
 const json = JSON.stringify
 const directNames = {
