@@ -22,7 +22,7 @@ const exchange = (socketPath: string, input: unknown) =>
       output += chunk.toString()
     })
     socket.on('error', error => {
-      if ((error as NodeJS.ErrnoException).code === 'ECONNRESET') resolve(output)
+      if (['ECONNRESET', 'EPIPE'].includes((error as NodeJS.ErrnoException).code ?? '')) resolve(output)
       else reject(error)
     })
     socket.once('close', () => resolve(output))
