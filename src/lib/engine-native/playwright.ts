@@ -6,6 +6,7 @@ import {
   credentialFunction,
   credentialGuardSource,
   credentialReporterSource,
+  directHttpsReporterSource,
   credentialFixtureSource,
 } from './playwright-credential'
 import {
@@ -338,6 +339,7 @@ module.exports = { environmentURL, ${credentialProtected ? 'assertCredentialRunt
     { path: 'actions.cjs', source: actionsSource },
     { path: 'lifecycle.cjs', source: playwrightLifecycleSource },
     { path: 'managed-policy.cjs', source: playwrightOriginPolicySource },
+    { path: 'direct-https-reporter.cjs', source: directHttpsReporterSource },
     ...(credentialProtected ? [{ path: 'credential-reporter.cjs', source: credentialReporterSource }] : []),
     {
       path: 'playwright-fixtures.cjs',
@@ -346,12 +348,16 @@ module.exports = { environmentURL, ${credentialProtected ? 'assertCredentialRunt
     {
       path: 'playwright.config.cjs',
       source: `const { defineConfig } = require('@playwright/test')
+const directHttps=process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY==='authorized-request-v1'
+if(process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY && (!directHttps || ${credentialProtected || containsStaging || input.cases.some(c => c.steps.some(s => s.reviewedExtension)) || Boolean(input.reviewedExtensions?.length)}))
+  throw Error('Managed direct HTTPS does not admit credential, custom, or staged artifact source.')
+if(directHttps)process.env.PLAYWRIGHT_NO_COPY_PROMPT='1'
 ${credentialProtected ? "process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1'\n" : ''}const nativePermissionWait=process.env.APPRAISE_NATIVE_PERMISSION_MODE==='per-request-v1'?Number(process.env.APPRAISE_NATIVE_PERMISSION_WAIT_MS||2000):0
 if(nativePermissionWait!==0&&(!Number.isSafeInteger(nativePermissionWait)||nativePermissionWait<200||nativePermissionWait>600000))
   throw Error('Native permission wait is outside its bounded interval.')
 module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, timeout: 60000+nativePermissionWait,
-  use: { browserName: 'chromium', headless: true, ...(process.env.APPRAISE_NATIVE_POLICY === '1' ? {serviceWorkers:'block'} : {}) ${credentialProtected ? ", trace:'off', screenshot:'off', video:'off'" : ''} },
-  reporter: ${credentialProtected ? "[['./credential-reporter.cjs']]" : "[['list'], ['json', { outputFile: 'test-results/report.json' }]]"} })
+  use: { browserName: 'chromium', headless: true, ...(process.env.APPRAISE_NATIVE_POLICY === '1' ? {serviceWorkers:'block'} : {}) ${credentialProtected ? ", trace:'off', screenshot:'off', video:'off'" : ", ...(directHttps?{trace:'off',screenshot:'off',video:'off'}:{})"} },
+  reporter: ${credentialProtected ? "[['./credential-reporter.cjs']]" : "directHttps?[['./direct-https-reporter.cjs']]:[['list'], ['json', { outputFile: 'test-results/report.json' }]]"} })
 `,
     },
     {
