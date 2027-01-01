@@ -33,6 +33,7 @@ function scenario(caseId: string, actions: Action[]) {
 const randomIds = Object.keys(randomParityFunctions)
 const randomActions: Action[] = randomIds.flatMap((id, i): Action[] => [
   [id, { variableName: 'value' + i }],
+  ['browser.data.diagnostics.log.stored.variable', { variableName: 'value' + i }],
   ['browser.input.fill.input.with.stored.value', { fieldName: '#field', variableName: 'value' + i }],
   [
     'browser.text.assertion.assert.element.contains.stored.variable.text',
@@ -183,6 +184,12 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
         })
         expect(projected.cases.map(c => c.status)).toEqual(['passed', 'failed', 'failed', 'failed', 'failed', 'error'])
         expect(projected.cases[0].steps.every(s => s.status === 'passed')).toBe(true)
+        const diagnostics = projected.cases[0].steps.flatMap(s => (s.diagnostic ? [s.diagnostic] : []))
+        expect(diagnostics).toHaveLength(7)
+        expect(diagnostics.every(d => d.type === 'synthetic' && d.value.length > 0 && d.value !== '[REDACTED]')).toBe(
+          true,
+        )
+
         expect(projected.cases.slice(1).every(c => c.steps.slice(0, -1).every(s => s.status === 'passed'))).toBe(true)
         expect(reportText).not.toContain('synthetic private message')
         for (const f of artifact.files) expect(await readFile(path.join(root, f.path), 'utf8')).toBe(f.source)

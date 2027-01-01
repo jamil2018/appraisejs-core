@@ -84,6 +84,14 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
     it('replays byte-identical fixture upload, renamed download, redacted diagnostics, password fill and mismatch across owned targets', async () => {
       const root = await mkdtemp(path.join(tmpdir(), 'native-pw-full-parity-'))
       const observed: string[] = []
+      async function scanSecrets(cwd: string) {
+        for (const file of await readdir(cwd, { recursive: true, withFileTypes: true })) {
+          if (!file.isFile()) continue
+          const content = await readFile(path.join(file.parentPath, file.name))
+          for (const secret of observed.filter(v => v.length >= 36))
+            expect(content.includes(Buffer.from(secret)), 'Generated value leaked in ' + file.name).toBe(false)
+        }
+      }
       const server = createServer((req, res) => {
         if (req.url === '/download') {
           res.setHeader('Content-Disposition', 'attachment; filename="original.txt"')
@@ -103,7 +111,7 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
         res.end(`<!doctype html><title>Parity</title>
       <input id="file" type="file" onchange="this.files[0].text().then(t=>document.querySelector('#uploaded').textContent=this.files[0].name+':'+t)">
       <p id="uploaded"></p><a id="download" href="/download">Download</a>
-      <input id="password" type="password" oninput="fetch('/password-observed',{method:'POST',body:this.value}).then(()=>document.querySelector('#status').textContent=this.value.length>=32?'valid':'invalid')"><p id="status"></p>
+      <input id="password" type="password" oninput="fetch('/password-observed',{method:'POST',body:this.value}).then(()=>document.querySelector('#status').textContent=this.value.length>=32?'valid':'invalid');document.getElementById('echoPassword').textContent=this.value"><p id="status"></p><p id="echoPassword"></p>
       <input id="plain"><p id="expected">correct</p>`)
       })
       try {
@@ -127,18 +135,7 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
           log('savedDownload'),
           save,
         ]
-        const secretActions = [
-          open,
-          generate,
-          log('generatedPassword'),
-          fill,
-          equals('#status', 'valid'),
-          [
-            'browser.random.data.generate.random.unique.text.and.save.in.variable',
-            { variableName: 'synthetic' },
-          ] as Action,
-          log('synthetic'),
-        ]
+        const secretActions = [open, generate, log('generatedPassword'), fill, equals('#status', 'valid')]
         async function run(name: string, actions: Action[], code: number, artifact = prepare(actions)) {
           const cwd = path.join(root, name)
           for (const f of artifact.files) {
@@ -154,7 +151,10 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
             r => ({ code: 0, ...r }),
             e => ({ code: e.code, stdout: e.stdout, stderr: e.stderr }),
           )
-          expect(execution.code, execution.stdout + '\n' + execution.stderr).toBe(code)
+          for (const value of observed.filter(v => v.length >= 36)) {
+            expect((execution.stdout + execution.stderr).includes(value), 'Generated value leaked in stdio').toBe(false)
+          }
+          expect(execution.code, name + ' failed before expected exit').toBe(code)
           const reportText = await readFile(path.join(cwd, 'test-results/report.json'), 'utf8')
           const input = {
             reportText,
@@ -185,11 +185,8 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
         for (const name of ['secret-app', 'secret-export']) {
           const secret = await run(name, secretActions, 0, secretArtifact)
           expect(secret.result.cases[0].status).toBe('passed')
+          await scanSecrets(secret.cwd)
           expect(secret.result.cases[0].steps[2].diagnostic).toEqual({ type: 'sensitive', value: '[REDACTED]' })
-          expect(secret.result.cases[0].steps[6].diagnostic).toEqual({
-            type: 'synthetic',
-            value: expect.stringMatching(/^[a-f0-9-]{36}$/),
-          })
           expect(observed.at(-1)).toMatch(/^[A-Za-z0-9_-]{32}Aa1!$/)
           for (const value of observed.filter(v => v.length >= 36)) expect(secret.output).not.toContain(value)
           expect(
@@ -210,8 +207,10 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
           1,
         )
         expect(wrong.result.cases[0].status).toBe('error')
+        await scanSecrets(wrong.cwd)
         const changed = await run('secret-mismatch', [...secretActions.slice(0, 4), equals('#status', 'wrong')], 1)
         expect(changed.result.cases[0].status).toBe('failed')
+        await scanSecrets(changed.cwd)
         for (const value of observed.filter(v => v.length >= 36)) expect(changed.output).not.toContain(value)
       } finally {
         server.closeAllConnections()

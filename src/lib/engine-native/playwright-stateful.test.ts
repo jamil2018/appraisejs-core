@@ -201,7 +201,6 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
             scenario('pending', [
               open,
               ['browser.store.store.element.text', { elementName: '#seed', variableName: 'copy' }],
-              ['browser.data.diagnostics.log.stored.variable', { variableName: 'copy' }],
               ['browser.tabs.frames.dialogs.accept.next.dialog', {}],
             ]),
             scenario('isolated', [
@@ -254,6 +253,7 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF !== '1')(
           } else {
             const result = projected.cases[0]
             expect(result.status).toBe(exitCode === 0 ? 'passed' : 'failed')
+            expect(result.steps[2].diagnostic).toEqual({ type: 'string', value: '[REDACTED]' })
             expect(result.steps.slice(0, -1).every(s => s.status === 'passed')).toBe(true)
             expect(result.steps.at(-1)?.status).toBe(exitCode === 0 ? 'passed' : 'failed')
             const report = JSON.parse(reportText)

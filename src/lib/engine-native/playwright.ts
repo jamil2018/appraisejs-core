@@ -326,7 +326,7 @@ ${usesTouch ? 'test.use({hasTouch:true})\n' : ''}
 test(${stringify(testCase.caseId + ': ' + testCase.title)}, { annotation: { type: 'appraise.caseId', description: ${stringify(testCase.caseId)} } }, async ({ page }) => {
 ${requiresChanges ? "  test.skip(process.env.APPRAISE_ALLOW_CHANGES !== 'true', 'This test may change the target; set APPRAISE_ALLOW_CHANGES=true.')\n" : ''}${testCase.steps.some(step => step.reviewedExtension) ? "  if (process.env.APPRAISE_NATIVE_POLICY === '1') throw Error('Managed origin policy does not admit reviewed extension browser code.')\n" : ''}${credentialProtected ? '' : '  try {\n'}  const baseURL = actions.environmentURL()
   let activePage = page
-${credentialProtected ? '  await actions.assertCredentialRuntime(test.info(),page,baseURL)\n  try {\n' : ''}${
+${credentialProtected ? '  await actions.assertCredentialRuntime(test.info(),page,baseURL)\n  try {\n' : generatedPasswordProtected ? '  actions.assertGeneratedPasswordRuntime(test.info())\n' : ''}${
         usesState
           ? '  const state = actions.createActionState(test.info().annotations' +
             (usesArtifacts
@@ -377,9 +377,18 @@ ${includesState ? playwrightStatefulSource : ''}
 ${includesDiagnostics ? diagnosticSource : ''}
 ${includesArtifacts ? artifactStagingSource : ''}
 ${credentialProtected ? credentialGuardSource : ''}
+${
+  generatedPasswordProtected
+    ? `function assertGeneratedPasswordRuntime(info){
+  const reporters=info.config.reporter
+  const expected=require('node:path').resolve(__dirname,'credential-reporter.cjs')
+  if(reporters.length!==1||reporters[0][0]!==expected||info.project.use.trace!=='off'||info.project.use.screenshot!=='off'||info.project.use.video!=='off'||process.env.PLAYWRIGHT_NO_COPY_PROMPT!=='1')throw Error('Generated passwords require protected native reporting.')
+}`
+    : ''
+}
 ${definitions.map(({ name, body, reviewed, stateful }) => `async function ${name}(page, baseURL, input${reviewed ? ', locatorBindings' : stateful ? ', state, stepId' : name === credentialFunction.name ? ', stepId' : ''}) {\n  ${body}\n}`).join('\n\n')}
 
-module.exports = { environmentURL, ${credentialProtected ? 'assertCredentialRuntime, clearCredentialRuntime, ' : ''}${includesState ? 'createActionState, finishActionState, ' : ''}${definitions.map(({ name }) => name).join(', ')} }
+module.exports = { environmentURL, ${generatedPasswordProtected ? 'assertGeneratedPasswordRuntime, ' : ''}${credentialProtected ? 'assertCredentialRuntime, clearCredentialRuntime, ' : ''}${includesState ? 'createActionState, finishActionState, ' : ''}${definitions.map(({ name }) => name).join(', ')} }
 `
   const files = [
     { path: 'actions.cjs', source: actionsSource },

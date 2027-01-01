@@ -212,12 +212,20 @@ export function prepareStructuredPlaywrightInvocation(
   const contract = methods[input.operation]
   const args = contract.args.parse(JSON.parse(String(input.argumentsJson)))
   const validatedOptions = contract.options.parse(JSON.parse(String(input.optionsJson)))
+  const fixtureRefs: string[] = []
+  if (contract.fixtures) {
+    if (!Array.isArray(args)) throw Error('Invalid structured file binding arguments.')
+    const references = Array.isArray(args[0]) ? args[0] : [args[0]]
+    if (!references.every(value => typeof value === 'string'))
+      throw Error('Structured file binding requires string references.')
+    fixtureRefs.push(...references)
+  }
   const name =
     'structured' + (isLocator ? 'Locator' : 'Page') + input.operation[0].toUpperCase() + input.operation.slice(1)
   return {
     implementation: { name, body: contract.body, mutates: true },
     stateful: !!contract.stateful,
-    fixtureRefs: contract.fixtures ? (Array.isArray(args[0]) ? args[0] : [args[0]]) : [],
+    fixtureRefs,
     touch: !!contract.touch,
     media: !!contract.media,
     inputs: { ...(isLocator ? { elementName: input.elementName } : {}), args, options: validatedOptions },
