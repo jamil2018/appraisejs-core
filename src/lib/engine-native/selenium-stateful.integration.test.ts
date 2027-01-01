@@ -30,7 +30,29 @@ const value = (target: string, value: string) => step('browser.assertions.value'
 const click = (target: string) => step('browser.mouse.click', { target })
 const attr = (elementName: string, attribute: string, expected: string) =>
   step('browser.element.property.assertion.assert.element.attribute', { elementName, attribute, expected })
+const generated = ['address', 'email', 'first.name', 'full.name', 'last.name', 'phone', 'unique.text'].flatMap(
+  (kind, index) => [
+    step('browser.random.data.generate.random.' + kind + '.and.save.in.variable', {
+      variableName: 'generated' + index,
+    }),
+    step('browser.input.fill.input.with.stored.value', { fieldName: '#generated', variableName: 'generated' + index }),
+    step('browser.text.assertion.assert.element.contains.stored.variable.text', {
+      elementName: '#generatedEcho',
+      variableName: 'generated' + index,
+    }),
+  ],
+)
 const cases = [
+  {
+    caseId: 'generated-and-wheel',
+    steps: [
+      open,
+      step('browser.pointer.scroll.page.by.offset', { x: 0, y: 450 }),
+      step('browser.synchronization.wait.for.element.text', { elementName: '#scrollOut', expectedText: 'Scrolled' }),
+      ...generated,
+      text('#final', 'Correct'),
+    ],
+  },
   {
     caseId: 'keys',
     steps: [
@@ -170,7 +192,7 @@ body{margin:0;font:16px sans-serif} #pageCoord{position:absolute;top:0;left:0;wi
 <div id="right" oncontextmenu="event.preventDefault();setPointer('Right')">Right</div>
 <div id="drag" onpointerdown="dragging=true">Drag</div><div id="drop" onpointerup="if(dragging){setPointer('Dragged');dragging=false}">Drop</div>
 </div><div id="pointerOut">initial</div>
-<div id="source" data-ref="reference">Seed</div><div id="echo">The Seed is here</div><input id="copy"><input id="storedInput" value="FromInput"><textarea id="storedArea">Area</textarea>
+<input id="generated" oninput="generatedEcho.textContent=this.value"><div id="generatedEcho"></div><div id="scrollOut">Initial</div><div id="source" data-ref="reference">Seed</div><div id="echo">The Seed is here</div><input id="copy"><input id="storedInput" value="FromInput"><textarea id="storedArea">Area</textarea>
 <button id="confirm" onclick="dialogOut.textContent=String(confirm('Continue?'))">Confirm</button>
 <button id="prompt" onclick="dialogOut.textContent=prompt('Answer?')">Prompt</button>
 <button id="laterDialog" onclick="setTimeout(()=>alert('Later message'),850)">Dialog later</button>
@@ -179,6 +201,7 @@ body{margin:0;font:16px sans-serif} #pageCoord{position:absolute;top:0;left:0;wi
 <button id="laterResponse" onclick="setTimeout(()=>fetch('/response').then(()=>networkOut.textContent='done'),850)">Response later</button>
 <div id="networkOut">initial</div><div id="final">${good ? 'Correct' : 'Changed'}</div><div id="below">Below</div>
 </div><script>
+window.addEventListener('scroll',()=>document.getElementById('scrollOut').textContent='Scrolled');
 let dragging=false;const setPointer=v=>document.getElementById('pointerOut').textContent=v;
 document.getElementById('key').addEventListener('keydown',event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight')document.getElementById('modifier').textContent=event.shiftKey?'held':'released'});
 </script>`

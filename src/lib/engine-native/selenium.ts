@@ -18,6 +18,7 @@ import {
 import { seleniumManagedPolicySource } from './selenium-managed-policy'
 import { seleniumStockSelector, seleniumSelectorSource, parseSeleniumNativeLocator } from './selenium-selector'
 import seleniumPackageLock from './selenium-lock.json'
+import playwrightFakerPackageLock from './playwright-faker-package-lock.json'
 import seleniumCustomPackageLock from './selenium-custom-lock.json'
 import {
   prepareSeleniumReviewedExtension,
@@ -30,7 +31,12 @@ import {
 import { seleniumNativeReporter } from './selenium-result'
 import { seleniumLifecycleSource } from './selenium-lifecycle'
 import { extendedSeleniumOperations, extendedSeleniumActionSource } from './selenium-actions-extended'
-import { statefulSeleniumOperations, statefulSeleniumActionSource, seleniumBidiOperationIds } from './selenium-stateful'
+import {
+  statefulSeleniumOperations,
+  statefulSeleniumActionSource,
+  seleniumBidiOperationIds,
+  seleniumRandomOperations,
+} from './selenium-stateful'
 import {
   diagnosticSeleniumOperations,
   diagnosticSeleniumActionSource,
@@ -246,6 +252,25 @@ export function prepareSeleniumArtifact(value: {
   )
     throw Error('Native Selenium permission preparation requires one exact Journey activation.')
   const credentialProtected = cases.some(c => c.steps.some(s => s.operationId === seleniumCredentialOperationId))
+  const usesFaker = cases.some(c => c.steps.some(s => seleniumRandomOperations.some(([id]) => id === s.operationId)))
+  const baseLock = reviewedExtensions.length ? seleniumCustomPackageLock : seleniumPackageLock
+  const selectedLock = usesFaker
+    ? {
+        ...baseLock,
+        packages: {
+          ...baseLock.packages,
+          '': {
+            ...baseLock.packages[''],
+            devDependencies: { ...baseLock.packages[''].devDependencies, '@faker-js/faker': '10.5.0' },
+          },
+          'node_modules/@faker-js/faker': {
+            ...playwrightFakerPackageLock.packages['node_modules/@faker-js/faker'],
+            dev: true,
+          },
+        },
+      }
+    : baseLock
+
   if (
     credentialProtected &&
     (!changesData ||
@@ -296,10 +321,11 @@ export function prepareSeleniumArtifact(value: {
         devDependencies: {
           'selenium-webdriver': '4.55.0',
           ...(extensions.length && { '@types/selenium-webdriver': '4.35.7' }),
+          ...(usesFaker && { '@faker-js/faker': '10.5.0' }),
         },
       }),
     },
-    { path: 'package-lock.json', source: format(extensions.length ? seleniumCustomPackageLock : seleniumPackageLock) },
+    { path: 'package-lock.json', source: format(selectedLock) },
     ...Array.from(extensionFiles, ([path, source]) => ({ path, source })),
   ]
   let mutates = false

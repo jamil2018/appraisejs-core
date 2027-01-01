@@ -55,7 +55,24 @@ const key = text.refine(value => {
 const singleKey = text.refine(keyToken)
 const op = <T extends z.ZodType>(id: string, schema: T, fn: string, mutating = false) =>
   [id, schema, fn, mutating] as const
+const randomPrefix = 'browser.random.data.generate.random.'
+export const seleniumRandomOperations = [
+  op(randomPrefix + 'address.and.save.in.variable', variable, 'generateAddress'),
+  op(randomPrefix + 'email.and.save.in.variable', variable, 'generateEmail'),
+  op(randomPrefix + 'first.name.and.save.in.variable', variable, 'generateFirstName'),
+  op(randomPrefix + 'full.name.and.save.in.variable', variable, 'generateFullName'),
+  op(randomPrefix + 'last.name.and.save.in.variable', variable, 'generateLastName'),
+  op(randomPrefix + 'phone.and.save.in.variable', variable, 'generatePhone'),
+  op(randomPrefix + 'unique.text.and.save.in.variable', variable, 'generateUniqueText'),
+] as const
 export const statefulSeleniumOperations = [
+  ...seleniumRandomOperations,
+  op(
+    'browser.pointer.scroll.page.by.offset',
+    z.object({ x: z.number().int().min(-10000).max(10000), y: z.number().int().min(-10000).max(10000) }).strict(),
+    'scrollPage',
+    true,
+  ),
   op('browser.keyboard.press', z.object({ key }).strict(), 'pressKey', true),
   op('browser.keyboard.press.key.on.element', z.object({ key, elementName: selector }).strict(), 'pressKeyOn', true),
   op('browser.keyboard.hold.keyboard.key.down', z.object({ key: singleKey }).strict(), 'holdKey', true),
@@ -272,6 +289,14 @@ function store({variables},name,value) {
   if(!variables.has(name)&&variables.size>=200)throw new Error('Too many stored variables')
   variables.set(name,value)
 }
+async function generateAddress(context,{variableName}) {const {faker}=await import('@faker-js/faker');store(context,variableName,faker.location.streetAddress())}
+async function generateEmail(context,{variableName}) {const {faker}=await import('@faker-js/faker');store(context,variableName,faker.internet.email())}
+async function generateFirstName(context,{variableName}) {const {faker}=await import('@faker-js/faker');store(context,variableName,faker.person.firstName())}
+async function generateFullName(context,{variableName}) {const {faker}=await import('@faker-js/faker');store(context,variableName,faker.person.fullName())}
+async function generateLastName(context,{variableName}) {const {faker}=await import('@faker-js/faker');store(context,variableName,faker.person.lastName())}
+async function generatePhone(context,{variableName}) {const {faker}=await import('@faker-js/faker');store(context,variableName,faker.phone.number())}
+async function generateUniqueText(context,{variableName}) {const {faker}=await import('@faker-js/faker');store(context,variableName,faker.string.uuid())}
+async function scrollPage({driver},{x,y}) {await driver.actions({async:true}).scroll(0,0,x,y,'viewport',100).perform()}
 function stored({variables},name) {if(typeof variables.get(name)!=='string')throw new Error('Missing stored string '+name);return variables.get(name)}
 async function storeElementText(context,{elementName,variableName}) {store(context,variableName,(await (await one(context.driver,elementName)).getProperty('textContent'))??'')}
 async function storeInputText(context,{elementName,variableName}) {
@@ -396,5 +421,5 @@ async function waitForDialog(context,{variableName}) {
 }
 async function waitForRequest(context,{urlPart}) {await waitEvent(context,'request',data=>data.request.url.includes(urlPart))}
 async function waitForResponse(context,{urlPart,status}) {await waitEvent(context,'response',data=>data.response.url.includes(urlPart)&&data.response.status===status)}
-Object.assign(module.exports,{pressKey,pressKeyOn,holdKey,releaseKey,typeSequentially,focusElement,blurElement,doubleClick,rightClick,hoverElement,dragElement,scrollElement,clickCoordinates,clickElementCoordinates,fillEditable,fillDate,setLocalStorage,setSessionStorage,clearWebStorage,assertLocalStorage,assertSessionStorage,storeElementText,storeInputText,storeTextAreaText,storeElementAttribute,storeCurrentUrl,storePageTitle,assertContainsStored,fillStored,setStorageFromStored,navigateStored,acceptNextDialog,dismissNextDialog,answerNextPrompt,waitForDialog,waitForRequest,waitForResponse,flushDialog})
+Object.assign(module.exports,{generateAddress,generateEmail,generateFirstName,generateFullName,generateLastName,generatePhone,generateUniqueText,scrollPage,pressKey,pressKeyOn,holdKey,releaseKey,typeSequentially,focusElement,blurElement,doubleClick,rightClick,hoverElement,dragElement,scrollElement,clickCoordinates,clickElementCoordinates,fillEditable,fillDate,setLocalStorage,setSessionStorage,clearWebStorage,assertLocalStorage,assertSessionStorage,storeElementText,storeInputText,storeTextAreaText,storeElementAttribute,storeCurrentUrl,storePageTitle,assertContainsStored,fillStored,setStorageFromStored,navigateStored,acceptNextDialog,dismissNextDialog,answerNextPrompt,waitForDialog,waitForRequest,waitForResponse,flushDialog})
 `
