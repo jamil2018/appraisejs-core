@@ -392,6 +392,29 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
             expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch'])
             expect(workflow.permissions).toEqual({ contents: 'read' })
             expect(workflow.jobs['native-tests'].env.APPRAISE_BASE_URL).toBe('${{ inputs.base_url }}')
+            const guard = workflow.jobs['native-tests'].steps.find(
+              (step: { name?: string }) => step.name === 'Require explicit data-changing execution approval',
+            )
+            if (independentMutation) {
+              expect(workflow.on.workflow_dispatch.inputs.allow_data_changes).toMatchObject({
+                type: 'boolean',
+                default: false,
+              })
+              expect(workflow.jobs['native-tests'].env.APPRAISE_ALLOW_CHANGES).toBe('${{ inputs.allow_data_changes }}')
+              expect(guard.run).toBe('test "$APPRAISE_ALLOW_CHANGES" = true')
+              expect(() =>
+                execFileSync('bash', ['-c', guard.run], {
+                  env: { ...process.env, APPRAISE_ALLOW_CHANGES: 'false' },
+                  stdio: 'pipe',
+                }),
+              ).toThrow()
+              expect(writes).toBe(1)
+              execFileSync('bash', ['-c', guard.run], { env: { ...process.env, APPRAISE_ALLOW_CHANGES: 'true' } })
+            } else {
+              expect(workflow.jobs['native-tests'].env.APPRAISE_ALLOW_CHANGES).toBe('false')
+              expect(guard).toBeUndefined()
+            }
+
             for (const f of artifact.files)
               expect(await readFile(join(packageDir, f.path))).toEqual(Buffer.from(f.source))
             execFileSync('sha256sum', ['--check', '--strict', manifest], { cwd: dir })
@@ -405,8 +428,8 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
             execFileSync('sha256sum', ['--check', '--strict', manifest], { cwd: dir })
             const env: NodeJS.ProcessEnv = {
               ...process.env,
-              APPRAISE_BASE_URL: 'http://127.0.0.1:43217',
-              APPRAISE_ALLOW_CHANGES: 'false',
+              APPRAISE_BASE_URL: fixtureUrl,
+              APPRAISE_ALLOW_CHANGES: independentMutation ? 'true' : 'false',
               NODE_PATH: '',
               NODE_OPTIONS: '',
             }
@@ -445,7 +468,10 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
                 : parseSeleniumNativeResult({ reportText: output, exitCode: 0, expectedCases })
             expect(result.cases).toHaveLength(1)
             expect(result.cases[0].status).toBe('passed')
-            expect(result.cases[0].steps.map(step => step.status)).toEqual(['passed', 'passed'])
+            expect(result.cases[0].steps.map(step => step.status)).toEqual(
+              independentMutation ? ['passed', 'passed', 'passed'] : ['passed', 'passed'],
+            )
+            if (independentMutation) expect(writes).toBe(2)
             expect(await prisma.engineNativeArtifact.count({ where: { targetProjectId } })).toBe(1)
           } finally {
             await rm(dir, { recursive: true, force: true })

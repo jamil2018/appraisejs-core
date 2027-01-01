@@ -1,3 +1,4 @@
+import { nativeCiScopes, nativeCiExecutionChoice } from '@/lib/engine-native/ci-eligibility'
 import { Download, GitBranch } from 'lucide-react'
 import prisma from '@/config/db-config'
 import Link from 'next/link'
@@ -24,7 +25,7 @@ export default async function PlaywrightExportPage({ searchParams }: { searchPar
   const query = await searchParams
   const project = await requireActiveProject(typeof query.project === 'string' ? query.project : undefined)
   if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1') {
-    const runs = await prisma.testRun.findMany({
+    const candidates = await prisma.testRun.findMany({
       where: {
         targetProjectId: project.id,
         intent: 'INDEPENDENT',
@@ -33,7 +34,7 @@ export default async function PlaywrightExportPage({ searchParams }: { searchPar
         engineNativeQualification: {
           is: {
             status: 'COMPLETED',
-            policyScope: { in: ['http-loopback-origin-method-v1', 'http-loopback-get-head-v1'] },
+            policyScope: { in: [...nativeCiScopes] },
           },
         },
       },
@@ -41,11 +42,23 @@ export default async function PlaywrightExportPage({ searchParams }: { searchPar
         id: true,
         name: true,
         startedAt: true,
-        engineNativeQualification: { select: { engine: true, artifactHash: true } },
+        engineNativeQualification: {
+          select: {
+            engine: true,
+            artifactHash: true,
+            policyScope: true,
+            targetReviewJson: true,
+            targetReviewHash: true,
+            credentialMode: true,
+          },
+        },
       },
       orderBy: [{ startedAt: 'desc' }, { id: 'asc' }],
       take: 25,
     })
+    const runs = candidates.filter(
+      run => run.engineNativeQualification && nativeCiExecutionChoice(run.engineNativeQualification),
+    )
     return (
       <div className="min-w-0 max-w-5xl space-y-4">
         <header className="space-y-1">
