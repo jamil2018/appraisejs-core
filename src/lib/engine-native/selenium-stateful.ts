@@ -293,6 +293,8 @@ async function assertLocalStorage({driver},{key,expected}) {assert.equal(await d
 async function assertSessionStorage({driver},{key,expected}) {assert.equal(await driver.executeScript(k=>sessionStorage.getItem(k)??'',key),expected)}
 function store({variables},name,value) {
   if(typeof value!=='string'||value.length>65536)throw new Error('Stored value is not a bounded string')
+  for(const item of variables.values())if(item?.type==='sensitive'&&typeof item.value==='string'&&value.includes(item.value))
+    throw Error('Sensitive generated value cannot enter ordinary runtime storage')
   if(!variables.has(name)&&variables.size>=200)throw new Error('Too many stored variables')
   if(variables.get(name)?.type==='sensitive')throw new Error('Sensitive runtime value cannot be overwritten')
   variables.set(name,value)

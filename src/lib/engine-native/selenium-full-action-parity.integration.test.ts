@@ -90,7 +90,7 @@ it('covers exact stock inventory, fixed direct methods and rejects malformed pat
     loc('unsupported', 'click', '#input', [], { unknown: true }),
     loc('unsupported', 'setInputFiles', '#upload', ['/tmp/private']),
     page('unsafe', 'goto', ['//example.invalid']),
-    page('unsafe', 'waitForLoadState', ['networkidle']),
+    page('unsafe', 'waitForLoadState', ['invalid-state']),
     loc('unsafe', 'fill', '#input', [{ $stored: '' }]),
   ])
     expect(() => prepare([invalid], [])).toThrow()
@@ -162,6 +162,23 @@ const server = createServer((req, res) => {
     })
     return
   }
+  if (req.url === '/slow') {
+    setTimeout(() => res.end('network ready'), 900)
+    return
+  }
+  if (req.url === '/held') {
+    setTimeout(() => res.end('late'), 1800)
+    return
+  }
+  if (req.url === '/network-idle' || req.url === '/network-long') {
+    res.setHeader('Content-Type', 'text/html')
+    res.end(
+      '<title>Idle fixture</title><div id="network">pending</div><script>fetch("' +
+        (req.url === '/network-idle' ? '/slow' : '/held') +
+        '").then(r=>r.text()).then(text=>document.getElementById("network").textContent=text)</script>',
+    )
+    return
+  }
   if (req.url === '/download') {
     res
       .writeHead(200, {
@@ -198,6 +215,12 @@ it.skipIf(!browserAvailable)(
       s('clear', 'browser.input.clear', { elementName: '#input' }),
       s('cleared', 'browser.assertions.value', { target: '#input', value: '' }),
       s('reload', 'browser.navigation.reload'),
+      s('managed-go', 'browser.navigation.goto', { url: '/next' }),
+      s('managed-back', 'browser.navigation.go.back'),
+      s('managed-back-title', 'browser.browser.assertion.assert.page.title', { expected: 'Fixture' }),
+      s('managed-forward', 'browser.browser.state.go.forward'),
+      s('managed-forward-title', 'browser.browser.assertion.assert.page.title', { expected: 'Next' }),
+      s('return', 'browser.navigation.goto', { url: '/' }),
       s('wait', 'browser.waits.duration', { duration: 0.01 }),
       s('force', 'browser.pointer.force.click.element', { elementName: '#covered' }),
       assertion('overlay-received', '#signal', 'overlay'),
@@ -321,6 +344,18 @@ it.skipIf(!browserAvailable)(
         }),
       ]),
       c('changed', [open('/changed'), assertion('wrong', '#truth', 'expected')]),
+      c('idle', [
+        open('/network-idle'),
+        s('stock-idle', 'browser.synchronization.wait.for.load.state', { state: 'networkidle' }),
+        assertion('settled', '#network', 'network ready'),
+        page('goto-idle', 'goto', ['/network-idle'], { waitUntil: 'networkidle' }),
+        assertion('second-settled', '#network', 'network ready'),
+        page('structured-idle', 'waitForLoadState', ['networkidle']),
+      ]),
+      c('idle-timeout', [
+        open('/network-long'),
+        page('held-idle', 'waitForLoadState', ['networkidle'], { timeout: 600 }),
+      ]),
     ]
     const artifact = prepareSeleniumArtifact({ changesData: true, cases, fixtures: [...fixtures, secondFixture] })
     try {
@@ -381,6 +416,8 @@ it.skipIf(!browserAvailable)(
             popup: 'passed',
             negative: 'error',
             changed: 'failed',
+            idle: 'passed',
+            'idle-timeout': 'error',
           }
           expect(row.status, expected.caseId + ' ' + result.stdout + '\n' + result.stderr).toBe(wanted[expected.caseId])
           if (expected.caseId === 'file') {
@@ -411,6 +448,8 @@ it.skipIf(!browserAvailable)(
           ['popup', 'passed'],
           ['negative', 'error'],
           ['changed', 'failed'],
+          ['idle', 'passed'],
+          ['idle-timeout', 'error'],
         ])
         expect((await readdir(cwd)).some(n => n.startsWith('native-fixtures-'))).toBe(false)
         for (const file of artifact.files) expect(await readFile(path.join(cwd, file.path), 'utf8')).toBe(file.source)
@@ -447,6 +486,10 @@ it.skipIf(!browserAvailable)(
         s('generate', 'browser.random.data.generate.random.password.and.save.in.variable', { variableName: 'pw' }),
         s('bad-field', 'browser.input.fill.input.with.stored.value', { fieldName: '#input', variableName: 'pw' }),
       ]),
+      c('echo-taint', [
+        ...steps,
+        s('capture-echo', 'browser.store.store.element.text', { elementName: '#echo', variableName: 'ordinary' }),
+      ]),
       c('wrong-use', [
         open(),
         s('generate', 'browser.random.data.generate.random.password.and.save.in.variable', { variableName: 'pw' }),
@@ -482,8 +525,8 @@ it.skipIf(!browserAvailable)(
         expectedCases: cases.map(x => ({ caseId: x.caseId, stepIds: x.steps.map(s => s.stepId) })),
       })
       // The fixture independently captured two actual generated values, which are never printed.
-      expect(capturedPasswords.length).toBe(2)
-      expect(new Set(capturedPasswords).size).toBe(2)
+      expect(capturedPasswords.length).toBe(3)
+      expect(new Set(capturedPasswords).size).toBe(3)
       for (const password of capturedPasswords) {
         expect(password.length > 20).toBe(true)
         expect(
@@ -496,6 +539,7 @@ it.skipIf(!browserAvailable)(
         ['secret-good', 'passed'],
         ['secret-fail', 'failed'],
         ['wrong-target', 'error'],
+        ['echo-taint', 'error'],
         ['wrong-use', 'error'],
       ])
       expect(parsed.cases[0].steps[2].diagnostic).toEqual({ type: 'sensitive', value: '[REDACTED]' })

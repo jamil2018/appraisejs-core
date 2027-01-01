@@ -90,7 +90,7 @@ export const extendedSeleniumOperations = [
   op('browser.wait.wait.for.url.route', z.object({ route }).strict(), 'waitRoute'),
   op(
     'browser.synchronization.wait.for.load.state',
-    z.object({ state: z.enum(['load', 'domcontentloaded']) }).strict(),
+    z.object({ state: z.enum(['load', 'domcontentloaded', 'networkidle']) }).strict(),
     'waitLoad',
   ),
   op('browser.waits.page-ready', z.object({}).strict(), 'waitPageReady'),
@@ -262,8 +262,19 @@ async function assertOrderedTexts({driver},{target,expectedTexts}) {
   assert.deepEqual(actual,expectedTexts)
 }
 
-async function goBack({driver}) {await driver.navigate().back()}
-async function goForward({driver}) {await driver.navigate().forward()}
+async function managedHistory(context,delta){
+ const {driver,policy}=context
+ const {BrowsingContext}=require('selenium-webdriver/bidi/generated/browsing_context')
+ const domain=await BrowsingContext.create(driver),selected=await driver.getWindowHandle()
+ let timer
+ try{await Promise.race([domain.traverseHistory({context:selected,delta}),
+  new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Managed native history navigation timed out')),15000)})])}
+ finally{clearTimeout(timer)}
+ await policy.check()
+ await waitLoad(context,{state:'load'})
+}
+async function goBack(context) {if(process.env.APPRAISE_NATIVE_POLICY==='1')return managedHistory(context,-1);await context.driver.navigate().back()}
+async function goForward(context) {if(process.env.APPRAISE_NATIVE_POLICY==='1')return managedHistory(context,1);await context.driver.navigate().forward()}
 async function waitUrl({driver,policy},{expected}) {
   await driver.wait(async()=> (await policy.currentUrl(driver)).includes(expected),10000,'Expected URL substring did not become available')
 }
@@ -281,7 +292,9 @@ async function assertRoute({driver,policy},{route}) {
   assert.equal(actual,expected)
   assert.equal(matched,true)
 }
-async function waitLoad({driver},{state}) {
+async function waitLoad(context,{state}) {
+  if(state==='networkidle')return waitNativeNetworkIdle(context)
+  const {driver}=context
   await driver.wait(async()=>{const ready=await driver.executeScript('return document.readyState');return ready==='complete'||(state==='domcontentloaded'&&ready==='interactive')},10000,'Document did not reach expected state')
 }
 async function waitPageReady(context){await waitLoad(context,{state:'domcontentloaded'})}

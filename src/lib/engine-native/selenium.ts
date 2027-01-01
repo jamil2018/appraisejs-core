@@ -24,6 +24,7 @@ import {
   prepareSeleniumStructuredOperation,
   seleniumStructuredActionSource,
 } from './selenium-structured'
+import { seleniumNetworkIdleSource } from './selenium-network-idle'
 import { seleniumManagedPolicySource } from './selenium-managed-policy'
 import { seleniumMutationActivationSource } from './selenium-mutation-activation'
 import { seleniumOwnedHttpsSource } from './selenium-owned-https'
@@ -189,7 +190,19 @@ async function goToPath({driver, baseURL,policy}, {url}) {
   if (target.origin !== new URL(baseURL).origin) throw new Error('Path must remain on the selected deployment')
   await policy.navigate(driver,target.href)
 }
-async function reload({driver}) { await driver.navigate().refresh() }
+async function reload(context) {
+  const {driver,policy}=context
+  if(process.env.APPRAISE_NATIVE_POLICY!=='1')return driver.navigate().refresh()
+  // Avoid a classic ChromeDriver command holding its queue while managed
+  // request interception waits for that same session to continue a request.
+  const {BrowsingContext}=require('selenium-webdriver/bidi/generated/browsing_context')
+  const domain=await BrowsingContext.create(driver),selected=await driver.getWindowHandle()
+  let timer
+  try{await Promise.race([domain.reload({context:selected,wait:'complete'}),
+    new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Managed native reload timed out')),15000)})])}
+  finally{clearTimeout(timer)}
+  await policy.check()
+}
 async function assertTitle({driver}, {expected}) {
   // WebDriver click resolves before a form submission/navigation necessarily replaces
   // the document. Match the native test assertion's bounded eventual semantics.
@@ -384,6 +397,7 @@ export function prepareSeleniumArtifact(value: {
         diagnosticSeleniumActionSource +
         seleniumArtifactSource +
         seleniumStructuredActionSource +
+        seleniumNetworkIdleSource +
         (generatedSecretProtected ? generatedSecretProtectionSource : '') +
         (credentialProtected ? seleniumCredentialSource : '') +
         (extensions.length ? seleniumCustomActionRuntime : ''),
@@ -517,6 +531,13 @@ export function prepareSeleniumArtifact(value: {
   if (mutates && !changesData)
     throw new Error('Selenium plan contains a modifying operation; explicit changesData classification required')
   for (const { c, calls } of specs) {
+    const observesNetworkIdle = c.steps.some(
+      step =>
+        (step.operationId === 'browser.synchronization.wait.for.load.state' && step.inputs.state === 'networkidle') ||
+        ([seleniumStructuredLocatorId, seleniumStructuredPageId].includes(step.operationId) &&
+          (String(step.inputs.argumentsJson).includes('networkidle') ||
+            String(step.inputs.optionsJson).includes('networkidle'))),
+    )
     const source = `const { test } = require('node:test')
 const { Builder } = require('selenium-webdriver')
 const chrome = require('selenium-webdriver/chrome')
@@ -534,7 +555,7 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.hash)
     throw new Error('Invalid deployment target')
   const options = new chrome.Options().addArguments('--headless=new')
-  ${c.steps.some(step => seleniumBidiOperationIds.has(step.operationId) || seleniumDiagnosticBidiIds.has(step.operationId) || seleniumArtifactOperationIds.has(step.operationId) || [seleniumStructuredLocatorId, seleniumStructuredPageId].includes(step.operationId)) ? 'options.enableBidi()' : ''}
+  ${observesNetworkIdle || c.steps.some(step => seleniumBidiOperationIds.has(step.operationId) || seleniumDiagnosticBidiIds.has(step.operationId) || seleniumArtifactOperationIds.has(step.operationId) || [seleniumStructuredLocatorId, seleniumStructuredPageId].includes(step.operationId)) ? 'options.enableBidi()' : ''}
   ${c.steps.some(s => ['browser.tabs.frames.dialogs.accept.next.dialog', 'browser.tabs.frames.dialogs.dismiss.next.dialog', 'browser.tabs.frames.dialogs.answer.next.prompt.dialog', 'browser.synchronization.wait.for.dialog'].includes(s.operationId)) ? "options.set('unhandledPromptBehavior','ignore')" : ''}
   if (process.env.CHROME_BIN) options.setChromeBinaryPath(process.env.CHROME_BIN)
   const lifecycle = createBrowserLifecycle()
@@ -579,6 +600,7 @@ test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPR
     await cancellation.step(() => policy.attach(driver))
     context = {artifacts:{caseId:${literal(c.caseId)},items:new Map(),bytes:0},driver, baseURL: target.href, signal:cancellation.signal, variables:new Map(),heldKeys:new Set(),pendingDialog:null,policy,fixtures:${fixtures.length ? "require('../native-fixtures.json')" : '[]'}}
     ${c.steps.some(step => seleniumDownloadOperationIds.has(step.operationId)) ? 'await cancellation.step(()=>actions.setupDownloadStaging(context))' : ''}
+    ${observesNetworkIdle ? 'await cancellation.step(()=>actions.startNativeNetworkIdle(context))' : ''}
     await cancellation.step(()=>actions.startBrowserDiagnostics(context,${literal({ console: c.steps.some(s => s.operationId === 'browser.assertions.no-console-errors'), network: c.steps.some(s => s.operationId === 'browser.assertions.no-failed-network-requests') })}))
 ${calls}    await cancellation.step(() => actions.flushDialog(context,true))
     policyReceipt=await cancellation.step(() => policy.finish())

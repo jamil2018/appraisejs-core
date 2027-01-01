@@ -40,7 +40,7 @@ const path = z
   .max(2000)
   .regex(/^\/(?![/\\])[^\\\r\n\t]*$/)
 const urlRoute = path.refine(v => !/[?*#\[\]]/.test(v))
-const loadState = z.enum(['load', 'domcontentloaded'])
+const loadState = z.enum(['load', 'domcontentloaded', 'networkidle'])
 const selectValue = z.union([
   text,
   z.object({ value: text }).strict(),
@@ -322,27 +322,29 @@ async function structuredTap(context,{elementName,options}){
  if(keys.length)throw Error('Native structured touch modifiers are not qualified')
  await domain.performActions({context:await driver.getWindowHandle(),actions:[touch]})
 }
-async function structuredReady(driver,state='load',timeout=10000){
+async function structuredReady(context,state='load',timeout=10000){
+ if(state==='networkidle')return waitNativeNetworkIdle(context,timeout)
+ const {driver}=context
  await driver.wait(async()=>{const ready=await driver.executeScript('return document.readyState');return ready==='complete'||(state==='domcontentloaded'&&ready==='interactive')},timeout,'Document did not reach requested load state')
 }
 async function structuredNavigation(context,options,action){
  const {driver}=context
  const timeout=options.timeout??15000
  await driver.manage().setTimeouts({pageLoad:timeout,script:timeout,implicit:0})
- try{await action();await structuredReady(driver,options.waitUntil??'load',timeout)}
+ try{await action();await structuredReady(context,options.waitUntil??'load',timeout)}
  finally{await driver.manage().setTimeouts({pageLoad:15000,script:15000,implicit:0})}
 }
-async function structuredGoBack(context,{options}){await structuredNavigation(context,options,()=>context.driver.navigate().back())}
-async function structuredGoForward(context,{options}){await structuredNavigation(context,options,()=>context.driver.navigate().forward())}
+async function structuredGoBack(context,{options}){await structuredNavigation(context,options,()=>goBack(context))}
+async function structuredGoForward(context,{options}){await structuredNavigation(context,options,()=>goForward(context))}
 async function structuredGoto(context,{args,options}){await structuredNavigation(context,options,()=>goToPath(context,{url:args[0]}))}
-async function structuredReload(context,{options}){await structuredNavigation(context,options,()=>context.driver.navigate().refresh())}
+async function structuredReload(context,{options}){await structuredNavigation(context,options,()=>reload(context))}
 async function structuredViewport(context,{args}){await setNativeViewport(context,args[0])}
-async function structuredLoadState({driver},{args,options}){await structuredReady(driver,args[0]??'load',options.timeout)}
+async function structuredLoadState(context,{args,options}){await structuredReady(context,args[0]??'load',options.timeout)}
 async function structuredWaitTimeout({signal},{args}){await sleep(args[0],undefined,{signal})}
 async function structuredWaitUrl(context,{args,options}){
  const expected=new URL(args[0],context.baseURL)
  await context.driver.wait(async()=>{const url=new URL(await context.policy.currentUrl(context.driver));return url.origin===expected.origin&&url.pathname===expected.pathname},options.timeout??10000,'Expected exact URL route did not become available')
- await structuredReady(context.driver,options.waitUntil??'load',options.timeout)
+ await structuredReady(context,options.waitUntil??'load',options.timeout)
 }
 async function structuredPageScreenshot({driver},{options}){
  if(options.fullPage){

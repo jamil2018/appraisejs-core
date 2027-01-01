@@ -40,7 +40,7 @@ describe('Selenium stock operation inventory', () => {
       expect(Object.keys(schema.shape).sort(), id).toEqual(op.inputs.map(input => input.name).sort())
     }
   })
-  it('rejects networkidle, non-CSS locator, non-integer index, unsupported operations and unqualified Journey locator modes', () => {
+  it('admits native networkidle and rejects non-CSS locator, non-integer index, unsupported operations and unqualified Journey locator modes', () => {
     const test = (operationId: string, inputs: Record<string, string | number | boolean>, locatorMode?: 'journey') =>
       prepareSeleniumArtifact({
         changesData: true,
@@ -56,7 +56,7 @@ describe('Selenium stock operation inventory', () => {
           },
         ],
       })
-    expect(() => test('browser.synchronization.wait.for.load.state', { state: 'networkidle' })).toThrow()
+    expect(() => test('browser.synchronization.wait.for.load.state', { state: 'networkidle' })).not.toThrow()
     expect(() =>
       test('browser.forms.select.dropdown.option.by.value', { elementName: 'text=foo', value: 'x' }),
     ).toThrow()
