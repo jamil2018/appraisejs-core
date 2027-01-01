@@ -7,6 +7,7 @@ import { approvedStepAt } from '@/lib/quality-journey/approved-step-mapping'
 import { preparedRuntimeCapsuleSchema } from '@/lib/quality-journey/automation-contracts'
 import { readApprovedScenario } from '@/services/coordinator/prepared-scenario-approval'
 import { readNativeJourneyEvidence } from '@/services/engine-native/native-journey-evidence'
+import { verifyNativeQualificationReceipt } from '@/services/engine-native/qualification-history'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import {
   hashRuntimeCapsuleBytes,
@@ -447,11 +448,79 @@ export async function readReportJourneyAssertion(
   const report = await loadReportStep(client, scope)
   if (!report || report.testRun.result !== 'FAILED') return null
   try {
+    if (report.testRun.engineNativeQualification) return await readNativeReportFailureLineage(report, client)
     return await readVerifiedLineage(report, client, access)
   } catch (error) {
     // An old report may outlive its capsule bytes or contain an unreadable retained projection.
     if (error instanceof Error) return null
     throw error
+  }
+}
+
+/** Verify a native failed report step against the exact retained run and approved mapping.
+ * A report projection is not itself authority to rerun. */
+async function readNativeReportFailureLineage(report: HistoricalReport, client: PrismaClient) {
+  const selected = readSelectedStep(report)
+  if (!selected || selected.step.status !== 'FAILED') return null
+  const { targetProjectId, id: testRunId } = report.testRun
+  const review = await readNativeHistoricalRunApproval(
+    {
+      targetProjectId,
+      testRunId,
+      testCaseId: selected.testCaseId,
+      requiredResult: 'FAILED',
+    },
+    client,
+  )
+  if (!review) return null
+  const native = await client.engineNativeQualificationReceipt.findUniqueOrThrow({ where: { id: review.attemptId } })
+  const artifact = await new EngineNativeArtifactRepository(client).readHistorical({
+    projectId: targetProjectId,
+    engine: native.engine as 'playwright' | 'selenium',
+    artifactHash: native.artifactHash,
+  })
+  const result = verifyNativeQualificationReceipt(native, artifact)
+  const mapping = artifact.artifact.stepMappings.filter(m => m.caseId === selected.testCaseId)
+  const caseResult = result.cases.find(c => c.caseId === selected.testCaseId)
+  const index = mapping.findIndex(m => selected.step.matchLocation === 'native:' + m.stepId)
+  if (
+    index < 0 ||
+    selected.step.order !== index + 1 ||
+    selected.step.name !== mapping[index].action.id ||
+    selected.reportScenario.cucumberId !== selected.testCaseId ||
+    selected.reportScenario.reportFeature.uri !== 'native:' + artifact.artifactHash ||
+    caseResult?.steps[index]?.stepId !== mapping[index].stepId ||
+    caseResult.steps[index].status !== 'failed'
+  )
+    return null
+  const prepared = await loadPreparedScenario(client, review.preparedCapsuleId, targetProjectId)
+  const approval = prepared && readApprovedScenario(prepared)
+  if (!prepared || !approval) return null
+  const manifest = preparedManifestSchema.parse(JSON.parse(prepared.manifestJson))
+  const step = approvedStepAt(
+    approval.exact.behavioralIntent.steps,
+    manifest.steps.map(s => s.stepId),
+    index,
+  )
+  if (!step || !native.reportHash) return null
+  return {
+    scenarioTitle: review.scenarioTitle,
+    scenarioRevisionId: review.scenarioRevisionId,
+    portfolioRevision: review.portfolioRevision,
+    approvalId: review.approvalId,
+    approvedAt: approval.decision.createdAt,
+    attemptId: review.attemptId,
+    evidenceReceiptId: review.receiptId,
+    receiptHash: review.receiptHash,
+    reportHash: native.reportHash,
+    testRunId,
+    journeyId: review.journeyId,
+    executionCycleId: review.sourceCycleId,
+    definition: mapping[index].action,
+    observedError: 'Native assertion failed.',
+    grouped: false as const,
+    nativeObservation: undefined,
+    step,
   }
 }
 

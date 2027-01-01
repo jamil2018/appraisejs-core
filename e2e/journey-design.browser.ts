@@ -357,6 +357,19 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
                 nativeTarget: engine.toLowerCase(),
                 receiptId: cycle.evidenceReceipts[0].id,
               })
+            const { readReportJourneyAssertion } = await import('../src/services/report/journey-assertion-lineage')
+            const failed = await prisma.reportStep.findFirstOrThrow({
+              where: { status: 'FAILED', reportScenario: { reportFeature: { reportId: run.reports[0].id } } },
+            })
+            const selectedFailure = { reportId: run.reports[0].id, reportStepId: failed.id, targetProjectId: id }
+            await expect(readReportJourneyAssertion(selectedFailure, prisma)).resolves.toMatchObject({
+              testRunId: run.id,
+              attemptId: run.engineNativeQualification!.id,
+              evidenceReceiptId: cycle.evidenceReceipts[0].id,
+            })
+            await prisma.reportStep.update({ where: { id: failed.id }, data: { matchLocation: 'native:tampered' } })
+            await expect(readReportJourneyAssertion(selectedFailure, prisma)).resolves.toBeNull()
+            await prisma.reportStep.update({ where: { id: failed.id }, data: { matchLocation: failed.matchLocation } })
             const originalReceipt = run.engineNativeQualification!.receiptHash
             site.setExploreHeading('Explore')
             await page.goto('/conversations/new?project=' + id)
