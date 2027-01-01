@@ -34,6 +34,8 @@ function preflight(){
       process.env.APPRAISE_NATIVE_POLICY||process.env.APPRAISE_NATIVE_CREDENTIAL_MODE||
       process.env.APPRAISE_NATIVE_PERMISSION_MODE||process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY||
       process.env.APPRAISE_ENV_PASSWORD||process.env.APPRAISE_ENV_USERNAME||process.env.SELENIUM_REMOTE_URL||
+      ['HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','http_proxy','https_proxy','all_proxy','GLOBAL_AGENT_HTTP_PROXY','NODE_USE_ENV_PROXY'].some(k=>process.env[k])||
+      Object.keys(process.env).some(k=>k.startsWith('APPRAISE_NATIVE_SESSION_')||k.startsWith('APPRAISE_NATIVE_IDENTITY_'))||
       ['DEBUG','NODE_DEBUG','SELENIUM_DEBUG','CHROMEDRIVER_VERBOSE','CHROME_LOG_FILE','PWDEBUG','PLAYWRIGHT_DEBUG','NODE_OPTIONS'].some(k=>process.env[k])||
       process.execArgv.some(arg=>/^(?:--inspect|--cpu-prof|--heap-prof|--report|--trace)/.test(arg)))throw fail()
     if(process.env[prefix+'APPROVED_ORIGIN']!==target.origin)throw fail()
