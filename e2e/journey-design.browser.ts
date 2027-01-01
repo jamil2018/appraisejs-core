@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises'
+import { appendFile, mkdtemp, readFile, rm, stat, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer } from 'node:http'
@@ -187,6 +188,58 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
           await panel.getByRole('button', { name: 'Prepare and review native source' }).click()
           await expect(panel.getByRole('link', { name: 'Download exact retained source' })).toBeVisible()
           const native = await prisma.engineNativeJourneyBinding.findFirstOrThrow({ where })
+          if (process.env.APPRAISE_E2E_NATIVE_PROJECT_FOLDER === '1') {
+            const stored = await prisma.engineNativeArtifact.findUniqueOrThrow({
+              where: { targetProjectId_artifactHash: { targetProjectId: id, artifactHash: native.artifactHash } },
+            })
+            const files = JSON.parse(stored.artifactJson).files as Array<{ path: string; source: string }>
+            const dir = join(
+              workspace,
+              'appraise-tests',
+              'native-' + engine.toLowerCase() + '-' + native.artifactHash.slice(7),
+            )
+            await expect(stat(dir)).rejects.toMatchObject({ code: 'ENOENT' })
+            await panel.getByText('Export native source to project', { exact: true }).click()
+            const preview = panel.getByRole('button', { name: 'Preview native project files' })
+            await preview.click()
+            await panel.getByRole('button', { name: 'Create exact source package' }).click()
+            await expect(panel.getByRole('status').filter({ hasText: /Added · appraise-tests/ })).toBeVisible()
+            for (const file of files) expect(await readFile(join(dir, file.path))).toEqual(Buffer.from(file.source))
+            const receipt = await prisma.journeyProjectExport.findFirstOrThrow({ where: { ...where, phase: 'RESULT' } })
+            expect(JSON.parse(receipt.evidenceJson)).toMatchObject({ result: 'Added', after: stored.executableHash })
+            await preview.click()
+            await panel.getByRole('button', { name: 'Record unchanged package' }).click()
+            await expect(panel.getByRole('status').filter({ hasText: /Unchanged · appraise-tests/ })).toBeVisible()
+            // Normal standalone native CLI: no Appraise compilation or provider.
+            const runNative = promisify(execFile)
+            await runNative('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], {
+              cwd: dir,
+              timeout: 90000,
+            })
+            await expect(
+              runNative('npm', ['test'], {
+                cwd: dir,
+                timeout: 90000,
+                env: {
+                  ...process.env,
+                  APPRAISE_BASE_URL: site.origin,
+                  APPRAISE_NATIVE_POLICY: '',
+                  APPRAISE_NATIVE_LIFECYCLE_SOCKET: '',
+                },
+              }),
+            ).resolves.toMatchObject({ stdout: expect.any(String) })
+            for (const file of files) expect(await readFile(join(dir, file.path))).toEqual(Buffer.from(file.source))
+            // This isolated fixture owns these generated runtime outputs.
+            await rm(join(dir, 'node_modules'), { recursive: true, force: true })
+            await rm(join(dir, 'test-results'), { recursive: true, force: true })
+            const changed = join(dir, files.find(f => f.path.startsWith('tests/'))!.path)
+            await appendFile(changed, '\n// local human edit, never restored or used in managed execution')
+            await preview.click()
+            await expect(panel.getByRole('alert').filter({ hasText: /never overwritten/ })).toBeVisible()
+            expect(await readFile(changed, 'utf8')).toContain('local human edit')
+            expect(await prisma.journeyProjectExport.count({ where })).toBe(4)
+            expect(await prisma.engineNativeArtifact.count({ where: { targetProjectId: id } })).toBe(1)
+          }
           expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(0)
           expect(await prisma.qualityJourneyExecutionCycle.count({ where })).toBe(0)
           await page.getByRole('button', { name: 'Review run permission' }).click()
