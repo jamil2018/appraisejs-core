@@ -35,6 +35,7 @@ const files = playwrightProjectFiles(project.id, [
   },
 ])
 const exported = {
+  leftOut: [],
   files,
   scenarios: [
     {
