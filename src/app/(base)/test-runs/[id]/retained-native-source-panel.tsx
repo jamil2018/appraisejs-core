@@ -76,6 +76,27 @@ export async function RetainedNativeSourcePanel({
             Download exact native source
           </a>
         )}
+        {active &&
+          run.intent === 'INDEPENDENT' &&
+          run.status === 'COMPLETED' &&
+          run.result === 'PASSED' &&
+          receipt.status === 'COMPLETED' &&
+          ['http-loopback-origin-method-v1', 'http-loopback-get-head-v1'].includes(receipt.policyScope ?? '') && (
+            <p>
+              <a
+                className="text-sm underline"
+                download
+                href={
+                  '/api/test-runs/' +
+                  encodeURIComponent(runId) +
+                  '/download?' +
+                  new URLSearchParams({ targetProjectId: projectId, artifact: 'native-ci' })
+                }
+              >
+                Download exact native CI package
+              </a>
+            </p>
+          )}
         {run.intent === 'QUALITY_JOURNEY' && (
           <p className="text-xs text-muted-foreground">
             Download executable Journey source from its current approved Preparation.
