@@ -17,6 +17,8 @@ import { withProjectScope } from '@/lib/project-scope'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { TestAutomationAccount } from './test-automation-account'
+import { NativeApiClientIdentityApproval, type NativeApiClientReview } from './native-api-client-identity-grant'
+import type { NativeApiClientGrant } from '@/lib/engine-native/native-api-client-contract'
 import { selectedCredentialCase } from '@/lib/test-automation-account'
 import { useRef, useState } from 'react'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
@@ -107,10 +109,12 @@ const TestRunForm = ({
     caseCount: number
     targetReview?: { hash: string; baseUrl: string; changesData: boolean }
     credentialReview?: { hash: string; baseUrl: string; scopeVersion: number }
+    apiClientReview?: NativeApiClientReview
   }
   const [nativePrepared, setNativePrepared] = useState<NativePrepared | null>(null)
   const [nativeFile, setNativeFile] = useState('')
   const [approvedNativeChanges, setApprovedNativeChanges] = useState<string | null>(null)
+  const [apiClientIdentities, setApiClientIdentities] = useState<NativeApiClientGrant | null>(null)
 
   function requiredAccount(values: TestRun) {
     if (nativeReview) return
@@ -144,6 +148,7 @@ const TestRunForm = ({
       if (nativeReview && (!nativePrepared || nativePrepared.fingerprint !== fingerprint)) {
         setNativePrepared(null)
         setApprovedNativeChanges(null)
+        setApiClientIdentities(null)
         const prepared = await prepareNativeTestRunAction(submitValue, {
           projectId,
           moduleId,
@@ -164,6 +169,8 @@ const TestRunForm = ({
       }
       if (nativePrepared?.targetReview?.changesData && approvedNativeChanges !== nativePrepared.targetReview.hash)
         return
+      if (nativePrepared?.apiClientReview && nativePrepared.apiClientReview.hash !== apiClientIdentities?.approvalHash)
+        return
       const res =
         nativeReview && nativePrepared
           ? await createNativeTestRunAction(submitValue, nativePrepared.artifactHash, nativePrepared.requestId, {
@@ -171,11 +178,13 @@ const TestRunForm = ({
               moduleId,
               independentTargetHash: nativePrepared.targetReview?.hash,
               credentialTargetHash: nativePrepared.credentialReview?.hash,
+              apiClientIdentities: nativePrepared.apiClientReview ? (apiClientIdentities ?? undefined) : undefined,
               approveDataChanges:
                 !!nativePrepared.targetReview?.changesData &&
                 approvedNativeChanges === nativePrepared.targetReview.hash,
             })
           : await onSubmitAction(undefined, submitValue, id)
+      if (nativePrepared?.apiClientReview) setApiClientIdentities(null)
       if (res.status === 200) {
         toast({
           title: successTitle,
@@ -516,6 +525,14 @@ const TestRunForm = ({
                                 </span>
                               </label>
                             )}
+                            {currentNative.apiClientReview && (
+                              <NativeApiClientIdentityApproval
+                                key={currentNative.apiClientReview.hash}
+                                review={currentNative.apiClientReview}
+                                onGrant={setApiClientIdentities}
+                                approved={apiClientIdentities?.approvalHash === currentNative.apiClientReview.hash}
+                              />
+                            )}
                             <p className="text-xs text-muted-foreground">
                               {currentNative.engine} · {currentNative.caseCount} scenarios ·{' '}
                               {currentNative.executableHash.slice(0, 19)}
@@ -585,6 +602,8 @@ const TestRunForm = ({
                       disabled={
                         !canSubmit ||
                         (!!account && readyAccount !== account.identity) ||
+                        (!!currentNative?.apiClientReview &&
+                          apiClientIdentities?.approvalHash !== currentNative.apiClientReview.hash) ||
                         (!!currentNative?.targetReview?.changesData &&
                           approvedNativeChanges !== currentNative.targetReview.hash)
                       }

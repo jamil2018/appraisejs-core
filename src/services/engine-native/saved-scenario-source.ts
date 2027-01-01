@@ -1,3 +1,8 @@
+import {
+  parseNativeApiClientConfiguration,
+  applyNativeApiClientConfiguration,
+} from '@/lib/engine-native/native-api-client-authoring'
+import { validateNativeApiClientCases } from '@/lib/engine-native/native-api-client-contract'
 import { createHash } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
@@ -131,6 +136,8 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
     select: {
       id: true,
       title: true,
+      nativeApiClientResourceJson: true,
+      collaborationManaged: true,
       updatedAt: true,
       steps: {
         select: { id: true, order: true, invocationJson: true },
@@ -199,12 +206,20 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
       action: invocation.step,
     }
   })
+  if (testCase.nativeApiClientResourceJson && testCase.collaborationManaged)
+    throw Error('Credential-bound API client declarations require an independent editable scenario.')
+  const apiClients = applyNativeApiClientConfiguration({
+    caseId: testCase.id,
+    apiClients: parseNativeApiClientConfiguration(testCase.nativeApiClientResourceJson),
+    steps,
+  })
   if (
+    !apiClients &&
     !['browser.navigation.goto', 'browser.navigation.navigate.to.environment.base.url'].includes(steps[0]!.operationId)
   )
     throw new ServiceError('Native preparation requires a first Action opening the selected site.', 'VALIDATION', 400)
   const isMutating = engine === 'playwright' ? isNativePlaywrightMutating : isNativeSeleniumMutating
-  const changesData = reviewedExtensions.length > 0 || steps.some(s => isMutating(s.operationId))
+  const changesData = Boolean(apiClients) || reviewedExtensions.length > 0 || steps.some(s => isMutating(s.operationId))
   // Bounded qualification: source explicitly binds the single reviewed POST /login, never an export/run rewrite.
   const credentialSubmissionPath =
     engine === 'selenium' &&
@@ -223,6 +238,7 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
         caseId: testCase.id,
         title: testCase.title,
         steps,
+        ...(apiClients ? { apiClients } : {}),
         changesData,
         engine,
         ...(credentialSubmissionPath ? { credentialSubmissionPath, permissionMode: 'per-request-v1' } : {}),
@@ -239,7 +255,9 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
   const scenarioRevisionId = testCase.id + ':' + revisionDigest
   const plan = engineNativePlanSchema.parse({
     compilerRevision: ENGINE_NATIVE_COMPILER_REVISION,
-    cases: [{ caseId: testCase.id, scenarioRevisionId, title: testCase.title, steps }],
+    cases: [
+      { caseId: testCase.id, scenarioRevisionId, title: testCase.title, steps, ...(apiClients ? { apiClients } : {}) },
+    ],
     changesData,
     ...(credentialSubmissionPath ? { credentialSubmissionPath, permissionMode: 'per-request-v1' } : {}),
     ...(reviewedExtensions.length ? { reviewedExtensions } : {}),
@@ -303,6 +321,7 @@ export async function readSavedNativeSelectionPlan(tx: Prisma.TransactionClient,
     changesData: individual.some(r => r.plan.changesData),
     ...(extensions.size ? { reviewedExtensions: [...extensions.values()] } : {}),
   })
+  validateNativeApiClientCases(plan.cases)
   return { engine, plan }
 }
 export async function prepareSavedNativeSelectionInTransaction(

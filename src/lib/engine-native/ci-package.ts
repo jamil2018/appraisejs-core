@@ -1,3 +1,4 @@
+import { readNativeApiClientManifest } from './native-api-client-contract'
 import { zipBuffer } from '@/lib/zip-buffer'
 import { nativeArtifactFiles, nativeArtifactJson, type SealedNativeArtifact } from './artifact'
 
@@ -8,6 +9,8 @@ export function nativeCiPackageFiles(
   { allowDataChanges = false }: { allowDataChanges?: boolean } = {},
 ) {
   const { artifact, artifactHash } = retained
+  if (readNativeApiClientManifest(artifact.files))
+    throw Error('Credential-bound API source requires a private per-run grant, not an automated CI package.')
   const suffix = artifactHash.slice(7)
   if (!/^[a-f0-9]{64}$/.test(suffix)) throw Error('Invalid retained native source.')
   const id = 'native-' + artifact.engine + '-' + suffix

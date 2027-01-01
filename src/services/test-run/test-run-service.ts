@@ -978,10 +978,34 @@ export async function prepareNativeFixtureRunSource(
     { timeout: 30000 },
   )
   let targetReview: { hash: string; baseUrl: string; changesData: boolean } | undefined
+  const { readNativeApiClientManifest, apiClientIdentityApproval, exactNativeApiClientTarget } =
+    await import('@/lib/engine-native/native-api-client-contract')
+  const apiClients = readNativeApiClientManifest(prepared.artifact.files)
+  if (
+    apiClients &&
+    (!independentTarget ||
+      process.platform === 'win32' ||
+      prepared.artifact.files.some(f => f.path === 'native-session-manifest.json'))
+  )
+    throw new ServiceError(
+      'Credential-bound API clients require an exact independent owned loopback target.',
+      'CONFLICT',
+      409,
+    )
+  let apiClientReview:
+    | {
+        hash: string
+        baseUrl: string
+        refs: Array<{ ref: string; kind: 'bearer' | 'basic' }>
+        cases: NonNullable<typeof apiClients>['cases']
+      }
+    | undefined
   let credentialReview: { hash: string; baseUrl: string; scopeVersion: number } | undefined
   const needsCredential = prepared.artifact.stepMappings.some(
     m => m.action.id === 'browser.forms.fill.configured.credential',
   )
+  if (needsCredential && apiClients)
+    throw new ServiceError('API-client identities cannot be combined with browser credentials.', 'CONFLICT', 409)
   if (needsCredential) {
     if (process.env.APPRAISE_ENGINE_NATIVE_CREDENTIAL_QUALIFICATION !== '1')
       throw new ServiceError('Managed native credentials are not enabled.', 'CONFLICT', 409)
@@ -1036,6 +1060,18 @@ export async function prepareNativeFixtureRunSource(
       ...(prepared.changesData ? { allowDataChanges: true as const } : {}),
     })
     targetReview = { hash: sealed.hash, baseUrl, changesData: prepared.changesData }
+    if (apiClients) {
+      exactNativeApiClientTarget(baseUrl)
+      apiClientReview = {
+        hash: apiClientIdentityApproval(
+          { projectId: targetProjectId, artifactHash: prepared.artifactHash, baseUrl },
+          apiClients,
+        ).hash,
+        baseUrl,
+        refs: apiClients.identityRefs,
+        cases: apiClients.cases,
+      }
+    }
   }
   return {
     artifactHash: prepared.artifactHash,
@@ -1045,6 +1081,7 @@ export async function prepareNativeFixtureRunSource(
     caseCount: prepared.artifact.cases.length,
     targetReview,
     credentialReview,
+    apiClientReview,
   }
 }
 export async function startNativeFixtureRunFromValue(
@@ -1056,6 +1093,7 @@ export async function startNativeFixtureRunFromValue(
   independentTargetHash?: string,
   approveDataChanges?: boolean,
   credentialTargetHash?: string,
+  apiClientIdentities?: import('@/lib/engine-native/native-api-client-contract').NativeApiClientGrant,
 ) {
   const selection = await resolveNativeFixtureSelection(value, targetProjectId, moduleId)
   const { startSavedNativeQualification, defaultNativeQualificationRoot } =
@@ -1070,6 +1108,7 @@ export async function startNativeFixtureRunFromValue(
     independentTargetHash,
     approveDataChanges,
     credentialTargetHash,
+    apiClientIdentities,
     requireCredentialTargetReview: true,
     managedRoot: defaultNativeQualificationRoot(),
     createQualificationTestRun: true,

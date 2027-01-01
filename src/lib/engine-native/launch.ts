@@ -1,3 +1,8 @@
+import {
+  readNativeApiClientManifest,
+  apiClientIdentityEnvironment,
+  type NativeApiClientGrant,
+} from './native-api-client-contract'
 import { DIRECT_SESSION_POLICY } from './direct-session'
 import { nativeHttpsOwnedPolicy, nativeDirectHttpsPolicy } from './managed-policy-scope'
 import { ownedNativeTargetScope } from '@/services/engine-native/managed-https-admission'
@@ -80,6 +85,7 @@ export async function launchMaterializedNativeQualification(input: {
   enforceManagedPolicy?: boolean
   permission?: { socketPath: string; token: string; waitMs: number }
   credential?: { socketPath: string; token: string; environmentId: string; login?: boolean }
+  apiClientIdentities?: NativeApiClientGrant
   onControl?: (control: NativeCancellationControl) => Promise<void>
 }) {
   const windows = process.platform === 'win32'
@@ -158,6 +164,25 @@ export async function launchMaterializedNativeQualification(input: {
     throw Error('Native credential execution requires exact owned fixture admission.')
   const retained = await input.repository.read(input)
   const { artifact } = retained
+  const apiClients = readNativeApiClientManifest(artifact.files)
+  if (
+    Boolean(apiClients) !== Boolean(input.apiClientIdentities) ||
+    (apiClients &&
+      (windows ||
+        !input.approvedIndependentTarget ||
+        !input.allowIndependentChanges ||
+        input.enforceManagedPolicy ||
+        input.credential ||
+        artifact.files.some(f => f.path === 'native-session-manifest.json')))
+  )
+    throw Error('Credential-bound API launch requires the exact private reviewed independent grant.')
+  const apiClientEnv = apiClients
+    ? apiClientIdentityEnvironment(
+        { projectId: input.projectId, artifactHash: input.artifactHash, baseUrl: input.baseUrl },
+        apiClients,
+        input.apiClientIdentities!,
+      )
+    : {}
   if (
     input.enforceManagedPolicy &&
     (!hasManagedNativePolicy(artifact) ||
@@ -200,7 +225,7 @@ export async function launchMaterializedNativeQualification(input: {
     throw Error('Install the exact native engine dependency from this artifact lockfile before running.')
   const cli = input.engine === 'playwright' ? path.join(path.dirname(packagePath), 'cli.js') : undefined
   const argv = cli ? [cli, ...artifact.entrypoint.slice(1)] : artifact.entrypoint.slice(1)
-  const env: Record<string, string> = { APPRAISE_BASE_URL: target.href }
+  const env: Record<string, string> = { APPRAISE_BASE_URL: target.href, ...apiClientEnv }
   if (input.allowFixtureChanges === true || input.allowIndependentChanges === true) env.APPRAISE_ALLOW_CHANGES = 'true'
   if (input.enforceManagedPolicy) env.APPRAISE_NATIVE_POLICY = '1'
   if (input.directHttps) {

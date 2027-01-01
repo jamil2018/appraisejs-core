@@ -1,4 +1,9 @@
 import {
+  readNativeApiClientManifest,
+  apiClientIdentityEnvironment,
+  type NativeApiClientGrant,
+} from '@/lib/engine-native/native-api-client-contract'
+import {
   isNativeHttpsPolicyScope,
   isNativeDirectHttpsPolicyScope,
   isNativeDirectSessionScope,
@@ -75,6 +80,7 @@ export async function runSavedNativeQualification(input: {
   independentTargetHash?: string
   approveDataChanges?: boolean
   credentialTargetHash?: string
+  apiClientIdentities?: NativeApiClientGrant
   requireCredentialTargetReview?: boolean
   managedRoot: string
   /** Internal fixture TestRun binding, not admitted from the ordinary UI until lifecycle parity. */
@@ -228,6 +234,24 @@ export async function runSavedNativeQualification(input: {
         : undefined
       if (targetReview && targetReview.hash !== input.independentTargetHash)
         throw Error('The selected environment changed. Review the exact native target again.')
+      const apiClients = readNativeApiClientManifest(retained.artifact.files)
+      if (apiClients) {
+        if (
+          !targetReview ||
+          targetReview.value.allowDataChanges !== true ||
+          input.approveDataChanges !== true ||
+          credentialQualification ||
+          process.platform === 'win32' ||
+          !input.apiClientIdentities ||
+          retained.artifact.files.some(f => f.path === 'native-session-manifest.json')
+        )
+          throw Error('API client identities require explicit exact reviewed independent fixture approval.')
+        apiClientIdentityEnvironment(
+          { projectId: input.projectId, artifactHash: input.artifactHash, baseUrl: targetReview.value.baseUrl },
+          apiClients,
+          input.apiClientIdentities,
+        )
+      } else if (input.apiClientIdentities) throw Error('Unexpected private API client grant.')
       if (credentialQualification && !privateCredentialReference(env.passwordEnvironmentVariable))
         throw Error('Configure a private runtime credential reference for the owned fixture.')
       if (credentialQualification && (input.requireCredentialTargetReview || input.credentialTargetHash)) {
@@ -372,6 +396,7 @@ export async function runSavedNativeQualification(input: {
                 ? nativePolicyScope(engine)
                 : null,
           ...(targetReview ? { targetReviewHash: targetReview.hash, targetReviewJson: targetReview.json } : {}),
+          ...(apiClients ? { apiClientIdentityApprovalHash: input.apiClientIdentities!.approvalHash } : {}),
           ...(credentialQualification
             ? { credentialMode: 'brokered-http-loopback-v1', credentialScopeVersion: env.scopeVersion }
             : {}),
@@ -405,6 +430,7 @@ export async function runSavedNativeQualification(input: {
     enforceManagedPolicy,
     enforceNativeCredentials: credentialQualification,
     enforceNativeCredentialLogin: loginQualification,
+    apiClientIdentities: input.apiClientIdentities,
   })
 }
 
@@ -420,6 +446,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
   enforceNativePermission?: boolean
   enforceNativeCredentials?: boolean
   enforceNativeCredentialLogin?: boolean
+  apiClientIdentities?: NativeApiClientGrant
 }) {
   const { receipt, engine, baseUrl } = input
   const persisted = await input.client.engineNativeQualificationReceipt.findUniqueOrThrow({ where: { id: receipt.id } })
@@ -437,6 +464,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
     persisted.targetReviewJson !== receipt.targetReviewJson ||
     persisted.credentialMode !== receipt.credentialMode ||
     persisted.credentialScopeVersion !== receipt.credentialScopeVersion ||
+    persisted.apiClientIdentityApprovalHash !== receipt.apiClientIdentityApprovalHash ||
     persisted.ownedProcessGroupId !== null
   )
     throw Error('Native fixture receipt is not the current reserved execution.')
@@ -516,6 +544,14 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
           process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_PERMISSION_QUALIFICATION !== '1')))
   )
     throw Error('Native run policy does not match its exact admitted scope.')
+  if (
+    Boolean(receipt.apiClientIdentityApprovalHash) !== Boolean(input.apiClientIdentities) ||
+    (input.apiClientIdentities &&
+      (!portableTarget ||
+        !approvedIndependentChanges ||
+        receipt.apiClientIdentityApprovalHash !== input.apiClientIdentities.approvalHash))
+  )
+    throw Error('The exact reviewed API client grant is unavailable.')
   const repository = new EngineNativeArtifactRepository(input.client)
   const ownerRun = receipt.testRunId
     ? await input.client.testRun.findUniqueOrThrow({ where: { id: receipt.testRunId }, select: { runId: true } })
@@ -632,6 +668,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
       materialized,
       baseUrl,
       approvedFixtureOrigin: receipt.fixtureOrigin,
+      ...(input.apiClientIdentities ? { apiClientIdentities: input.apiClientIdentities } : {}),
       ...(receipt.tlsTrustHash ? { tlsTrustHash: receipt.tlsTrustHash, directHttps, directSession } : {}),
       ...(portableTarget
         ? { approvedIndependentTarget: baseUrl, allowIndependentChanges: approvedIndependentChanges }
@@ -750,6 +787,9 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
             fixtureOrigin: receipt.fixtureOrigin,
             ...(receipt.policyScope ? { policyScope: receipt.policyScope } : {}),
             ...(receipt.targetReviewHash ? { targetReviewHash: receipt.targetReviewHash } : {}),
+            ...(receipt.apiClientIdentityApprovalHash
+              ? { apiClientIdentityApprovalHash: receipt.apiClientIdentityApprovalHash }
+              : {}),
             ...(receipt.tlsTrustHash ? { tlsTrustHash: receipt.tlsTrustHash } : {}),
             ...(custody ? { artifactManifestHash: custody.manifestHash } : {}),
             ...(credentialIssueHash

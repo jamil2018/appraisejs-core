@@ -20,6 +20,7 @@ import {
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { ServiceError } from '@/services/shared/errors'
 import { NativeSourceReview } from './native-source-review'
+import { NativeApiClientResourceEditor } from './native-api-client-resource-editor'
 import { readLatestNativeQualification } from '@/services/engine-native/qualification-history'
 
 export const metadata = { title: 'Test Scenario' }
@@ -144,6 +145,14 @@ function TestCaseDetails({
           <TestCaseSteps steps={testCase.steps} locatorNames={locatorNames} />
         </CardContent>
       </Card>
+      {nativeReview && !embedded && canEdit && outsideJourneys && !testCase.collaborationManaged && (
+        <NativeApiClientResourceEditor
+          projectId={projectId}
+          caseId={testCase.id}
+          expectedUpdatedAt={testCase.updatedAt.toISOString()}
+          configuration={testCase.nativeApiClientResourceJson}
+        />
+      )}
       {nativeReview && !embedded && (
         <NativeSourceReview
           projectId={projectId}
