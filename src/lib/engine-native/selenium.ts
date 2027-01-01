@@ -160,8 +160,8 @@ async function goToPath({driver, baseURL,policy}, {url}) {
 async function reload({driver}) { await driver.navigate().refresh() }
 async function assertTitle({driver}, {expected}) { assert.equal(await driver.getTitle(), expected) }
 async function assertFullUrl({driver}, {expected}) { assert.equal(await driver.getCurrentUrl(), expected) }
-async function assertUrlContains({driver}, {expected}) {
-  const observed = await driver.getCurrentUrl()
+async function assertUrlContains({driver,policy}, {expected}) {
+  const observed = await policy.currentUrl(driver)
   assert.ok(observed.includes(expected), 'URL did not include expected value')
 }
 async function assertTextContains({driver}, {target, text}) {
@@ -182,7 +182,11 @@ async function assertValue({driver}, {target, value}) {
 }
 async function waitMilliseconds({signal}, {timeout}) { await sleep(timeout,undefined,{signal}) }
 async function waitSeconds({signal}, {duration}) { await sleep(duration*1000,undefined,{signal}) }
-async function click({driver}, {target}) { await (await one(driver, target)).click() }
+async function click(context, {target}) {
+  const {driver,policy}=context
+  if(policy.permissionMode==='per-request-v1')return nativeBidiClickTarget(context,target,await driver.getWindowHandle())
+  await (await one(driver, target)).click()
+}
 async function clear({driver}, {elementName}) { await (await one(driver, elementName)).clear() }
 async function fill({driver}, {target, value}) {
   const element = await one(driver, target)
@@ -327,7 +331,7 @@ export function prepareSeleniumArtifact(value: {
     const calls = lines
       .map(
         (line, i) =>
-          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n        await cancellation.step(async () => {\n          await policy.check()\n          await actions.flushDialog(context)\n          const hadPendingDialog = context.pendingDialog !== null\n          await policy.beginStep(identity,${c.steps[i].operationId === 'browser.mouse.click' && !c.steps[i].reviewedExtension},driver)\n          try {\n${line}            await actions.flushDialog(context,false,hadPendingDialog)\n          } catch(error) { await policy.check(); throw error } finally { await policy.endStep() }\n          await policy.check()\n        })\n        record({...identity, status:'passed', durationMs:performance.now()-started})\n      } catch (error) {\n        if(error?.code === 'ERR_ASSERTION') {\n          try { policyReceipt=await cancellation.step(() => policy.finish()) } catch(policyError) { error=policyError }\n        }\n        const message = String(error?.message ?? error).slice(0,4000)\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})\n      }\n    }\n`,
+          `    {\n      const started = performance.now()\n      const identity = ${literal({ caseId: c.caseId, stepId: c.steps[i].stepId })}\n      try {\n        actions.beginArtifactStep(context,identity.stepId)\n        await cancellation.step(async () => {\n          await policy.check()\n          await actions.flushDialog(context)\n          const hadPendingDialog = context.pendingDialog !== null\n          await policy.beginStep(identity,${c.steps[i].operationId === 'browser.mouse.click' && !c.steps[i].reviewedExtension},driver)\n          try {\n${line}            await actions.flushDialog(context,false,hadPendingDialog)\n          } catch(error) { await policy.check(); throw error } finally { await policy.endStep() }\n          await policy.check()\n        })\n        const artifactReceipts=await cancellation.step(()=>actions.verifyArtifactStep(context,identity.stepId))\n        cancellation.check()\n        record({...identity, status:'passed', durationMs:performance.now()-started})\n        for(const receipt of artifactReceipts)recordArtifact(receipt)\n      } catch (error) {\n        if(error?.code === 'ERR_ASSERTION') {\n          try { policyReceipt=await cancellation.step(() => policy.finish()) } catch(policyError) { error=policyError }\n        }\n        const message = String(error?.message ?? error).slice(0,4000)\n        record({...identity,status:error?.code === 'ERR_ASSERTION'?'failed':'error',durationMs:performance.now()-started,error:message})\n        throw new Error(${literal('Step ' + c.steps[i].stepId + ' failed')} + ': ' + message, {cause:error})\n      } finally { actions.endArtifactStep(context) }\n    }\n`,
       )
       .join('')
     return { c, calls }
@@ -345,6 +349,7 @@ const {createManagedPolicy} = require('../managed-policy.cjs')
 
 test(${literal(c.caseId + ': ' + c.title)}, {skip: ${mutates ? "process.env.APPRAISE_ALLOW_CHANGES !== 'true'" : 'false'}}, async t => {
   const record = event => t.diagnostic('APPRAISE_SELENIUM_STEP ' + JSON.stringify(event))
+  const recordArtifact = receipt => t.diagnostic('APPRAISE_SELENIUM_ARTIFACT '+JSON.stringify(receipt))
   const recordLifecycle = event => t.diagnostic('APPRAISE_SELENIUM_LIFECYCLE ' + JSON.stringify({caseId:${literal(c.caseId)},event}))
   const target = new URL(process.env.APPRAISE_BASE_URL)
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.hash)

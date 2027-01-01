@@ -84,7 +84,7 @@ function explain(origin,method,raw){
 async function createManagedPolicy(target,options,configuration={}){
   const mode=process.env.APPRAISE_NATIVE_POLICY
   const permission=permissionConfiguration(mode,configuration)
-  if(!mode)return {attach:async()=>{},navigate:(driver,url)=>driver.get(url),beginStep:async()=>{},endStep:async()=>{},check:async()=>{},finish:async()=>{},close:async()=>{}}
+  if(!mode)return {attach:async()=>{},navigate:(driver,url)=>driver.get(url),currentUrl:driver=>driver.getCurrentUrl(),beginStep:async()=>{},endStep:async()=>{},check:async()=>{},finish:async()=>{},close:async()=>{}}
   if(mode!=='1')throw new Error('Invalid managed native policy selection')
   if(target.protocol!=='http:'||target.hostname!=='127.0.0.1'||!target.port||target.username||target.password||target.hash)
     throw new Error('Managed Selenium policy is qualified only for an explicitly selected HTTP IPv4 loopback origin')
@@ -96,6 +96,7 @@ async function createManagedPolicy(target,options,configuration={}){
   const signal=configuration.signal
   let currentStep=null,grant=null,collector=null,permissionRequests=0,permissionApprovals=0,permissionConsumes=0,permissionViolations=0
   const permissionRequestIds=[],permissionConsumedIds=[]
+  let topContext=null,activeNavigation=null
   const revoke=()=>{if(grant){grant.resolve(false);grant=null}}
   const denyPermission=reason=>{
     permissionViolations++
@@ -155,6 +156,7 @@ async function createManagedPolicy(target,options,configuration={}){
             !acceptedTypes.has(wireType(request))||wireType(request)!==wireGrant.contentType||digest(body)!==wireGrant.bodyHash)
             throw Error()
           permissionConsumes++
+          wireGrant.step.consumed=true
           permissionConsumedIds.push(wireGrant.requestId)
           wireGrant.resolve(true)
         }catch{
@@ -220,6 +222,17 @@ async function createManagedPolicy(target,options,configuration={}){
     }
     if(violations.length)throw new Error(violations[0])
   }
+  async function waitNativeNavigation(){
+    if(!permission)return
+    const deadline=Date.now()+15000
+    while(activeNavigation){
+      signal?.throwIfAborted()
+      await check()
+      if(Date.now()>=deadline)throw Error('Managed native navigation did not reach load')
+      await sleep(25,undefined,{signal})
+    }
+    await check()
+  }
   async function decideMutation(event,request){
     const step=currentStep
     const refuse=async(reason)=>{
@@ -234,6 +247,7 @@ async function createManagedPolicy(target,options,configuration={}){
     if(exactPath===undefined||!Number.isSafeInteger(request.bodySize)||request.bodySize<0||request.bodySize>MAX_WRITE_BYTES)
       return refuse('Managed native policy denied an unsupported mutation URL or body size')
     step.claimed=true
+    step.nativeRequestId=request.request
     let body=Buffer.alloc(0),contentType=''
     try{
       const headers=request.headers.filter(header=>header.name.toLowerCase()==='content-type')
@@ -271,15 +285,39 @@ async function createManagedPolicy(target,options,configuration={}){
     }catch{return refuse('Managed native request continuation failed')}
   }
   return {
+    permissionMode:permission?'per-request-v1':null,
     async beginStep(identity,eligible,driver){
       if(!permission)return
       if(currentStep||identity.caseId!==configuration.caseId||typeof identity.stepId!=='string')throw Error('Managed native Action permission overlap or identity mismatch')
+      await waitNativeNavigation()
+      // Read-only successor Actions must not issue a classic script command
+      // merely to open the permission scope. ChromeDriver can serialize that
+      // command behind a navigation whose BiDi request is still intercepted.
+      if(!eligible){currentStep={id:identity.stepId,eligible:false,context:null,claimed:false,invalid:false};return}
       const topLevel=await driver.executeScript(()=>window===window.top)
-      currentStep={id:identity.stepId,eligible:eligible&&topLevel,context:await driver.getWindowHandle(),claimed:false,invalid:false}
+      const handle=await driver.getWindowHandle()
+      currentStep={id:identity.stepId,eligible:topLevel&&handle===topContext,context:handle,claimed:false,invalid:false}
     },
     async endStep(){
       if(!permission)return
-      try{if(currentStep?.eligible)await sleep(50);await check()}finally{if(currentStep)currentStep.invalid=true;currentStep=null;revoke()}
+      try{
+        if(currentStep?.eligible)await sleep(50,undefined,{signal})
+        await check()
+        if(currentStep?.consumed){
+          // Wire consumption proves dispatch, not response observation. A
+          // fetch callback may navigate on response headers and discard its
+          // body, so require native response observation and navigation
+          // before issuing the next classic WebDriver assertion.
+          const deadline=Date.now()+15000
+          while(!currentStep.responseObserved){
+            signal?.throwIfAborted()
+            if(currentStep.responseFailed||Date.now()>=deadline)throw Error('Managed native approved mutation response was not observed')
+            await check();await sleep(25,undefined,{signal})
+          }
+          await sleep(100,undefined,{signal})
+          await waitNativeNavigation()
+        }
+      }finally{if(currentStep)currentStep.invalid=true;currentStep=null;revoke()}
     },
     async attach(driver){
       const {Network}=require('selenium-webdriver/bidi/generated/network')
@@ -287,6 +325,26 @@ async function createManagedPolicy(target,options,configuration={}){
       domain=await Network.create(driver)
       browsingContext=await BrowsingContext.create(driver)
       if(permission){
+        topContext=await driver.getWindowHandle()
+        await browsingContext.addCallback({method:'browsingContext.navigationStarted'},event=>{
+          if(event?.context===topContext&&typeof event.navigation==='string')activeNavigation=event.navigation
+        })
+        await browsingContext.addCallback({method:'browsingContext.load'},event=>{
+          if(event?.context===topContext&&event.navigation===activeNavigation)activeNavigation=null
+        })
+        const navigationFailed=event=>{
+          if(event?.context===topContext&&event.navigation===activeNavigation){activeNavigation=null;violate('Managed native browser navigation failed')}
+        }
+        await browsingContext.addCallback({method:'browsingContext.navigationAborted'},navigationFailed)
+        await browsingContext.addCallback({method:'browsingContext.navigationFailed'},navigationFailed)
+        const responseObserved=event=>{
+          if(currentStep?.nativeRequestId&&event?.request?.request===currentStep.nativeRequestId)currentStep.responseObserved=true
+        }
+        await domain.addCallback({method:'network.responseStarted'},responseObserved)
+        await domain.addCallback({method:'network.responseCompleted'},responseObserved)
+        await domain.addCallback({method:'network.fetchError'},event=>{
+          if(currentStep?.nativeRequestId&&event?.request?.request===currentStep.nativeRequestId)currentStep.responseFailed=true
+        })
         try{const result=await domain.addDataCollector({dataTypes:['request'],maxEncodedDataSize:MAX_WRITE_BYTES,collectorType:'blob'});collector=result?.collector}catch{}
       }
       // Native protocol revisions may add optional metadata. Validate only the
@@ -298,6 +356,7 @@ async function createManagedPolicy(target,options,configuration={}){
           if(event?.isBlocked===true&&typeof request?.request==='string')void domain.failRequest({request:request.request}).catch(()=>undefined)
           return
         }
+        if(permission&&event.context===topContext&&typeof event.navigation==='string')activeNavigation=event.navigation
         const allowed=allowedRequest(origin,request.method,request.url)
         if(!event.isBlocked){
           if(!allowed)violate(explain(origin,request.method,request.url))
@@ -340,6 +399,14 @@ async function createManagedPolicy(target,options,configuration={}){
         ])
       }finally{clearTimeout(timer)}
       await check()
+    },
+    async currentUrl(driver){
+      if(!permission)return driver.getCurrentUrl()
+      await waitNativeNavigation()
+      const tree=await browsingContext.getTree({root:topContext,maxDepth:0})
+      const current=tree?.contexts?.find(item=>item.context===topContext)
+      if(!current||typeof current.url!=='string')throw Error('Managed native URL context unavailable')
+      return current.url
     },
     check,
     async finish(){
