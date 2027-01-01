@@ -473,6 +473,12 @@ const TestRunForm = ({
                               {currentNative.engine} · {currentNative.caseCount} scenarios ·{' '}
                               {currentNative.executableHash.slice(0, 19)}
                             </p>
+                            {currentNative.files.some(f => f.path === 'credential-reporter.cjs') && (
+                              <p className="rounded border bg-muted p-3 text-sm" role="note">
+                                Managed credential preview: fill the configured credential only on the owned fixture.
+                                The credential is resolved privately at runtime. Network writes are refused.
+                              </p>
+                            )}
                             <Label htmlFor="native-source-file">Review executable file</Label>
                             <select
                               id="native-source-file"

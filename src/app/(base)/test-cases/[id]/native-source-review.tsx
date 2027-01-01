@@ -147,6 +147,12 @@ export function NativeSourceReview({
             >
               Download exact source
             </Button>
+            {prepared.files.some(f => f.path === 'credential-reporter.cjs') && (
+              <p className="rounded border bg-muted p-3 text-sm" role="note">
+                Managed credential preview: fill the configured credential only on the owned fixture. The credential is
+                resolved privately at runtime. Network writes are refused.
+              </p>
+            )}
             {runEnabled && (
               <Button type="button" variant="outline" size="sm" onClick={qualify} disabled={running || pending}>
                 {running ? 'Running native qualification…' : 'Run native on configured fixture'}

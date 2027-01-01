@@ -175,8 +175,8 @@ it.runIf(process.platform !== 'win32' && ioEngine === '1')(
         const receipt = await client.engineNativeQualificationReceipt.findUniqueOrThrow({ where: { id: launched.id } })
         expect(receipt.status).toBe('COMPLETED')
         expect(receipt.credentialIssueHash).toMatch(/^sha256:[a-f0-9]{64}$/)
-        expect(receipt.reportText).not.toContain(password)
-        expect(JSON.stringify(receipt)).not.toContain(password)
+        expect(receipt.reportText?.includes(password)).toBe(false)
+        expect(JSON.stringify(receipt).includes(password)).toBe(false)
         expect(await client.engineNativeCredentialIssue.count({ where: { qualificationReceiptId: receipt.id } })).toBe(
           1,
         )
@@ -221,6 +221,17 @@ it.runIf(process.platform !== 'win32' && ioEngine === '1')(
           evidenceHealth: 'invalid_stale_runtime',
         })
         await client.reportStep.update({ where: { id: steps[2].id }, data: { status: correct ? 'PASSED' : 'FAILED' } })
+        expect(await summarizeRunEvidence(run.runId, client)).toMatchObject({ grade: 'valid' })
+        await client.engineNativeCredentialIssue.update({
+          where: { qualificationReceiptId: receipt.id },
+          data: { issueHash: 'sha256:' + '0'.repeat(64) },
+        })
+        expect(await summarizeRunEvidence(run.runId, client)).toMatchObject({ grade: 'invalid' })
+        expect(await readLatestNativeQualification(client, project.id, saved.id)).toMatchObject({ status: 'ERROR' })
+        await client.engineNativeCredentialIssue.update({
+          where: { qualificationReceiptId: receipt.id },
+          data: { issueHash: receipt.credentialIssueHash! },
+        })
         expect(await summarizeRunEvidence(run.runId, client)).toMatchObject({ grade: 'valid' })
       }
       expect((await exportRetainedNativeArtifact(scope)).equals(zip)).toBe(true)
