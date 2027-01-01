@@ -19,6 +19,7 @@ jobs:
       APPRAISE_ENGINE_NATIVE_JOURNEY_RUN_QUALIFICATION: '1'
       APPRAISE_ENGINE_NATIVE_MANAGED_HTTPS_QUALIFICATION: '1'
       APPRAISE_E2E_NATIVE_HTTPS_JOURNEY: '1'
+      APPRAISE_NATIVE_PERMISSION_BROKER_SOCKET_PROOF: '1'
       APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME: ${{ matrix.mode == 'read' && '1' || '0' }}
       APPRAISE_E2E_NATIVE_MUTATION_PERMISSION: ${{ matrix.mode == 'permission' && '1' || '0' }}
       APPRAISE_ENGINE_NATIVE_JOURNEY_PERMISSION_QUALIFICATION: ${{ matrix.mode == 'permission' && '1' || '0' }}
@@ -33,7 +34,7 @@ jobs:
           node-version: '22'
       - run: npm ci --ignore-scripts
       - run: npx --no-install prisma generate
-      - run: npm run migration:inventory:check && npx --no-install vitest run src/services/engine-native/managed-https-admission.test.ts src/services/report/journey-assertion-lineage.test.ts src/services/conversation/chat-historical-rerun.test.ts --reporter=default
+      - run: npm run migration:inventory:check && npx --no-install vitest run src/services/engine-native/managed-https-admission.test.ts src/services/engine-native/native-permission-broker.test.ts src/services/report/journey-assertion-lineage.test.ts src/services/conversation/chat-historical-rerun.test.ts --reporter=default
       - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
       - run: npx --no-install playwright install --with-deps chromium
       - name: Create private owned fixture TLS material and trust

@@ -284,6 +284,7 @@ export async function startNativeRunPermissionSession(input: {
   const ui = new Map<string, NativePermissionAnswer>()
   const broker = await startNativePermissionBroker({
     origin: receipt.fixtureOrigin,
+    ...(receipt.tlsTrustHash ? { httpsTrustHash: receipt.tlsTrustHash } : {}),
     approvedSteps: input.approvedSteps,
     timeoutMs: input.timeoutMs,
     allowedMethods: input.allowedMethods,
