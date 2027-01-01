@@ -120,6 +120,6 @@ const {workerData,parentPort}=require('node:worker_threads');
     }
     result=pages.join('\n').includes(workerData.expected);
   } catch {result=null;}
-  finally {try{if(doc)await doc.destroy();else if(task)await task.destroy();}catch{result=null;} parentPort.postMessage(result);}
+  finally {try{if(task)await task.destroy();}catch{result=null;} parentPort.postMessage(result);}
 })();
 `

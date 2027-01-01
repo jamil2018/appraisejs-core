@@ -12,7 +12,11 @@ export const advancedArtifactFiles = [
 export function mergeAdvancedArtifactLock<T extends { packages: Record<string, unknown> }>(base: T) {
   const packages = { ...base.packages }
   const root = packages[''] as { devDependencies?: Record<string, string> }
-  packages[''] = { ...root, devDependencies: { ...root.devDependencies, ...advancedArtifactDependencyVersions } }
+  packages[''] = {
+    ...root,
+    engines: { node: '>=22.13.0' },
+    devDependencies: { ...root.devDependencies, ...advancedArtifactDependencyVersions },
+  }
   for (const [name, value] of Object.entries(advancedLock.packages)) {
     if (!name) continue
     const existing = packages[name]

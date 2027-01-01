@@ -458,7 +458,9 @@ module.exports = defineConfig({ testDir: './tests', workers: 1, retries: 0, time
             type: 'commonjs',
             scripts: { test: 'playwright test' },
             dependencies: { '@playwright/test': '1.61.1', ...(includesFaker ? { '@faker-js/faker': '10.5.0' } : {}) },
-            ...(includesAdvanced ? { devDependencies: advancedArtifactDependencyVersions } : {}),
+            ...(includesAdvanced
+              ? { engines: { node: '>=22.13.0' }, devDependencies: advancedArtifactDependencyVersions }
+              : {}),
           },
           null,
           2,

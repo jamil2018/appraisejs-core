@@ -453,7 +453,7 @@ export function prepareSeleniumArtifact(value: {
         version: '1.0.0',
         private: true,
         type: 'commonjs',
-        engines: { node: '>=22' },
+        engines: { node: includesAdvanced ? '>=22.13.0' : '>=22' },
         scripts: { test: 'node --test --test-concurrency=1 --test-reporter=./reporter.cjs tests/*.test.cjs' },
         devDependencies: {
           'selenium-webdriver': '4.55.0',
