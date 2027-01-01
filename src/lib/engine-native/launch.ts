@@ -217,6 +217,11 @@ export async function launchMaterializedNativeQualification(input: {
     if (
       process.env[key] &&
       !(
+        input.tlsTrustHash &&
+        input.engine === 'playwright' &&
+        ['CHROME_BIN', 'PLAYWRIGHT_BROWSERS_PATH', 'CHROMEDRIVER_PATH'].includes(key)
+      ) &&
+      !(
         input.credential &&
         (key === 'PLAYWRIGHT_BROWSERS_PATH' ||
           (input.engine === 'playwright' && ['CHROME_BIN', 'CHROMEDRIVER_PATH'].includes(key)))
