@@ -191,7 +191,9 @@ test('review actual Selenium credential source in Create Run and reopen verified
       expect(raw.ok()).toBe(true)
       expect((await raw.body()).includes(Buffer.from(password))).toBe(false)
       await page.goto('/reports/' + run.reports[0].id + '?project=' + targetProjectId)
-      await expect(page.getByText('Owned credential fill', { exact: true })).toBeVisible()
+      await expect(
+        page.getByLabel('Test outcomes in this run').getByText('Owned credential fill', { exact: true }),
+      ).toBeVisible()
       expect((await page.locator('body').innerText()).includes(password)).toBe(false)
     }
   } finally {
