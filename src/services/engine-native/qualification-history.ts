@@ -78,6 +78,7 @@ export function verifyNativeQualificationReceipt(
           environmentId: row.environmentId,
           fixtureOrigin: row.fixtureOrigin,
           ...(row.policyScope ? { policyScope: row.policyScope } : {}),
+          ...(row.artifactManifestHash ? { artifactManifestHash: row.artifactManifestHash } : {}),
           exitCode: row.exitCode,
           reportHash: row.reportHash,
           closure,

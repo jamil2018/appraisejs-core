@@ -568,6 +568,10 @@
     {
       "name": "20270101050000_native_run_policy_receipt",
       "checksum": "e04803a6ebdc25e914ea339bf53aefd27edcb81f864b906d7f1918264af6602d"
+    },
+    {
+      "name": "20270101052000_native_run_artifact_custody",
+      "checksum": "2c060b53efec2455f9836cc32130bbef73f3278d9bc07198b3a85af0c846a47d"
     }
   ]
 }

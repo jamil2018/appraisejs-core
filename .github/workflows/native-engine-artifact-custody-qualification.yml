@@ -1,0 +1,19 @@
+name: Native artifact custody qualification
+on:
+  push:
+    branches: [codex/engine-native-artifact-custody]
+permissions:
+  contents: read
+jobs:
+  custody:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run migration:inventory:check
+      - run: npx --no-install vitest run src/services/engine-native/native-artifact-custody.test.ts src/services/engine-native/native-artifact-storage.integration.test.ts src/services/test-run/run-evidence-summary-service.test.ts --reporter=default

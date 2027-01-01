@@ -634,12 +634,37 @@ model EngineNativeQualificationReceipt {
   reportHash        String?
   closureJson       String?
   receiptHash       String?
+  artifactManifestHash String?
   exitCode          Int?
   errorMessage      String?
   artifact          EngineNativeArtifact @relation(fields: [targetProjectId, artifactHash], references: [targetProjectId, artifactHash], onDelete: Cascade)
 
+  runArtifacts EngineNativeRunArtifact[]
+
   @@index([targetProjectId, caseId, startedAt])
   @@unique([targetProjectId, requestId])
+}
+
+model EngineNativeRunArtifact {
+  id                       String @id @default(uuid())
+  qualificationReceiptId   String
+  targetProjectId          String
+  artifactId               String
+  caseId                   String
+  stepId                   String
+  kind                     String
+  relativePath             String
+  fileName                 String
+  size                     Int
+  sha256                   String
+  bytes                    Bytes
+  reportStepId             String?
+  createdAt                 DateTime @default(now())
+  qualificationReceipt     EngineNativeQualificationReceipt @relation(fields:[qualificationReceiptId], references:[id], onDelete:Cascade)
+  reportStep               ReportStep? @relation(fields:[reportStepId], references:[id], onDelete:SetNull)
+  @@unique([qualificationReceiptId, artifactId])
+  @@index([targetProjectId, qualificationReceiptId])
+  @@index([reportStepId])
 }
 
 model TargetProject {
@@ -2860,6 +2885,7 @@ model ReportStep {
   updatedAt        DateTime       @updatedAt
   reportScenario   ReportScenario @relation(fields: [reportScenarioId], references: [id], onDelete: Cascade)
   failureExplanations ReportFailureExplanation[]
+  nativeArtifacts EngineNativeRunArtifact[]
 
   @@index([reportScenarioId])
 }
