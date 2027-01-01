@@ -400,7 +400,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
     // No generation/transpilation and no need to install or invoke Cucumber.
     await exec(
       process.platform === 'win32' ? 'npm.cmd' : 'npm',
-      ['ci', '--ignore-scripts', '--no-audit', '--no-fund'],
+      ['ci', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund'],
       {
         shell: process.platform === 'win32',
         cwd: materialized.root,

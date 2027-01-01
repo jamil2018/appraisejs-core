@@ -53,7 +53,7 @@ jobs:
       - name: Verify exact reviewed source
         working-directory: .
         run: sha256sum --check --strict ${manifest}
-      - run: npm ci --ignore-scripts
+      - run: npm ci --include=dev --ignore-scripts
 ${
   selenium
     ? `      - name: Require native Chrome and ChromeDriver
@@ -85,7 +85,7 @@ Copy these files into a clean review branch of your authorized test repository. 
 \`\`\`bash
 sha256sum --check --strict ${manifest}
 cd ${directory}
-npm ci --ignore-scripts
+npm ci --include=dev --ignore-scripts
 ${selenium ? 'export CHROME_BIN="$(command -v google-chrome)" CHROMEDRIVER_PATH="$(command -v chromedriver)"' : 'npx --no-install playwright install chromium'}
 APPRAISE_BASE_URL=https://YOUR-AUTHORIZED-TEST-ENVIRONMENT npm test
 \`\`\`

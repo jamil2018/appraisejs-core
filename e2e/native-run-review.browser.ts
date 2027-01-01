@@ -227,10 +227,23 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
         }
         const retained = await prisma.engineNativeArtifact.findFirstOrThrow({ where: { targetProjectId } })
         await expect
-          .poll(async () => (await prisma.testRun.findFirst({ where: { targetProjectId } }))?.result, {
+          .poll(async () => (await prisma.testRun.findFirst({ where: { targetProjectId } }))?.status, {
             timeout: 180000,
           })
-          .toBe('PASSED')
+          .toBe('COMPLETED')
+        const completed = await prisma.testRun.findFirstOrThrow({
+          where: { targetProjectId },
+          include: { engineNativeQualification: true },
+        })
+        expect(
+          completed.result,
+          JSON.stringify({
+            writes,
+            status: completed.engineNativeQualification?.status,
+            error: completed.engineNativeQualification?.errorMessage,
+            result: completed.engineNativeQualification?.resultJson?.slice(0, 1800),
+          }),
+        ).toBe('PASSED')
         const run = await prisma.testRun.findFirstOrThrow({
           where: { targetProjectId },
           include: { reports: true, engineNativeQualification: true },

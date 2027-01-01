@@ -55,7 +55,7 @@ it.each(['playwright', 'selenium'] as const)(
     expect(instructions).toContain('APPRAISE_BASE_URL=')
     const commands = workflow.jobs['native-tests'].steps.flatMap((step: { run?: string }) => step.run ?? []).join('\n')
     expect(commands).toContain('sha256sum --check --strict')
-    expect(commands).toContain('npm ci --ignore-scripts')
+    expect(commands).toContain('npm ci --include=dev --ignore-scripts')
     expect(commands).toContain('npm test')
     expect(commands).not.toMatch(/cucumber|compile/i)
     expect(commands.includes('playwright install')).toBe(engine === 'playwright')
