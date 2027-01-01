@@ -1,3 +1,4 @@
+import { isPassiveNativeJourneyOperation } from './journey-passive-operations'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { seleniumManagedPolicySource } from './selenium-managed-policy'
@@ -274,8 +275,10 @@ export function prepareSeleniumArtifact(value: {
       if (!entry) throw new Error('Unsupported Selenium operation: ' + s.operationId)
       if (index === 0 && entry[2] !== 'navigate' && entry[2] !== 'goToPath')
         throw new Error('First operation must open deployment')
-      // Journey action-result attribution needs separate qualification. Do not silently use strict semantics.
-      if (s.locatorMode === 'journey' && entry[2] !== 'goToPath')
+      // Verified passive Journey observations use only native qualified exact
+      // structural CSS/rendered-text locators. Every other Journey operation
+      // remains gated, rather than silently substituting strict semantics.
+      if (s.locatorMode === 'journey' && !isPassiveNativeJourneyOperation(s.operationId))
         throw new Error('Journey Selenium operation not qualified: ' + s.operationId)
       const inputs = entry[1].parse(s.inputs)
       if (

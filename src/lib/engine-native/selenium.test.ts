@@ -60,9 +60,11 @@ describe('engine-native Selenium artifact', () => {
     for (const bad of [
       make('browser.unknown', {}),
       make('browser.assertions.text', { target: 'text=Free', text: 'Free' }),
-      { ...fixture.steps[1], locatorMode: 'journey' as const },
+      { ...make('browser.mouse.click', { target: '#submit' }), locatorMode: 'journey' as const },
     ])
-      expect(() => prepareSeleniumArtifact({ cases: [{ ...fixture, steps: [open, bad] }] })).toThrow()
+      expect(() =>
+        prepareSeleniumArtifact({ cases: [{ ...fixture, steps: [open, bad] }], changesData: true }),
+      ).toThrow()
   })
 
   it('requires explicit classification for data-changing actions, and preserves portable opt-in', () => {

@@ -7,6 +7,7 @@ import { restoreJourneyExecutionEnvironment } from '@/lib/quality-journey/execut
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import { hasManagedNativePolicy } from '@/lib/engine-native/artifact'
 import { executeAdmittedNativeFixtureReceipt } from './run-qualification'
+import { assertOwnedPassiveNativeJourneyPolicy } from './native-journey-policy'
 
 /** Start only a durably claimed, consent-bound native Journey fixture run. The legacy
  * Journey source capture remains the authority for the immutable approved scenario,
@@ -50,23 +51,6 @@ export async function startReservedNativeJourneyFixture(input: {
       )
         throw Error('Native Journey source is not the frozen retained single-scenario scope.')
       const frozen = identity.retainedNativeSource
-      // The verified designer's additional restrictions remain authoritative. Initial native runtime
-      // supports only direct inspect/read checks, no dynamic data/setup or mutation permission.
-      if (source.verifiedRun) {
-        const policies = Array.isArray(source.verifiedRun) ? source.verifiedRun : [source.verifiedRun]
-        if (
-          policies.some(
-            p =>
-              p.kind !== 'inspect' ||
-              p.live ||
-              p.searchSetup ||
-              p.dataRule ||
-              p.loadResources ||
-              p.bindings.permission === 'ask',
-          )
-        )
-          throw Error('This verified design needs native policy features not yet qualified.')
-      }
       const env = restoreJourneyExecutionEnvironment(run)
       const origin = new URL(env.baseUrl)
       const configured = process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN
@@ -117,6 +101,16 @@ export async function startReservedNativeJourneyFixture(input: {
         )
       )
         throw Error('Retained native Journey Action identities differ from approved source.')
+      if (source.verifiedRun) {
+        if (Array.isArray(source.verifiedRun))
+          throw Error('Native Journey fixture qualification requires a single verified read-only check.')
+        assertOwnedPassiveNativeJourneyPolicy(
+          source.verifiedRun,
+          origin.origin,
+          selected.id,
+          selected.steps.map(s => s.invocation.step.id),
+        )
+      } else throw Error('Native Journey fixture qualification requires a verified passive design.')
       const { sealedDefinitions } = await resolveAuthoredDefinitions({
         invocations: selected.steps.map(s => s.invocation),
         prisma: tx,
