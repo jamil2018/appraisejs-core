@@ -25,6 +25,7 @@ const s = (stepId: string, operationId: string, inputs: Record<string, string | 
 const cases = [
   'allow',
   'body',
+  'navigate',
   'slow',
   'refuse',
   'duplicate',
@@ -45,7 +46,9 @@ const cases = [
   steps: [
     s('open', 'browser.navigation.goto', { url: '/page?mode=' + id }),
     s('click', 'browser.mouse.click', { target: '#send' }),
-    s('wait', 'browser.waits.timeout', { timeout: id === 'late' ? 750 : 200 }),
+    id === 'navigate'
+      ? s('wait', 'browser.wait.wait.for.url.route', { route: '/cart' })
+      : s('wait', 'browser.waits.timeout', { timeout: id === 'late' ? 750 : 200 }),
     s('result', 'browser.assertions.text', { target: '#result', text: 'Accepted' }),
   ],
 }))
@@ -69,7 +72,8 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
     const hits: Array<{ caseId: string; body: string; reserved: boolean }> = []
     const lifecycle: Array<{ type: string; id: string }> = []
     let outsideHits = 0,
-      redirectHits = 0
+      redirectHits = 0,
+      cartCookieHits = 0
     const outside = createServer((_req, res) => {
       outsideHits++
       res.end('outside')
@@ -92,6 +96,13 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
         )
         return
       }
+      if (url.pathname === '/cart') {
+        const hasCookie = (req.headers.cookie ?? '').includes('native_fixture=allowed')
+        if (hasCookie) cartCookieHits++
+        res.setHeader('Content-Type', 'text/html')
+        res.end('<!doctype html><h1 id="result">' + (hasCookie ? 'Accepted' : 'Cookie missing') + '</h1>')
+        return
+      }
       if (url.pathname === '/write') {
         const chunks: Buffer[] = []
         for await (const chunk of req) chunks.push(chunk)
@@ -100,6 +111,8 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
           body: Buffer.concat(chunks).toString(),
           reserved: Object.keys(req.headers).some(name => name.startsWith('x-appraise-native-permission-')),
         })
+        if (url.searchParams.get('mode') === 'navigate')
+          res.setHeader('Set-Cookie', 'native_fixture=allowed; Path=/; HttpOnly; SameSite=Lax')
         res.end('Accepted')
         return
       }
@@ -113,25 +126,29 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
         ').then(r=>r.text()).then(text=>{result.textContent=text}).catch(()=>{})'
       const base = { method: 'POST' }
       const code =
-        mode === 'frame'
-          ? 'document.querySelector("iframe").contentWindow.postMessage("go","*")'
-          : mode === 'redirect'
-            ? call('/redirect?mode=redirect', base)
-            : mode === 'oversize'
-              ? call(local, { ...base, headers: { 'Content-Type': 'text/plain' }, body: 'x'.repeat(2049) })
-              : mode === 'badquery'
-                ? call(local + '&token=fixture', base)
-                : mode === 'body'
-                  ? call(local, { ...base, headers: { 'Content-Type': 'text/plain' }, body: 'owned body' })
-                  : mode === 'duplicate'
-                    ? call(local, base) + ';' + call(local, base)
-                    : mode === 'late'
-                      ? 'setTimeout(()=>{' + call(local, base) + '},350)'
-                      : mode === 'external'
-                        ? call(selectOrigin + '/external', base)
-                        : mode === 'reserved'
-                          ? call(local, { ...base, headers: { 'x-appraise-native-permission-grant': 'forged' } })
-                          : call(local, base)
+        mode === 'navigate'
+          ? 'fetch(' +
+            JSON.stringify(local) +
+            ',{method:"POST",headers:{"Content-Type":"text/plain"},body:"owned body"}).then(r=>{if(r.ok)location.href="/cart"}).catch(()=>{})'
+          : mode === 'frame'
+            ? 'document.querySelector("iframe").contentWindow.postMessage("go","*")'
+            : mode === 'redirect'
+              ? call('/redirect?mode=redirect', base)
+              : mode === 'oversize'
+                ? call(local, { ...base, headers: { 'Content-Type': 'text/plain' }, body: 'x'.repeat(2049) })
+                : mode === 'badquery'
+                  ? call(local + '&token=fixture', base)
+                  : mode === 'body'
+                    ? call(local, { ...base, headers: { 'Content-Type': 'text/plain' }, body: 'owned body' })
+                    : mode === 'duplicate'
+                      ? call(local, base) + ';' + call(local, base)
+                      : mode === 'late'
+                        ? 'setTimeout(()=>{' + call(local, base) + '},350)'
+                        : mode === 'external'
+                          ? call(selectOrigin + '/external', base)
+                          : mode === 'reserved'
+                            ? call(local, { ...base, headers: { 'x-appraise-native-permission-grant': 'forged' } })
+                            : call(local, base)
       res.setHeader('Content-Type', 'text/html')
       res.end(
         '<!doctype html><button id="send">Send</button><div id="result">Initial</div>' +
@@ -246,11 +263,11 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
           const proof = { reportText: result.stdout, exitCode: result.code, expectedCases }
           const detail = result.stdout + '\n' + result.stderr
           const parsed = parseSeleniumNativeResult(proof).cases[0]
-          if (id === 'allow' || id === 'body' || id === 'slow') {
+          if (id === 'allow' || id === 'body' || id === 'navigate' || id === 'slow') {
             expect(parsed.status, detail).toBe('passed')
             expect(result.code, detail).toBe(0)
             expect(hits.slice(startHits)).toEqual([
-              { caseId: id, body: id === 'body' ? 'owned body' : '', reserved: false },
+              { caseId: id, body: id === 'body' || id === 'navigate' ? 'owned body' : '', reserved: false },
             ])
             expect(parseSeleniumNativePolicyEvidence(proof)[0].policy).toMatchObject({
               scope: 'http-loopback-per-request-v1',
@@ -270,7 +287,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
           }
           const related = requests.slice(startRequests)
           if (
-            ['allow', 'body', 'slow', 'refuse', 'duplicate', 'timeout', 'cancel', 'redirect', 'malformed'].includes(id)
+            ['allow', 'body', 'navigate', 'slow', 'refuse', 'duplicate', 'timeout', 'cancel', 'redirect', 'malformed'].includes(id)
           )
             expect(related, detail).toHaveLength(1)
           else expect(related, detail).toHaveLength(0)
@@ -332,6 +349,7 @@ it.skipIf(!process.env.CHROME_BIN || !process.env.CHROMEDRIVER_PATH || process.p
       }
       expect(new Set(requests.map(r => r.requestId)).size).toBe(requests.length)
       expect(redirectHits).toBe(2)
+      expect(cartCookieHits).toBe(2)
     } finally {
       server.closeAllConnections()
       outside.closeAllConnections()
