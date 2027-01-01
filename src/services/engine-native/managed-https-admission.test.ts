@@ -37,6 +37,8 @@ it.skipIf(process.platform === 'win32')(
         ])
         await chmod(path.join(dir, name + '.pem'), 0o600)
       }
+      vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_POLICY', undefined)
+      vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_SESSION_POLICY', undefined)
       vi.stubEnv('APPRAISE_NATIVE_FIXTURE_ORIGIN', 'https://127.0.0.1:44317')
       vi.stubEnv('APPRAISE_ENGINE_NATIVE_MANAGED_HTTPS_QUALIFICATION', '1')
       vi.stubEnv('APPRAISE_NATIVE_HTTPS_POLICY', 'owned-loopback-ca-v1')
@@ -162,6 +164,9 @@ it.skipIf(process.platform !== 'linux')(
       ])
       await chmod(ca, 0o600)
       await rm(path.join(dir, 'discarded.key'))
+      vi.stubEnv('APPRAISE_NATIVE_HTTPS_POLICY', undefined)
+      vi.stubEnv('APPRAISE_NATIVE_HTTPS_DIRECTORY', undefined)
+      vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_SESSION_POLICY', undefined)
       vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_POLICY', 'authorized-request-v1')
       vi.stubEnv('APPRAISE_ENGINE_NATIVE_MANAGED_DIRECT_HTTPS_QUALIFICATION', '1')
       vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_ORIGIN', 'https://127.0.0.1:44317')
