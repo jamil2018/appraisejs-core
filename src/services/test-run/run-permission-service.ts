@@ -1,5 +1,5 @@
 import prisma from '@/config/db-config'
-import { nativeCredentialLoginScope } from '@/lib/engine-native/credential-login-scope'
+import { isNativeCredentialLoginScope } from '@/lib/engine-native/credential-login-scope'
 import { processManager } from '@/lib/test-run/process-manager'
 import { readRunPermission } from '@/lib/test-run/run-progress'
 import { readJourneyAutonomy } from '@/lib/quality-journey/autonomy'
@@ -38,7 +38,7 @@ export async function answerRunPermission(input: {
     if (
       run.status !== 'RUNNING' ||
       (run.engineNativeQualification.policyScope !== nativePermissionScope &&
-        run.engineNativeQualification.policyScope !== nativeCredentialLoginScope)
+        !isNativeCredentialLoginScope(run.engineNativeQualification.policyScope))
     )
       throw new ServiceError('This native test is not waiting on a qualified request.', 'CONFLICT', 409)
     return answerNativeRunPermission(prisma, { ...input, runId: run.runId })

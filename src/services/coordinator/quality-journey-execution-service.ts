@@ -508,7 +508,8 @@ async function reserveExecution(
       environment.username ||
       environment.passwordEnvironmentVariable ||
       environment.discoveryAuthTransitPolicyJson ||
-      frozen.some(item => item.nativeTarget))
+      (frozen.some(item => item.nativeTarget) &&
+        process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_RERUN_QUALIFICATION !== '1'))
   )
     throw conflict('Verified designs require anonymous Chromium in the reviewed environment.')
   const environmentSnapshot = freezeJourneyExecutionEnvironment(environment, target.kind)
@@ -524,7 +525,14 @@ async function reserveExecution(
     throw conflict('The original run target changed. Review the current target in the Journey before rerunning.')
   const retainedNativeMode = process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1'
   if (retainedNativeMode) {
-    if (rerun) throw conflict('Native Journey historical rerun qualification remains gated.')
+    if (
+      rerun &&
+      (process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_RERUN_QUALIFICATION !== '1' ||
+        !extra.historicalPermission ||
+        !source ||
+        frozen.some(item => !item.retainedNativeSource))
+    )
+      throw conflict('Native Journey historical rerun requires fresh exact retained source permission.')
     if (process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_RUN_QUALIFICATION !== '1')
       throw conflict(
         'Native Journey execution is not qualified for this review build. Review retained source; no legacy runner will be substituted.',
@@ -568,6 +576,18 @@ async function reserveExecution(
         target: engine,
       })
       const perRequest = retained.plan.permissionMode === 'per-request-v1'
+      if (
+        rerun &&
+        (item.nativeTarget !== engine ||
+          item.retainedNativeSource?.bindingId !== retained.binding.id ||
+          item.retainedNativeSource.artifactHash !== retained.artifact.artifactHash ||
+          item.retainedNativeSource.environmentHash !== envHash ||
+          item.retainedNativeSource.approvalHash !== retained.binding.approvalHash ||
+          perRequest)
+      )
+        throw conflict(
+          'The original native Journey source or reviewed target changed; review again. Native mutating reruns remain gated.',
+        )
       if (retained.artifact.artifact.extensions?.length || !hasManagedNativePolicy(retained.artifact.artifact))
         throw conflict('Prepare policy-capable native source for this exact approved check.')
       if (perRequest) {

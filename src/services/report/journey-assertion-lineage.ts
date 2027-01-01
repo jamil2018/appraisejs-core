@@ -6,6 +6,9 @@ import { readNativeFailureObservation } from '@/lib/runtime-capsule/native-repor
 import { approvedStepAt } from '@/lib/quality-journey/approved-step-mapping'
 import { preparedRuntimeCapsuleSchema } from '@/lib/quality-journey/automation-contracts'
 import { readApprovedScenario } from '@/services/coordinator/prepared-scenario-approval'
+import { readNativeJourneyEvidence } from '@/services/engine-native/native-journey-evidence'
+import { verifyNativeQualificationReceipt } from '@/services/engine-native/qualification-history'
+import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import {
   hashRuntimeCapsuleBytes,
   hashRuntimeCapsuleValue,
@@ -78,6 +81,7 @@ type Scope = { reportId: string; reportStepId: string; targetProjectId: string }
 
 const historicalRunEvidence = {
   ...journeyReportSealInclude,
+  engineNativeQualification: { select: { id: true } },
   testCases: { select: { id: true, testRunId: true, testCaseId: true, testSuiteId: true } },
 } as const
 
@@ -207,7 +211,11 @@ async function loadPreparedScenario(client: PrismaClient, preparedCapsuleId: str
 type Prepared = NonNullable<Awaited<ReturnType<typeof loadPreparedScenario>>>
 type Seal = NonNullable<ReturnType<typeof readReportSeal>>
 
-function verifyPreparedIdentity(prepared: Prepared, frozen: FrozenSnapshot, seal: Seal) {
+function verifyPreparedIdentity(
+  prepared: Prepared,
+  frozen: FrozenSnapshot,
+  seal: { cycle: { targetProjectId: string; journeyId: string } },
+) {
   const { journey } = frozen
   const { materialization } = prepared
   const scope = { targetProjectId: seal.cycle.targetProjectId, journeyId: seal.cycle.journeyId }
@@ -440,11 +448,201 @@ export async function readReportJourneyAssertion(
   const report = await loadReportStep(client, scope)
   if (!report || report.testRun.result !== 'FAILED') return null
   try {
+    if (report.testRun.engineNativeQualification) return await readNativeReportFailureLineage(report, client)
     return await readVerifiedLineage(report, client, access)
   } catch (error) {
     // An old report may outlive its capsule bytes or contain an unreadable retained projection.
     if (error instanceof Error) return null
     throw error
+  }
+}
+
+/** Verify a native failed report step against the exact retained run and approved mapping.
+ * A report projection is not itself authority to rerun. */
+async function readNativeReportFailureLineage(report: HistoricalReport, client: PrismaClient) {
+  const selected = readSelectedStep(report)
+  if (!selected || selected.step.status !== 'FAILED') return null
+  const { targetProjectId, id: testRunId } = report.testRun
+  const review = await readNativeHistoricalRunApproval(
+    {
+      targetProjectId,
+      testRunId,
+      testCaseId: selected.testCaseId,
+      requiredResult: 'FAILED',
+    },
+    client,
+  )
+  if (!review) return null
+  const native = await client.engineNativeQualificationReceipt.findUniqueOrThrow({ where: { id: review.attemptId } })
+  const artifact = await new EngineNativeArtifactRepository(client).readHistorical({
+    projectId: targetProjectId,
+    engine: native.engine as 'playwright' | 'selenium',
+    artifactHash: native.artifactHash,
+  })
+  const result = verifyNativeQualificationReceipt(native, artifact)
+  const mapping = artifact.artifact.stepMappings.filter(m => m.caseId === selected.testCaseId)
+  const caseResult = result.cases.find(c => c.caseId === selected.testCaseId)
+  const index = mapping.findIndex(m => selected.step.matchLocation === 'native:' + m.stepId)
+  if (
+    index < 0 ||
+    selected.step.order !== index + 1 ||
+    selected.step.name !== mapping[index].action.id ||
+    selected.reportScenario.cucumberId !== selected.testCaseId ||
+    selected.reportScenario.reportFeature.uri !== 'native:' + artifact.artifactHash ||
+    caseResult?.steps[index]?.stepId !== mapping[index].stepId ||
+    caseResult.steps[index].status !== 'failed'
+  )
+    return null
+  const prepared = await loadPreparedScenario(client, review.preparedCapsuleId, targetProjectId)
+  const approval = prepared && readApprovedScenario(prepared)
+  if (!prepared || !approval) return null
+  const manifest = preparedManifestSchema.parse(JSON.parse(prepared.manifestJson))
+  const step = approvedStepAt(
+    approval.exact.behavioralIntent.steps,
+    manifest.steps.map(s => s.stepId),
+    index,
+  )
+  if (!step || !native.reportHash) return null
+  return {
+    scenarioTitle: review.scenarioTitle,
+    scenarioRevisionId: review.scenarioRevisionId,
+    portfolioRevision: review.portfolioRevision,
+    approvalId: review.approvalId,
+    approvedAt: approval.decision.createdAt,
+    attemptId: review.attemptId,
+    evidenceReceiptId: review.receiptId,
+    receiptHash: review.receiptHash,
+    reportHash: native.reportHash,
+    testRunId,
+    journeyId: review.journeyId,
+    executionCycleId: review.sourceCycleId,
+    definition: mapping[index].action,
+    observedError: 'Native assertion failed.',
+    grouped: false as const,
+    nativeObservation: undefined,
+    step,
+  }
+}
+
+/** Native history is verified from retained engine bytes, the sealed result
+ * graph and the consumed Journey selection, never a fabricated Cucumber capsule. */
+async function readNativeHistoricalRunApproval(
+  scope: ScenarioScope & { testRunId: string; targetProjectId: string; requiredResult?: 'PASSED' | 'FAILED' },
+  client: PrismaClient,
+) {
+  const run = await client.testRun.findFirst({
+    where: { id: scope.testRunId, targetProjectId: scope.targetProjectId, intent: 'QUALITY_JOURNEY' },
+    include: {
+      engineNativeQualification: true,
+      qualityJourneyExecutionEvidence: true,
+      qualityJourneyExecutionBinding: { include: { executionCycle: true } },
+      testCases: true,
+    },
+  })
+  const native = run?.engineNativeQualification
+  const owner = run?.qualityJourneyExecutionBinding
+  const cycle = owner?.executionCycle
+  const receipt = run?.qualityJourneyExecutionEvidence
+  if (
+    !run ||
+    !native ||
+    !owner ||
+    !cycle ||
+    !receipt ||
+    cycle.status !== 'COMPLETED' ||
+    run.status !== 'COMPLETED' ||
+    !['PASSED', 'FAILED'].includes(run.result) ||
+    (scope.requiredResult && run.result !== scope.requiredResult) ||
+    native.status !== 'COMPLETED' ||
+    !['playwright', 'selenium'].includes(native.engine) ||
+    !native.receiptHash ||
+    run.testCases.length !== 1 ||
+    (scope.testCaseId && scope.testCaseId !== native.caseId)
+  )
+    return null
+  const checked = await readNativeJourneyEvidence(client, run.id, cycle.id)
+  if (
+    checked.receipt.id !== receipt.id ||
+    checked.receipt.evidenceJson !== receipt.evidenceJson ||
+    checked.receipt.receiptHash !== receipt.receiptHash ||
+    checked.receipt.runtimeBytesHash !== receipt.runtimeBytesHash ||
+    checked.evidence.evidenceHealth !== 'valid'
+  )
+    return null
+  const frozenRows = z
+    .array(
+      memberSchema.extend({
+        retainedNativeSource: z
+          .object({
+            bindingId: identity,
+            artifactHash: digest,
+            environmentHash: digest,
+            approvalHash: digest,
+            policyScope: z.string().optional(),
+          })
+          .optional(),
+      }),
+    )
+    .parse(JSON.parse(cycle.preparedCapsulesJson))
+  const frozen = frozenRows.find(item => item.preparedCapsuleId === owner.preparedCapsuleId)
+  const retained = frozen?.retainedNativeSource
+  if (
+    !frozen ||
+    !retained ||
+    frozen.nativeTarget !== native.engine ||
+    retained.artifactHash !== native.artifactHash ||
+    frozen.testCaseId !== native.caseId ||
+    (scope.scenarioRevisionId && frozen.scenarioRevisionId !== scope.scenarioRevisionId) ||
+    frozenRows.filter(item => item.scenarioRevisionId === frozen.scenarioRevisionId).length !== 1
+  )
+    return null
+  const prepared = await loadPreparedScenario(client, frozen.preparedCapsuleId, scope.targetProjectId)
+  if (
+    !prepared ||
+    !verifyPreparedIdentity(
+      prepared,
+      { journey: frozen, selection: { suite: { id: frozen.suiteId }, testCase: { id: frozen.testCaseId, steps: [] } } },
+      { cycle },
+    )
+  )
+    return null
+  const approval = readApprovedScenario(prepared)
+  const manifest = preparedManifestSchema.parse(JSON.parse(prepared.manifestJson))
+  const artifact = await new EngineNativeArtifactRepository(client).readHistorical({
+    projectId: scope.targetProjectId,
+    engine: native.engine as 'playwright' | 'selenium',
+    artifactHash: native.artifactHash,
+  })
+  if (
+    !approval ||
+    artifact.artifact.cases.length !== 1 ||
+    artifact.artifact.cases[0].caseId !== frozen.testCaseId ||
+    artifact.artifact.cases[0].scenarioRevisionId !== frozen.scenarioRevisionId ||
+    manifest.steps.length !== artifact.artifact.stepMappings.length ||
+    manifest.steps.some((step, i) => !matches(artifact.artifact.stepMappings[i].action, step.definition))
+  )
+    return null
+  return {
+    journeyId: cycle.journeyId,
+    cycleId: cycle.cycleId,
+    sourceCycleId: cycle.id,
+    scenarioRevisionId: frozen.scenarioRevisionId,
+    testCaseId: frozen.testCaseId,
+    result: run.result as 'PASSED' | 'FAILED',
+    scenarioContentHash: frozen.scenarioContentHash,
+    nativeTarget: frozen.nativeTarget,
+    preparedCapsuleId: prepared.id,
+    attemptId: native.id,
+    scenarioTitle: approval.exact.behavioralIntent.title,
+    steps: approval.exact.behavioralIntent.steps,
+    portfolioRevision: approval.portfolio.revision,
+    approvalId: approval.decision.id,
+    receiptId: receipt.id,
+    receiptHash: receipt.receiptHash,
+    environmentId: cycle.environmentId,
+    environmentSnapshotHash: cycle.environmentSnapshotHash,
+    targetFingerprint: cycle.targetFingerprint,
+    browserEngine: cycle.browserEngine,
   }
 }
 
@@ -460,6 +658,7 @@ export async function readHistoricalRunApproval(
   })
   if (!run) return null
   try {
+    if (run.engineNativeQualification) return await readNativeHistoricalRunApproval(scope, client)
     const seal = readReportSeal(run)
     if (!seal || seal.cycle.status !== 'COMPLETED') return null
     const execution = readFrozenExecution(run, seal, scope)

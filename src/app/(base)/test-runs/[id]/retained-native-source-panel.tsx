@@ -1,5 +1,5 @@
 import prisma from '@/config/db-config'
-import { nativeCredentialLoginScope } from '@/lib/engine-native/credential-login-scope'
+import { isNativeCredentialLoginScope } from '@/lib/engine-native/credential-login-scope'
 import { EvidenceDisclosure } from '@/components/data-state/evidence-disclosure'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import {
@@ -76,7 +76,7 @@ export async function RetainedNativeSourcePanel({
         <p className="text-xs text-muted-foreground">
           {receipt.policyScope === 'portable-independent-reviewed-target-v1'
             ? 'Standard independent native engine · reviewed environment (not managed network guard)'
-            : receipt.policyScope === nativeCredentialLoginScope
+            : isNativeCredentialLoginScope(receipt.policyScope)
               ? 'Managed credential login · one explicitly approved fixture request'
               : receipt.credentialMode
                 ? 'Managed DOM-only credential policy'

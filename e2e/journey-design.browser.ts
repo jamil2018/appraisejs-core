@@ -19,6 +19,7 @@ const shop = '00000000-0000-4000-8000-000000000222'
 
 async function product(inventoryOnly = false, port = 0) {
   let changed = false
+  let exploreHeading = 'Explore'
   let stock = '<button>Show stock</button>'
   const counts = { explore: 0, detail: 0, inventory: 0, denied: 0 }
   const server = createServer((req, res) => {
@@ -37,7 +38,7 @@ async function product(inventoryOnly = false, port = 0) {
         counts.explore++
         return res.end(`<!DOCTYPE html><title>Blogen</title>
         ${changed ? '' : '<header><input type="search" aria-label="Search posts"></header>'}
-        <main><h1>Explore</h1><form action="/explore">
+        <main><h1>${exploreHeading}</h1><form action="/explore">
           <input type="search" aria-label="Find a post" name="q"><button>Search</button>
         </form><section></section></main>
         <script>
@@ -61,6 +62,9 @@ async function product(inventoryOnly = false, port = 0) {
     counts,
     changeInventory: () => {
       stock = '<section><button>Show stock</button></section>'
+    },
+    setExploreHeading: (value: string) => {
+      exploreHeading = value
     },
     removeHeader: () => {
       changed = true
@@ -167,6 +171,7 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
       async ({ page, baseURL }) => {
         test.setTimeout(360000)
         const site = await product(false, 43218)
+        const rerunNative = process.env.APPRAISE_E2E_NATIVE_HISTORICAL_RERUN === '1'
         const id = randomUUID()
         const workspace = await mkdtemp(join(tmpdir(), 'native-journey-project-'))
         try {
@@ -254,6 +259,7 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
             [native.preparedCapsuleId]: native.artifactHash,
           })
           const beforeNativeHits = site.counts.explore
+          if (rerunNative) site.setExploreHeading('Temporarily unavailable')
           await allow.click()
           await expect
             .poll(
@@ -315,7 +321,7 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
           }
           expect(run).toMatchObject({
             status: 'COMPLETED',
-            result: 'PASSED',
+            result: rerunNative ? 'FAILED' : 'PASSED',
             evidenceHealth: 'valid',
             intent: 'QUALITY_JOURNEY',
           })
@@ -334,7 +340,7 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
           expect(JSON.parse(cycle.evidenceReceipts[0].evidenceJson)).toMatchObject({
             nativeArtifactHash: native.artifactHash,
             nativeReceiptHash: run.engineNativeQualification!.receiptHash,
-            result: 'PASSED',
+            result: rerunNative ? 'FAILED' : 'PASSED',
             evidenceHealth: 'valid',
           })
           expect(await prisma.runtimeCapsule.count({ where: { testRunId: run.id } })).toBe(0)
@@ -342,6 +348,75 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
             (await prisma.qualityJourneyExecutionConsent.findUniqueOrThrow({ where: { id: consent.id } })).status,
           ).toBe('CONSUMED')
           expect(site.counts.denied).toBe(0)
+          if (rerunNative) {
+            const { readHistoricalRerun } = await import('../src/services/test-run/historical-rerun-service')
+            await expect
+              .poll(() => readHistoricalRerun({ testRunId: run.id, targetProjectId: id }, prisma), { timeout: 60000 })
+              .toMatchObject({
+                status: 'ready',
+                nativeTarget: engine.toLowerCase(),
+                receiptId: cycle.evidenceReceipts[0].id,
+              })
+            const { readReportJourneyAssertion } = await import('../src/services/report/journey-assertion-lineage')
+            const failed = await prisma.reportStep.findFirstOrThrow({
+              where: { status: 'FAILED', reportScenario: { reportFeature: { reportId: run.reports[0].id } } },
+            })
+            const selectedFailure = { reportId: run.reports[0].id, reportStepId: failed.id, targetProjectId: id }
+            await expect(readReportJourneyAssertion(selectedFailure, prisma)).resolves.toMatchObject({
+              testRunId: run.id,
+              attemptId: run.engineNativeQualification!.id,
+              evidenceReceiptId: cycle.evidenceReceipts[0].id,
+            })
+            await prisma.reportStep.update({ where: { id: failed.id }, data: { matchLocation: 'native:tampered' } })
+            await expect(readReportJourneyAssertion(selectedFailure, prisma)).resolves.toBeNull()
+            await prisma.reportStep.update({ where: { id: failed.id }, data: { matchLocation: failed.matchLocation } })
+            const originalReceipt = run.engineNativeQualification!.receiptHash
+            site.setExploreHeading('Explore')
+            await page.goto('/conversations/new?project=' + id)
+            const composer = page.getByRole('textbox', { name: 'Message the assistant' })
+            const messages = page.getByRole('list', { name: 'Messages' })
+            const say = async (text: string) => {
+              const replies = messages.locator('li[data-role="APPRAISE"]')
+              const count = await replies.count()
+              await composer.fill(text)
+              await composer.press('Enter')
+              await expect(replies).toHaveCount(count + 1)
+            }
+            await say('Show recent failed runs')
+            await say('Rerun that check')
+            const again = messages.getByRole('button', { name: 'Allow and rerun' })
+            await expect(again).toBeVisible({ timeout: 60000 })
+            expect(await prisma.testRun.count({ where: { targetProjectId: id } })).toBe(1)
+            await again.click()
+            await expect
+              .poll(
+                async () => {
+                  const successor = await prisma.testRun.findFirst({
+                    where: { targetProjectId: id, id: { not: run.id } },
+                  })
+                  return successor?.result
+                },
+                { timeout: 180000 },
+              )
+              .toBe('PASSED')
+            const all = await prisma.testRun.findMany({
+              where: { targetProjectId: id },
+              include: { engineNativeQualification: true, reports: true },
+            })
+            expect(all).toHaveLength(2)
+            const prior = all.find(r => r.id === run.id)!
+            const successor = all.find(r => r.id !== run.id)!
+            expect(prior.result).toBe('FAILED')
+            expect(prior.engineNativeQualification?.receiptHash).toBe(originalReceipt)
+            expect(successor.engineNativeQualification?.artifactHash).toBe(native.artifactHash)
+            expect(successor.engineNativeQualification?.receiptHash).not.toBe(originalReceipt)
+            expect(successor.reports).toHaveLength(1)
+            expect(await prisma.runtimeCapsule.count({ where: { targetProjectId: id } })).toBe(0)
+            expect(await prisma.engineNativeArtifact.count({ where: { targetProjectId: id } })).toBe(1)
+            expect(await prisma.qualityJourneyExecutionConsent.count({ where: { ...where, status: 'CONSUMED' } })).toBe(
+              2,
+            )
+          }
           await page.goto('/reports/' + run.reports[0].id + '?project=' + id)
           await expect(page.getByText(/Explore/).first()).toBeVisible()
         } catch (error) {

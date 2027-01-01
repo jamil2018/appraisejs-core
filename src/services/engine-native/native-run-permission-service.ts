@@ -4,7 +4,8 @@ import { qualityJourneyExecutionConsentScopeSchema } from '@/lib/quality-journey
 import {
   nativeCredentialLoginClickId,
   nativeCredentialLoginPath,
-  nativeCredentialLoginScope,
+  isNativeCredentialLoginScope,
+  nativeCredentialLoginScopeForEngine,
 } from '@/lib/engine-native/credential-login-scope'
 import { currentCredentialScope, verifyNativeCredentialIssue } from './native-credential-issue-service'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
@@ -50,10 +51,11 @@ async function currentScope(tx: Prisma.TransactionClient, receiptId: string, req
     where: { id: receiptId },
     include: { testRun: true },
   })
-  if (receipt?.policyScope === nativeCredentialLoginScope) {
+  if (receipt && isNativeCredentialLoginScope(receipt.policyScope)) {
     if (
       process.env.APPRAISE_ENGINE_NATIVE_CREDENTIAL_LOGIN_QUALIFICATION !== '1' ||
-      receipt.engine !== 'playwright' ||
+      (receipt.engine !== 'playwright' && receipt.engine !== 'selenium') ||
+      receipt.policyScope !== nativeCredentialLoginScopeForEngine(receipt.engine) ||
       receipt.journeyExecutionCycleId ||
       receipt.testRun?.intent !== 'INDEPENDENT'
     )
@@ -192,7 +194,7 @@ export function nativeRequestScopeHash(
     environmentId: receipt.environmentId,
     engine: receipt.engine,
     policyScope: receipt.policyScope,
-    ...(receipt.policyScope === nativeCredentialLoginScope
+    ...(isNativeCredentialLoginScope(receipt.policyScope)
       ? { credentialMode: receipt.credentialMode, credentialScopeVersion: receipt.credentialScopeVersion }
       : {}),
     requestId: request.requestId,
@@ -242,7 +244,7 @@ function checkApprovedAction(
     !mapping ||
     request.caseId !== receipt.caseId ||
     request.origin !== receipt.fixtureOrigin ||
-    (receipt.policyScope === nativeCredentialLoginScope &&
+    (isNativeCredentialLoginScope(receipt.policyScope) &&
       (mapping.action.id !== nativeCredentialLoginClickId ||
         mapping.action.version !== '1' ||
         (request.method !== undefined && (request.method !== 'POST' || request.path !== nativeCredentialLoginPath)))) ||
@@ -269,7 +271,7 @@ export async function startNativeRunPermissionSession(input: {
   const publicRunId = receipt.testRun!.runId
   if (sessions.has(publicRunId)) throw conflict()
   if (
-    receipt.policyScope === nativeCredentialLoginScope &&
+    isNativeCredentialLoginScope(receipt.policyScope) &&
     (input.approvedSteps.length !== 1 || input.allowedMethods.length !== 1 || input.allowedMethods[0] !== 'POST')
   )
     throw conflict()
@@ -286,7 +288,7 @@ export async function startNativeRunPermissionSession(input: {
         const fresh = await currentScope(tx, receipt.id, true)
         checkApprovedAction(fresh, request)
         if (
-          receipt.policyScope === nativeCredentialLoginScope &&
+          isNativeCredentialLoginScope(receipt.policyScope) &&
           (await tx.engineNativeRunPermission.count({ where: { qualificationReceiptId: receipt.id } }))
         )
           throw conflict()
@@ -387,8 +389,8 @@ export async function readNativePendingRunPermission(
     url: permission.origin + permission.path,
     body: '',
     expiresAt: permission.expiresAt,
-    hardToUndo: session.receipt.policyScope !== nativeCredentialLoginScope,
-    ...(session.receipt.policyScope === nativeCredentialLoginScope ? { protectedCredential: true as const } : {}),
+    hardToUndo: !isNativeCredentialLoginScope(session.receipt.policyScope),
+    ...(isNativeCredentialLoginScope(session.receipt.policyScope) ? { protectedCredential: true as const } : {}),
   }
 }
 
@@ -421,9 +423,10 @@ export async function assertNativePermissionConsumption(
   consumedIds: string[],
 ) {
   if (
-    (receipt.policyScope !== nativePermissionScope && receipt.policyScope !== nativeCredentialLoginScope) ||
-    (receipt.policyScope === nativeCredentialLoginScope &&
-      (receipt.engine !== 'playwright' ||
+    (receipt.policyScope !== nativePermissionScope && !isNativeCredentialLoginScope(receipt.policyScope)) ||
+    (isNativeCredentialLoginScope(receipt.policyScope) &&
+      ((receipt.engine !== 'playwright' && receipt.engine !== 'selenium') ||
+        receipt.policyScope !== nativeCredentialLoginScopeForEngine(receipt.engine) ||
         receipt.journeyExecutionCycleId ||
         receipt.credentialMode !== 'brokered-http-loopback-v1' ||
         receipt.credentialScopeVersion === null ||
@@ -457,7 +460,7 @@ export async function assertNativePermissionConsumption(
       !decision.decidedAt ||
       decision.origin !== receipt.fixtureOrigin ||
       !['POST', 'PUT', 'PATCH', 'DELETE'].includes(decision.method) ||
-      (receipt.policyScope === nativeCredentialLoginScope &&
+      (isNativeCredentialLoginScope(receipt.policyScope) &&
         (decision.method !== 'POST' ||
           decision.path !== nativeCredentialLoginPath ||
           !source.artifact.stepMappings.some(

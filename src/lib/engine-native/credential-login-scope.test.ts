@@ -8,6 +8,8 @@ describe('native fixture credential login scope', () => {
   it('admits exactly one submitted credential interaction and explicit outcome assertion', () => {
     expect(eligible([open, fill, click, assert])).toBe(true)
     expect(eligible([open, fill, fill, click, assert])).toBe(true)
+    expect(eligible([open, fill, click, assert], 'selenium')).toBe(false)
+    expect(eligible([open, fill, fill, click, assert], 'selenium')).toBe(true)
     for (const invalid of [
       [open, fill, click],
       [open, fill, click, click, assert],

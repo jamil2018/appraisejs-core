@@ -1,0 +1,38 @@
+name: Native macOS browser lifecycle
+on:
+  push:
+    branches: [codex/engine-native-macos-lifecycle, codex/engine-native-runtime-review]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [playwright, selenium]
+    env:
+      APPRAISE_NATIVE_MANAGED_ENGINE: ${{ matrix.engine }}
+      APPRAISE_ENGINE_NATIVE_MANAGED_POLICY: '1'
+      APPRAISE_NATIVE_CANCELLATION_PROOF: '1'
+      DATABASE_URL: file:./native-macos.db
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - name: Require real Chrome and matching ChromeDriver
+        shell: bash
+        run: |
+          set -euo pipefail
+          chrome='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+          driver="$(command -v chromedriver)"
+          "$chrome" --version
+          "$driver" --version
+          echo "CHROME_BIN=$chrome" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$driver" >> "$GITHUB_ENV"
+      - name: Execute exact reviewed native source, export, grouped results, cancellation
+        run: npx --no-install vitest run src/services/engine-native/managed-native-qualification.integration.test.ts --reporter=default

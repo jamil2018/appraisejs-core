@@ -3,8 +3,9 @@ import type { EngineNativeQualificationReceipt, Prisma, PrismaClient } from '@pr
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
 import {
   isNativeCredentialLoginActionSequence,
-  nativeCredentialLoginMarker,
-  nativeCredentialLoginScope,
+  hasNativeCredentialLoginSource,
+  nativeCredentialLoginScopeForEngine,
+  isNativeCredentialLoginScope,
 } from '@/lib/engine-native/credential-login-scope'
 import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import { startNativeCredentialBroker, type NativeCredentialIssue } from './native-credential-broker'
@@ -50,8 +51,7 @@ export async function currentCredentialScope(tx: Prisma.TransactionClient, recei
     (receipt.engine !== 'playwright' && receipt.engine !== 'selenium') ||
     (receipt.policyScope !== nativeCredentialScopeForEngine(receipt.engine) &&
       !(
-        receipt.policyScope === nativeCredentialLoginScope &&
-        receipt.engine === 'playwright' &&
+        receipt.policyScope === nativeCredentialLoginScopeForEngine(receipt.engine) &&
         process.env.APPRAISE_ENGINE_NATIVE_CREDENTIAL_LOGIN_QUALIFICATION === '1' &&
         receipt.testRun.intent === 'INDEPENDENT' &&
         !receipt.journeyExecutionCycleId
@@ -109,11 +109,12 @@ export async function currentCredentialScope(tx: Prisma.TransactionClient, recei
   )
     throw unavailable()
   if (
-    receipt.policyScope === nativeCredentialLoginScope &&
-    (!isNativeCredentialLoginActionSequence(retained.artifact.stepMappings.map(s => s.action.id)) ||
-      !retained.artifact.files.some(
-        f => f.path === 'managed-policy.cjs' && f.source.includes(nativeCredentialLoginMarker),
-      ))
+    isNativeCredentialLoginScope(receipt.policyScope) &&
+    (!isNativeCredentialLoginActionSequence(
+      retained.artifact.stepMappings.map(s => s.action.id),
+      receipt.engine,
+    ) ||
+      !hasNativeCredentialLoginSource(retained.artifact))
   )
     throw unavailable()
   return { receipt, env, retained }

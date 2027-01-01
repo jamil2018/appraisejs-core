@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { MultiSelect } from '@/components/ui/multi-select'
-import { testRunFormOpts, type TestRun } from '@/constants/form-opts/test-run-form-opts'
+import { testRunSchema, testRunFormOpts, type TestRun } from '@/constants/form-opts/test-run-form-opts'
 import { toast } from '@/hooks/use-toast'
 import { BrowserEngine, Environment, Tag } from '@prisma/client'
 import { useForm } from '@tanstack/react-form'
@@ -132,7 +132,14 @@ const TestRunForm = ({
     onSubmit: async ({ value }) => {
       const account = requiredAccount(value)
       if (account && account.identity !== readyAccount) return
-      const submitValue = buildTestRunSubmitValue(value, testSelectionType)
+      const submitValue = buildTestRunSubmitValue(value, testSelectionTypeRef.current)
+      // A pending asynchronous name check must not allow a stale invalid selection through.
+      if (
+        !testRunSchema.safeParse(submitValue).success ||
+        validateTagSelections(submitValue.tags, testSelectionTypeRef.current) ||
+        validateTestSuiteSelections(submitValue.testSuites, testSelectionTypeRef.current)
+      )
+        return
       const fingerprint = JSON.stringify(submitValue)
       if (nativeReview && (!nativePrepared || nativePrepared.fingerprint !== fingerprint)) {
         setNativePrepared(null)
@@ -519,10 +526,18 @@ const TestRunForm = ({
                                 {currentNative.credentialReview.scopeVersion}
                               </p>
                             )}
-                            {currentNative.files.some(f => f.path === 'credential-reporter.cjs') && (
+                            {currentNative.files.some(
+                              f =>
+                                f.path === 'credential-reporter.cjs' ||
+                                (f.path === 'actions.cjs' &&
+                                  f.source.includes('// appraise-native-credential-custody: v1')),
+                            ) && (
                               <p className="rounded border bg-muted p-3 text-sm" role="note">
                                 {currentNative.files.some(
-                                  f => f.path.startsWith('tests/') && f.source.includes('"id":"browser.mouse.click"'),
+                                  f =>
+                                    f.path.startsWith('tests/') &&
+                                    (f.source.includes('"id":"browser.mouse.click"') ||
+                                      f.source.includes('credentialSubmissionPath:"/login"')),
                                 )
                                   ? 'Managed credential login preview: one reviewed POST /login on the owned fixture requires your explicit permission. No redirect or second write is allowed.'
                                   : 'Managed credential preview: fill the configured credential only on the owned fixture. The credential is resolved privately at runtime. Network writes are refused.'}

@@ -1,3 +1,8 @@
+import {
+  isNativeCredentialLoginActionSequence,
+  nativeCredentialLoginPath,
+  hasNativeCredentialLoginSource,
+} from './credential-login-scope'
 import { isSingleClickPermissionJourney } from './journey-passive-operations'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
@@ -5,7 +10,7 @@ import { stepDefinitionSchema } from '../../../packages/cucumber-runtime/src/ste
 
 export type NativeEngine = 'playwright' | 'selenium'
 /** Explicit preparation version: old sealed source remains readable; new code is a reviewable successor. */
-export const ENGINE_NATIVE_COMPILER_REVISION = 'native-v9-managed-playwright-credentials'
+export const ENGINE_NATIVE_COMPILER_REVISION = 'native-v11-managed-dual-engine-credentials'
 const engineSchema = z.enum(['playwright', 'selenium'])
 const opaque = z
   .string()
@@ -58,6 +63,7 @@ export const engineNativePlanSchema = z
     cases: z.array(caseSchema).min(1).max(50),
     compilerRevision: opaque.optional(),
     permissionMode: z.literal('per-request-v1').optional(),
+    credentialSubmissionPath: z.literal(nativeCredentialLoginPath).optional(),
     changesData: z.boolean().optional(),
     reviewedExtensions: z.array(reviewedExtensionSchema).max(128).optional(),
   })
@@ -68,8 +74,17 @@ export const engineNativePlanSchema = z
       (plan.changesData === true &&
         !plan.reviewedExtensions?.length &&
         plan.cases.length === 1 &&
-        isSingleClickPermissionJourney(plan.cases[0].steps.map(s => s.operationId))),
+        (plan.credentialSubmissionPath
+          ? isNativeCredentialLoginActionSequence(
+              plan.cases[0].steps.map(s => s.operationId),
+              'selenium',
+            )
+          : isSingleClickPermissionJourney(plan.cases[0].steps.map(s => s.operationId)))),
     'Native permission preparation requires one exact reviewed activation.',
+  )
+  .refine(
+    plan => !plan.credentialSubmissionPath || plan.permissionMode === 'per-request-v1',
+    'Native credential submission requires exact request permission.',
   )
 export type EngineNativePlan = z.infer<typeof engineNativePlanSchema>
 export type ReviewedNativeExtension = z.infer<typeof reviewedExtensionSchema>
@@ -208,6 +223,16 @@ function executableHash(files: { path: string; hash: string; size: number }[]) {
 
 /** Policy-capable prepared native source only. Older standalone artifacts never
  * silently gain managed browser permission just by receiving an environment flag. */
+/** Identify the exact engine-specific protected emitter and reporter, never ambient credentials. */
+export function hasNativeCredentialProtection(artifact: Pick<NativeArtifact, 'engine' | 'files'>) {
+  const file = (path: string) => artifact.files.find(f => f.path === path)?.source ?? ''
+  return artifact.engine === 'playwright'
+    ? file('actions.cjs').includes('// appraise-native-managed-credential-broker: v1') &&
+        Boolean(file('credential-reporter.cjs'))
+    : file('actions.cjs').includes('// appraise-native-credential-custody: v1') &&
+        file('reporter.cjs').includes('Credential-protected native action or runner error.')
+}
+
 export function hasManagedNativePolicy(artifact: NativeArtifact) {
   const file = artifact.files.find(f => f.path === 'managed-policy.cjs')
   if (!file) return false
@@ -237,6 +262,8 @@ export function sealNativeArtifact(input: {
   const plan = engineNativePlanSchema.parse(input.plan)
   const generated = generatedArtifactSchema.parse(input.generated)
   if (engine !== generated.engine) throw new Error('Generated engine differs from the project engine.')
+  if (plan.credentialSubmissionPath && (engine !== 'selenium' || !hasNativeCredentialLoginSource(generated)))
+    throw Error('Native credential submission source does not match its reviewed scope.')
   assertUnique(
     plan.cases.map(c => c.caseId),
     'Repeated case IDs in reviewed test plan.',

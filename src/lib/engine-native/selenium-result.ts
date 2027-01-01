@@ -89,6 +89,40 @@ const policyReceipt = z.union([
   policyBase.extend({ scope: z.literal('http-loopback-get-head-v1') }).strict(),
   policyBase
     .extend({
+      scope: z.literal('http-loopback-credential-dom-v1'),
+      credentialMode: z.literal('isolated-dom-v1'),
+      credentialFillCount: z.number().int().min(1).max(128),
+    })
+    .strict(),
+  policyBase
+    .extend({
+      scope: z.literal('http-loopback-credential-dom-v1'),
+      credentialMode: z.literal('brokered-http-loopback-v1'),
+      credentialFillCount: z.number().int().min(1).max(128),
+      credentialRequestId: z.string().uuid(),
+    })
+    .strict(),
+  policyBase
+    .extend({
+      scope: z.literal('http-loopback-credential-auth-v1'),
+      credentialMode: z.literal('brokered-http-loopback-v1'),
+      credentialFillCount: z.literal(2),
+      credentialRequestId: z.string().uuid(),
+      permissionMode: z.literal('per-request-v1'),
+      permissionRequests: z.literal(1),
+      permissionApprovals: z.literal(1),
+      permissionConsumes: z.literal(1),
+      permissionViolations: z.literal(0),
+      permissionRequestIds: z.array(permissionId).length(1),
+      permissionConsumedIds: z.array(permissionId).length(1),
+    })
+    .strict()
+    .refine(
+      row => row.permissionRequestIds[0] === row.permissionConsumedIds[0],
+      'Incoherent credential auth permission evidence',
+    ),
+  policyBase
+    .extend({
       scope: z.literal('http-loopback-per-request-v1'),
       permissionMode: z.literal('per-request-v1'),
       permissionRequests: z.number().int().nonnegative(),

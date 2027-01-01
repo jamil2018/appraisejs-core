@@ -1,8 +1,10 @@
 import { z } from 'zod'
 import {
   isNativeCredentialLoginActionSequence,
-  nativeCredentialLoginScope,
-  nativeCredentialLoginMarker,
+  nativeCredentialLoginScopeForEngine,
+  seleniumNativeCredentialLoginScope,
+  isNativeCredentialLoginScope,
+  hasNativeCredentialLoginSource,
 } from './credential-login-scope'
 import { createHash } from 'node:crypto'
 import { independentNativeTargetScope } from './independent-target'
@@ -78,6 +80,11 @@ export function readNativePermissionProofs(
 }
 
 export const playwrightCredentialScope = 'http-loopback-credential-broker-v1'
+export const seleniumCredentialScope = 'http-loopback-credential-dom-v1'
+export const isNativeCredentialScope = (scope: string | null) =>
+  scope === playwrightCredentialScope || scope === seleniumCredentialScope || isNativeCredentialLoginScope(scope)
+export const nativeCredentialScope = (engine: 'playwright' | 'selenium') =>
+  engine === 'playwright' ? playwrightCredentialScope : seleniumCredentialScope
 export function readNativeCredentialProof(
   retained: SealedNativeArtifact,
   result: {
@@ -88,18 +95,15 @@ export function readNativeCredentialProof(
   environmentId: string,
   mode: 'dom' | 'login' = 'dom',
 ) {
-  if (
-    retained.artifact.engine !== 'playwright' ||
-    result.engine !== 'playwright' ||
-    retained.artifact.cases.length !== 1
-  )
+  if (retained.artifact.engine !== result.engine || retained.artifact.cases.length !== 1)
     throw Error('Unsupported native credential evidence.')
   if (
     mode === 'login' &&
-    (!isNativeCredentialLoginActionSequence(retained.artifact.stepMappings.map(s => s.action.id)) ||
-      !retained.artifact.files.some(
-        f => f.path === 'managed-policy.cjs' && f.source.includes(nativeCredentialLoginMarker),
-      ))
+    (!isNativeCredentialLoginActionSequence(
+      retained.artifact.stepMappings.map(s => s.action.id),
+      result.engine,
+    ) ||
+      !hasNativeCredentialLoginSource(retained.artifact))
   )
     throw Error('Native credential login source scope is unavailable.')
   const expectedCases = retained.artifact.cases.map(c => ({
@@ -119,6 +123,50 @@ export function readNativeCredentialProof(
     requireManagedPolicy: true,
     requireManagedPermission: true,
     requireManagedCredentials: true,
+  }
+  if (result.engine === 'selenium') {
+    const projected = parseSeleniumNativeResult(payload)
+    const row = parseSeleniumNativePolicyEvidence(payload)[0]
+    const policy = row?.policy
+    if (
+      !policy ||
+      policy.scope !== (mode === 'login' ? seleniumNativeCredentialLoginScope : seleniumCredentialScope) ||
+      policy.credentialMode !== 'brokered-http-loopback-v1' ||
+      policy.credentialFillCount !== expectedCredentialSteps.length ||
+      !policy.continuedReadRequests ||
+      !policy.proxiedReadAttempts ||
+      row.caseId !== expectedCases[0].caseId ||
+      !['passed', 'failed'].includes(projected.cases[0]?.status ?? '') ||
+      expectedCredentialSteps.some(
+        step =>
+          !projected.cases
+            .find(c => c.caseId === step.caseId)
+            ?.steps.some(s => s.stepId === step.stepId && s.status === 'passed'),
+      )
+    )
+      throw Error('Native DOM-only credential execution did not establish a verdict with zero writes.')
+    const login = policy.scope === seleniumNativeCredentialLoginScope
+    if (
+      login &&
+      (policy.permissionRequests !== 1 ||
+        policy.permissionApprovals !== 1 ||
+        policy.permissionConsumes !== 1 ||
+        policy.permissionViolations !== 0 ||
+        policy.permissionRequestIds.length !== 1 ||
+        JSON.stringify(policy.permissionRequestIds) !== JSON.stringify(policy.permissionConsumedIds) ||
+        !retained.artifact.stepMappings.some(
+          s =>
+            s.action.id === 'browser.mouse.click' &&
+            projected.cases[0].steps.some(step => step.stepId === s.stepId && step.status === 'passed'),
+        ))
+    )
+      throw Error('Native credential login request evidence is inconsistent.')
+    return {
+      projected,
+      proof: { version: '1' as const, requestId: policy.credentialRequestId, caseId: row.caseId, environmentId },
+      requestIds: login ? policy.permissionRequestIds : [],
+      consumedIds: login ? policy.permissionConsumedIds : [],
+    }
   }
   const projected = parsePlaywrightNativeResult(payload)
   const proofs = parsePlaywrightNativeCredentialEvidence(payload).cases
@@ -189,9 +237,9 @@ export function verifyHistoricalNativeResult(
   const payload = { reportText: result.reportText, exitCode: result.exitCode, expectedCases }
   if (!policy || policy.scope === independentNativeTargetScope)
     return result.engine === 'playwright' ? parsePlaywrightNativeResult(payload) : parseSeleniumNativeResult(payload)
-  if (policy.scope === nativeCredentialLoginScope && policy.credentialEnvironmentId)
+  if (policy.scope === nativeCredentialLoginScopeForEngine(result.engine) && policy.credentialEnvironmentId)
     return readNativeCredentialProof(retained, result, policy.credentialEnvironmentId, 'login').projected
-  if (policy.scope === playwrightCredentialScope && policy.credentialEnvironmentId)
+  if (policy.scope === nativeCredentialScope(result.engine) && policy.credentialEnvironmentId)
     return readNativeCredentialProof(retained, result, policy.credentialEnvironmentId).projected
   if (policy.scope === 'http-loopback-per-request-v1') return readNativePermissionProofs(retained, result).projected
   if (policy.scope !== nativePolicyScope(result.engine))
