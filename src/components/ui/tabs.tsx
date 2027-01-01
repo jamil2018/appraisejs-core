@@ -55,4 +55,4 @@ function TabsContent({
   return <TabsPrimitive.Panel className={cn('app-focus mt-2', className)} {...props} />
 }
 
-export { Tabs, TabsList, TabsTrigger, TabsContent, tabsTriggerVariants }
+export { Tabs, TabsList, TabsTrigger, TabsContent }

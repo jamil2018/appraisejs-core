@@ -25,7 +25,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx --no-install prisma generate
       - run: npm run migration:inventory:check && npm run validate:migrations
-      - run: npx --no-install vitest run src/services/step-definition/built-in-readiness-service.integration.test.ts src/lib/engine-native/native-action-catalog.test.ts src/lib/engine-native/native-reviewed-download.test.ts src/lib/engine-native/native-ci-identity-review.test.ts src/services/engine-native/native-fixture-service.sqlite.integration.test.ts src/services/engine-native/native-fixture-artifact.sqlite.integration.test.ts src/lib/engine-native/native-variable-diagnostic.test.ts src/lib/engine-native/artifact.test.ts src/services/engine-native/saved-scenario-source.sqlite.integration.test.ts --reporter=default
+      - run: npx --no-install vitest run src/services/engine-native/native-api-client-admission.sqlite.integration.test.ts src/services/step-definition/built-in-readiness-service.integration.test.ts src/lib/engine-native/native-action-catalog.test.ts src/lib/engine-native/native-reviewed-download.test.ts src/lib/engine-native/native-ci-identity-review.test.ts src/services/engine-native/native-fixture-service.sqlite.integration.test.ts src/services/engine-native/native-fixture-artifact.sqlite.integration.test.ts src/lib/engine-native/native-variable-diagnostic.test.ts src/lib/engine-native/artifact.test.ts src/services/engine-native/saved-scenario-source.sqlite.integration.test.ts --reporter=default
       - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
       - run: npx --no-install playwright install --with-deps chromium
       - name: Require Chrome and native ChromeDriver
@@ -36,9 +36,6 @@ jobs:
       - run: npx --no-install playwright test --config=e2e/native-run-review.playwright.config.ts --workers=1
       - name: Owned downloaded file assertion app and CI replay
         run: APPRAISE_E2E_NATIVE_ADVANCED=0 APPRAISE_E2E_NATIVE_FILE=1 npx --no-install playwright test --config=e2e/native-run-review.playwright.config.ts --workers=1
-      - name: Stock regression through app
-        if: github.ref == 'refs/heads/codex/native-advanced-automation-review'
-        run: APPRAISE_E2E_NATIVE_ADVANCED=0 APPRAISE_E2E_NATIVE_FULL_ACTION_PARITY=1 APPRAISE_E2E_NATIVE_INDEPENDENT_MUTATION=1 npx --no-install playwright test --config=e2e/native-run-review.playwright.config.ts --workers=1
   combined-physical:
     if: github.ref == 'refs/heads/codex/native-advanced-automation-review'
     runs-on: ubuntu-latest
@@ -86,6 +83,4 @@ jobs:
       - run: |
           echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
           echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
-      - if: github.ref == 'refs/heads/codex/native-advanced-automation-review'
-        run: APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF=1 npx --no-install vitest run src/lib/engine-native/native-api-client.integration.test.ts -t 'through ${{ matrix.engine }}' --maxWorkers=1
       - run: npx --no-install playwright test --config=e2e/native-api-client-grants.playwright.config.ts --workers=1

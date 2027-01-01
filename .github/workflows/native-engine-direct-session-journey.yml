@@ -1,7 +1,7 @@
 name: Native direct HTTPS isolated session Journey admission
 on:
   push:
-    branches: [codex/engine-native-direct-session-app, codex/engine-native-runtime-review, codex/native-full-action-parity-review]
+    branches: [codex/engine-native-direct-session-app, codex/engine-native-runtime-review, codex/native-full-action-parity-review, codex/native-advanced-automation-review]
 permissions:
   contents: read
 jobs:

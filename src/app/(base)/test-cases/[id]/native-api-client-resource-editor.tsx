@@ -54,7 +54,7 @@ export function NativeApiClientResourceEditor({
       <CardContent className="space-y-3">
         <p className="text-sm text-muted-foreground">
           Declare named Bearer or Basic fixture clients and exact method, path and query scopes for saved API Actions.
-          Select the client name in each request's clientRef input. Only synthetic owned loopback fixtures and API-only
+          Select the client name in each request&apos;s clientRef input. Only synthetic owned loopback fixtures and API-only
           scenarios are currently admitted. Never enter tokens, usernames or passwords here; supply them privately in
           Create Run.
         </p>

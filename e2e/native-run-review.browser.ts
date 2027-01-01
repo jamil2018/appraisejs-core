@@ -103,9 +103,9 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
         await prisma.environment.create({
           data: { targetProjectId, name: 'Owned checkout', baseUrl: fixtureUrl },
         })
-        const module = await prisma.module.create({ data: { targetProjectId, name: 'Checkout' } })
+        const testModule = await prisma.module.create({ data: { targetProjectId, name: 'Checkout' } })
         const suite = await prisma.testSuite.create({
-          data: { targetProjectId, moduleId: module.id, name: 'Native checkout suite' },
+          data: { targetProjectId, moduleId: testModule.id, name: 'Native checkout suite' },
         })
         const locator = independentMutation
           ? await prisma.locator.create({ data: { targetProjectId, name: 'Add to cart', value: '#add' } })
@@ -178,7 +178,7 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           const picture = await prisma.locator.create({ data: { targetProjectId, name: 'Picture', value: '#picture' } })
           const audit = await prisma.locator.create({ data: { targetProjectId, name: 'Audit', value: '#audit' } })
           add('api.request.get', { path: '/api/order', headersJson: '{}', queryJson: '{}', responseName: 'order' })
-          add('api.response.assert.json.equals', { responseName: 'order', pointer: '/total', expectedJson: '42' })
+          add('api.response.assert.json.equals', { responseName: 'order', pointer: '/total', expectedJson: '43' })
           add('browser.accessibility.scan', { elementName: audit.id, scanVariable: 'audit' })
           add('browser.accessibility.assert.scan', { scanVariable: 'audit', maxViolations: 0, maxIncomplete: 1000 })
           add('browser.viewport.set', { width: 800, height: 600 })
@@ -334,6 +334,48 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
           data: { testCases: { connect: { id: authored.id } } },
         })
         await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
+        if (advanced) {
+          // Exercise the ordinary user authoring controls against actual published
+          // native-only Action definitions, not only the scenario-seeding service.
+          await page.goto('/test-cases/modify/' + authored.id + '?project=' + targetProjectId)
+          await page.getByRole('button', { name: /Continue/ }).click()
+          await page.getByRole('tab', { name: 'Linear' }).click()
+          const apiAssertion = page.getByRole('button', {
+            name: /Move (api\.response\.assert\.json\.equals|Assert API JSON equals) up/,
+          })
+          await apiAssertion.locator('..').getByRole('button', { name: 'Edit' }).click()
+          await expect(page.getByRole('dialog', { name: 'Configure step parameters' })).toBeVisible()
+          await page.getByLabel('expectedJson', { exact: true }).fill('42')
+          await page.getByRole('button', { name: 'Save step' }).click()
+          const visualCompare = page.getByRole('button', {
+            name: /Move (browser\.visual\.compare\.baseline|Compare screenshot with reviewed PNG) up/,
+          })
+          await visualCompare.locator('..').getByRole('button', { name: 'Edit' }).click()
+          await page.getByLabel('baselineRef', { exact: true }).setInputFiles({
+            name: 'baseline.png',
+            mimeType: 'image/png',
+            buffer: Buffer.from(
+              'iVBORw0KGgoAAAANSUhEUgAAACAAAAAYCAYAAACbU/80AAAAPklEQVR4AcXBAQEAIAyAME4GQxjC/rV8DLY5931CEpOYxCQmMYlJTGISk5jEJCYxiUlMYhKTmMQkJjGJSWwB4XoBp3i4kv8AAAAASUVORK5CYII=',
+              'base64',
+            ),
+          })
+          await page.getByRole('button', { name: 'Bind selected fixture' }).click()
+          await expect(page.getByRole('status').filter({ hasText: 'Bound fixture:' })).toContainText(
+            'fixture:baseline.png:',
+          )
+          await page.getByRole('button', { name: 'Save step' }).click()
+          await page.getByRole('button', { name: 'Save test scenario' }).click()
+          await expect.poll(() => new URL(page.url()).pathname).toBe('/test-cases')
+          const saved = await prisma.testCase.findUniqueOrThrow({
+            where: { id: authored.id },
+            include: { steps: true },
+          })
+          const invocations = saved.steps.map(s => JSON.parse(s.invocationJson))
+          expect(invocations.find(i => i.step.id === 'api.response.assert.json.equals').inputs.expectedJson).toBe('42')
+          expect(invocations.find(i => i.step.id === 'browser.visual.compare.baseline').inputs.baselineRef).toMatch(
+            /^fixture:baseline\.png:sha256:[a-f0-9]{64}$/,
+          )
+        }
         let runName = 'Native reviewed run'
         if (throughChat) {
           await page.goto('/conversations/new?project=' + targetProjectId)

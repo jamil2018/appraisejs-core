@@ -154,6 +154,7 @@ async function searchDefinitions(
     parameterNames,
     planContext: undefined,
     includeUnmatched: !query,
+    executionSurface: journeyId ? 'journey' : undefined,
   })
   const cursor = z
     .string()

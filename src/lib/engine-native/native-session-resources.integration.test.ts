@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { createServer } from 'node:http'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -8,6 +9,12 @@ import { expect, it } from 'vitest'
 import { copyMigratedTestDatabase } from '@/test/migrated-test-database'
 import { nativeSessionFixture } from '@/test/native-session-fixture'
 import { nativeSessionTestPlan, nativeSessionFlowTestPlan } from './native-session-test-plans'
+import {
+  defaultSessionCiSecretMapping,
+  sessionCiSecretReview,
+  sessionCiSecretEnvironment,
+} from './native-session-ci-mapping'
+import { makeIndependentNativeTargetReview } from './independent-target'
 import { prepareReviewedEngineSource } from './prepare'
 import { EngineNativeArtifactRepository } from './repository'
 import { materializeRetainedNativeArtifact } from './materialize'
@@ -25,6 +32,7 @@ import type { NativeEngine, EngineNativePlan } from './artifact'
 const exec = promisify(execFile)
 const enabled = process.env.APPRAISE_NATIVE_SESSION_BROWSER_PROOF === '1'
 const composed = process.env.APPRAISE_NATIVE_SESSION_FLOW_PROOF === '1'
+const ciMappingProof = process.env.APPRAISE_NATIVE_SESSION_CI_MAPPING_PROOF === '1'
 const selected = process.env.APPRAISE_NATIVE_SESSION_ENGINE as NativeEngine | undefined
 const engineList: NativeEngine[] = selected ? [selected] : ['playwright', 'selenium']
 const scopedEnvironment = () =>
@@ -172,11 +180,49 @@ for (const engine of engineList)
           timeout: 120000,
         })
         owned.reset()
+        let portableIdentityEnv = sessionIdentityEnvironment({ ...scope, baseUrl }, manifest, grant)
+        if (ciMappingProof) {
+          const environment = await prisma.environment.create({
+            data: { targetProjectId: projectId, name: 'Owned synthetic CI fixture', baseUrl },
+          })
+          const target = makeIndependentNativeTargetReview({
+            version: 1,
+            projectId,
+            environmentId: environment.id,
+            scopeVersion: environment.scopeVersion,
+            baseUrl,
+            engine,
+            artifactHash: retained.artifactHash,
+            allowDataChanges: true,
+          })
+          const ciScope = { ...scope, baseUrl, targetReviewHash: target.hash }
+          const aliases = defaultSessionCiSecretMapping(ciScope, manifest)
+          const review = sessionCiSecretReview(ciScope, manifest, aliases)
+          const expressions = sessionCiSecretEnvironment(ciScope, manifest, aliases, review.hash)
+          checkNoSecrets(JSON.stringify({ review, expressions }))
+          // Simulate the owner's CI runner resolving reviewed aliases from a
+          // disposable fixture vault. No actual CI secret or account is read.
+          const syntheticVault = new Map<string, string>()
+          for (const item of aliases.identities) {
+            const identity = owned.values.find(v => v.ref === item.ref)!
+            syntheticVault.set(item.usernameSecret, identity.username)
+            syntheticVault.set(item.passwordSecret, identity.password)
+          }
+          portableIdentityEnv = Object.fromEntries(
+            Object.entries(expressions).map(([key, value]) => {
+              if (key.startsWith('APPRAISE_NATIVE_SESSION_APPROVED_')) return [key, value]
+              const alias = /^\$\{\{ secrets\.([A-Z_][A-Z0-9_]*) \}\}$/.exec(value)?.[1]
+              if (!alias || !syntheticVault.has(alias)) throw Error('Missing synthetic CI alias.')
+              return [key, syntheticVault.get(alias)!]
+            }),
+          )
+          expect(portableIdentityEnv).toEqual(sessionIdentityEnvironment({ ...scope, baseUrl }, manifest, grant))
+        }
         const portableEnv = {
           ...scopedEnvironment(),
           APPRAISE_BASE_URL: baseUrl,
           APPRAISE_ALLOW_CHANGES: 'true',
-          ...sessionIdentityEnvironment({ ...scope, baseUrl }, manifest, grant),
+          ...portableIdentityEnv,
         }
         const portable = await exec('npm', ['test', '--silent'], {
           cwd: exported,
@@ -216,6 +262,65 @@ for (const engine of engineList)
         checkNoSecrets(portableReport)
         expect(parse(portableReport, 0).cases.map(c => c.status)).toEqual(['passed', 'passed'])
         expect(owned.hits).toMatchObject({ loginPosts: 2, anonymous: 1, rejected: 0 })
+
+        if (ciMappingProof) {
+          const runPortable = (env: Record<string, string>) =>
+            exec('npm', ['test', '--silent'], {
+              cwd: exported,
+              env,
+              timeout: 240000,
+              maxBuffer: 4 * 1024 * 1024,
+            })
+              .then(r => ({ code: 0, ...r }))
+              .catch((error: { code?: number; stdout?: string; stderr?: string }) => ({
+                code: error.code,
+                stdout: String(error.stdout ?? ''),
+                stderr: String(error.stderr ?? ''),
+              }))
+          // Same reviewed aliases and retained package: only the owned counterexample changes.
+          owned.reset()
+          owned.change(true)
+          const counterexample = await runPortable(portableEnv)
+          checkNoSecrets(counterexample.stdout + counterexample.stderr)
+          expect(counterexample.code).toBe(1)
+          const counterReport =
+            engine === 'playwright'
+              ? await readFile(path.join(exported, 'test-results/report.json'), 'utf8')
+              : counterexample.stdout
+          expect(parse(counterReport, 1).cases[0].status).toBe('failed')
+          owned.change(false)
+          owned.reset()
+          const missing: Record<string, string> = { ...portableEnv }
+          delete missing.APPRAISE_NATIVE_IDENTITY_ROLE_A_USERNAME
+          const denied = await runPortable(missing)
+          checkNoSecrets(denied.stdout + denied.stderr)
+          expect(denied.code).toBe(1)
+          expect(owned.hits).toMatchObject({ loginPosts: 0, roleA: 0, roleB: 0, anonymous: 0, rejected: 0 })
+          let unapprovedHits = 0
+          const other = createServer((request, response) => {
+            unapprovedHits++
+            request.resume()
+            response.writeHead(403).end()
+          })
+          try {
+            await new Promise<void>(resolve => other.listen(0, '127.0.0.1', resolve))
+            const address = other.address()
+            if (!address || typeof address === 'string') throw Error('Unapproved synthetic fixture unavailable.')
+            const wrongTarget = await runPortable({
+              ...portableEnv,
+              APPRAISE_BASE_URL: 'http://127.0.0.1:' + address.port + '/',
+            })
+            checkNoSecrets(wrongTarget.stdout + wrongTarget.stderr)
+            expect(wrongTarget.code).toBe(1)
+            expect(unapprovedHits).toBe(0)
+            expect(owned.hits).toMatchObject({ loginPosts: 0, roleA: 0, roleB: 0, anonymous: 0, rejected: 0 })
+          } finally {
+            other.closeAllConnections()
+            if (other.listening) await new Promise<void>(resolve => other.close(() => resolve()))
+          }
+          for (const file of retained.artifact.files)
+            expect(await readFile(path.join(exported, file.path), 'utf8')).toBe(file.source)
+        }
 
         // Mutate only the fixture outcome; the same retained source identifies a real assertion mismatch.
         owned.reset()

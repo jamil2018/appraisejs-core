@@ -35,7 +35,10 @@ export async function persistNativeRunArtifacts(
   const expected = validateNativeArtifactManifest(
     retained,
     result,
-    artifacts.map(({ bytes, ...metadata }) => metadata),
+    artifacts.map(({ bytes, ...metadata }) => {
+      void bytes
+      return metadata
+    }),
   )
   if (expected.length !== artifacts.length) throw invalid()
   if (await tx.engineNativeRunArtifact.count({ where: { qualificationReceiptId: receipt.id } })) throw invalid()

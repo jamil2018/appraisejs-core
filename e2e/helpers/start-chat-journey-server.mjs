@@ -127,7 +127,8 @@ if (controlled) {
 // Keep its account lookup and dispatch inside this disposable fixture too.
 copyFileSync('e2e/helpers/journey-design-provider.ts', join(app, 'src/services/coordinator/chatgpt-journey-sender.ts'))
 
-const { APPRAISE_E2E_NATIVE_HTTPS_FIXTURE_DIR: _privateFixtureDir, ...appEnv } = process.env
+const { APPRAISE_E2E_NATIVE_HTTPS_FIXTURE_DIR: privateFixtureDir, ...appEnv } = process.env
+void privateFixtureDir
 const server = spawn(
   process.execPath,
   ['node_modules/next/dist/bin/next', 'dev', '-H', '127.0.0.1', '-p', process.argv[2]],

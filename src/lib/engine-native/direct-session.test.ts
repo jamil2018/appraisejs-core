@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { directSessionSource } from './direct-session'
-const module = { exports: {} as { createDirectSession: (input: { origin: string }) => Session } }
+const sessionModule = { exports: {} as { createDirectSession: (input: { origin: string }) => Session } }
 type Session = {
   prepareRequest: (
     url: string,
@@ -14,7 +14,7 @@ type Session = {
   receipt: () => Record<string, string | number>
   close: () => void
 }
-new Function('module', directSessionSource)(module)
+new Function('module', directSessionSource)(sessionModule)
 const origin = 'https://127.0.0.1:44317'
 const path = origin + '/cart'
 const secret = 'SYNTHETIC_TOKEN_574e30fdc6a7'
@@ -25,7 +25,7 @@ const response = (rawHeaders: string[] = ['Set-Cookie', header, 'Content-Type', 
   rawHeaders,
   body,
 })
-const fresh = () => module.exports.createDirectSession({ origin })
+const fresh = () => sessionModule.exports.createDirectSession({ origin })
 function establish(session: Session) {
   expect(session.prepareRequest(path)).toBeUndefined()
   const staged = session.prepareResponse(response())

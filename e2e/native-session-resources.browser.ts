@@ -1,3 +1,4 @@
+import { verifyProtectedNativeCiExport } from './helpers/native-protected-ci-proof'
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import prisma from '../src/config/db-config'
@@ -24,7 +25,7 @@ for (const engine of engines)
       (composed ? ' session and typed flow resources' : ' session resources') +
       ', approve named identities, run and reopen retained report',
     async ({ page, context, baseURL }) => {
-      test.setTimeout(300000)
+      test.setTimeout(420000)
       if (
         !process.env.APPRAISE_E2E_CHAT_JOURNEY_DB ||
         process.env.DATABASE_URL !== 'file:' + process.env.APPRAISE_E2E_CHAT_JOURNEY_DB
@@ -47,9 +48,9 @@ for (const engine of engines)
           automationFramework: engine,
         })
         await prisma.environment.create({ data: { targetProjectId, name: 'Owned session fixture', baseUrl: target } })
-        const module = await prisma.module.create({ data: { targetProjectId, name: 'Session module' } })
+        const testModule = await prisma.module.create({ data: { targetProjectId, name: 'Session module' } })
         const suite = await prisma.testSuite.create({
-          data: { targetProjectId, moduleId: module.id, name: 'Native identity suite' },
+          data: { targetProjectId, moduleId: testModule.id, name: 'Native identity suite' },
         })
         const role = await prisma.locator.create({ data: { targetProjectId, name: 'Role status', value: '#role' } })
         const plan: EngineNativePlan = composed ? nativeSessionFlowTestPlan() : nativeSessionTestPlan()
@@ -214,6 +215,21 @@ for (const engine of engines)
         }
         await page.reload()
         await expect(page.getByText('Native reviewed identity run', { exact: true })).toBeVisible()
+        await verifyProtectedNativeCiExport({
+          page,
+          artifactHash: receipt.artifactHash,
+          artifactJson: retained.artifactJson,
+          engine: engine.toLowerCase() as 'playwright' | 'selenium',
+          target,
+          privateValues: owned.values.flatMap(v => [v.username, v.password]),
+          resolveAlias: alias => {
+            for (const value of owned.values) {
+              if (alias.endsWith('_' + value.ref + '_USERNAME')) return value.username
+              if (alias.endsWith('_' + value.ref + '_PASSWORD')) return value.password
+            }
+            return undefined
+          },
+        })
         await page.goto('/reports/' + run.reports[0].id + '?project=' + targetProjectId)
         await expect(page.getByText(plan.cases[0].title, { exact: true })).toBeVisible()
         await expect(page.getByText(plan.cases[1].title, { exact: true })).toBeVisible()

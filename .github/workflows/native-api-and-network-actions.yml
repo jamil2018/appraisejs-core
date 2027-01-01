@@ -1,7 +1,7 @@
 name: Advanced native API and browser network Actions
 on:
   push:
-    branches: [codex/native-api-and-network-actions]
+    branches: [codex/native-advanced-automation-review, codex/native-api-and-network-actions]
 permissions:
   contents: read
 jobs:

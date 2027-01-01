@@ -46,9 +46,9 @@ for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
       await prisma.environment.create({
         data: { targetProjectId: projectId, name: 'Owned flow target', baseUrl: 'http://127.0.0.1:43217' },
       })
-      const module = await prisma.module.create({ data: { targetProjectId: projectId, name: 'Native workflow' } })
+      const testModule = await prisma.module.create({ data: { targetProjectId: projectId, name: 'Native workflow' } })
       const suite = await prisma.testSuite.create({
-        data: { targetProjectId: projectId, moduleId: module.id, name: 'Flow fixture suite' },
+        data: { targetProjectId: projectId, moduleId: testModule.id, name: 'Flow fixture suite' },
       })
       const mode = await prisma.locator.create({
         data: { targetProjectId: projectId, name: 'Fixture mode', value: '#mode' },

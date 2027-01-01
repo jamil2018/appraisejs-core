@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 
 export const nativeFixtureMaxBytes = 1024 * 1024
-export const nativeFixtureTotalBytes = 4 * nativeFixtureMaxBytes
-export const nativeFixtureMaxCount = 16
+const nativeFixtureTotalBytes = 4 * nativeFixtureMaxBytes
+const nativeFixtureMaxCount = 16
 export const nativeFixtureUploadOperation = 'browser.forms.upload.file'
 const portable = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
 const reserved = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i

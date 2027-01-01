@@ -1,7 +1,7 @@
 name: Native advanced file visual accessibility proof
 on:
   push:
-    branches: [codex/native-file-visual-accessibility]
+    branches: [codex/native-advanced-automation-review, codex/native-file-visual-accessibility]
 permissions:
   contents: read
 jobs:

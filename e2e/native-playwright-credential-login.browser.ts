@@ -90,9 +90,9 @@ test('review native credential login then grant/refuse one exact owned POST and 
         passwordEnvironmentVariable: 'APPRAISE_PW_OWNED_FIXTURE_PASSWORD',
       },
     })
-    const module = await prisma.module.create({ data: { targetProjectId, name: 'Checkout' } })
+    const testModule = await prisma.module.create({ data: { targetProjectId, name: 'Checkout' } })
     const suite = await prisma.testSuite.create({
-      data: { targetProjectId, moduleId: module.id, name: 'Owned login suite' },
+      data: { targetProjectId, moduleId: testModule.id, name: 'Owned login suite' },
     })
     const field = await prisma.locator.create({ data: { targetProjectId, name: 'Configured field', value: '#field' } })
     const submit = await prisma.locator.create({ data: { targetProjectId, name: 'Login submit', value: '#submit' } })

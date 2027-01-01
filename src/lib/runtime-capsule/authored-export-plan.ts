@@ -84,7 +84,7 @@ function emittedStep(
   return strict.success ? { inputs: strict.data as PlanStep['inputs'], locatorMode: 'strict' } : undefined
 }
 
-export function readPortableAuthoredStep(test: AuthoredTest, invocation: StepInvocation, index: number): PlanStep {
+function readPortableAuthoredStep(test: AuthoredTest, invocation: StepInvocation, index: number): PlanStep {
   const id = operationId({ invocation, definitions: test.definitions })
   const at = `Step ${index + 1}`
   if ((!journeyContract(id) && !nativeContracts.has(id)) || invocation.store)
@@ -97,7 +97,7 @@ export function readPortableAuthoredStep(test: AuthoredTest, invocation: StepInv
 }
 
 /** Compile a saved test that no Journey approved, with the same steps and checks that AppraiseJS runs. */
-export function readPortableAuthoredSteps(test: AuthoredTest) {
+function readPortableAuthoredSteps(test: AuthoredTest) {
   if (!test.invocations.length) throw new AuthoredExportError('It has no steps.')
   if (test.invocations.length > 128) throw new AuthoredExportError('It has more than 128 steps.')
   const steps = test.invocations.map((invocation, index) => readPortableAuthoredStep(test, invocation, index))

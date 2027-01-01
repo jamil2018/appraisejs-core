@@ -1,7 +1,7 @@
 name: Selenium full stock Action qualification
 on:
   push:
-    branches: [codex/selenium-native-full-action-parity, codex/engine-native-runtime-review, codex/native-full-action-parity-review]
+    branches: [codex/selenium-native-full-action-parity, codex/engine-native-runtime-review, codex/native-full-action-parity-review, codex/native-advanced-automation-review]
 permissions:
   contents: read
 jobs:

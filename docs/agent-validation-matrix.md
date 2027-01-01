@@ -33,6 +33,13 @@ ratchet, not an allowance: issue counts may decrease but cannot increase, and ne
 patch guard. React Doctor remains scoped to React application source. The stable `Release check` job requires the root,
 unit test, browser test, both public package, security/quality, dependency audit, and package-content jobs.
 
+Fallow registers the Next.js not-found route and the independent native qualification verifier and test files as
+entry points because the framework or test runner discovers them without a TypeScript import. The exact
+`react-dom` dependency exception retains Next.js's required production renderer peer; a static scanner's
+test-only classification does not make it a development-only dependency. The root analysis builds the
+historical compatibility script dependency before checking imports, while native production execution and
+native packages remain independent of that historical runner.
+
 Jobs that invoke package build or test scripts install that package's lockfile first. In particular, the
 security/quality job installs `packages/appraisejs` dependencies before the MCP transport gates so package-local SDK
 and schema-library versions are used instead of incompatible root dependency versions. Root CI does the same before

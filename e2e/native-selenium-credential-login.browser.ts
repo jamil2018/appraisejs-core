@@ -98,9 +98,9 @@ document.querySelector('#submit').onclick=async()=>{
         passwordEnvironmentVariable: 'APPRAISE_SE_OWNED_FIXTURE_PASSWORD',
       },
     })
-    const module = await prisma.module.create({ data: { targetProjectId, name: 'Checkout' } })
+    const testModule = await prisma.module.create({ data: { targetProjectId, name: 'Checkout' } })
     const suite = await prisma.testSuite.create({
-      data: { targetProjectId, moduleId: module.id, name: 'Owned login suite' },
+      data: { targetProjectId, moduleId: testModule.id, name: 'Owned login suite' },
     })
     const usernameField = await prisma.locator.create({
       data: { targetProjectId, name: 'Configured username', value: '#username' },

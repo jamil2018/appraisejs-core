@@ -652,7 +652,8 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
           proxiedMutationAttempts: 1,
           tlsRejectedRequests: 0,
         })
-        const { token: _opaqueCapability, ...approvedRequest } = requests[0]
+        const { token, ...approvedRequest } = requests[0]
+        expect(token).toBeTruthy()
         expect(approvedRequest).toMatchObject({
           origin: target,
           method: 'POST',

@@ -115,9 +115,9 @@ for (const engine of engines)
           automationFramework: engine,
         })
         await prisma.environment.create({ data: { targetProjectId, name: 'Owned API fixture', baseUrl: target } })
-        const module = await prisma.module.create({ data: { targetProjectId, name: 'API clients module' } })
+        const testModule = await prisma.module.create({ data: { targetProjectId, name: 'API clients module' } })
         const suite = await prisma.testSuite.create({
-          data: { targetProjectId, moduleId: module.id, name: 'Native API credential suite' },
+          data: { targetProjectId, moduleId: testModule.id, name: 'Native API credential suite' },
         })
         const authored = await prisma.$transaction(tx =>
           createTestCaseFromInputInTransaction(

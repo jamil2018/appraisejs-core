@@ -73,6 +73,7 @@ function parseReadyStepDefinition(row: ReadyStepDefinitionRow) {
     inputs: definition.inputs,
     outputs: definition.outputs,
     integrity: computeStepDefinitionHashes(definition),
+    nativeAdmission: definition.execution.kind === 'native-operation' ? definition.execution.admission : undefined,
   }
 }
 
@@ -120,6 +121,7 @@ type ReadySearchInput = {
   parameterNames?: string[]
   planContext?: string
   includeUnmatched?: boolean
+  executionSurface?: 'independent' | 'journey'
 }
 
 function phraseScore(text: string, intent: string) {
@@ -182,6 +184,7 @@ export function searchReadyStepDefinitions(rows: ReadyStepDefinitionRow[], input
   )
   const index = readyStepDefinitionSearchIndex(rows)
   return index.entries
+    .filter(entry => input.executionSurface !== 'journey' || entry.value.nativeAdmission !== 'independent')
     .map(entry => rankReadyStepDefinition(entry, input, requestedTerms, planTerms, requestedParameters, index.key))
     .filter(candidate => candidate.score > 0 || input.includeUnmatched)
     .sort(

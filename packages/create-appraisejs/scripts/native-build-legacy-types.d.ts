@@ -3,9 +3,9 @@
 // There is deliberately no JavaScript implementation, runner, or executable.
 declare module '@cucumber/cucumber' {
   export interface IWorldOptions {
-    attach: (...args: any[]) => unknown
-    log: (...args: any[]) => unknown
-    link: (...args: any[]) => unknown
+    attach: (...args: unknown[]) => unknown
+    log: (...args: unknown[]) => unknown
+    link: (...args: unknown[]) => unknown
     parameters: Record<string, unknown>
   }
   export class World {
@@ -15,6 +15,6 @@ declare module '@cucumber/cucumber' {
     link: IWorldOptions['link']
     parameters: IWorldOptions['parameters']
   }
-  export function setWorldConstructor(constructor: new (...args: any[]) => World): void
+  export function setWorldConstructor(constructor: new (options: IWorldOptions) => World): void
   export function setDefaultTimeout(milliseconds: number): void
 }
