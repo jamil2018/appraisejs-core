@@ -1,0 +1,21 @@
+name: Native Playwright full Action parity
+on:
+  push:
+    branches: [codex/playwright-native-full-action-parity, codex/engine-native-full-action-parity-review, codex/native-full-action-parity-review]
+permissions:
+  contents: read
+jobs:
+  real-native-actions:
+    name: Physical Playwright Action contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: npx --no-install vitest run src/lib/engine-native/playwright-full-parity.test.ts src/lib/engine-native/playwright-physical-inventory.test.ts src/lib/engine-native/playwright-structured.test.ts src/lib/engine-native/playwright-stateful.test.ts src/lib/engine-native/playwright-parity.test.ts src/lib/engine-native/playwright-artifact-staging.test.ts src/lib/engine-native/playwright-coverage.test.ts src/lib/engine-native/playwright.test.ts src/lib/engine-native/playwright.integration.test.ts src/lib/engine-native/playwright-result.test.ts src/lib/engine-native/playwright-credential.test.ts --maxWorkers=2 --reporter=default

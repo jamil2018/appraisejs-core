@@ -32,7 +32,7 @@ export const diagnosticOperationIds = new Set([
 const random = (name: string, method: string) =>
   action(
     name,
-    `const { faker } = await import('@faker-js/faker'); putVariable(state,input.variableName,faker.${method}())`,
+    `const { faker } = await import('@faker-js/faker'); putVariable(state,input.variableName,faker.${method}(),'synthetic')`,
   )
 const randomPrefix = 'browser.random.data.generate.random.'
 export const randomParityFunctions: Record<string, PlaywrightNativeFunction> = {

@@ -74,6 +74,17 @@ const stepSchema = z
     status: stepStatus,
     durationMs: z.number().finite().nonnegative(),
     error: z.string().max(4000).optional(),
+    diagnostic: z
+      .union([
+        z.object({ type: z.literal('synthetic'), value: z.string().max(1024) }).strict(),
+        z
+          .object({
+            type: z.enum(['string', 'sensitive', 'download', 'artifactPath', 'screenshot', 'popup']),
+            value: z.literal('[REDACTED]'),
+          })
+          .strict(),
+      ])
+      .optional(),
   })
   .strict()
 const lifecycleEvents = ['launch-intent', 'session-created', 'driver-quit-completed'] as const
@@ -337,7 +348,13 @@ export type SeleniumNativeResult = {
   cases: Array<{
     caseId: string
     status: SeleniumCaseStatus
-    steps: Array<{ stepId: string; status: SeleniumCaseStatus; durationMs?: number; error?: string }>
+    steps: Array<{
+      stepId: string
+      status: SeleniumCaseStatus
+      durationMs?: number
+      error?: string
+      diagnostic?: z.infer<typeof stepSchema>['diagnostic']
+    }>
   }>
 }
 
@@ -349,10 +366,12 @@ export function parseSeleniumNativeResult({
   expectedHttpsTrustHash,
   expectedDirectHttpsTrustHash,
   expectedDirectHttpsSessionPolicy,
+  expectedDiagnosticSteps,
 }: {
   reportText: string
   exitCode: number | null
   expectedCases: Array<{ caseId: string; stepIds: string[] }>
+  expectedDiagnosticSteps?: Array<{ caseId: string; stepId: string }>
   expectedHttpsTrustHash?: string
   expectedDirectHttpsTrustHash?: string
   expectedDirectHttpsSessionPolicy?: 'ephemeral-exact-origin-cookie-v1' | null
@@ -377,6 +396,15 @@ export function parseSeleniumNativeResult({
     expected.some(c => new Set(c.stepIds).size !== c.stepIds.length)
   )
     throw new Error('Duplicate expected case or step ID')
+  const diagnosticKeys = expectedDiagnosticSteps === undefined ? undefined : new Set<string>()
+  for (const item of expectedDiagnosticSteps ?? []) {
+    if (
+      !expected.some(c => c.caseId === item.caseId && c.stepIds.includes(item.stepId)) ||
+      diagnosticKeys!.has(item.caseId + '\0' + item.stepId)
+    )
+      throw Error('Invalid expected native diagnostic step')
+    diagnosticKeys!.add(item.caseId + '\0' + item.stepId)
+  }
   const report = reportSchema.parse(JSON.parse(reportText))
   const byId = new Map(report.cases.map(c => [c.caseId, c]))
   if (byId.size !== report.cases.length || byId.size !== expected.length || expected.some(c => !byId.has(c.caseId)))
@@ -386,6 +414,12 @@ export function parseSeleniumNativeResult({
   for (const actual of report.cases) {
     let previous = -1,
       caseBytes = 0
+    for (const step of actual.steps) {
+      const expectedDiagnostic = diagnosticKeys?.has(actual.caseId + '\0' + step.stepId)
+      if (step.diagnostic && step.status !== 'passed') throw Error('Diagnostic on incomplete native Action')
+      if (diagnosticKeys && !!step.diagnostic !== (expectedDiagnostic && step.status === 'passed'))
+        throw Error('Unexpected or missing reviewed native diagnostic')
+    }
     const caseArtifacts = actual.artifacts ?? []
     for (const item of caseArtifacts) {
       const index = actual.steps.findIndex(step => step.stepId === item.stepId && step.status === 'passed')
@@ -496,6 +530,7 @@ export function parseSeleniumNativeResult({
                 status: item.status,
                 durationMs: item.durationMs,
                 ...(item.error !== undefined && { error: item.error }),
+                ...(item.diagnostic !== undefined && { diagnostic: item.diagnostic }),
               }
             : { stepId, status: 'skipped' as const }
         }),
