@@ -1,4 +1,8 @@
 import { createServer } from 'node:http'
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import prisma from '../src/config/db-config'
@@ -243,8 +247,51 @@ test('review native credential login then grant/refuse one exact owned POST and 
         )
         expect(raw.ok()).toBe(true)
         expect((await raw.body()).includes(Buffer.from(password))).toBe(false)
+        const directory = await mkdtemp(join(tmpdir(), 'owned-native-login-source-'))
+        try {
+          const archive = join(directory, 'receipt.zip')
+          await writeFile(archive, await raw.body())
+          const report = execFileSync('unzip', ['-p', archive, 'playwright-native-report.json'])
+          expect(report.toString()).toBe(proof.reportText)
+          expect(report.includes(Buffer.from(password))).toBe(false)
+          const href = await page
+            .getByRole('region', { name: 'Native source' })
+            .getByRole('link', { name: 'Download exact native source' })
+            .getAttribute('href')
+          expect(href).toBeTruthy()
+          const source = await page.request.get(href!)
+          expect(source.ok()).toBe(true)
+          await writeFile(archive, await source.body())
+          for (const file of JSON.parse(retained.artifactJson).files) {
+            const bytes = execFileSync('unzip', ['-p', archive, file.path])
+            expect(bytes.equals(Buffer.from(file.source))).toBe(true)
+            expect(bytes.includes(Buffer.from(password))).toBe(false)
+          }
+        } finally {
+          await rm(directory, { recursive: true, force: true })
+        }
+        if (mode === 'correct') {
+          const existingHash = records[0].decisionHash
+          await prisma.engineNativeRunPermission.update({
+            where: { requestId: records[0].requestId },
+            data: { decisionHash: 'sha256:' + '0'.repeat(64) },
+          })
+          const changed = await page.request.get(
+            '/api/test-runs/' + run.runId + '/download?targetProjectId=' + targetProjectId,
+          )
+          expect(changed.ok()).toBe(false)
+          await prisma.engineNativeRunPermission.update({
+            where: { requestId: records[0].requestId },
+            data: { decisionHash: existingHash },
+          })
+          const restored = await page.request.get(
+            '/api/test-runs/' + run.runId + '/download?targetProjectId=' + targetProjectId,
+          )
+          expect(restored.ok()).toBe(true)
+        }
+
         await page.goto('/reports/' + run.reports[0].id + '?project=' + targetProjectId)
-        await expect(page.getByText('Owned login proof', { exact: true })).toBeVisible()
+        await expect(page.getByText('Owned login proof', { exact: true }).first()).toBeVisible()
         expect((await page.locator('body').innerText()).includes(password)).toBe(false)
       } else {
         expect(run.reports).toHaveLength(0)
