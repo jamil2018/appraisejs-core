@@ -10,16 +10,16 @@ const captureClick =
 export const artifactStagingFunctions: Record<string, PlaywrightNativeFunction> = {
   'browser.downloads.click.and.store.download': action(
     'clickAndStoreDownload',
-    `${captureClick}; await storeOwnedDownload(state,input.variableName,download)`,
+    `${captureClick}; await storeOwnedDownload(state,input.variableName,download,stepId)`,
     true,
   ),
   'browser.downloads.wait.for.download.event': action(
     'waitAndStoreDownload',
-    "const download = await page.waitForEvent('download',{timeout:10000}); await storeOwnedDownload(state,input.variableName,download)",
+    "const download = await page.waitForEvent('download',{timeout:10000}); await storeOwnedDownload(state,input.variableName,download,stepId)",
   ),
   'browser.downloads.click.and.wait.for.download': action(
     'clickAndStoreDownloadedFile',
-    `${captureClick}; const item = await stageOwnedDownload(state,download); putVariable(state,input.filenameVariable,item.filename); state.variables.set(input.pathVariable,{type:'artifactPath',value:item.path})`,
+    `${captureClick}; const item = await stageOwnedDownload(state,download,stepId); putVariable(state,input.filenameVariable,item.filename); state.variables.set(input.pathVariable,{type:'artifactPath',value:item.path})`,
     true,
   ),
   'browser.download.assertion.assert.downloaded.filename': action(
@@ -41,21 +41,22 @@ export const artifactStagingFunctions: Record<string, PlaywrightNativeFunction> 
   ),
   'browser.data.diagnostics.capture.page.screenshot': action(
     'capturePageScreenshot',
-    `const pixels=await page.evaluate(()=>document.documentElement.scrollWidth*document.documentElement.scrollHeight*devicePixelRatio*devicePixelRatio); assertScreenshotSize(pixels); await storeScreenshot(state,input.variableName,await page.screenshot({fullPage:true}))`,
+    `const pixels=await page.evaluate(()=>document.documentElement.scrollWidth*document.documentElement.scrollHeight*devicePixelRatio*devicePixelRatio); assertScreenshotSize(pixels); await storeScreenshot(state,input.variableName,await page.screenshot({fullPage:true}),stepId)`,
   ),
   'browser.pointer.capture.element.screenshot': action(
     'captureElementScreenshot',
-    `const target=page.locator(input.elementName); const box=await target.boundingBox(); if(!box)throw Error('Screenshot target is unavailable.'); const ratio=await page.evaluate(()=>devicePixelRatio); assertScreenshotSize(box.width*box.height*ratio*ratio); await storeScreenshot(state,input.variableName,await target.screenshot())`,
+    `const target=page.locator(input.elementName); const box=await target.boundingBox(); if(!box)throw Error('Screenshot target is unavailable.'); const ratio=await page.evaluate(()=>devicePixelRatio); assertScreenshotSize(box.width*box.height*ratio*ratio); await storeScreenshot(state,input.variableName,await target.screenshot(),stepId)`,
   ),
 }
 
 // Staged files are native runtime outputs, never source or review inputs.
 // Paths are created only by Playwright's private per-test outputPath helper;
 // even server-provided filenames must be portable single basenames.
-export const artifactStagingSource = `const { randomUUID: artifactUUID } = require('node:crypto')
-const { mkdir: makeArtifactDirectory, lstat: statOwnedArtifact, rm: removeArtifact, writeFile: writeArtifact } = require('node:fs/promises')
-const { createWriteStream: writeArtifactStream } = require('node:fs')
-const { dirname: artifactDirname } = require('node:path')
+export const artifactStagingSource = `// appraise-native-artifact-custody: v1
+const { randomUUID: artifactUUID, createHash: artifactHash } = require('node:crypto')
+const { mkdir: makeArtifactDirectory, lstat: statOwnedArtifact, rm: removeArtifact, writeFile: writeArtifact, open: openOwnedArtifact } = require('node:fs/promises')
+const { createWriteStream: writeArtifactStream, constants: artifactFSFlags } = require('node:fs')
+const { dirname: artifactDirname, relative: artifactRelative, resolve: artifactResolve, sep: artifactSeparator } = require('node:path')
 const { Transform: BoundArtifactBytes } = require('node:stream')
 const { pipeline: copyArtifactStream } = require('node:stream/promises')
 const MAX_ARTIFACT_BYTES = 16*1024*1024
@@ -63,30 +64,78 @@ const MAX_CASE_BYTES = 32*1024*1024
 const MAX_CASE_FILES = 16
 
 function initializeArtifactStaging(state, outputPath) {
+  const cases=state.annotations.filter(a=>a.type==='appraise.caseId')
+  if(cases.length!==1||typeof cases[0].description!=='string'||!cases[0].description)
+    throw Error('Native artifact staging requires exact case identity.')
+  state.artifactCaseId=cases[0].description
   state.outputPath = outputPath
   state.artifactPaths = new Set()
+  state.artifactReceipts = new Map()
   state.artifactBytes = 0
+}
+function portableArtifactName(name) {
+  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name)&&!name.endsWith('.')&&!/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:[.]|$)/i.test(name)
 }
 function artifactDestination(state, filename) {
   if (!state.outputPath || state.artifactPaths.size >= MAX_CASE_FILES)
     throw Error('Native per-case artifact output limit reached.')
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(filename) || filename === '.' || filename === '..')
+  if (!portableArtifactName(filename))
     throw Error('Download name is not a portable artifact basename.')
-  return state.outputPath('native-artifacts',artifactUUID(),filename)
+  const artifactId=artifactUUID()
+  const path=state.outputPath('native-artifacts',artifactId,filename)
+  const relativePath=artifactRelative(process.cwd(),path).split(artifactSeparator).join('/')
+  const parts=relativePath.split('/')
+  if(parts.length!==5||parts[0]!=='test-results'||!portableArtifactName(parts[1])||parts[2]!=='native-artifacts'||parts[3]!==artifactId||parts[4]!==filename)
+    throw Error('Native staged artifact is outside the owned per-case output directory.')
+  return {artifactId,path,relativePath,fileName:filename}
 }
 function reserveArtifactBytes(state, bytes) {
   if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > MAX_ARTIFACT_BYTES || state.artifactBytes+bytes > MAX_CASE_BYTES)
     throw Error('Native artifact byte limit exceeded.')
 }
-function rememberArtifact(state, path, bytes) {
-  reserveArtifactBytes(state,bytes)
-  state.artifactPaths.add(path)
-  state.artifactBytes += bytes
+async function checkArtifactAncestors(path) {
+  let current=process.cwd()
+  const parents=artifactRelative(current,artifactDirname(path)).split(artifactSeparator)
+  for(const segment of parents){
+    if(!segment||segment==='.'||segment==='..')throw Error('Unsafe native artifact directory.')
+    current=artifactResolve(current,segment)
+    const info=await statOwnedArtifact(current)
+    if(!info.isDirectory()||info.isSymbolicLink())throw Error('Unsafe native artifact directory.')
+  }
 }
-async function stageOwnedDownload(state, download) {
+async function inspectArtifact(path, expectedSize) {
+  await checkArtifactAncestors(path)
+  if(!Number.isInteger(artifactFSFlags.O_NOFOLLOW))throw Error('Native artifact custody requires no-follow file access.')
+  const handle=await openOwnedArtifact(path,artifactFSFlags.O_RDONLY|artifactFSFlags.O_NOFOLLOW)
+  try{
+    const before=await handle.stat()
+    if(!before.isFile()||before.nlink!==1||before.size!==expectedSize||before.size>MAX_ARTIFACT_BYTES)
+      throw Error('Native artifact file size does not match staged bytes.')
+    let bytes=0
+    const hash=artifactHash('sha256')
+    for await(const chunk of handle.createReadStream({autoClose:false,start:0,end:MAX_ARTIFACT_BYTES})){bytes+=chunk.length;if(bytes>MAX_ARTIFACT_BYTES)throw Error('Native artifact size exceeded.');hash.update(chunk)}
+    const after=await handle.stat(),current=await statOwnedArtifact(path)
+    if(bytes!==expectedSize||after.size!==before.size||after.mtimeMs!==before.mtimeMs||
+       after.nlink!==1||current.nlink!==1||current.isSymbolicLink()||!current.isFile()||current.dev!==before.dev||current.ino!==before.ino||current.size!==before.size)
+      throw Error('Native artifact bytes changed before receipt.')
+    return 'sha256:'+hash.digest('hex')
+  }finally{await handle.close()}
+}
+async function rememberArtifact(state, destination, bytes, kind, stepId) {
+  reserveArtifactBytes(state,bytes)
+  if(typeof stepId!=='string'||!stepId)throw Error('Native artifact lacks an exact Action step identity.')
+  const sha256=await inspectArtifact(destination.path,bytes)
+  const receipt={caseId:state.artifactCaseId,stepId,artifactId:destination.artifactId,kind,relativePath:destination.relativePath,fileName:destination.fileName,size:bytes,sha256}
+  state.artifactPaths.add(destination.path)
+  state.artifactReceipts.set(destination.path,receipt)
+  state.artifactBytes += bytes
+  state.annotations.push({type:'appraise.artifactReceipt',description:JSON.stringify(receipt)})
+}
+async function stageOwnedDownload(state, download, stepId) {
   const filename=download.suggestedFilename()
-  const path=artifactDestination(state,filename)
+  const destination=artifactDestination(state,filename),path=destination.path
   await makeArtifactDirectory(artifactDirname(path),{recursive:true,mode:0o700})
+  await checkArtifactAncestors(path)
   let bytes=0
   try {
     const stream=await download.createReadStream()
@@ -96,22 +145,23 @@ async function stageOwnedDownload(state, download) {
       catch(error){done(error)}
     }}),writeArtifactStream(path,{flags:'wx',mode:0o600}))
     if(await download.failure())throw Error('Native download did not complete.')
-    rememberArtifact(state,path,bytes)
+    await rememberArtifact(state,destination,bytes,'download',stepId)
     return {filename,path,bytes,download}
   } catch {
     await removeArtifact(path,{force:true})
     throw Error('Native download failed or exceeded bounded artifact staging.')
   }
 }
-async function storeOwnedDownload(state,name,download) {
-  const item=await stageOwnedDownload(state,download)
+async function storeOwnedDownload(state,name,download,stepId) {
+  const item=await stageOwnedDownload(state,download,stepId)
   state.variables.set(name,{type:'download',value:item})
 }
 async function ownedArtifactAvailable(state,name) {
   const item=state.variables.get(name)
   if(!item || item.type!=='artifactPath' || !state.artifactPaths?.has(item.value))return false
-  const info=await statOwnedArtifact(item.value).catch(()=>undefined)
-  return !!info && info.isFile() && !info.isSymbolicLink() && info.size <= MAX_ARTIFACT_BYTES
+  const receipt=state.artifactReceipts?.get(item.value)
+  if(!receipt||receipt.kind!=='download')return false
+  try{return await inspectArtifact(item.value,receipt.size)===receipt.sha256}catch{return false}
 }
 async function ownedArtifactPath(state,name) {
   if(!await ownedArtifactAvailable(state,name))throw Error('Reviewed stored file is not an available owned download artifact.')
@@ -120,13 +170,14 @@ async function ownedArtifactPath(state,name) {
 function assertScreenshotSize(pixels) {
   if(!Number.isFinite(pixels)||pixels<=0||pixels>16*1024*1024)throw Error('Native screenshot pixel limit exceeded.')
 }
-async function storeScreenshot(state,name, bytes) {
+async function storeScreenshot(state,name, bytes, stepId) {
   reserveArtifactBytes(state,bytes.length)
-  const path=artifactDestination(state,'screenshot.png')
+  const destination=artifactDestination(state,'screenshot.png'),path=destination.path
   await makeArtifactDirectory(artifactDirname(path),{recursive:true,mode:0o700})
+  await checkArtifactAncestors(path)
   try {
     await writeArtifact(path,bytes,{flag:'wx',mode:0o600})
-    rememberArtifact(state,path,bytes.length)
+    await rememberArtifact(state,destination,bytes.length,'screenshot',stepId)
     // Keep the original base64 result typed and private; ordinary string
     // consumers cannot use or log it. AppraiseJS report ingestion is separate.
     state.variables.set(name,{type:'screenshot',value:bytes.toString('base64'),path})

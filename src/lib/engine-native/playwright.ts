@@ -129,6 +129,11 @@ const isStateful = (id: string) =>
 
 export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
   if (!input.cases.length || input.cases.length > 256) throw Error('Expected one to 256 cases.')
+  const containsStaging = input.cases.some(c =>
+    c.steps.some(s => !s.reviewedExtension && Object.hasOwn(artifactStagingFunctions, s.operationId)),
+  )
+  if (containsStaging && input.cases.some(c => c.steps.some(s => s.reviewedExtension)))
+    throw Error('Native staged artifacts do not admit reviewed custom code in the same artifact.')
   const credentialProtected = input.cases.some(c =>
     c.steps.some(s => !s.reviewedExtension && s.operationId === credentialOperationId),
   )
