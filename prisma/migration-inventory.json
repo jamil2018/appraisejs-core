@@ -588,6 +588,10 @@
     {
       "name": "20270101060000_native_https_trust",
       "checksum": "1ab9763544f1e716f43d15f6523267e8b64b2560a6ea99790b68fd18263a8de7"
+    },
+    {
+      "name": "20270101120000_native_reviewed_fixture",
+      "checksum": "3794b1ccff9c4050b83300dba96da3ac905696525920ec2a7172cdf25d0e356f"
     }
   ]
 }

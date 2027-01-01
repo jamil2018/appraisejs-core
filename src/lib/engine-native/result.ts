@@ -31,6 +31,13 @@ import type { SealedNativeArtifact } from './artifact'
 import type { EngineNativeArtifactRepository } from './repository'
 import type { launchMaterializedNativeQualification } from './launch'
 
+/** The report parser must prove every explicit log step and forbid receipts from unrelated steps. */
+function expectedNativeDiagnosticSteps(retained: SealedNativeArtifact) {
+  return retained.artifact.stepMappings
+    .filter(s => s.action.id === 'browser.data.diagnostics.log.stored.variable' && s.action.version === '1')
+    .map(({ caseId, stepId }) => ({ caseId, stepId }))
+}
+
 export function nativePolicyScope(engine: 'playwright' | 'selenium') {
   return engine === 'playwright' ? 'http-loopback-origin-method-v1' : 'http-loopback-get-head-v1'
 }
@@ -152,6 +159,7 @@ export function readNativePermissionProofs(
           }
         : { expectedHttpsTrustHash: tlsTrustHash }
       : {}),
+    expectedDiagnosticSteps: expectedNativeDiagnosticSteps(retained),
     expectedCases: retained.artifact.cases.map(c => ({
       caseId: c.caseId,
       stepIds: retained.artifact.stepMappings.filter(s => s.caseId === c.caseId).map(s => s.stepId),
@@ -240,6 +248,7 @@ export function readNativeCredentialProof(
     reportText: result.reportText,
     exitCode: result.exitCode,
     expectedCases,
+    expectedDiagnosticSteps: expectedNativeDiagnosticSteps(retained),
     expectedCredentialSteps,
     expectedCredentialEnvironmentId: environmentId,
     requireManagedPolicy: true,
@@ -356,7 +365,12 @@ export function verifyHistoricalNativeResult(
     caseId: c.caseId,
     stepIds: retained.artifact.stepMappings.filter(s => s.caseId === c.caseId).map(s => s.stepId),
   }))
-  const payload = { reportText: result.reportText, exitCode: result.exitCode, expectedCases }
+  const payload = {
+    reportText: result.reportText,
+    exitCode: result.exitCode,
+    expectedCases,
+    expectedDiagnosticSteps: expectedNativeDiagnosticSteps(retained),
+  }
   if (!policy || policy.scope === independentNativeTargetScope)
     return result.engine === 'playwright' ? parsePlaywrightNativeResult(payload) : parseSeleniumNativeResult(payload)
   if (policy.scope === nativeCredentialLoginScopeForEngine(result.engine) && policy.credentialEnvironmentId)

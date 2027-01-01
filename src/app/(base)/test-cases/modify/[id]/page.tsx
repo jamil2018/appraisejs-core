@@ -143,6 +143,9 @@ const ModifyTestCase = async ({
       {back && <BackLink href={back}>Back to Authoring</BackLink>}
       <TestCaseEditorHeader testCase={testCase} />
       <TestCaseForm
+        nativeFixtureProjectId={
+          process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1' ? testCase.targetProjectId : undefined
+        }
         onSubmitAction={updateTestCaseAction}
         id={id}
         defaultTitle={testCase.title}

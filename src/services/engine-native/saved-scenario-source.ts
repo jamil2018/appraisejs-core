@@ -21,6 +21,13 @@ import {
   nativeCredentialLoginPath,
 } from '@/lib/engine-native/credential-login-scope'
 import { ServiceError } from '@/services/shared/errors'
+import {
+  orderNativeFixtures,
+  parseNativeFixtureReference,
+  nativeFixtureUploadOperation,
+  nativeFixtureReference,
+} from '@/lib/engine-native/native-fixtures'
+import { resolveNativeFixtureBindings } from './native-fixture-service'
 import { isIndependentNativePreview } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 
 function selectedEngine(framework: string | null): NativeEngine {
@@ -92,20 +99,45 @@ export function normalizeStockNativeAction(input: {
       throw Error('Native navigation must resolve to one path on the selected project site.')
     inputs.url = paths[0]
   }
+  if (operationId === 'browser.browser.assertion.assert.full.url') {
+    const expected = inputs.expected
+    const url = typeof expected === 'string' ? URL.parse(expected) : null
+    if (
+      !url ||
+      !['http:', 'https:'].includes(url.protocol) ||
+      url.href !== expected ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash
+    )
+      throw Error(
+        'A native full URL assertion requires a canonical HTTP(S) URL without credentials, query or fragment.',
+      )
+  }
   if (
-    operationId === 'browser.browser.assertion.assert.full.url' ||
-    (operationId === 'browser.browser.assertion.assert.url.contains' &&
-      (typeof inputs.expected !== 'string' || !/^\/(?!\/)[a-z0-9/_-]+$/i.test(inputs.expected)))
+    operationId === 'browser.browser.assertion.assert.url.contains' &&
+    (typeof inputs.expected !== 'string' || !/^\/(?!\/)[a-z0-9/_-]+$/i.test(inputs.expected))
   )
-    throw Error('Native portable Actions must check a site path, not a fixed external address.')
+    throw Error('Native portable URL containment Actions must check a site path.')
+  if (operationId === nativeFixtureUploadOperation) parseNativeFixtureReference(inputs.filePath)
+  // Generated secret variables carry only typed references, not literal secret inputs. The native preparers enforce runtime type/custody.
+  const typedVariableReference = [
+    'browser.random.data.generate.random.password.and.save.in.variable',
+    'browser.data.diagnostics.log.stored.variable',
+    'browser.input.fill.input.with.stored.value',
+  ].includes(operationId)
   const typed = Object.entries(inputs).some(
     ([key, v]) =>
-      !definition.inputs.some(f => f.type === 'locator' && f.name === key) && typeof v === 'string' && v !== '',
+      !definition.inputs.some(f => f.type === 'locator' && f.name === key) &&
+      !(typedVariableReference && key === 'variableName') &&
+      typeof v === 'string' &&
+      v !== '',
   )
   if (
     !reviewableText(JSON.stringify(inputs), 20000) ||
     (typed && sensitiveName.test(locatorMetadata.join(' '))) ||
-    (typeof inputs.variableName === 'string' && sensitiveName.test(inputs.variableName)) ||
+    (typeof inputs.variableName === 'string' && sensitiveName.test(inputs.variableName) && !typedVariableReference) ||
     (typeof inputs.key === 'string' && sensitiveName.test(inputs.key))
   )
     throw Error('This Action could embed or capture protected values in portable native source.')
@@ -217,6 +249,7 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
     )
       ? nativeCredentialLoginPath
       : undefined
+  const fixtures = await resolveNativeFixtureBindings(tx, selection.projectId, steps)
   const revisionDigest = createHash('sha256')
     .update(
       canonicalContractJson({
@@ -226,6 +259,7 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
         changesData,
         engine,
         ...(credentialSubmissionPath ? { credentialSubmissionPath, permissionMode: 'per-request-v1' } : {}),
+        ...(fixtures.length ? { fixtures: fixtures.map(({ name, sha256 }) => ({ name, sha256 })) } : {}),
         extensions: reviewedExtensions.map(e => ({
           action: e.action,
           sourceHash: e.sourceHash,
@@ -243,6 +277,7 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
     changesData,
     ...(credentialSubmissionPath ? { credentialSubmissionPath, permissionMode: 'per-request-v1' } : {}),
     ...(reviewedExtensions.length ? { reviewedExtensions } : {}),
+    ...(fixtures.length ? { fixtures } : {}),
   })
   return { engine, plan }
 }
@@ -296,8 +331,14 @@ export async function readSavedNativeSelectionPlan(tx: Prisma.TransactionClient,
   const credentialSubmissionPath = individual.find(r => r.plan.credentialSubmissionPath)?.plan.credentialSubmissionPath
   if (credentialSubmissionPath && individual.length !== 1)
     throw Error('Native login qualification requires one exact reviewed scenario.')
+  const fixtures = orderNativeFixtures([
+    ...new Map(
+      individual.flatMap(r => (r.plan.fixtures ?? []).map(f => [nativeFixtureReference(f.name, f.sha256), f] as const)),
+    ).values(),
+  ])
   const plan = engineNativePlanSchema.parse({
     compilerRevision: ENGINE_NATIVE_COMPILER_REVISION,
+    ...(fixtures.length ? { fixtures } : {}),
     ...(credentialSubmissionPath ? { credentialSubmissionPath, permissionMode: 'per-request-v1' } : {}),
     cases: individual.flatMap(r => r.plan.cases),
     changesData: individual.some(r => r.plan.changesData),

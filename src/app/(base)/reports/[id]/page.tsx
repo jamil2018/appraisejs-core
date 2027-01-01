@@ -1,3 +1,4 @@
+import { readNativeVariableDiagnostic } from '@/lib/engine-native/native-variable-diagnostic'
 import { BackLink } from '@/components/navigation/back-link'
 import { TemplateProvenance } from '@/components/quality-journey/template-provenance'
 import { entityQuery } from '@/lib/entity-search'
@@ -128,6 +129,7 @@ const ViewReport = async ({
       : undefined
   const selectedStep = selectedCase?.reportScenario?.steps.find(step => step.id === selectedStepId)
   if (selectedStepId !== undefined && !selectedStep) notFound()
+  const diagnostic = readNativeVariableDiagnostic(selectedStep?.nativeDiagnosticJson)
   const authoringBack = artifactView ? undefined : authoringReturnTo(returnTo, testRun.targetProjectId)
   const back = selectedModule
     ? moduleExecutionHref('/reports', testRun.targetProjectId, selectedModule.id, { q: entityQuery(q) })
@@ -270,6 +272,12 @@ const ViewReport = async ({
             </a>
           ) : (
             <p className="text-sm text-muted-foreground">This step has no recorded screenshot.</p>
+          )}
+          {diagnostic && (
+            <div className="rounded-lg border bg-muted/30 p-3 text-sm" aria-label="Native variable diagnostic">
+              <p className="font-medium">Stored variable ({diagnostic.type})</p>
+              <p className="break-all text-muted-foreground">{diagnostic.value}</p>
+            </div>
           )}
           {selectedStep.errorMessage && (
             <pre

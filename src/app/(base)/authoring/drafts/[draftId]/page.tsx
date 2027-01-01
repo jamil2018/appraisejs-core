@@ -169,6 +169,9 @@ export default async function ScenarioDraftPage({
         <p role="alert">{loadError}</p>
       ) : (
         <TestCaseForm
+          nativeFixtureProjectId={
+            process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1' && project.automationFramework ? project.id : undefined
+          }
           key={draft?.id ?? requestedSuite ?? selectedModule?.id ?? query.offer ?? 'new'}
           {...resources}
           testSuites={availableSuites}

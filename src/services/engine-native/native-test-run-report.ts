@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client'
+import { nativeVariableDiagnostic } from '@/lib/engine-native/native-variable-diagnostic'
 import type { SealedNativeArtifact } from '@/lib/engine-native/artifact'
 import type { verifyHistoricalNativeResult } from '@/lib/engine-native/result'
 import type { RetainedNativeRunArtifact } from './native-artifact-custody'
@@ -73,6 +74,12 @@ export async function persistNativeTestRunReport(
     const mappings = input.artifact.artifact.stepMappings.filter(m => m.caseId === c.caseId)
     if (mappings.length !== c.steps.length || mappings.some((m, i) => m.stepId !== c.steps[i].stepId))
       throw Error('Native report step identity changed.')
+    const diagnostics = c.steps.map((step, index) => {
+      if (!('diagnostic' in step) || step.diagnostic === undefined) return null
+      if (step.status !== 'passed' || mappings[index].action.id !== 'browser.data.diagnostics.log.stored.variable')
+        throw Error('Native variable diagnostic is not bound to an explicit successful log Action.')
+      return JSON.stringify(nativeVariableDiagnostic.parse(step.diagnostic))
+    })
     const scenario = await tx.reportScenario.create({
       data: {
         reportFeatureId: feature.id,
@@ -98,6 +105,7 @@ export async function persistNativeTestRunReport(
                     ? 'SKIPPED'
                     : 'UNDEFINED',
             duration: String(Math.round((s.durationMs ?? 0) * 1e6)),
+            nativeDiagnosticJson: diagnostics[i],
             errorMessage:
               s.status === 'failed'
                 ? 'Native assertion failed.'

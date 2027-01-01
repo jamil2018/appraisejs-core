@@ -15,6 +15,7 @@ import { exportRetainedNativeArtifact } from '@/lib/engine-native/export'
 import { isNativePlaywrightMutating } from '@/lib/engine-native/playwright'
 import { isNativeSeleniumMutating } from '@/lib/engine-native/selenium'
 import { normalizeStockNativeAction } from './saved-scenario-source'
+import { resolveNativeFixtureBindings } from './native-fixture-service'
 import { isSingleClickPermissionJourney } from '@/lib/engine-native/journey-passive-operations'
 import {
   preparedSourceRequest,
@@ -70,7 +71,9 @@ async function readJourneyNativePlan(tx: Prisma.TransactionClient, input: Reques
   const changesData =
     source.changesData ||
     steps.some(s => (engine === 'playwright' ? isNativePlaywrightMutating : isNativeSeleniumMutating)(s.operationId))
+  const fixtures = await resolveNativeFixtureBindings(tx, input.targetProjectId, steps)
   const plan = engineNativePlanSchema.parse({
+    ...(fixtures.length ? { fixtures } : {}),
     compilerRevision: ENGINE_NATIVE_COMPILER_REVISION,
     changesData,
     ...(source.changesData && isSingleClickPermissionJourney(steps.map(s => s.operationId))

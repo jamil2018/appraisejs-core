@@ -2,7 +2,7 @@ name: Release CI
 
 on:
   push:
-    branches: [main, appraise-1.0]
+    branches: [main, appraise-1.0, codex/native-full-action-parity-review]
   pull_request:
     branches: [main, appraise-1.0]
 

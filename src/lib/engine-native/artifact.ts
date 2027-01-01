@@ -5,12 +5,18 @@ import {
 } from './credential-login-scope'
 import { isSingleClickPermissionJourney } from './journey-passive-operations'
 import { createHash } from 'node:crypto'
+import {
+  nativeFixtureBinding,
+  nativeFixtureReferences,
+  nativeFixtureReference,
+  orderNativeFixtures,
+} from './native-fixtures'
 import { z } from 'zod'
 import { stepDefinitionSchema } from '../../../packages/cucumber-runtime/src/step-definitions/contracts'
 
 export type NativeEngine = 'playwright' | 'selenium'
 /** Explicit preparation version: old sealed source remains readable; new code is a reviewable successor. */
-export const ENGINE_NATIVE_COMPILER_REVISION = 'native-v18-direct-https-session-navigation'
+export const ENGINE_NATIVE_COMPILER_REVISION = 'native-v19-full-action-contracts'
 const engineSchema = z.enum(['playwright', 'selenium'])
 const opaque = z
   .string()
@@ -66,6 +72,7 @@ export const engineNativePlanSchema = z
     credentialSubmissionPath: z.literal(nativeCredentialLoginPath).optional(),
     changesData: z.boolean().optional(),
     reviewedExtensions: z.array(reviewedExtensionSchema).max(128).optional(),
+    fixtures: z.array(nativeFixtureBinding).max(16).optional(),
   })
   .strict()
   .refine(
@@ -95,7 +102,7 @@ const portablePath = z
   .max(240)
   .regex(/^[A-Za-z0-9._/-]+$/)
   .refine(p => p.split('/').every(segment => segment !== '' && segment !== '.' && segment !== '..'))
-const fileSchema = z.object({ path: portablePath, source: z.string().max(2 * 1024 * 1024) }).strict()
+const fileSchema = z.object({ path: portablePath, source: z.string().max(6 * 1024 * 1024) }).strict()
 const stepMappingSchema = z
   .object({
     caseId: opaque,
@@ -170,6 +177,8 @@ function assertFileList(engine: NativeEngine, files: { path: string; source: str
   )
   let total = 0
   for (const f of files) {
+    if (f.path !== 'native-fixtures.json' && f.source.length > 2 * 1024 * 1024)
+      throw Error('Native source file exceeds the limit.')
     if (f.path.split('/').some(part => part === 'node_modules' || part === '.git'))
       throw new Error('Executable source cannot contain dependency or repository metadata directories.')
     const bytes = Buffer.from(f.source, 'utf8')
@@ -313,6 +322,21 @@ export function sealNativeArtifact(input: {
       compiledHash: e.compiledHash,
     }
   })
+  // The approved fixture packets are part of the reviewed source, not an ambient file lookup at runtime or export.
+  const bindings = orderNativeFixtures(plan.fixtures ?? [])
+  const expectedRefs = nativeFixtureReferences(plan.cases.flatMap(c => c.steps))
+    .map(ref => nativeFixtureReference(ref.name, ref.sha256))
+    .sort()
+  const actualRefs = bindings.map(f => nativeFixtureReference(f.name, f.sha256)).sort()
+  if (canonical(expectedRefs) !== canonical(actualRefs))
+    throw Error('Native fixture bindings do not match the reviewed upload Actions.')
+  const fixtureManifest = generated.files.find(f => f.path === 'native-fixtures.json')
+  if (
+    bindings.length
+      ? !fixtureManifest || canonical(JSON.parse(fixtureManifest.source)) !== canonical(bindings)
+      : !!fixtureManifest
+  )
+    throw Error('Generated native fixture manifest differs from the reviewed input bytes.')
   assertFileList(engine, generated.files, generated.entrypoint)
   const files = [...generated.files]
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
