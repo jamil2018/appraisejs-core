@@ -147,10 +147,10 @@ export function credentialFixtureSource(caseCount: number) {
     ],
     [
       '          ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : {}),',
-      "          env:Object.fromEntries(Object.entries(process.env).filter(([name])=>!['APPRAISE_ENV_PASSWORD','APPRAISE_ENV_USERNAME'].includes(name)&&!['APPRAISE_NATIVE_CREDENTIAL_TOKEN','APPRAISE_NATIVE_CREDENTIAL_SOCKET','APPRAISE_NATIVE_PERMISSION_TOKEN','APPRAISE_NATIVE_PERMISSION_SOCKET'].includes(name))),",
+      "          env:Object.fromEntries(Object.entries(process.env).filter(([name])=>!['APPRAISE_ENV_PASSWORD','APPRAISE_ENV_USERNAME'].includes(name)&&!['APPRAISE_NATIVE_CREDENTIAL_TOKEN','APPRAISE_NATIVE_CREDENTIAL_SOCKET','APPRAISE_NATIVE_PERMISSION_TOKEN','APPRAISE_NATIVE_PERMISSION_SOCKET','APPRAISE_NATIVE_HTTPS_DIRECTORY'].includes(name))),",
     ],
     [
-      "          ...(policy?.permission ? {env:Object.fromEntries(Object.entries(process.env).filter(([name])=>!['APPRAISE_NATIVE_PERMISSION_TOKEN','APPRAISE_NATIVE_PERMISSION_SOCKET'].includes(name)))} : {}),",
+      "          ...(policy?.permission||policy?.httpsMode ? {env:Object.fromEntries(Object.entries(process.env).filter(([name])=>!['APPRAISE_NATIVE_PERMISSION_TOKEN','APPRAISE_NATIVE_PERMISSION_SOCKET','APPRAISE_NATIVE_HTTPS_DIRECTORY'].includes(name)))} : {}),",
       '',
     ],
   ].reduce((source, [from, to]) => replaceOnce(source, from, to), playwrightFixtureSource)

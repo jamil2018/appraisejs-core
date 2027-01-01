@@ -1,4 +1,5 @@
 import { playwrightPermissionSource } from './playwright-per-request-permission'
+import { playwrightHttpsPolicyMarker, playwrightHttpsTransportSource } from './playwright-https-transport'
 import { nativeCredentialLoginMarker } from './credential-login-scope'
 import { chromiumOriginGuard } from '@/lib/native-compiler/chromium-origin-guard'
 
@@ -20,9 +21,17 @@ const proxySource = [
   [
     '  const target = new URL(baseUrl)',
     `  const target = new URL(baseUrl)
-  if(target.protocol!=='http:' || target.hostname!=='127.0.0.1' || !target.port || target.username || target.password || target.search || target.hash)
-    throw Error('Managed native origin policy currently requires an explicit HTTP loopback environment.')
+  if(!['http:','https:'].includes(target.protocol) || target.hostname!=='127.0.0.1' || !target.port || target.username || target.password || target.search || target.hash)
+    throw Error('Managed native origin policy requires an explicit owned loopback environment.')
+  const httpsMode=target.protocol==='https:'
+  if(!httpsMode&&(process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY))
+    throw Error('Managed HTTPS scope does not match the reviewed origin.')
+  const https=httpsMode?require('node:https'):undefined
+  const tlsMaterial=httpsMode?readOwnedHttpsMaterial(target):undefined
   let blocked=0, proxiedReadAttempts=0, proxiedMutationAttempts=0, credentialViolations=0
+  let scopedWireDenials=0,tlsVerifiedRequests=0,tlsRejectedRequests=0
+  const denyScoped=()=>{scopedWireDenials++;permission?.deny();recordDenial()}
+  const rejectTls=()=>{tlsRejectedRequests++;denyScoped()}
   let protectedCredential
   function protectCredentials(values) {
     if(!permission||protectedCredential||typeof values.password!=='string')throw Error('Managed credential transport scope is unavailable.')
@@ -42,19 +51,28 @@ const proxySource = [
   function clearCredentialMaterial(){protectedCredential=undefined}
   const recordDenial=()=>{blocked++}
   const permission=createPermissionGate(target.origin,allowChanges)
-  const allowedMethods=new Set(allowChanges?['GET','HEAD','POST','PUT','PATCH','DELETE']:['GET','HEAD'])
+  if(httpsMode&&allowChanges&&!permission)throw Error('Managed HTTPS mutations require explicit per-request permission.')
+  const allowedMethods=new Set(allowChanges?(httpsMode?['GET','HEAD','POST']:['GET','HEAD','POST','PUT','PATCH','DELETE']):['GET','HEAD'])
   function permits(raw,method,hasBody=false) {
-    try { const url=new URL(raw); return url.protocol==='http:' && url.origin===target.origin && !url.username && !url.password && !containsCredential(url.href) && allowedMethods.has(method) && (!['GET','HEAD'].includes(method)||!hasBody) }
+    try { const url=new URL(raw); return url.protocol===target.protocol && url.origin===target.origin && !url.username && !url.password && !containsCredential(url.href) && allowedMethods.has(method) && (!['GET','HEAD'].includes(method)||!hasBody) }
     catch { return false }
   }`,
   ],
   [
     '  const server = http.createServer((request, response) => {',
-    '  const server = http.createServer(async (request, response) => {',
+    '  async function forward(request,response,secure=false) {',
   ],
   [
     '    try { destination = new URL(request.url) } catch { response.writeHead(400).end(); return }',
-    '    try { destination = new URL(request.url) } catch { recordDenial(); response.writeHead(400).end(); return }',
+    `    try {
+      if(httpsMode){
+        if(!secure){recordDenial();response.writeHead(403).end();return}
+        if(typeof request.url!=='string'||!request.url.startsWith('/')||request.url.startsWith('//')||request.headers.host!==target.host){
+          denyScoped();response.writeHead(403).end();return
+        }
+        destination=new URL(request.url,target.origin)
+      }else destination=new URL(request.url)
+    } catch { if(secure)denyScoped();else recordDenial();response.writeHead(400).end();return }`,
   ],
   [
     "    if (destination.origin !== target.origin || destination.protocol !== 'http:' || destination.username || destination.password) {\n      response.writeHead(403).end(); return\n    }",
@@ -62,7 +80,7 @@ const proxySource = [
     if(!credentialHeadersAllowed(request.headers)){credentialViolations++;permission?.deny();recordDenial();response.writeHead(403).end();return}
     if (!permits(destination.href,request.method,hasBody)) {
       if(permission && request.headers[GRANT_HEADER]) permission.deny()
-      recordDenial(); response.writeHead(403).end(); return
+      if(secure)denyScoped();else recordDenial(); response.writeHead(403).end(); return
     }
     let authorizedBody
     if(permission){
@@ -84,7 +102,15 @@ const proxySource = [
   ],
   [
     '    const upstream = http.request(destination, { method: request.method, headers, timeout: timeoutMs }, received => {',
-    "    if (['GET','HEAD'].includes(request.method)) proxiedReadAttempts++; else proxiedMutationAttempts++;\n    const upstream = http.request(destination, { method: request.method, headers, timeout: timeoutMs }, received => {",
+    `    if (['GET','HEAD'].includes(request.method)) proxiedReadAttempts++; else proxiedMutationAttempts++;
+    const upstream = (httpsMode?https:http).request(destination, { method: request.method, headers, timeout: timeoutMs,
+      ...(httpsMode?{ca:tlsMaterial.ca,rejectUnauthorized:true,checkServerIdentity:require('node:tls').checkServerIdentity,agent:false}:{})
+    }, received => {
+      if(httpsMode){
+        if(!received.socket?.encrypted||received.socket.authorized!==true){rejectTls();received.resume();response.writeHead(502).end();return}
+        tlsVerifiedRequests++
+        if(received.statusCode>=300&&received.statusCode<400){denyScoped();received.resume();response.writeHead(403).end();return}
+      }`,
   ],
   [
     '      response.writeHead(received.statusCode, received.headers)',
@@ -97,8 +123,28 @@ const proxySource = [
       response.writeHead(received.statusCode, received.headers)`,
   ],
   [
+    "    upstream.on('error', () => { if (!response.headersSent) response.writeHead(502); response.end() })",
+    "    upstream.on('error', () => { if(httpsMode)rejectTls(); if (!response.headersSent) response.writeHead(502); response.end() })",
+  ],
+  [
+    '  })\n  const sockets = new Set()',
+    `  }
+  const handle=(request,response,secure)=>void forward(request,response,secure).catch(()=>{
+    if(secure)denyScoped();else recordDenial();response.destroy()
+  })
+  const server=http.createServer((request,response)=>handle(request,response,false))
+  const secureServer=httpsMode?https.createServer({key:tlsMaterial.key,cert:tlsMaterial.cert,minVersion:'TLSv1.2',ALPNProtocols:['http/1.1']},(request,response)=>handle(request,response,true)):undefined
+  const sockets = new Set()`,
+  ],
+  [
     "  server.on('upgrade', (_request, socket) => socket.destroy())",
-    "  server.on('upgrade', (_request, socket) => { recordDenial(); socket.destroy() })",
+    `  server.on('upgrade', (_request, socket) => { recordDenial(); socket.destroy() })
+  if(secureServer){
+    secureServer.on('secureConnection',track)
+    secureServer.on('tlsClientError',(_error,socket)=>{rejectTls();socket.destroy()})
+    secureServer.on('upgrade',(_request,socket)=>{denyScoped();socket.destroy()})
+    secureServer.on('clientError',(_error,socket)=>{denyScoped();socket.destroy()})
+  }`,
   ],
   [
     `  server.on('connect', (request, socket, head) => {
@@ -115,18 +161,29 @@ const proxySource = [
     socket.on('close', () => upstream.destroy())
     upstream.on('close', () => socket.destroy())
   })`,
-    "  server.on('connect', (_request, socket) => { recordDenial(); socket.end('HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\n\\r\\n') })",
+    `  server.on('connect', (_request, socket, head) => {
+    if(!secureServer||_request.url!==target.host){
+      recordDenial();socket.end('HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\n\\r\\n');return
+    }
+    // The owned leaf is verified by Chromium. Never tunnel encrypted bytes
+    // directly to the target: every decrypted HTTP request enters forward().
+    socket.write('HTTP/1.1 200 Connection Established\\r\\n\\r\\n')
+    if(head.length)socket.unshift(head)
+    secureServer.emit('connection',socket)
+  })`,
   ],
   ['    close: async () => {', '    close: async () => {\n      permission?.close()'],
   [
     '  return {\n    args:',
-    '  return {\n    permits, recordDenial, denials:()=>blocked, mutationAllowed:allowChanges, permission, protectCredentials, clearCredentialMaterial, stats:()=>({proxiedReadAttempts,proxiedMutationAttempts,blocked,credentialViolations}),\n    args:',
+    '  return {\n    permits, recordDenial, denials:()=>blocked, mutationAllowed:allowChanges, permission, protectCredentials, clearCredentialMaterial, httpsMode, stats:()=>({proxiedReadAttempts,proxiedMutationAttempts,blocked,credentialViolations,scopedWireDenials,tlsVerifiedRequests,tlsRejectedRequests}),\n    args:',
   ],
 ].reduce((source, [from, to]) => replaceOnce(source, from, to), chromiumOriginGuard)
 
 export const playwrightOriginPolicySource = `// appraise-native-policy: http-loopback-origin-method-v1
 // appraise-native-per-request-permission: v1
 ${nativeCredentialLoginMarker}
+${playwrightHttpsPolicyMarker}
+${playwrightHttpsTransportSource}
 ${playwrightPermissionSource}
 ${proxySource}
 
@@ -183,6 +240,7 @@ async function guardContext(context,policy,use,testInfo) {
     policy.clearCredentialMaterial()
     const after=policy.stats()
     deniedRequests+=after.credentialViolations-before.credentialViolations
+    if(policy.httpsMode)deniedRequests+=after.scopedWireDenials-before.scopedWireDenials
     const permissionAfter=policy.permission?.snapshot()
     const permissionReceipt=permissionBefore&&permissionAfter?{
       permissionMode:'per-request-v1',
@@ -194,12 +252,14 @@ async function guardContext(context,policy,use,testInfo) {
       permissionConsumedIds:permissionAfter.consumedIds.slice(permissionBefore.consumedIds.length),
     }:undefined
     if(permissionReceipt)deniedRequests+=permissionReceipt.permissionViolations
+    if(policy.httpsMode&&after.tlsVerifiedRequests===before.tlsVerifiedRequests)deniedRequests++
     testInfo.annotations.push({type:'appraise.policyReceipt',description:JSON.stringify({
-      version:'1',scope:permissionReceipt?'http-loopback-per-request-v1':'http-loopback-origin-method-v1',caseId,mutationAllowed:policy.mutationAllowed,
+      version:'1',scope:policy.httpsMode?(permissionReceipt?'https-loopback-per-request-v1':'https-loopback-origin-method-v1'):(permissionReceipt?'http-loopback-per-request-v1':'http-loopback-origin-method-v1'),caseId,mutationAllowed:policy.mutationAllowed,
       continuedReadRequests,continuedMutationRequests,deniedRequests,
       proxiedReadAttempts:after.proxiedReadAttempts-before.proxiedReadAttempts,
       proxiedMutationAttempts:after.proxiedMutationAttempts-before.proxiedMutationAttempts,
       unscopedWireDenials:after.blocked-before.blocked,...permissionReceipt,
+      ...(policy.httpsMode?{tlsVerifiedRequests:after.tlsVerifiedRequests-before.tlsVerifiedRequests,tlsRejectedRequests:after.tlsRejectedRequests-before.tlsRejectedRequests}:{}),
     })})
     if(deniedRequests){
       testInfo.annotations.push({type:'appraise.policyDenied',description:'managed-origin-method'})

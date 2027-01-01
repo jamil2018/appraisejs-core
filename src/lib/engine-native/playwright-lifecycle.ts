@@ -114,19 +114,21 @@ const test = base.extend({
       ? await startOriginProxy(process.env.APPRAISE_BASE_URL, process.env.APPRAISE_ALLOW_CHANGES === 'true')
       : undefined
     try {
+      if(policy?.httpsMode&&(process.env.CHROME_BIN||process.env.PLAYWRIGHT_BROWSERS_PATH))throw Error('Managed HTTPS requires the pinned default Chromium browser.')
       await withOwnedBrowser(async () => {
         const browser = await playwright.chromium.launch({
           ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : {}),
           ...(policy ? { args: policy.args } : {}),
-          ...(policy?.permission ? {env:Object.fromEntries(Object.entries(process.env).filter(([name])=>!['APPRAISE_NATIVE_PERMISSION_TOKEN','APPRAISE_NATIVE_PERMISSION_SOCKET'].includes(name)))} : {}),
+          ...(policy?.permission||policy?.httpsMode ? {env:Object.fromEntries(Object.entries(process.env).filter(([name])=>!['APPRAISE_NATIVE_PERMISSION_TOKEN','APPRAISE_NATIVE_PERMISSION_SOCKET','APPRAISE_NATIVE_HTTPS_DIRECTORY'].includes(name)))} : {}),
         })
         if(policy) managedPolicies.set(browser,policy)
         return browser
       }, use)
     } finally { if(policy) await policy.close() }
   }, { scope: 'worker', timeout: 60000 }],
-  context: async ({ context, browser }, use, testInfo) => {
+  context: async ({ context, browser, ignoreHTTPSErrors }, use, testInfo) => {
     const policy=managedPolicies.get(browser)
+    if(policy?.httpsMode&&ignoreHTTPSErrors)throw Error('Managed HTTPS requires normal browser certificate verification.')
     if(policy) await guardContext(context,policy,use,testInfo)
     else await use(context)
   },
