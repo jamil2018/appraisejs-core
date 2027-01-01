@@ -147,7 +147,7 @@ module.exports={createSessions}
  * Never forwards raw stdout, stderr, snippets, runtime values, errors or stack.
  */
 export const seleniumSessionReporterSource = String.raw`module.exports=async function*(source){
-  const invalid=[],cases=new Map()
+  const invalid=[],cases=new Map(),terminalAssertions=new Map()
   let summary
   const id=/^[A-Za-z0-9._:-]{1,200}$/
   const row=caseId=>{if(!id.test(caseId))throw Error();if(!cases.has(caseId))cases.set(caseId,{caseId,steps:[]});return cases.get(caseId)}
@@ -172,15 +172,23 @@ export const seleniumSessionReporterSource = String.raw`module.exports=async fun
         const entry=row(match[1]);if(entry.outcome){invalid.push('duplicate test');continue}
         entry.outcome=data.skip?'skipped':type==='test:pass'?'passed':'failed'
         if(entry.outcome==='failed'){
-          const last=entry.steps[entry.steps.length-1]
-          // Out-of-band terminal failure does not earn a native assertion.
+          // Node can emit the terminal event before the associated diagnostics.
+          // Retain only a canonical safe step identity, never native error text.
           const failure=data.details?.error?.cause?.message||data.details?.error?.message
-          const canonical=last&&last.status==='failed'?'Step '+last.stepId+' failed: '+safeMessage:null
-          entry.error=canonical&&failure===canonical?canonical:safeMessage
+          const canonical=typeof failure==='string'&&/^Step ([A-Za-z0-9._:-]{1,200}) failed: Native session resource execution failed\.$/.exec(failure)
+          if(canonical)terminalAssertions.set(match[1],canonical[1])
+          entry.error=safeMessage
         }
       }
       if(type==='test:summary'&&!data.file){if(summary)throw Error();summary={success:data.success,counts:data.counts}}
     }catch{invalid.push('invalid native session evidence')}
+  }
+  // Only the matching native terminal receipt and last failed diagnostic
+  // establish an assertion. A driver/setup/teardown error cannot launder one.
+  for(const entry of cases.values()){
+    const last=entry.steps[entry.steps.length-1]
+    if(entry.outcome==='failed'&&last?.status==='failed'&&terminalAssertions.get(entry.caseId)===last.stepId)
+      entry.error='Step '+last.stepId+' failed: '+safeMessage
   }
   yield JSON.stringify({version:1,engine:'selenium',cases:[...cases.values()],invalid,summary})+'\n'
 }

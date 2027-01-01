@@ -1,7 +1,9 @@
 import { mkdtemp, writeFile, rm, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { seleniumSessionReporterSource } from './selenium-session-resources'
+import { parseSeleniumNativeResult } from './selenium-result'
 import { createServer, request as httpRequest } from 'node:http'
 import { createRequire } from 'node:module'
 import { nativeSessionRuntimeSource } from './native-session-runtime'
@@ -174,4 +176,23 @@ it('terminates incidental favicon reads during credential typing without forward
     if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()))
     await rm(root, { recursive: true, force: true })
   }
+}, 30000)
+
+it('agrees native terminal errors with later step diagnostics without forwarding arbitrary failure text', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'native-session-reporter-'))
+  try {
+    await writeFile(path.join(dir, 'reporter.cjs'), seleniumSessionReporterSource)
+    await writeFile(path.join(dir, 'tests.cjs'), `const {test}=require('node:test')
+const emit=(t,caseId)=>t.diagnostic('APPRAISE_SELENIUM_STEP '+JSON.stringify({caseId,stepId:'assertion',status:'failed',durationMs:5}))
+test('assertion-case: deliberate mismatch',t=>{emit(t,'assertion-case');throw Error('Step assertion failed: Native session resource execution failed.')})
+test('cleanup-case: native infrastructure error',t=>{emit(t,'cleanup-case');throw Error('synthetic-private-driver-detail')})
+`)
+    const result = spawnSync(process.execPath, ['--test', '--test-reporter=./reporter.cjs', 'tests.cjs'], {cwd:dir,encoding:'utf8'})
+    expect(result.status).toBe(1)
+    expect(result.stdout).not.toContain('synthetic-private-driver-detail')
+    const parsed = parseSeleniumNativeResult({reportText:result.stdout,exitCode:result.status,expectedCases:[
+      {caseId:'assertion-case',stepIds:['assertion']},{caseId:'cleanup-case',stepIds:['assertion']},
+    ]})
+    expect(parsed.cases.map(row=>row.status)).toEqual(['failed','error'])
+  } finally { await rm(dir,{recursive:true,force:true}) }
 }, 30000)
