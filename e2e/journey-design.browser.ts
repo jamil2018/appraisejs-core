@@ -1,10 +1,12 @@
 import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises'
+import { appendFile, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { createServer } from 'node:http'
+import { createServer, type RequestListener } from 'node:http'
+import { createServer as createHttpsServer } from 'node:https'
 import type { AddressInfo } from 'node:net'
 import { expect, test, type Page } from '@playwright/test'
 import prisma from '../src/config/db-config'
@@ -16,14 +18,47 @@ import { openSourceExport } from './helpers/source-export'
 const blog = '00000000-0000-4000-8000-000000000111'
 const shop = '00000000-0000-4000-8000-000000000222'
 
-async function product(inventoryOnly = false) {
+const httpsJourney = process.env.APPRAISE_E2E_NATIVE_HTTPS_JOURNEY === '1'
+const directHttpsJourney = process.env.APPRAISE_E2E_NATIVE_DIRECT_HTTPS_JOURNEY === '1'
+const directSessionJourney = process.env.APPRAISE_E2E_NATIVE_DIRECT_SESSION_JOURNEY === '1'
+const tlsTrustHash = directHttpsJourney
+  ? process.env.APPRAISE_E2E_NATIVE_DIRECT_HTTPS_TRUST_HASH
+  : process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH
+async function ownedJourneyServer(port: number, handler: RequestListener) {
+  if (!httpsJourney || port !== 43218) return createServer(handler)
+  const dir = directHttpsJourney
+    ? process.env.APPRAISE_E2E_NATIVE_HTTPS_FIXTURE_DIR
+    : process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY
+  if (!dir) throw Error('Owned fixture TLS directory unavailable')
+  return createHttpsServer(
+    { key: await readFile(join(dir, 'private-key.pem')), cert: await readFile(join(dir, 'certificate.pem')) },
+    handler,
+  )
+}
+const nativeJourneyOrigin = (port: number) => (httpsJourney && port === 43218 ? 'https' : 'http') + '://127.0.0.1:'
+async function product(inventoryOnly = false, port = 0) {
   let changed = false
+  let exploreHeading = 'Explore'
   let stock = '<button>Show stock</button>'
-  const counts = { explore: 0, detail: 0, inventory: 0, denied: 0 }
-  const server = createServer((req, res) => {
+  const counts = { explore: 0, detail: 0, inventory: 0, denied: 0, sessionProof: 0 }
+  // Discovery/design are intentionally passive and cannot establish a session.
+  // Arm the extra synthetic session resource only after exact native source and permission review.
+  let sessionFixture = false
+  const sessions = new Set<string>()
+  const server = await ownedJourneyServer(port, (req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
     if (req.method === 'GET') {
+      if (sessionFixture && req.url === '/session-proof') {
+        const token = /visitor=([A-Za-z0-9_-]+)/.exec(req.headers.cookie ?? '')?.[1] ?? ''
+        // Discovery is deliberately anonymous and must still observe the public
+        // heading. The native session run must additionally prove an authenticated
+        // resource hit (below and through the independent worker receipt).
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8')
+        if (!sessions.has(token)) return res.end('/* anonymous discovery */')
+        counts.sessionProof++
+        return res.end("document.documentElement.dataset.sessionProof='present'")
+      }
       if (inventoryOnly && req.url === '/inventory') {
         counts.inventory++
         return res.end('<title>Warehouse</title><main>' + stock + '</main>')
@@ -34,11 +69,17 @@ async function product(inventoryOnly = false) {
       }
       if (!inventoryOnly && req.url === '/explore') {
         counts.explore++
+        if (sessionFixture && !sessions.has(/visitor=([A-Za-z0-9_-]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '')) {
+          const token = randomUUID()
+          sessions.add(token)
+          res.setHeader('Set-Cookie', 'visitor=' + token + '; Secure; HttpOnly; Path=/; SameSite=Strict')
+        }
         return res.end(`<!DOCTYPE html><title>Blogen</title>
         ${changed ? '' : '<header><input type="search" aria-label="Search posts"></header>'}
-        <main><h1>Explore</h1><form action="/explore">
+        <main><h1>${exploreHeading}</h1><form action="/explore">
           <input type="search" aria-label="Find a post" name="q"><button>Search</button>
         </form><section></section></main>
+        ${sessionFixture ? '<script src="/session-proof"></script>' : ''}
         <script>
           document.forms[0].onsubmit = event => {
             event.preventDefault()
@@ -53,13 +94,20 @@ async function product(inventoryOnly = false) {
     counts.denied++
     res.writeHead(403).end()
   })
-  server.listen(0, '127.0.0.1')
+  server.listen(port, '127.0.0.1')
   await once(server, 'listening')
   return {
-    origin: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
+    origin: nativeJourneyOrigin(port) + (server.address() as AddressInfo).port,
     counts,
+    armSession: () => {
+      if (!directSessionJourney || port !== 43218) throw Error('Unexpected session fixture admission')
+      sessionFixture = true
+    },
     changeInventory: () => {
       stock = '<section><button>Show stock</button></section>'
+    },
+    setExploreHeading: (value: string) => {
+      exploreHeading = value
     },
     removeHeader: () => {
       changed = true
@@ -155,6 +203,443 @@ test('a fresh project uses verified design without a project switch', async ({ p
     site.close()
   }
 })
+
+if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
+  for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const) {
+    const label = engine === 'PLAYWRIGHT' ? 'Playwright' : 'Selenium'
+    test(
+      'read-only approved Journey runs exact native ' +
+        label +
+        ' source through consumed permission and native evidence',
+      async ({ page, baseURL }) => {
+        test.setTimeout(360000)
+        const site = await product(false, 43218)
+        const rerunNative = process.env.APPRAISE_E2E_NATIVE_HISTORICAL_RERUN === '1'
+        const typedNative = process.env.APPRAISE_E2E_NATIVE_TYPED_PERMISSION === '1'
+        const id = randomUUID()
+        const workspace = await mkdtemp(join(tmpdir(), 'native-journey-project-'))
+        try {
+          await project(id, workspace)
+          const environment = await prisma.environment.create({
+            data: { targetProjectId: id, baseUrl: site.origin, name: 'Public' },
+          })
+          if (typedNative) {
+            await page.context().addCookies([{ name: 'appraise-active-project', value: id, url: baseURL! }])
+            await page.goto('/settings?project=' + id)
+            await page.getByRole('button', { name: 'Choose native engine' }).click()
+            const dialog = page.getByRole('dialog')
+            await dialog.getByLabel('Automation engine').selectOption(engine)
+            await dialog.getByRole('button', { name: 'Set selected engine' }).click()
+            await expect(page.getByText(/Changing engines requires a reviewed migration/)).toBeVisible()
+            const defaults = page.getByRole('form', { name: 'Defaults for Disposable Journey fixture' })
+            await defaults.getByText('Project environments', { exact: true }).click()
+            await defaults.getByLabel('Journey exploration').selectOption(environment.id)
+            await defaults.getByLabel('Journey execution').selectOption(environment.id)
+            await defaults.getByRole('button', { name: 'Save project defaults' }).click()
+            await expect(defaults.getByRole('status')).toHaveText('Defaults saved.')
+            expect((await prisma.targetProject.findUniqueOrThrow({ where: { id } })).automationFramework).toBe(engine)
+            expect(await prisma.testRun.count({ where: { targetProjectId: id } })).toBe(0)
+          } else await prisma.targetProject.update({ where: { id }, data: { automationFramework: engine } })
+          const journeyId = await start(
+            page,
+            baseURL!,
+            id,
+            'Check the public Explore heading at ' + site.origin + '/explore',
+          )
+          const where = { journeyId, targetProjectId: id }
+          await expect(page.getByRole('button', { name: 'Approve pending scenarios' })).toBeVisible()
+          await verifyFresh(journeyId, id, 1)
+          expect(await prisma.testCase.count({ where: { targetProjectId: id } })).toBe(0)
+          await page.getByRole('button', { name: 'Approve pending scenarios' }).click()
+          await expect(page.getByText('Inspect prepared actions', { exact: true })).toBeVisible()
+          if (typedNative) await inspectGeneratedWorkspace(page, journeyId, id, 1)
+          const panel = await openSourceExport(page)
+          await panel.getByRole('button', { name: 'Prepare and review native source' }).click()
+          await expect(panel.getByRole('link', { name: 'Download exact retained source' })).toBeVisible()
+          const native = await prisma.engineNativeJourneyBinding.findFirstOrThrow({ where })
+          if (typedNative) {
+            const stored = await prisma.engineNativeArtifact.findUniqueOrThrow({
+              where: { targetProjectId_artifactHash: { targetProjectId: id, artifactHash: native.artifactHash } },
+            })
+            const files = JSON.parse(stored.artifactJson).files as Array<{ path: string; source: string }>
+            expect(stored.engine).toBe(engine.toLowerCase())
+            const reviewed = files.find(f => f.path.startsWith('tests/'))!
+            expect(await panel.getByLabel('Prepared native source code').textContent()).toBe(reviewed.source)
+            const href = await panel.getByRole('link', { name: 'Download exact retained source' }).getAttribute('href')
+            const response = await page.request.get(href!)
+            expect(response.status()).toBe(200)
+            expect(response.headers()['x-appraise-artifact-hash']).toBe(native.artifactHash)
+            const archive = join(workspace, 'reviewed.zip')
+            await writeFile(archive, await response.body())
+            const unpack = promisify(execFile)
+            const inventory = await unpack('unzip', ['-Z1', archive])
+            expect(inventory.stdout.trim().split('\n').sort()).toEqual(files.map(file => file.path).sort())
+            for (const file of files) {
+              const { stdout } = await unpack('unzip', ['-p', archive, file.path], { encoding: 'buffer' })
+              expect(stdout.equals(Buffer.from(file.source)), file.path).toBe(true)
+            }
+            expect(await prisma.engineNativeArtifact.findMany({ where: { targetProjectId: id } })).toEqual([stored])
+            expect(await prisma.testRun.count({ where: { targetProjectId: id } })).toBe(0)
+          }
+          if (process.env.APPRAISE_E2E_NATIVE_PROJECT_FOLDER === '1') {
+            const stored = await prisma.engineNativeArtifact.findUniqueOrThrow({
+              where: { targetProjectId_artifactHash: { targetProjectId: id, artifactHash: native.artifactHash } },
+            })
+            const files = JSON.parse(stored.artifactJson).files as Array<{ path: string; source: string }>
+            const dir = join(
+              workspace,
+              'appraise-tests',
+              'native-' + engine.toLowerCase() + '-' + native.artifactHash.slice(7),
+            )
+            await expect(stat(dir)).rejects.toMatchObject({ code: 'ENOENT' })
+            await panel.getByText('Export native source to project', { exact: true }).click()
+            const preview = panel.getByRole('button', { name: 'Preview native project files' })
+            await preview.click()
+            await panel.getByRole('button', { name: 'Create exact source package' }).click()
+            await expect(panel.getByRole('status').filter({ hasText: /Added · appraise-tests/ })).toBeVisible()
+            for (const file of files) expect(await readFile(join(dir, file.path))).toEqual(Buffer.from(file.source))
+            const receipt = await prisma.journeyProjectExport.findFirstOrThrow({ where: { ...where, phase: 'RESULT' } })
+            expect(JSON.parse(receipt.evidenceJson)).toMatchObject({ result: 'Added', after: stored.executableHash })
+            await preview.click()
+            await panel.getByRole('button', { name: 'Record unchanged package' }).click()
+            await expect(panel.getByRole('status').filter({ hasText: /Unchanged · appraise-tests/ })).toBeVisible()
+            // Normal standalone native CLI: no Appraise compilation or provider.
+            const runNative = promisify(execFile)
+            await runNative('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], {
+              cwd: dir,
+              timeout: 90000,
+            })
+            await expect(
+              runNative('npm', ['test'], {
+                cwd: dir,
+                timeout: 90000,
+                env: {
+                  ...process.env,
+                  APPRAISE_BASE_URL: site.origin,
+                  APPRAISE_NATIVE_POLICY: '',
+                  APPRAISE_NATIVE_LIFECYCLE_SOCKET: '',
+                },
+              }),
+            ).resolves.toMatchObject({ stdout: expect.any(String) })
+            for (const file of files) expect(await readFile(join(dir, file.path))).toEqual(Buffer.from(file.source))
+            // This isolated fixture owns these generated runtime outputs.
+            await rm(join(dir, 'node_modules'), { recursive: true, force: true })
+            await rm(join(dir, 'test-results'), { recursive: true, force: true })
+            const changed = join(dir, files.find(f => f.path.startsWith('tests/'))!.path)
+            await appendFile(changed, '\n// local human edit, never restored or used in managed execution')
+            await preview.click()
+            await expect(panel.getByRole('alert').filter({ hasText: /never overwritten/ })).toBeVisible()
+            expect(await readFile(changed, 'utf8')).toContain('local human edit')
+            expect(await prisma.journeyProjectExport.count({ where })).toBe(4)
+            expect(await prisma.engineNativeArtifact.count({ where: { targetProjectId: id } })).toBe(1)
+          }
+          expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(0)
+          expect(await prisma.qualityJourneyExecutionCycle.count({ where })).toBe(0)
+          if (typedNative) {
+            const conversation = await prisma.projectConversation.findFirstOrThrow({
+              where: { targetProjectId: id },
+              orderBy: { createdAt: 'desc' },
+            })
+            await page.goto(
+              '/conversations/' + conversation.id + '?project=' + id + '&kind=quality-journey&record=' + journeyId,
+            )
+            const composer = page.getByRole('textbox', { name: 'Message the assistant' })
+            const hitsBeforeReview = site.counts.explore
+            await composer.fill('Allow and run these tests')
+            await composer.press('Enter')
+            await expect(page.getByText(/Review the current Run permission card before allowing tests/)).toBeVisible()
+            expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(0)
+            expect(await prisma.qualityJourneyExecutionCycle.count({ where })).toBe(0)
+            expect(site.counts.explore).toBe(hitsBeforeReview)
+          }
+          const review = typedNative
+            ? page.locator('form#journey-run-request').getByRole('button', { name: 'Review run permission' })
+            : page.getByRole('button', { name: 'Review run permission' })
+          await review.click()
+          const allow = page.getByRole('button', { name: 'Allow and run these tests' })
+          await expect(allow).toBeEnabled()
+          const scope = page.getByRole('region', { name: 'Reviewed run scope' })
+          await scope.getByText('Details', { exact: true }).click()
+          await expect(scope).toContainText(native.artifactHash)
+          const consent = await prisma.qualityJourneyExecutionConsent.findFirstOrThrow({ where })
+          expect(consent.status).toBe('REQUESTED')
+          expect(JSON.parse(consent.scopeJson).nativeSourceHashes).toEqual({
+            [native.preparedCapsuleId]: native.artifactHash,
+          })
+          const beforeNativeHits = site.counts.explore
+          const beforeNativeSessionProof = site.counts.sessionProof
+          if (directSessionJourney) {
+            expect(beforeNativeSessionProof).toBe(0)
+            site.armSession()
+          }
+          if (rerunNative) site.setExploreHeading('Temporarily unavailable')
+          if (typedNative) {
+            const composer = page.getByRole('textbox', { name: 'Message the assistant' })
+            await composer.fill('Allow and run these tests')
+            await composer.press('Enter')
+            await expect(page.getByText(/Run permission recorded\. Check the saved Journey activity/)).toBeVisible({
+              timeout: 60000,
+            })
+          } else await allow.click()
+          await expect
+            .poll(
+              async () => {
+                const active = await prisma.qualityJourneyExecutionCycle.findFirst({
+                  where,
+                  include: { testRuns: true },
+                })
+                return active?.status === 'COMPLETED' || active?.testRuns.some(r => r.status === 'OWNERSHIP_LOST')
+              },
+              { timeout: 180000 },
+            )
+            .toBe(true)
+          expect((await prisma.qualityJourneyExecutionCycle.findFirstOrThrow({ where })).status).toBe('COMPLETED')
+          const cycle = await prisma.qualityJourneyExecutionCycle.findFirstOrThrow({
+            where,
+            include: {
+              testRuns: { include: { testRun: { include: { engineNativeQualification: true, reports: true } } } },
+              evidenceReceipts: true,
+            },
+          })
+          expect(cycle.testRuns).toHaveLength(1)
+          const run = cycle.testRuns[0].testRun
+          if (process.env.APPRAISE_E2E_NATIVE_ADMISSION_REFUSAL === '1') {
+            expect(run).toMatchObject({
+              status: 'COMPLETED',
+              result: 'BLOCKED',
+              evidenceHealth: 'infrastructure_failure',
+              intent: 'QUALITY_JOURNEY',
+            })
+            expect(run.engineNativeQualification).toMatchObject({
+              artifactHash: native.artifactHash,
+              status: 'ERROR',
+              journeyExecutionCycleId: cycle.id,
+              errorMessage: 'Native Journey admission refused before runner launch.',
+              ownedProcessGroupId: null,
+              closureJson: null,
+              reportText: null,
+              receiptHash: null,
+            })
+            expect(run.reports).toHaveLength(0)
+            expect(await prisma.testRunTestCase.findFirstOrThrow({ where: { testRunId: run.id } })).toMatchObject({
+              status: 'COMPLETED',
+              result: 'UNTESTED',
+            })
+            expect(cycle.evidenceReceipts).toHaveLength(1)
+            expect(JSON.parse(cycle.evidenceReceipts[0].evidenceJson)).toMatchObject({
+              result: 'BLOCKED',
+              evidenceHealth: 'infrastructure_failure',
+              missingArtifacts: ['report'],
+            })
+            if (httpsJourney) expect(run.engineNativeQualification?.tlsTrustHash).toBe(tlsTrustHash)
+            expect(await prisma.runtimeCapsule.count({ where: { testRunId: run.id } })).toBe(0)
+            expect(
+              (await prisma.qualityJourneyExecutionConsent.findUniqueOrThrow({ where: { id: consent.id } })).status,
+            ).toBe('CONSUMED')
+            expect(site.counts.explore).toBe(beforeNativeHits)
+            expect(site.counts.denied).toBe(0)
+            return
+          }
+          expect(run).toMatchObject({
+            status: 'COMPLETED',
+            result: rerunNative ? 'FAILED' : 'PASSED',
+            evidenceHealth: 'valid',
+            intent: 'QUALITY_JOURNEY',
+          })
+          expect(run.engineNativeQualification).toMatchObject({
+            engine: engine.toLowerCase(),
+            policyScope: directSessionJourney
+              ? 'https-direct-session-authorized-read-v1'
+              : directHttpsJourney
+                ? 'https-direct-authorized-read-v1'
+                : httpsJourney
+                  ? engine === 'PLAYWRIGHT'
+                    ? 'https-loopback-origin-method-v1'
+                    : 'https-loopback-get-head-v1'
+                  : engine === 'PLAYWRIGHT'
+                    ? 'http-loopback-origin-method-v1'
+                    : 'http-loopback-get-head-v1',
+            artifactHash: native.artifactHash,
+            status: 'COMPLETED',
+            journeyExecutionCycleId: cycle.id,
+          })
+          expect(JSON.parse(run.engineNativeQualification!.closureJson!).runtimeBrowserCleanup).toBe(
+            'CLOSE_ACKNOWLEDGED',
+          )
+          expect(run.reports).toHaveLength(1)
+          expect(cycle.evidenceReceipts).toHaveLength(1)
+          expect(JSON.parse(cycle.evidenceReceipts[0].evidenceJson)).toMatchObject({
+            nativeArtifactHash: native.artifactHash,
+            nativeReceiptHash: run.engineNativeQualification!.receiptHash,
+            result: rerunNative ? 'FAILED' : 'PASSED',
+            evidenceHealth: 'valid',
+          })
+          if (httpsJourney) expect(run.engineNativeQualification?.tlsTrustHash).toBe(tlsTrustHash)
+          if (directSessionJourney) {
+            expect(site.counts.sessionProof).toBeGreaterThan(beforeNativeSessionProof)
+            expect(run.engineNativeQualification?.reportText).toContain('ephemeral-exact-origin-cookie-v1')
+          }
+          expect(await prisma.runtimeCapsule.count({ where: { testRunId: run.id } })).toBe(0)
+          expect(
+            (await prisma.qualityJourneyExecutionConsent.findUniqueOrThrow({ where: { id: consent.id } })).status,
+          ).toBe('CONSUMED')
+          expect(site.counts.denied).toBe(0)
+          if (typedNative) {
+            expect(site.counts.explore).toBe(beforeNativeHits + 1)
+            expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(1)
+            expect(await prisma.qualityJourneyExecutionCycle.count({ where })).toBe(1)
+            const detail = await page.context().newPage()
+            try {
+              const receipt = run.engineNativeQualification!
+              await detail.goto(
+                '/test-cases/' + receipt.caseId + '?project=' + id + '&capsule=' + native.preparedCapsuleId,
+              )
+              const source = detail.getByRole('link', {
+                name: 'View verified ' + receipt.engine + ' source · ' + native.artifactHash,
+              })
+              await expect(source).toHaveAttribute('href', '/test-runs/' + run.id + '?project=' + id + '#native-source')
+              await source.click()
+              const artifact = await prisma.engineNativeArtifact.findUniqueOrThrow({
+                where: { targetProjectId_artifactHash: { targetProjectId: id, artifactHash: native.artifactHash } },
+              })
+              await expect(detail.getByRole('region', { name: 'Native source' })).toContainText(artifact.executableHash)
+              await detail.goto('/reports/' + run.reports[0].id + '?project=' + id)
+              await expect(detail.getByRole('main')).toContainText('Explore')
+            } finally {
+              await detail.close()
+            }
+            await page.reload()
+            await expect(page.getByRole('region', { name: 'Runs' }).getByRole('link')).toHaveAttribute(
+              'href',
+              '/test-runs/' + run.id + '?project=' + id,
+            )
+            await expect(page.getByText(/Run permission recorded\. Check the saved Journey activity/)).toHaveCount(1)
+            expect(site.counts.explore).toBe(beforeNativeHits + 1)
+          }
+          if (rerunNative) {
+            const { readHistoricalRerun } = await import('../src/services/test-run/historical-rerun-service')
+            await expect
+              .poll(() => readHistoricalRerun({ testRunId: run.id, targetProjectId: id }, prisma), { timeout: 60000 })
+              .toMatchObject({
+                status: 'ready',
+                nativeTarget: engine.toLowerCase(),
+                receiptId: cycle.evidenceReceipts[0].id,
+              })
+            const { readReportJourneyAssertion } = await import('../src/services/report/journey-assertion-lineage')
+            const failed = await prisma.reportStep.findFirstOrThrow({
+              where: { status: 'FAILED', reportScenario: { reportFeature: { reportId: run.reports[0].id } } },
+            })
+            const selectedFailure = { reportId: run.reports[0].id, reportStepId: failed.id, targetProjectId: id }
+            await expect(readReportJourneyAssertion(selectedFailure, prisma)).resolves.toMatchObject({
+              testRunId: run.id,
+              attemptId: run.engineNativeQualification!.id,
+              evidenceReceiptId: cycle.evidenceReceipts[0].id,
+            })
+            await prisma.reportStep.update({ where: { id: failed.id }, data: { matchLocation: 'native:tampered' } })
+            await expect(readReportJourneyAssertion(selectedFailure, prisma)).resolves.toBeNull()
+            await prisma.reportStep.update({ where: { id: failed.id }, data: { matchLocation: failed.matchLocation } })
+            const originalReceipt = run.engineNativeQualification!.receiptHash
+            site.setExploreHeading('Explore')
+            await page.goto('/conversations/new?project=' + id)
+            const composer = page.getByRole('textbox', { name: 'Message the assistant' })
+            const messages = page.getByRole('list', { name: 'Messages' })
+            const say = async (text: string) => {
+              const replies = messages.locator('li[data-role="APPRAISE"]')
+              const count = await replies.count()
+              await composer.fill(text)
+              await composer.press('Enter')
+              await expect(replies).toHaveCount(count + 1)
+            }
+            await say('Show recent failed runs')
+            await say('Rerun that check')
+            const again = messages.getByRole('button', { name: 'Allow and rerun' })
+            await expect(again).toBeVisible({ timeout: 60000 })
+            expect(await prisma.testRun.count({ where: { targetProjectId: id } })).toBe(1)
+            await again.click()
+            await expect
+              .poll(
+                async () => {
+                  const successor = await prisma.testRun.findFirst({
+                    where: { targetProjectId: id, id: { not: run.id } },
+                  })
+                  return successor?.result
+                },
+                { timeout: 180000 },
+              )
+              .toBe('PASSED')
+            const all = await prisma.testRun.findMany({
+              where: { targetProjectId: id },
+              include: { engineNativeQualification: true, reports: true },
+            })
+            expect(all).toHaveLength(2)
+            const prior = all.find(r => r.id === run.id)!
+            const successor = all.find(r => r.id !== run.id)!
+            expect(prior.result).toBe('FAILED')
+            expect(prior.engineNativeQualification?.receiptHash).toBe(originalReceipt)
+            expect(successor.engineNativeQualification?.artifactHash).toBe(native.artifactHash)
+            expect(successor.engineNativeQualification?.receiptHash).not.toBe(originalReceipt)
+            expect(successor.reports).toHaveLength(1)
+            expect(await prisma.runtimeCapsule.count({ where: { targetProjectId: id } })).toBe(0)
+            expect(await prisma.engineNativeArtifact.count({ where: { targetProjectId: id } })).toBe(1)
+            expect(await prisma.qualityJourneyExecutionConsent.count({ where: { ...where, status: 'CONSUMED' } })).toBe(
+              2,
+            )
+          }
+          await page.goto('/reports/' + run.reports[0].id + '?project=' + id)
+          await expect(page.getByText(/Explore/).first()).toBeVisible()
+        } catch (error) {
+          // This test owns the database and controlled provider; report only its synthetic
+          // stage, assignment statuses and visible blocking message, never provider credentials.
+          const records = await prisma.qualityJourney.findMany({
+            where: { targetProjectId: id },
+            select: { id: true, stage: true, status: true },
+          })
+          const work = await prisma.qualityJourneyWorkItem.findMany({
+            where: { targetProjectId: id },
+            select: { role: true, status: true, attempts: { select: { status: true, failureJson: true } } },
+          })
+          const runs = await prisma.qualityJourneyExecutionCycle.findMany({
+            where: { targetProjectId: id },
+            select: {
+              status: true,
+              testRuns: {
+                select: {
+                  status: true,
+                  testRun: {
+                    select: {
+                      status: true,
+                      result: true,
+                      engineNativeQualification: { select: { status: true, errorMessage: true } },
+                    },
+                  },
+                },
+              },
+            },
+          })
+          console.log(
+            'Controlled native Journey failure',
+            JSON.stringify({
+              records,
+              work,
+              runs,
+              counts: site.counts,
+              view: (
+                await page
+                  .locator('body')
+                  .innerText()
+                  .catch(() => '')
+              ).slice(-3500),
+            }).slice(0, 7000),
+          )
+          throw error
+        } finally {
+          site.close()
+          await rm(workspace, { recursive: true, force: true })
+        }
+      },
+    )
+  }
+}
 
 async function restoreApprovedSearch(page: Page, journeyId: string, targetProjectId = blog) {
   const { saveJourneyDesigner } = await import('../src/services/coordinator/journey-design-service')
@@ -423,7 +908,63 @@ test('Blogen uses fresh evidence twice and asks about a missing header', async (
   }
 })
 
-async function prepare(page: Page, journeyId: string, count: number) {
+async function inspectGeneratedWorkspace(page: Page, journeyId: string, projectId: string, expectedCases = 4) {
+  const nav = page.getByRole('navigation', { name: 'Saved scenarios' })
+  const links = nav.getByRole('link', { name: 'Open scenario' })
+  const rows = await prisma.qualityJourneyAutomationMaterialization.findMany({
+    where: { journeyId, targetProjectId: projectId, status: 'MATERIALIZED' },
+    include: { preparedCapsule: { select: { id: true } } },
+  })
+  expect(rows).toHaveLength(expectedCases)
+  await expect(links).toHaveCount(rows.length)
+  await expect(nav.getByRole('link', { name: 'View flow' })).toHaveCount(rows.length)
+  const href = await links.first().getAttribute('href')
+  const matching = rows.find(
+    row =>
+      row.preparedCapsule &&
+      href === '/test-cases/' + row.testCaseId + '?project=' + projectId + '&capsule=' + row.preparedCapsule.id,
+  )
+  if (!href || !matching?.testCaseId) throw new Error('The saved scenario link must match a materialized test.')
+  const steps = await prisma.testCaseStep.findMany({
+    where: { testCaseId: matching.testCaseId },
+    orderBy: { order: 'asc' },
+  })
+  const invocation = JSON.parse(steps[0]!.invocationJson)
+  const inspector = page.getByText('Inspect prepared actions', { exact: true })
+  await inspector.click()
+  await expect(page.getByRole('region', { name: 'Step inspector' }).first()).toContainText(invocation.step.id)
+  await inspector.click()
+  const detail = await page.context().newPage()
+  try {
+    await detail.goto(href)
+    const lineage = detail.getByRole('region', { name: 'Journey preparation' })
+    await expect(lineage).toContainText(matching.scenarioRevisionId)
+    const list = detail.getByRole('list', { name: 'Saved test steps' })
+    const actions = list.getByRole('region', { name: 'Action function' })
+    await expect(actions).toHaveCount(steps.length)
+    for (const [index, step] of steps.entries()) {
+      const { id, definitionHash } = JSON.parse(step.invocationJson).step
+      await expect(actions.nth(index)).toContainText(id)
+      await expect(actions.nth(index)).toContainText(definitionHash)
+    }
+    await expect(detail.getByRole('link', { name: /Edit test scenario/ })).toHaveCount(0)
+    await detail.getByRole('link', { name: 'View flow' }).click()
+    const selected = detail.getByRole('region', { name: 'Selected saved step' })
+    await expect(selected).toContainText(invocation.step.id)
+    await detail.reload()
+    await expect(selected).toContainText(invocation.step.definitionHash)
+    await expect(lineage).toContainText(matching.scenarioRevisionId)
+    await detail.getByRole('link', { name: 'View steps' }).click()
+    await expect(detail).toHaveURL(new URL(href, page.url()).href)
+    await expect(lineage).toContainText(matching.scenarioRevisionId)
+  } finally {
+    await detail.close()
+  }
+  expect(await prisma.testCase.count({ where: { targetProjectId: projectId } })).toBe(expectedCases)
+  expect(await prisma.qualityJourneyExecutionConsent.count({ where: { journeyId } })).toBe(0)
+}
+
+async function prepare(page: Page, journeyId: string, count: number, inspectProjectId?: string) {
   const where = { journeyId }
   const verified = { ...where, status: 'VERIFIED' }
   const before = await prisma.journeyVerification.count({ where: verified })
@@ -443,6 +984,7 @@ async function prepare(page: Page, journeyId: string, count: number) {
   expect(await prisma.journeyVerification.count({ where: verified })).toBe(before + count)
   expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(0)
   expect(await prisma.qualityJourneyExecutionCycle.count({ where })).toBe(0)
+  if (inspectProjectId) await inspectGeneratedWorkspace(page, journeyId, inspectProjectId)
   await page.getByRole('button', { name: 'Review run permission' }).click()
   const allow = page.getByRole('button', { name: 'Allow and run these tests' })
   await expect(allow).toBeEnabled()
@@ -767,7 +1309,9 @@ test('one Journey checks four pages of a shop, from its brief to its results and
     await photo('2-scenarios')
     await verifyFresh(journeyId, id, 4)
 
-    const { allow } = await prepare(page, journeyId, 4)
+    await expect(page.getByRole('region', { name: 'Proposed test placement' })).toBeVisible()
+    expect(await prisma.testCase.count({ where: { targetProjectId: id } })).toBe(0)
+    const { allow } = await prepare(page, journeyId, 4, id)
     await photo('3-run-permission')
     await allow.click()
     await expect
@@ -888,25 +1432,37 @@ test('a cart brief says which page it cannot check, before and after approval', 
   }
 })
 
-/** Each visitor has a cart of their own, kept by a cookie as real shops do. */
-async function cartShop() {
+/** Cookie-bearing real-shop analogue by default. Direct anonymous transport uses a single
+ * isolated synthetic fixture state only; a separate negative proves cookie-bearing responses cannot produce a verdict. */
+async function cartShop(port = 0, anonymous = false, session = false, invalidSession = false) {
   const products: Record<string, string> = { '/jam': 'Apricot Jam', '/cake': 'Plum Cake', '/bread': 'Rye Bread' }
   const changes: string[] = []
   const carts = new Map<string, string>()
-  const server = createServer(async (req, res) => {
+  const counts = { cartReads: 0, cookieRequests: 0 }
+  let isolatedItem: string | undefined
+  const server = await ownedJourneyServer(port, async (req, res) => {
+    if (req.headers.cookie) counts.cookieRequests++
+    if (req.method === 'GET' && (req.url === '/cart' || req.url === '/orders/confirmed')) counts.cartReads++
     let body = ''
     for await (const chunk of req) body += chunk
     if (req.method === 'POST' && ['/api/items', '/api/orders'].includes(req.url!)) {
       changes.push(req.url + ' ' + JSON.parse(body).product)
+      if (anonymous) {
+        isolatedItem = products[JSON.parse(body).product]
+        return res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}')
+      }
       const visitor = randomUUID()
       carts.set(visitor, products[JSON.parse(body).product])
       return res
-        .writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': `visitor=${visitor}; Path=/; HttpOnly` })
+        .writeHead(200, {
+          'Content-Type': 'application/json',
+          'Set-Cookie': `visitor=${visitor}; Path=/; HttpOnly${session ? '; Secure; SameSite=Strict' : ''}${invalidSession ? '; Domain=127.0.0.1' : ''}`,
+        })
         .end('{"ok":true}')
     }
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     if (req.method !== 'GET') return res.writeHead(403).end()
-    const item = carts.get(/visitor=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '')
+    const item = anonymous ? isolatedItem : carts.get(/visitor=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '')
     if (req.url === '/cart')
       return res.end(
         `<title>Cart</title><main><h1>Your cart</h1><p>${item ? item + ' is in your cart' : 'Empty'}</p></main>`,
@@ -924,13 +1480,170 @@ async function cartShop() {
         if (response.ok) location.href = '${order ? '/orders/confirmed' : '/cart'}'
       }</script>`)
   })
-  server.listen(0, '127.0.0.1')
+  server.listen(port, '127.0.0.1')
   await once(server, 'listening')
   return {
-    origin: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
+    origin: nativeJourneyOrigin(port) + (server.address() as AddressInfo).port,
     changes,
+    counts,
     close: () => server.close(),
   }
+}
+
+if (process.env.APPRAISE_E2E_NATIVE_MUTATION_PERMISSION === '1') {
+  for (const engine of ['PLAYWRIGHT', 'SELENIUM'] as const)
+    for (const decision of directHttpsJourney
+      ? (['ALLOWED', 'REFUSED', 'COOKIE_BLOCKED'] as const)
+      : (['ALLOWED', 'REFUSED'] as const)) {
+      const label = engine === 'PLAYWRIGHT' ? 'Playwright' : 'Selenium'
+      test('native approved ' + label + ' one-click permission ' + decision, async ({ page, baseURL }) => {
+        test.setTimeout(360000)
+        const site = await cartShop(
+          43218,
+          directHttpsJourney && !directSessionJourney && decision !== 'COOKIE_BLOCKED',
+          directSessionJourney,
+          directSessionJourney && decision === 'COOKIE_BLOCKED',
+        )
+        const allowWrite = decision !== 'REFUSED'
+        const workspace = await mkdtemp(join(tmpdir(), 'native-cart-permission-'))
+        const id = randomUUID()
+        try {
+          await project(id, workspace)
+          await prisma.targetProject.update({ where: { id }, data: { automationFramework: engine } })
+          await prisma.environment.create({ data: { targetProjectId: id, baseUrl: site.origin, name: 'Owned cart' } })
+          const journeyId = await start(
+            page,
+            baseURL!,
+            id,
+            'Check one owned cart activation at ' + site.origin + '/jam',
+          )
+          const where = { journeyId, targetProjectId: id }
+          await expect(page.getByRole('button', { name: 'Approve pending scenarios' })).toBeVisible()
+          expect(site.changes).toEqual([])
+          await page.getByRole('button', { name: 'Approve pending scenarios' }).click()
+          await expect(page.getByText('Inspect prepared actions', { exact: true })).toBeVisible()
+          const panel = await openSourceExport(page)
+          await panel.getByRole('button', { name: 'Prepare and review native source' }).click()
+          await expect(panel.getByRole('link', { name: 'Download exact retained source' })).toBeVisible()
+          const binding = await prisma.engineNativeJourneyBinding.findFirstOrThrow({ where })
+          expect(site.changes).toEqual([])
+          await page.getByRole('button', { name: 'Review run permission' }).click()
+          const allowRun = page.getByRole('button', { name: 'Allow and run these tests' })
+          await expect(allowRun).toBeEnabled()
+          const consent = await prisma.qualityJourneyExecutionConsent.findFirstOrThrow({ where })
+          expect(JSON.parse(consent.scopeJson).nativePolicyScopes).toEqual({
+            [binding.preparedCapsuleId]: directSessionJourney
+              ? 'https-direct-session-authorized-per-request-v1'
+              : directHttpsJourney
+                ? 'https-direct-authorized-per-request-v1'
+                : httpsJourney
+                  ? 'https-loopback-per-request-v1'
+                  : 'http-loopback-per-request-v1',
+          })
+          if (httpsJourney) {
+            expect(JSON.parse(consent.scopeJson).nativeTlsTrustHashes).toEqual({
+              [binding.preparedCapsuleId]: tlsTrustHash,
+            })
+          }
+          await allowRun.click()
+          const permission = page.getByRole('group', { name: /Allow this test to change data on 127\.0\.0\.1/ })
+          await expect(permission).toContainText('POST /api/items', { timeout: 120000 })
+          expect(site.changes).toEqual([])
+          const pending = await prisma.engineNativeRunPermission.findFirstOrThrow({
+            where: { targetProjectId: id, status: 'WAITING' },
+          })
+          expect(pending).toMatchObject({ origin: site.origin, method: 'POST', path: '/api/items' })
+          const beforeDecision = { ...site.counts }
+          await permission.getByRole('button', { name: allowWrite ? 'Allow once' : 'Don’t allow' }).click()
+          await expect
+            .poll(async () => (await prisma.qualityJourneyExecutionCycle.findFirst({ where }))?.status, {
+              timeout: 180000,
+            })
+            .toBe('COMPLETED')
+          const cycle = await prisma.qualityJourneyExecutionCycle.findFirstOrThrow({
+            where,
+            include: {
+              testRuns: { include: { testRun: { include: { engineNativeQualification: true } } } },
+              evidenceReceipts: true,
+            },
+          })
+          const run = cycle.testRuns[0].testRun
+          expect(run.result).toBe(decision === 'ALLOWED' ? 'PASSED' : 'BLOCKED')
+          const row = await prisma.engineNativeRunPermission.findUniqueOrThrow({
+            where: { requestId: pending.requestId },
+          })
+          expect(row.status).toBe(allowWrite ? 'ALLOWED' : 'REFUSED')
+          expect(row.decisionSource).toBe('UI')
+          expect(site.changes).toEqual(allowWrite ? ['/api/items /jam'] : [])
+          if (directHttpsJourney) {
+            if (directSessionJourney && decision === 'ALLOWED') {
+              expect(site.counts.cookieRequests).toBeGreaterThan(beforeDecision.cookieRequests)
+              expect(run.engineNativeQualification?.reportText).toContain('ephemeral-exact-origin-cookie-v1')
+            } else expect(site.counts.cookieRequests).toBe(beforeDecision.cookieRequests)
+            if (decision !== 'ALLOWED') expect(site.counts.cartReads).toBe(beforeDecision.cartReads)
+            else expect(site.counts.cartReads).toBeGreaterThan(beforeDecision.cartReads)
+          }
+          expect(run.engineNativeQualification?.policyScope).toBe(
+            directSessionJourney
+              ? 'https-direct-session-authorized-per-request-v1'
+              : directHttpsJourney
+                ? 'https-direct-authorized-per-request-v1'
+                : httpsJourney
+                  ? 'https-loopback-per-request-v1'
+                  : 'http-loopback-per-request-v1',
+          )
+          if (httpsJourney) expect(run.engineNativeQualification?.tlsTrustHash).toBe(tlsTrustHash)
+          expect(await prisma.runtimeCapsule.count({ where: { testRunId: run.id } })).toBe(0)
+          expect(cycle.evidenceReceipts).toHaveLength(1)
+          expect(
+            (await prisma.qualityJourneyExecutionConsent.findUniqueOrThrow({ where: { id: consent.id } })).status,
+          ).toBe('CONSUMED')
+          if (decision === 'ALLOWED') expect(run.engineNativeQualification?.reportText).toContain(pending.requestId)
+        } catch (error) {
+          const logs = await prisma.engineNativeRunPermission.findMany({
+            where: { targetProjectId: id },
+            select: { status: true, decisionSource: true, method: true },
+          })
+          const runs = await prisma.testRun.findMany({
+            where: { targetProjectId: id },
+            select: {
+              status: true,
+              result: true,
+              engineNativeQualification: {
+                select: { status: true, errorMessage: true, resultJson: true, reportText: true },
+              },
+            },
+          })
+          console.log(
+            'Controlled native mutation failure',
+            JSON.stringify({
+              logs,
+              runs: runs.map(run => ({
+                ...run,
+                engineNativeQualification: run.engineNativeQualification
+                  ? {
+                      ...run.engineNativeQualification,
+                      reportText: run.engineNativeQualification.reportText?.slice(0, 3500),
+                    }
+                  : null,
+              })),
+              changes: site.changes,
+              alerts: await page.getByRole('alert').allTextContents(),
+              view: (
+                await page
+                  .locator('body')
+                  .innerText()
+                  .catch(() => '')
+              ).slice(-3000),
+            }).slice(0, 6500),
+          )
+          throw error
+        } finally {
+          site.close()
+          await rm(workspace, { recursive: true, force: true })
+        }
+      })
+    }
 }
 
 test('a run pauses before each change, sends only what a person allows, and the export skips changes', async ({

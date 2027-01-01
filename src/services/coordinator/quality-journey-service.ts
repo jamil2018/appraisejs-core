@@ -59,6 +59,7 @@ import type {
   PrismaClient,
   QualityJourney,
   QualityJourneyCommand,
+  QualityJourneyDiscoveryRevision,
   QualityJourneyWorkAttempt,
   QualityJourneyWorkItem,
   QualityJourneyWorkAuthorization,
@@ -2055,7 +2056,7 @@ export async function createQualityJourneyInTransaction(
       hostingMode,
       managedWorkerProvider,
       managedChatGptAccountKey: input.managedChatGptAccountKey,
-      autonomy: input.autonomy,
+      autonomy: input.autonomy && readJourneyAutonomy(input.autonomy),
       ...preferences,
       hostingProvenance: hostingMode === 'APP_SERVER_LOCAL_V1' ? 'EXPLICIT_INTERNAL_V1' : 'CREATED_COMPATIBILITY_V1',
       activeCycleId: cycleId,
@@ -2812,11 +2813,27 @@ async function resumeRefusedFactoryWork(row: QualityJourney, now: Date, tx: Pris
   return resumedAttemptIds
 }
 
+// Invert the design/discovery dependency at the application composition edge.
+// The kernel owns the transaction, exact authorization, and decision to refresh;
+// the design service supplies the already-reviewed recovery operation.
+type DesignerRecoveryOperations = {
+  discoveryRegistryState(
+    revision: QualityJourneyDiscoveryRevision,
+    tx: Prisma.TransactionClient,
+  ): Promise<'CURRENT' | 'RUNTIME_CHANGED' | 'REGISTRY_CHANGED'>
+  refreshRejectedSearchDesign(
+    scope: { journeyId: string; targetProjectId: string },
+    binding: CoordinatorSessionBinding,
+    tx: Prisma.TransactionClient,
+  ): Promise<string>
+}
+
 // Automatic replacement spends only the existing authorization. The operator can
 // explicitly request a new assignment for a completed, rejected coverage check.
-export async function requestQualityJourneyRejectedDesignerReplacement(
+export async function requestQualityJourneyRejectedDesignerReplacementWithRecovery(
   input: CoordinatorSessionBinding & { attemptId: string; expectedStateHash: string; expectedFailureHash: string },
-  client: PrismaClient = prisma,
+  client: PrismaClient,
+  recovery: DesignerRecoveryOperations,
   requestedBy: 'AUTOMATIC_VALIDATION' | 'LOCAL_UI' = 'AUTOMATIC_VALIDATION',
 ) {
   return client.$transaction(tx =>
@@ -2897,7 +2914,7 @@ export async function requestQualityJourneyRejectedDesignerReplacement(
         throw new ServiceError('Quality Journey work has exhausted its maximum attempt budget.', 'CONFLICT')
       const readiness = getInternalScenarioAutomationReadiness('TEST_SCENARIO_DESIGNER')
       if (!readiness) throw new ServiceError('Designer readiness is unavailable.', 'CONFLICT')
-      const refresh = coverageRetry && (await needsRejectedDesignRefresh(journey, tx))
+      const refresh = coverageRetry && (await needsRejectedDesignRefresh(journey, tx, recovery))
       if (!refresh) await readiness(journey, attempt.workItem, tx)
       await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, input)
       await beforeWrite(tx, input)
@@ -2934,8 +2951,7 @@ export async function requestQualityJourneyRejectedDesignerReplacement(
             version: { increment: 1 },
           },
         })
-        const { refreshRejectedSearchDesign } = await import('./journey-design-service')
-        successorStateHash = await refreshRejectedSearchDesign(scope, input, tx)
+        successorStateHash = await recovery.refreshRejectedSearchDesign(scope, input, tx)
       } else if (exhausted) {
         await createWorkAuthorization(journey, attempt.workItem, tx, 1, authorization.id)
       }
@@ -2986,7 +3002,11 @@ export async function requestQualityJourneyRejectedDesignerReplacement(
   )
 }
 
-async function needsRejectedDesignRefresh(journey: QualityJourney, tx: Prisma.TransactionClient) {
+async function needsRejectedDesignRefresh(
+  journey: QualityJourney,
+  tx: Prisma.TransactionClient,
+  recovery: DesignerRecoveryOperations,
+) {
   const revision =
     journey.activeDiscoveryRevisionId &&
     (await tx.qualityJourneyDiscoveryRevision.findUnique({ where: { id: journey.activeDiscoveryRevisionId } }))
@@ -3000,8 +3020,7 @@ async function needsRejectedDesignRefresh(journey: QualityJourney, tx: Prisma.Tr
     parseArray(journey.activeWorkItemIdsJson).length !== 1
   )
     throw new ServiceError('The active design scope changed. Reload before retrying.', 'CONFLICT')
-  const { discoveryRegistryState } = await import('./quality-journey-discovery-service')
-  return (await discoveryRegistryState(revision, tx)) === 'RUNTIME_CHANGED'
+  return (await recovery.discoveryRegistryState(revision, tx)) === 'RUNTIME_CHANGED'
 }
 
 async function blockDesignerCoverageExhausted(

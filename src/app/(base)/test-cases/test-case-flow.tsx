@@ -40,6 +40,7 @@ const TestCaseFlow = ({
       {view === 'linear' ? (
         <LinearStepEditor
           nodeOrder={nodesOrder}
+          savedNodes={resources.savedNodes}
           stepDefinitions={stepDefinitions}
           showReusableSteps
           locators={resources.locators}
@@ -47,6 +48,7 @@ const TestCaseFlow = ({
           environments={resources.environments}
           modules={resources.modules}
           onInlineLocatorSave={resources.onInlineLocatorSave}
+          nativeFixtureProjectId={resources.nativeFixtureProjectId}
           onNodeOrderChange={next => onNodeOrderChange(next as NodeOrderMap)}
           flowBlocks={flowBlocks}
           onFlowBlocksChange={onFlowBlocksChange}
@@ -55,6 +57,7 @@ const TestCaseFlow = ({
       ) : (
         <FlowDiagram
           nodeOrder={nodesOrder}
+          savedNodes={resources.savedNodes}
           stepDefinitions={stepDefinitions}
           showReusableSteps
           defaultValueInput={false}
@@ -64,6 +67,7 @@ const TestCaseFlow = ({
           environments={resources.environments}
           modules={resources.modules}
           onInlineLocatorSave={resources.onInlineLocatorSave}
+          nativeFixtureProjectId={resources.nativeFixtureProjectId}
           enableNodeSearch
           enableNodeGrouping
           flowBlocks={flowBlocks}

@@ -110,6 +110,7 @@ model StepDefinitionSearchReceipt {
 }
 
 model StepDefinitionDraftArtifact {
+  automationFramework ProjectAutomationFramework?
   draftId              String              @id
   contractSource       String
   handlerSource        String
@@ -132,6 +133,7 @@ model StepReviewedExtension {
   version          String
   exportName       String
   runtime          String
+  automationFramework ProjectAutomationFramework?
   capabilitiesJson String
   contractSource   String
   source           String
@@ -229,6 +231,7 @@ enum StepDefinitionStatus {
 
 enum StepExecutionKind {
   operation
+  native_operation
   composition
   reviewed_extension
 }
@@ -299,12 +302,15 @@ model TestCase {
   TestRunTestCase      TestRunTestCase[]
   tags                 Tag[]
   metrics              TestCaseMetrics?
+  nativeFlowJson       String?
   flowBlocks           TestCaseFlowBlock[]
   targetProjectId      String
   targetProject        TargetProject       @relation(fields: [targetProjectId], references: [id], onDelete: Restrict)
   archivedAt           DateTime?
   collaborationManaged Boolean             @default(false)
   archiveVersion       Int                 @default(0)
+  nativeSessionResourceJson String?
+  nativeApiClientResourceJson String?
 
   @@index([targetProjectId])
 }
@@ -527,6 +533,7 @@ model TestRun {
   reports                         Report[]
   targetProjectId                 String
   targetProject                   TargetProject                           @relation(fields: [targetProjectId], references: [id], onDelete: Restrict)
+  engineNativeQualification       EngineNativeQualificationReceipt?
   runtimeCapsule                  RuntimeCapsule?
   runtimeCapsuleExecutionAttempt  RuntimeCapsuleExecutionAttempt?
   qualityJourneyExecutionBinding  QualityJourneyExecutionTestRun?
@@ -566,9 +573,185 @@ model ScenarioHelperReviewDecision {
 
 enum ProjectAutomationFramework {
   PLAYWRIGHT
+  SELENIUM
+}
+
+// Engine-native executable source is immutable, independent of a TestRun.
+model EngineNativeArtifact {
+  targetProjectId String
+  artifactHash    String
+  engine          String
+  planHash        String
+  executableHash  String
+  artifactJson    String
+  createdAt       DateTime @default(now())
+  targetProject   TargetProject @relation(fields: [targetProjectId], references: [id], onDelete: Cascade)
+  qualificationReceipts EngineNativeQualificationReceipt[]
+  journeyBindings EngineNativeJourneyBinding[]
+
+  @@id([targetProjectId, artifactHash])
+  @@unique([targetProjectId, engine, planHash])
+}
+
+// Immutable, explicitly selected synthetic input file, bound to one project by name and digest.
+model EngineNativeFixture {
+  targetProjectId String
+  name String
+  sha256 String
+  bytes Bytes
+  createdAt DateTime @default(now())
+  targetProject TargetProject @relation(fields: [targetProjectId], references: [id], onDelete: Cascade)
+
+  @@id([targetProjectId, name, sha256])
+}
+
+// Native qualification evidence can be attached to a reserved independent fixture TestRun only.
+model EngineNativeJourneyBinding {
+  id String @id @default(uuid())
+  targetProjectId String
+  journeyId String
+  preparedCapsuleId String
+  preparedCapsuleHash String
+  engine String
+  environmentId String
+  environmentHash String
+  approvalHash String
+  preparationRevision String @default("legacy")
+  artifactHash String
+  createdAt DateTime @default(now())
+  artifact EngineNativeArtifact @relation(fields:[targetProjectId,artifactHash],references:[targetProjectId,artifactHash],onDelete:Cascade)
+  preparedCapsule QualityJourneyPreparedRuntimeCapsule @relation(fields:[preparedCapsuleId],references:[id],onDelete:Cascade)
+  @@unique([targetProjectId,preparedCapsuleId,preparedCapsuleHash,environmentHash,engine,preparationRevision])
+  @@index([targetProjectId,artifactHash])
+}
+
+model EngineNativeQualificationReceipt {
+  id                String @id @default(uuid())
+  requestId         String
+  testRunId         String? @unique
+  caseTitle         String?
+  ownedProcessGroupId Int?
+  cancellationRequestedAt DateTime?
+  cancelledAt DateTime?
+  journeyExecutionCycleId String?
+  testRun           TestRun? @relation(fields: [testRunId], references: [id], onDelete: Cascade)
+  targetProjectId   String
+  artifactHash      String
+  caseId            String
+  environmentId     String
+  fixtureOrigin     String
+  policyScope       String?
+  engine            String
+  status            String
+  startedAt         DateTime @default(now())
+  completedAt       DateTime?
+  resultJson        String?
+  reportText        String?
+  reportHash        String?
+  closureJson       String?
+  receiptHash       String?
+  artifactManifestHash String?
+  targetReviewJson String?
+  targetReviewHash String?
+  sessionIdentityApprovalHash String?
+  tlsTrustHash String?
+  credentialMode String?
+  credentialScopeVersion Int?
+  credentialIssueHash String?
+  apiClientIdentityApprovalHash String?
+  exitCode          Int?
+  errorMessage      String?
+  artifact          EngineNativeArtifact @relation(fields: [targetProjectId, artifactHash], references: [targetProjectId, artifactHash], onDelete: Cascade)
+  permissions       EngineNativeRunPermission[]
+
+  runArtifacts EngineNativeRunArtifact[]
+  credentialIssue EngineNativeCredentialIssue?
+
+  @@index([targetProjectId, caseId, startedAt])
+  @@unique([targetProjectId, requestId])
+}
+
+/// Native permission decisions are not proof a request was actually forwarded.
+model EngineNativeRunPermission {
+  requestId               String @id
+  qualificationReceiptId  String
+  targetProjectId          String
+  testRunId                String
+  caseId                   String
+  stepId                   String
+  origin                   String
+  method                   String
+  path                     String
+  scopeHash                String
+  status                   String
+  requestedAt              DateTime @default(now())
+  expiresAt                DateTime
+  decidedAt                DateTime?
+  decisionSource           String?
+  decisionHash             String?
+  qualificationReceipt     EngineNativeQualificationReceipt @relation(fields: [qualificationReceiptId], references: [id], onDelete: Cascade)
+  @@index([qualificationReceiptId, status])
+  @@index([targetProjectId, testRunId, status])
+}
+
+/// A one-use credential issue is not a successful DOM fill or login. No values or reference names.
+model EngineNativeCredentialIssue {
+  qualificationReceiptId String @id
+  requestId String @unique
+  targetProjectId String
+  testRunId String
+  caseId String
+  environmentId String
+  environmentScopeVersion Int
+  origin String
+  engine String
+  artifactHash String
+  issuedAt DateTime @default(now())
+  issueHash String
+  qualificationReceipt EngineNativeQualificationReceipt @relation(fields: [qualificationReceiptId], references: [id], onDelete: Cascade)
+  @@index([targetProjectId, testRunId])
+}
+
+model EngineNativeRunArtifact {
+  id                       String @id @default(uuid())
+  qualificationReceiptId   String
+  targetProjectId          String
+  artifactId               String
+  caseId                   String
+  stepId                   String
+  kind                     String
+  relativePath             String
+  fileName                 String
+  size                     Int
+  sha256                   String
+  bytes                    Bytes
+  reportStepId             String?
+  createdAt                 DateTime @default(now())
+  qualificationReceipt     EngineNativeQualificationReceipt @relation(fields:[qualificationReceiptId], references:[id], onDelete:Cascade)
+  reportStep               ReportStep? @relation(fields:[reportStepId], references:[id], onDelete:SetNull)
+  @@unique([qualificationReceiptId, artifactId])
+  @@index([targetProjectId, qualificationReceiptId])
+  @@index([reportStepId])
+}
+
+model WorkspaceDefaults {
+  id        String   @id
+  payload   String
+  updatedAt DateTime @updatedAt
+}
+
+model ProjectDefaults {
+  targetProjectId String        @id
+  targetProject   TargetProject @relation(fields: [targetProjectId], references: [id], onDelete: Cascade)
+  payload         String
+  updatedAt       DateTime      @updatedAt
 }
 
 model TargetProject {
+  engineNativeArtifacts                  EngineNativeArtifact[]
+  engineNativeFixtures                   EngineNativeFixture[]
+  defaults ProjectDefaults?
+
   scenarioHelperReviewDecisions ScenarioHelperReviewDecision[]
 
   savedScenarioProposals                SavedScenarioProposal[]
@@ -1348,6 +1531,7 @@ model QualityJourneyPreparedRuntimeCapsule {
   createdAt         DateTime                                @default(now())
   journey           QualityJourney                          @relation(fields: [journeyId], references: [id], onDelete: Restrict)
   materialization   QualityJourneyAutomationMaterialization @relation(fields: [materializationId], references: [id], onDelete: Restrict)
+  engineNativeBindings EngineNativeJourneyBinding[]
 
   @@unique([journeyId, materializationId])
   @@index([targetProjectId, cycleId])
@@ -2776,7 +2960,10 @@ model ReportStep {
   status           StepStatus
   duration         String
   errorMessage     String?
+  nativeFlowSkipReason String?
   errorTrace       String?
+  nativeDiagnosticJson String?
+  nativeAdvancedMetricJson String?
   screenshotPath   String?
   hidden           Boolean        @default(false)
   order            Int
@@ -2784,6 +2971,7 @@ model ReportStep {
   updatedAt        DateTime       @updatedAt
   reportScenario   ReportScenario @relation(fields: [reportScenarioId], references: [id], onDelete: Cascade)
   failureExplanations ReportFailureExplanation[]
+  nativeArtifacts EngineNativeRunArtifact[]
 
   @@index([reportScenarioId])
 }

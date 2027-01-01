@@ -17,6 +17,13 @@ afterEach(async () => {
 async function fixture() {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'appraise-storage-compatibility-'))
   workspaces.push(cwd)
+  // The real launcher reads the installed package manifest to select the engine.
+  // Use a minimal native scaffold manifest; no readiness or runtime files are needed
+  // because the storage guard must refuse these fixtures before reaching them.
+  await fs.writeFile(
+    path.join(cwd, 'package.json'),
+    JSON.stringify({ name: 'appraise-storage-compatibility-fixture', private: true, appraiseNativeReviewOnly: true }),
+  )
   const root = path.join(cwd, 'prisma', 'migrations')
   await fs.mkdir(path.join(root, '001'), { recursive: true })
   await fs.mkdir(path.join(root, '002'), { recursive: true })
@@ -209,7 +216,7 @@ describe('storage compatibility refusal before mutation', () => {
       expect(result.status).toBe(1)
       expect(result.stderr).toContain('Downgrade refused')
       expect(await fs.readFile(f.databasePath)).toEqual(before)
-      expect(await fs.readdir(f.cwd)).toEqual(['prisma'])
+      expect((await fs.readdir(f.cwd)).sort()).toEqual(['package.json', 'prisma'])
     },
   )
 

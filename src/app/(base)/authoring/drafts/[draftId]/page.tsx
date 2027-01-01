@@ -1,3 +1,5 @@
+import { hasNativeScenarioBindings } from '@/lib/engine-native/native-scenario-bindings'
+import { readPersonalDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
 import Link from 'next/link'
 import { randomUUID } from 'node:crypto'
 import { notFound } from 'next/navigation'
@@ -38,7 +40,7 @@ async function loadScenarioCopy(projectId: string, scenarioId: string, suiteId?:
   })
   if (suiteId && !source.testSuiteIds.includes(suiteId)) notFound()
   const canReadAssociations = await hasTestCaseEditCoverage(prisma, projectId, source.id)
-  if (!canReadAssociations) return null
+  if (!canReadAssociations || hasNativeScenarioBindings(source)) return null
   // Relational locator attachments from older scenarios cannot be represented by draft step parameters.
   if (source.steps.some(step => step.parameters.some(parameter => parameter.locatorId))) return null
   try {
@@ -169,6 +171,10 @@ export default async function ScenarioDraftPage({
         <p role="alert">{loadError}</p>
       ) : (
         <TestCaseForm
+          nativeFixtureProjectId={
+            process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1' && project.automationFramework ? project.id : undefined
+          }
+          initialAuthoringView={(await readPersonalDefaults()).scenarioEditor}
           key={draft?.id ?? requestedSuite ?? selectedModule?.id ?? query.offer ?? 'new'}
           {...resources}
           testSuites={availableSuites}

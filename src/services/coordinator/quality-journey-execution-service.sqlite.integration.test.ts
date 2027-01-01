@@ -1,3 +1,5 @@
+import { RuntimeCapsuleTestRunService } from '@/services/test-run/runtime-capsule-test-run-service'
+import { validateRetainedExecutionUseForTestRunInTransaction } from './quality-journey-shared-resource-use-service'
 import * as nativePilot from '@/lib/runtime-capsule/journey-native-plan'
 import { pinRequiredStage } from '@/test/journey-stage-fixture'
 import { readJourneyStageGate } from './journey-stage-gate'
@@ -1270,9 +1272,12 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
     }
   })
 
-  async function selectiveReruns(historicalReview: boolean, nativeHarmless = false) {
+  it('keeps frozen singleton labels through historical confirmation, readiness and launch admission', () =>
+    selectiveReruns(true, false, true))
+
+  async function selectiveReruns(historicalReview: boolean, nativeHarmless = false, rename = false) {
     const operation = nativeHarmless ? 'browser.navigation.navigate.to.environment.base.url' : 'browser.mouse.click'
-    const value = await fixture(operation, operation, 2, false, undefined, false, false, true)
+    const value = await fixture(operation, operation, 2, rename, undefined, false, false, true)
     const start = vi.fn(async () => undefined)
     registerQualityJourneyExecutionRuntimeAdapter({
       start,
@@ -1600,7 +1605,24 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
         data: { stage: 'REPORT_REVIEW', stateHash: reviewed.stateHash, activeTriageReportId: 'rerun-report' },
       })
       stateHash = reviewed.stateHash
+      if (rename) {
+        await value.client.testCase.update({ where: { id: 'case-execution' }, data: { title: 'New case title' } })
+        await value.client.testSuite.update({ where: { id: 'suite-execution' }, data: { name: 'New suite name' } })
+      }
       const second = startedExecution(await rerun(first.cycles[0]!.id, 'evidence-2', 'two'))
+      if (rename) {
+        const executionCycleId = second.cycles[0]!.id
+        const scope = { journeyId: value.journeyId, targetProjectId: 'target-execution', executionCycleId }
+        expect(await readJourneyStageGate(scope, 'BEFORE_EXECUTION', value.client)).toMatchObject({ blocked: false })
+        const { testRunId } = await value.client.qualityJourneyExecutionTestRun.findFirstOrThrow({
+          where: { executionCycleId },
+        })
+        await value.client.$transaction(async tx => {
+          const retained = await validateRetainedExecutionUseForTestRunInTransaction(tx, testRunId)
+          const service = new RuntimeCapsuleTestRunService(value.client)
+          await service['assertJourneyLaunchAdmitted'](tx, testRunId, retained.executionIdentity)
+        })
+      }
       expect(second.cycles[0]!.id).not.toBe(first.cycles[0]!.id)
       expect(start).toHaveBeenCalledTimes(3)
       expect(await value.client.qualityJourneyCycle.count({ where: { journeyId: value.journeyId } })).toBe(3)

@@ -1,3 +1,4 @@
+import { readReviewPlacement } from './reviewed-placement'
 import type { Prisma, PrismaClient, QualityJourney } from '@prisma/client'
 
 import prisma from '@/config/db-config'
@@ -48,11 +49,23 @@ async function scenariosReady(journey: QualityJourney, tx: Prisma.TransactionCli
       comments: { where: { blocking: true, disposition: 'OPEN' } },
     },
   })
-  const pending = portfolio?.scenarios.filter(scenario => !scenario.decisions.length) ?? []
-  if (!portfolio?.reviewHash || !pending.length || portfolio.comments.length) return
+  if (!portfolio?.reviewHash || portfolio.comments.length) return
+  const pending = portfolio.scenarios.filter(scenario => !scenario.decisions.length)
+  if (!pending.length) return
   if (coverageSections(portfolio.coverageRationale).questions.length) return
   if (portfolio.scenarios.some(scenario => scenarioGaps(scenario).blocked)) return
+  const placement = await readReviewPlacement(
+    tx,
+    portfolio,
+    journey.targetProjectId,
+    journey.id,
+    journey.stage,
+    journey.hostingMode,
+  )
+  const reviewed = autonomousPlacement(placement)
+  if (!reviewed) return
   return {
+    ...reviewed,
     journeyId: journey.id,
     targetProjectId: journey.targetProjectId,
     portfolioId: portfolio.artifactId,
@@ -62,6 +75,14 @@ async function scenariosReady(journey: QualityJourney, tx: Prisma.TransactionCli
     stateHash: journey.stateHash,
     pendingScenarioRevisionIds: pending.map(scenario => scenario.scenarioRevisionId),
   }
+}
+
+function autonomousPlacement(placement: Awaited<ReturnType<typeof readReviewPlacement>>) {
+  if (placement === undefined) return {}
+  if (!placement || placement.conflict) return null
+  // A choice spanning modules needs a person to confirm every destination.
+  if (new Set(placement.groups.map(group => group.moduleId)).size > 1) return null
+  return { placementHash: placement.hash }
 }
 
 /** The first run of the approved tests, in the environment the brief explored. Reruns stay with the person. */
@@ -185,6 +206,8 @@ export async function setJourneyAutonomy(
   { journeyId, targetProjectId, autonomy }: Scope & { autonomy: JourneyAutonomy },
   client: PrismaClient = prisma,
 ) {
+  if (readJourneyAutonomy(autonomy) !== autonomy)
+    throw new ServiceError('Native Journeys require explicit approval and run permission.', 'CONFLICT', 409)
   const changed = await client.qualityJourney.updateMany({
     where: { id: journeyId, targetProjectId, hostingMode: 'APP_SERVER_LOCAL_V1', stage: { not: 'CLOSED' } },
     data: { autonomy },

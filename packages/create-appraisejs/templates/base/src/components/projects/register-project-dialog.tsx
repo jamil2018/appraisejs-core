@@ -2,7 +2,7 @@
 
 import { Plus } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useRef, useState, useTransition, type FormEvent } from 'react'
+import { createContext, useContext, type ReactNode, useRef, useState, useTransition, type FormEvent } from 'react'
 
 import { registerTargetProjectAction } from '@/actions/target-project/target-project-actions'
 import { Button } from '@/components/ui/button'
@@ -22,6 +22,20 @@ import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/hooks/use-toast'
 import { withProjectScope } from '@/lib/project-scope'
 
+import type { PersonalDefaults } from '@/lib/workspace-defaults/defaults'
+
+const Engine = createContext<NonNullable<PersonalDefaults['newProjectEngine']>>('PLAYWRIGHT')
+
+export function RegistrationEngine({
+  value,
+  children,
+}: {
+  value: PersonalDefaults['newProjectEngine']
+  children: ReactNode
+}) {
+  return <Engine.Provider value={value ?? 'PLAYWRIGHT'}>{children}</Engine.Provider>
+}
+
 type TargetKind = 'LOCAL_APP' | 'REMOTE_BLACK_BOX'
 
 const targetKinds: Array<{ value: TargetKind; label: string }> = [
@@ -39,6 +53,7 @@ export default function RegisterProjectDialog(
   } = {},
 ) {
   const router = useRouter()
+  const automationFramework = useContext(Engine)
   const [internalOpen, setInternalOpen] = useState(false)
   const open = props.open ?? internalOpen
   const setOpen = props.onOpenChange ?? setInternalOpen
@@ -72,7 +87,7 @@ export default function RegisterProjectDialog(
       const project = {
         displayName: displayName.trim() || undefined,
         description,
-        automationFramework: 'PLAYWRIGHT' as const,
+        automationFramework,
       }
       const environment = environmentUrl.trim() ? { name: environmentName, baseUrl: environmentUrl } : undefined
       const response = await registerTargetProjectAction({
@@ -227,7 +242,7 @@ export default function RegisterProjectDialog(
               <legend className="px-1 font-medium">Automation framework</legend>
               <RadioGroup
                 name="automation-framework"
-                defaultValue="PLAYWRIGHT"
+                defaultValue={automationFramework}
                 disabled={isPending}
                 aria-label="Automation framework"
               >

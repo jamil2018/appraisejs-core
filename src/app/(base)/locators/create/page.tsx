@@ -1,3 +1,5 @@
+import { readEffectiveDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
+import { environmentFirst, preferredEnvironment } from '@/lib/workspace-defaults/defaults'
 import { getAllEnvironmentsAction } from '@/actions/environments/environment-actions'
 import { getAllLocatorGroupsAction } from '@/actions/locator-groups/locator-group-actions'
 import { getAllModulesAction } from '@/actions/modules/module-actions'
@@ -36,7 +38,7 @@ const CreateLocatorPage = async ({
     conversation,
     suggestion,
   ] = await Promise.all([
-    getAllEnvironmentsAction(),
+    getAllEnvironmentsAction(project.id),
     getAllLocatorGroupsAction(),
     getAllModulesAction(),
     conversationId
@@ -58,7 +60,9 @@ const CreateLocatorPage = async ({
     return <div>Error: {loadError}</div>
   }
 
-  const environmentRows = getEnvironmentRows(environments)
+  const rows = getEnvironmentRows(environments)
+  const defaults = await readEffectiveDefaults(project.id)
+  const environmentRows = environmentFirst(rows, preferredEnvironment(rows, defaults, 'locatorPickerEnvironmentId'))
   const locatorGroupRows = getLocatorGroupRows(locatorGroups)
   const moduleRows = getModuleRows(modules)
   const returnToChat = conversation ? withProjectScope(`/conversations/${conversation.id}`, project.id) : undefined
@@ -81,6 +85,7 @@ const CreateLocatorPage = async ({
         }
       />
       <CreateLocatorWorkspace
+        key={JSON.stringify([project.id, selectedModule?.id, environmentRows.map(row => row.id)])}
         environments={environmentRows}
         locatorGroups={
           selectedModule ? locatorGroupRows.filter(group => group.moduleId === selectedModule.id) : locatorGroupRows

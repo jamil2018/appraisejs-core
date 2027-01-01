@@ -1,3 +1,5 @@
+import { readJourneyTargets } from '@/services/workspace-defaults/journey-targets'
+import { environmentFirst } from '@/lib/workspace-defaults/defaults'
 import { ProjectCoverage } from '@/components/quality-journey/project-coverage'
 import { ProviderIcon } from '@/components/quality-journey/provider-icon'
 import { journeyConversationWhere } from '@/services/conversation/journey-conversation-thread-storage'
@@ -77,6 +79,7 @@ import { RequestRetryControl } from './request-retry-control'
 import { AnalysisRecoveryControl } from './analysis-recovery-control'
 import { getQualityJourneyStatusSnapshot } from '@/services/coordinator/quality-journey-query-service'
 import { JourneyStatusObservationProvider } from './journey-status-observation'
+import { readReviewPlacement } from '@/services/coordinator/reviewed-placement'
 import { ScenarioPortfolioReview } from './scenario-portfolio-review'
 import { DiscoveryBrowserPanel } from './discovery-browser-panel'
 import { JourneyBrowserPreview } from './journey-browser-preview'
@@ -115,7 +118,7 @@ import { JourneyFinalReport } from './journey-final-report'
 import { JourneyResultsReport } from './journey-results-report'
 import { openJourneyConversationAction } from './journey-conversation-action'
 import { allowsPreparedExport, preparedExportEnvironments } from '@/services/coordinator/prepared-native-export'
-import { PreparedScenarioFlow } from './prepared-scenario-flow'
+import { PreparedScenarioFlow, PreparedScenarioLinks } from './prepared-scenario-flow'
 import { readPreparedScenarioData } from './prepared-scenario-data'
 
 type PageProps = {
@@ -242,7 +245,7 @@ async function loadJourneyDetail(
     discovery,
     execution,
     triage,
-    environments,
+    targets,
     attempts,
     requirement,
     { discoverySetup, preparationRecovery, designCorrection },
@@ -252,11 +255,7 @@ async function loadJourneyDetail(
     designer ? null : loadActiveDiscovery(journey.journey.stage, journeyId, projectId),
     getQualityJourneyExecution({ journeyId, targetProjectId: projectId }),
     getQualityJourneyTriage({ journeyId, targetProjectId: projectId }),
-    prisma.environment.findMany({
-      where: { targetProjectId: projectId, archivedAt: null },
-      select: { id: true, name: true },
-      orderBy: { name: 'asc' },
-    }),
+    readJourneyTargets(projectId, journeyId, journey.journey.activeRevisionIds.journey),
     prisma.qualityJourneyWorkAttempt.findMany({
       where: { workItem: { journeyId, targetProjectId: projectId } },
       select: {
@@ -282,6 +281,14 @@ async function loadJourneyDetail(
     loadRunStageContext(journeyId, projectId, journey.journey.stage, journey.journey.stateHash, Boolean(designer)),
   ])
   return {
+    placement: await readReviewPlacement(
+      prisma,
+      scenarios?.portfolio,
+      projectId,
+      journeyId,
+      journey.journey.stage,
+      journey.journey.hostingMode,
+    ),
     designer,
     activeAnalysis,
     previousAnalyses: analysis.revisions
@@ -302,7 +309,9 @@ async function loadJourneyDetail(
     automation,
     execution,
     triage,
-    environments,
+    environments: targets.rows,
+    executionTargets: targets.execution,
+    discoveryPreference: targets.discoveryPreference,
     attempts,
     requirementSummary: requirement
       ? qualityJourneyRequirementSummary(requirement.contentJson)
@@ -558,6 +567,7 @@ function JourneyCurrentWork({
           stateHash={stateHash}
           stage={stage}
           environments={environments}
+          executionTargets={detail.executionTargets}
           capsuleIds={presentation.capsuleIds}
           scenarioTitles={scenarioTitles}
         />
@@ -599,7 +609,7 @@ function JourneyCurrentWork({
         </section>
       ) : null
     case 'DISCOVERY': {
-      const browser = discoveryBrowserView(discovery, environments)
+      const browser = discoveryBrowserView(discovery, environmentFirst(environments, detail.discoveryPreference))
       return (
         <section id="discovery" tabIndex={-1}>
           {journey.journey.status === 'ACTIVE' &&
@@ -656,6 +666,7 @@ function JourneyCurrentWork({
             />
           ) : null}
           <ScenarioPortfolioReview
+            placement={detail.placement}
             coverageScope={
               activeAnalysis?.decision?.decision === 'APPROVED'
                 ? {
@@ -831,8 +842,10 @@ function currentAnalysisReview(detail: Detail) {
 function currentScenarioReview(detail: Detail) {
   const { journeyId, stage, stateHash } = detail.journey.journey
   const portfolio = detail.scenarios?.portfolio
-  if (stage !== 'SCENARIO_REVIEW' || !portfolio) return undefined
+  if (stage !== 'SCENARIO_REVIEW' || !portfolio || detail.placement === null || detail.placement?.conflict)
+    return undefined
   return chatScenarioReviewSchema.safeParse({
+    placementHash: detail.placement?.hash,
     journeyId,
     portfolioId: portfolio.artifactId,
     portfolioRevisionId: portfolio.artifactRevisionId,
@@ -1032,10 +1045,24 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
     { journeyId, projectId: project.id },
     detail.automation?.materializations.filter(item => capsuleIds.has(item.preparedCapsule?.id ?? '')) ?? [],
   )
+  const nativeReview = process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1'
+  const nativeEngine: 'playwright' | 'selenium' | undefined =
+    project.automationFramework === 'PLAYWRIGHT'
+      ? 'playwright'
+      : project.automationFramework === 'SELENIUM'
+        ? 'selenium'
+        : undefined
   const exportScope =
     allowsPreparedExport(detail.journey.journey) &&
-    prepared.some(item => item.sourceExport?.eligible && item.capsuleHash)
-      ? { journeyId, projectId: project.id, environments: await preparedExportEnvironments(project.id) }
+    prepared.some(item => (nativeReview || item.sourceExport?.eligible) && item.capsuleHash)
+      ? {
+          journeyId,
+          projectId: project.id,
+          environments: await preparedExportEnvironments(project.id),
+          nativeReview,
+          nativeEngine,
+          localProject: project.kind === 'LOCAL_WORKSPACE',
+        }
       : undefined
   const stageMessages = thread?.stageMessages ?? []
   const groupedMessageIds = new Set(stageMessages.map(message => message.id))
@@ -1192,16 +1219,19 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       <JourneyRunCockpit projectId={project.id} runs={latestCycle.testRuns} />
     )
   const preparedPanel = prepared.length > 0 && (
-    <details className="space-y-3">
-      <summary className="app-focus w-fit cursor-pointer rounded-md text-xs text-muted-foreground">
-        Inspect prepared actions
-      </summary>
-      <PreparedScenarioFlow
-        key={JSON.stringify(prepared.map(scenario => scenario.capsuleId))}
-        scenarios={prepared}
-        exportScope={exportScope}
-      />
-    </details>
+    <>
+      <PreparedScenarioLinks scenarios={prepared} />
+      <details className="space-y-3">
+        <summary className="app-focus w-fit cursor-pointer rounded-md text-xs text-muted-foreground">
+          Inspect prepared actions
+        </summary>
+        <PreparedScenarioFlow
+          key={JSON.stringify(prepared.map(scenario => scenario.capsuleId))}
+          scenarios={prepared}
+          exportScope={exportScope}
+        />
+      </details>
+    </>
   )
   // Keep a single revision-bound set of controls, immediately after discussion.
   const reviewInDiscussion = Boolean(

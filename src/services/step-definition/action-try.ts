@@ -45,7 +45,7 @@ function ownPorts() {
 const loopback = (host: string) =>
   /^(localhost|.*\.localhost|127(\.\d+){3}|0\.0\.0\.0|\[::1?\]|\[::ffff:7f.*\])$/i.test(host)
 
-function browserArguments(url: URL) {
+export function browserArguments(url: URL) {
   // The rule covers every name and address on those ports, so another spelling of this computer doesn't get past it.
   const rules = ownPorts().map(port => `MAP *:${port} ~NOTFOUND`)
   if (loopback(url.hostname) && ownPorts().includes(url.port))

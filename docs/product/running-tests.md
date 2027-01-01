@@ -21,12 +21,49 @@ count as Journey evidence.
 ## Running a test
 
 1. Open **Test Runs → Create run**. Choose **By Test Suites** and select `Home smoke`.
-2. Name the run `home-smoke-local`. Select the `Local` environment, set **Worker count** to 1
+2. Name the run `home-smoke-local`. Select the `Local` environment, check that **Worker count** shows 1
    and choose Chromium under **Browser Engine**.
 3. Review the target and selection, then choose **Start**. Open the run details and watch progress.
    If a prerequisite is missing, check the active project, saved test scenario, suite membership and environment.
 
 You can also [ask for a run in Chat](chat.md#run-or-export-saved-tests).
+
+## Native execution scope
+
+The installed native workspace enables independent Playwright and Selenium runs. A development checkout
+defaults to compatibility mode. Managed native Journey execution requires a separately qualified owned
+target and `APPRAISE_ENGINE_NATIVE_JOURNEY_RUN_QUALIFICATION=1`, even for a read-only check. The installed
+defaults leave this off. Choosing an engine or reviewing source does not grant permission to run.
+Managed Journeys combining advanced Actions and external authenticated targets remain outside this scope.
+
+## Reviewing an independent native flow
+
+In the native review build, open an independent Playwright or Selenium scenario. Under **Executable native flow**,
+expand **Action IDs and native flow syntax**. The editor starts with the saved steps in order. Keep the initial
+navigation unconditional and use the listed IDs when moving steps into setup, a branch, a loop or teardown.
+Use synthetic values because the input becomes part of downloadable source. A repeat accepts 1 to 16 iterations.
+The entire flow can contain up to 128 action occurrences.
+
+For example, a POST can return a shipping mode. Extract the value as a string, compare it in an **if** condition
+and repeat the selected browser assertion and screenshot twice. A visual comparison needs a reviewed PNG and
+a stable viewport. An accessibility scan reports findings for the selected element. To check a downloaded order,
+use a separate scenario on an owned HTTP loopback server. Approval lets the browser click the download link.
+The download policy still blocks upstream writes, direct API requests and browser mocks in that scenario.
+
+1. Choose **Save executable flow**, then **Prepare native source**. Review the generated code before starting a run.
+2. In **Create run**, select the suite and environment. Choose **Review native source** and check the target.
+   Approve changes only if you authorize the listed effects, then choose **Start reviewed native run**.
+3. Open the report to inspect individual iterations, skipped branches and any retained files or scan results.
+   An ordinary failure still runs teardown. A forced stop can interrupt cleanup.
+4. Use **Download exact native source** on the run to get the reviewed files. For an eligible run, open
+   **Export & CI** and choose **Review source and CI package**. The native workflow requires a manual start.
+   Protected tests also require a separately reviewed mapping to secret names. Keep credential values out of
+   scenario inputs, files and source.
+
+To edit or duplicate the saved steps, choose **Restore linear execution** for an active flow. Then choose
+**Remove session resources** or **Remove API clients** if configured. These bindings depend on the original steps.
+Prepare and review the updated source again after editing. Scenario Git exchange and managed Journeys cannot
+carry these native bindings. Use the reviewed native export to preserve them.
 
 ## Following a run
 

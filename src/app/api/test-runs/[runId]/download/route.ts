@@ -1,3 +1,5 @@
+import { nativeCiIdentityCandidate, nativeCiIdentityReview } from '@/lib/engine-native/native-ci-identity-review'
+import { nativeCiExecutionChoice } from '@/lib/engine-native/ci-eligibility'
 import { NextRequest, NextResponse } from 'next/server'
 import { zipBuffer, type ZipFile } from '@/lib/zip-buffer'
 import prisma from '@/config/db-config'
@@ -5,6 +7,15 @@ import { journeyReportSealInclude, verifyReportBytes } from '@/services/test-run
 import { TestRunArtifactAccessService } from '@/services/test-run/test-run-artifact-access-service'
 import { ServiceError } from '@/services/shared/errors'
 import { opaqueArtifactError } from '@/app/api/test-runs/artifact-route-error'
+import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
+import { exportRetainedNativeArtifact } from '@/lib/engine-native/export'
+import { zipNativeCiPackage } from '@/lib/engine-native/ci-package'
+import {
+  verifyNativeQualificationPermissionLedger,
+  verifyNativeQualificationCredentialLedger,
+  verifyNativeQualificationArtifactLedger,
+  verifyNativeQualificationReceipt,
+} from '@/services/engine-native/qualification-history'
 import { ACTIVE_PROJECT_COOKIE } from '@/lib/active-project'
 
 export const runtime = 'nodejs'
@@ -17,6 +28,7 @@ async function getDownloadTestRun(runId: string, targetProjectId: string) {
     where: { runId, targetProjectId },
     include: {
       ...journeyReportSealInclude,
+      engineNativeQualification: true,
       testCases: { select: { id: true, testCaseId: true, tracePath: true } },
     },
   })
@@ -100,6 +112,110 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const testRun = await getDownloadTestRun(runId, targetProjectId)
     if (!testRun) return NextResponse.json({ error: 'Test run not found' }, { status: 404 })
 
+    if (testRun.engineNativeQualification) {
+      const receipt = testRun.engineNativeQualification
+      if (receipt.engine !== 'playwright' && receipt.engine !== 'selenium')
+        throw new ServiceError('Invalid retained native engine.', 'CONFLICT', 409)
+      const engine: 'playwright' | 'selenium' = receipt.engine
+      const repository = new EngineNativeArtifactRepository(prisma)
+      const scope = { repository, projectId: targetProjectId, engine, artifactHash: receipt.artifactHash }
+      const retained = await repository.readHistorical(scope)
+      if (request.nextUrl.searchParams.get('artifact') === 'native-source') {
+        if (testRun.intent === 'QUALITY_JOURNEY')
+          throw new ServiceError('Download executable Journey source from its approved Preparation.', 'CONFLICT', 409)
+        return new NextResponse(new Uint8Array(await exportRetainedNativeArtifact(scope)), {
+          headers: {
+            'Content-Type': 'application/zip',
+            'Content-Disposition': 'attachment;filename="appraise-' + engine + '-native.zip"',
+            'Cache-Control': 'no-store',
+          },
+        })
+      }
+      if (request.nextUrl.searchParams.get('artifact') === 'native-ci') {
+        const choice = nativeCiExecutionChoice(receipt)
+        const protectedCandidate = nativeCiIdentityCandidate(receipt)
+        const identityReviewHash = request.nextUrl.searchParams.get('ciIdentityReviewHash')
+        if (
+          testRun.intent !== 'INDEPENDENT' ||
+          testRun.status !== 'COMPLETED' ||
+          testRun.result !== 'PASSED' ||
+          receipt.status !== 'COMPLETED' ||
+          (!choice && !protectedCandidate)
+        )
+          throw new ServiceError(
+            'A passing independent native run with a verified standard target or managed read-only scope is required.',
+            'CONFLICT',
+            409,
+          )
+        const active = await repository.read(scope)
+        const result = verifyNativeQualificationReceipt(receipt, active)
+        if (!result.cases.every(item => item.status === 'passed'))
+          throw new ServiceError('Native result is not passing.', 'CONFLICT', 409)
+        await verifyNativeQualificationPermissionLedger(prisma, receipt, active)
+        await verifyNativeQualificationArtifactLedger(prisma, receipt, active, result)
+        const identityReview = protectedCandidate ? nativeCiIdentityReview(active, receipt) : null
+        if (
+          (protectedCandidate && (!identityReview || identityReview.approval.hash !== identityReviewHash)) ||
+          (!protectedCandidate && identityReviewHash !== null)
+        )
+          throw new ServiceError(
+            'Explicit reviewed protected CI secret-reference approval is required.',
+            'CONFLICT',
+            409,
+          )
+        const options = identityReview ? { allowDataChanges: true, identityApproval: identityReview.approval } : choice!
+        return new NextResponse(new Uint8Array(await zipNativeCiPackage(active, options)), {
+          headers: {
+            'Content-Type': 'application/zip',
+            'Content-Disposition': 'attachment;filename="appraise-' + engine + '-native-ci.zip"',
+            'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
+          },
+        })
+      }
+      const archive: ZipFile[] = []
+      if (receipt.status === 'COMPLETED') {
+        const result = verifyNativeQualificationReceipt(receipt, retained)
+        await verifyNativeQualificationPermissionLedger(prisma, receipt, retained)
+        await verifyNativeQualificationCredentialLedger(prisma, receipt, retained)
+        const artifacts = await verifyNativeQualificationArtifactLedger(prisma, receipt, retained, result)
+        archive.push({ name: engine + '-native-report.json', bytes: Buffer.from(receipt.reportText!) })
+        if (artifacts.length) {
+          for (const artifact of artifacts)
+            archive.push({
+              name: 'native-artifacts/' + artifact.artifactId + '/' + artifact.fileName,
+              bytes: artifact.bytes,
+            })
+          archive.push({
+            name: 'native-artifacts/manifest.json',
+            bytes: Buffer.from(JSON.stringify(artifacts.map(({ bytes, ...descriptor }) => {
+              void bytes
+              return descriptor
+            }))),
+          })
+        }
+      }
+      archive.push({
+        name: 'native-run-status.json',
+        bytes: Buffer.from(
+          JSON.stringify({
+            engine,
+            artifactHash: receipt.artifactHash,
+            status: testRun.status,
+            result: testRun.result,
+            reportHash: receipt.reportHash,
+            policyScope: receipt.policyScope,
+            artifactManifestHash: receipt.artifactManifestHash,
+            targetReviewHash: receipt.targetReviewHash,
+            targetReview: receipt.targetReviewJson ? JSON.parse(receipt.targetReviewJson) : null,
+            receiptHash: receipt.receiptHash,
+          }),
+        ),
+      })
+      // Native report and verified staged evidence remain native. Unbound runtime attachments
+      // and historical executable export require their own reviewed custody.
+      return createZipDownloadResponse(await zipBuffer(archive, { zlib: { level: 9 } }), runId)
+    }
     if (request.nextUrl.searchParams.get('artifact') === 'native-source') {
       const native = await new TestRunArtifactAccessService().readNativeSource({
         runId,

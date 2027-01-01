@@ -6,6 +6,7 @@ import { moduleExecutionHref } from '@/lib/module-execution-location'
 import { requireExecutionModule, requireModuleRun } from '@/services/module/module-execution-scope'
 import { authoringReturnTo } from '@/lib/authoring-location'
 import { NativeSourcePanel } from './native-source-panel'
+import { RetainedNativeSourcePanel } from './retained-native-source-panel'
 import { HistoricalRerunControl } from './historical-rerun-control'
 import Link from 'next/link'
 import {
@@ -189,11 +190,15 @@ export default async function TestRunDetailPage({ params, searchParams }: TestRu
             projectId={testRun.targetProjectId}
           />
         )}
-        {testRun.intent === 'QUALITY_JOURNEY' && (
-          <NativeSourcePanel runId={testRun.runId} testRunId={testRun.id} projectId={testRun.targetProjectId} />
+        {testRun.runSummary?.nativeSource ? (
+          <RetainedNativeSourcePanel runId={testRun.runId} testRunId={testRun.id} projectId={testRun.targetProjectId} />
+        ) : (
+          testRun.intent === 'QUALITY_JOURNEY' && (
+            <NativeSourcePanel runId={testRun.runId} testRunId={testRun.id} projectId={testRun.targetProjectId} />
+          )
         )}
 
-        <TestRunLogPanel runId={testRun.runId} projectId={testRun.targetProjectId} status={testRun.status} />
+        <TestRunLogPanel testRun={testRun} />
       </div>
     </TestRunLiveProvider>
   )

@@ -22,6 +22,14 @@ Use **New guided draft** for guided authoring. The manual editor below lets you 
 4. Add a text assertion on that locator with the expected heading, such as `Welcome`. Adapt the value
    to your site. Choose **Save** and reopen the scenario to check the order and inputs.
 
+## Inspecting a saved scenario
+
+From Authoring, Chat or Journey, open a saved scenario to see its module, suite and steps.
+Use **View flow** to inspect the graph and switch to the list to read the steps in order.
+Each bound step shows its Action function, version and safe inputs. Protected values stay hidden.
+If an exact binding is unavailable, check the saved definition before running the test.
+A locked scenario opens for inspection without changing its approval or creating a copy.
+
 ## Reusing a Scenario Template
 
 To group consecutive steps in the graph, zoom out until both cards are fully visible. Hold Shift and

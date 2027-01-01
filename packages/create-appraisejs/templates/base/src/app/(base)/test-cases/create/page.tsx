@@ -1,3 +1,4 @@
+import { readPersonalDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
 import AuthoringLoadError from '@/components/data-state/authoring-load-error'
 import PageHeader from '@/components/typography/page-header'
 import { Button } from '@/components/ui/button'
@@ -50,6 +51,7 @@ const CreateTestCase = async () => {
         </Button>
       </div>
       <TestCaseForm
+        initialAuthoringView={(await readPersonalDefaults()).scenarioEditor}
         defaultNodesOrder={{}}
         {...resources}
         onSubmitAction={createTestCaseAction}

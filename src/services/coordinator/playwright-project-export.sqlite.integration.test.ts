@@ -38,7 +38,7 @@ it.runIf(process.env.APPRAISE_PREPARED_EXPORT_FIXTURE)(
       expect((await readFile(db)).equals(initial)).toBe(true)
 
       const uncovered = await client.testCase.create({
-        data: { title: 'Existing independent case', description: '', targetProjectId },
+        data: { title: 'Existing independent case', description: '', targetProjectId, nativeSessionResourceJson: '{}' },
       })
       const other = await client.testCase.create({
         data: { title: 'Second independent case', description: '', targetProjectId },
@@ -46,6 +46,7 @@ it.runIf(process.env.APPRAISE_PREPARED_EXPORT_FIXTURE)(
       const beside = await previewPlaywrightProject(targetProjectId, client)
       expect(beside.files).toEqual(first)
       expect(beside.leftOut.map(({ testCaseId }) => testCaseId).sort()).toEqual([uncovered.id, other.id].sort())
+      expect(beside.leftOut.find(row => row.testCaseId === uncovered.id)?.reason).toMatch(/reviewed native source/)
       await client.testCase.updateMany({
         where: { id: { in: [uncovered.id, other.id] } },
         data: { archivedAt: new Date() },

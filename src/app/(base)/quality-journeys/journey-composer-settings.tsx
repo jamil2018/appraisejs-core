@@ -42,7 +42,13 @@ function modelSettingsLabel(label: string, supportsEffort: boolean, effort: Mana
   return `Model and effort settings: ${label}, ${effort ? effortLabels[effort] : 'Default'}`
 }
 
-function displayModel(provider: ManagedWorkerProvider, selected: string | null, models: ModelOption[]) {
+function displayModel(
+  provider: ManagedWorkerProvider,
+  selected: string | null,
+  models: ModelOption[],
+  unavailable?: boolean,
+) {
+  if (unavailable) return 'Choose a model'
   const explicit = selected && models.find(model => model.value === selected)?.label
   const defaultId = defaultManagedWorkerModel[provider]
   const suggested = defaultId && models.find(model => model.value === defaultId)?.label
@@ -60,6 +66,7 @@ type JourneyComposerSettingsProps = {
   onModelChange: (value: string | null) => void
   onEffortChange: (value: ManagedWorkerEffort | null) => void
   loadingModels?: boolean
+  unavailableSelection?: boolean
   mode?: 'chat'
   unavailableProviders?: Partial<Record<ManagedWorkerProvider, string>>
   onOpenChange?: (open: boolean) => void
@@ -79,6 +86,7 @@ export function JourneyComposerSettings({
   loadingModels,
   unavailableProviders,
   onOpenChange,
+  unavailableSelection,
   chatSettings,
 }: JourneyComposerSettingsProps) {
   const supportsEffort = provider !== 'CURSOR'
@@ -86,7 +94,7 @@ export function JourneyComposerSettings({
   const providerOptions = providers.filter(
     option => option.value !== 'CODEX' || (mode !== 'chat' && provider === 'CODEX'),
   )
-  const label = displayModel(provider, model, models)
+  const label = displayModel(provider, model, models, unavailableSelection)
   return (
     <Popover onOpenChange={onOpenChange}>
       <PopoverTrigger
@@ -119,6 +127,7 @@ export function JourneyComposerSettings({
           models={models}
           disabled={disabled}
           model={model}
+          unavailableSelection={unavailableSelection}
           onModelChange={onModelChange}
           loadingModels={loadingModels}
           mode={mode}
@@ -167,7 +176,7 @@ export function JourneyComposerSettings({
             </SelectContent>
           </Select>
         </div>
-        {supportsEffort && (
+        {supportsEffort && !unavailableSelection && (
           <div className="flex items-center gap-2">
             <span className="w-12 shrink-0 text-xs text-muted-foreground">Effort</span>
             <Select
@@ -208,9 +217,18 @@ function ModelPicker({
   loadingModels,
   mode,
   unavailableProviders,
+  unavailableSelection,
 }: Pick<
   JourneyComposerSettingsProps,
-  'provider' | 'models' | 'disabled' | 'model' | 'onModelChange' | 'loadingModels' | 'mode' | 'unavailableProviders'
+  | 'unavailableSelection'
+  | 'provider'
+  | 'models'
+  | 'disabled'
+  | 'model'
+  | 'onModelChange'
+  | 'loadingModels'
+  | 'mode'
+  | 'unavailableProviders'
 >) {
   return (
     <>
@@ -220,14 +238,14 @@ function ModelPicker({
           disabled={disabled || loadingModels || !models.some(option => !option.disabled)}
           items={models}
           onValueChange={value => onModelChange(value === 'default' ? null : value)}
-          value={model ?? 'default'}
+          value={unavailableSelection ? null : (model ?? 'default')}
         >
           <SelectTrigger
             aria-label="Model"
             variant="quiet"
             className="h-8 min-w-0 px-1.5 text-xs font-semibold [&_svg]:size-3 [&_svg]:-rotate-90"
           >
-            <SelectValue />
+            <SelectValue placeholder="Choose a model" />
           </SelectTrigger>
           <SelectContent align="start">
             <SelectGroup>
@@ -240,20 +258,28 @@ function ModelPicker({
           </SelectContent>
         </Select>
       </div>
-      {loadingModels ? (
-        <p role="status" className="text-xs text-muted-foreground">
-          Loading models…
-        </p>
-      ) : (
-        mode === 'chat' &&
-        !models.some(option => option.value === model && !option.disabled) && (
-          <p role="status" className="text-xs text-muted-foreground">
-            {unavailableProviders?.[provider]
-              ? 'Models unavailable. Check the connection in Integrations.'
-              : 'Selected model unavailable. Choose another model.'}
-          </p>
-        )
-      )}
+      <ModelStatus
+        loading={loadingModels}
+        unavailable={unavailableProviders?.[provider]}
+        missing={mode === 'chat' && !models.some(option => option.value === model && !option.disabled)}
+      />
     </>
+  )
+}
+
+function ModelStatus({ loading, unavailable, missing }: { loading?: boolean; unavailable?: string; missing: boolean }) {
+  if (loading)
+    return (
+      <p role="status" className="text-xs text-muted-foreground">
+        Loading models…
+      </p>
+    )
+  if (!missing) return null
+  return (
+    <p role="status" className="text-xs text-muted-foreground">
+      {unavailable
+        ? 'Models unavailable. Check the connection in Integrations.'
+        : 'Selected model unavailable. Choose another model.'}
+    </p>
   )
 }

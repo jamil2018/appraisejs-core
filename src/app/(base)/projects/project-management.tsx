@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import { deleteTargetProjectAction, selectTargetProjectAction } from '@/actions/target-project/target-project-actions'
 import { Button } from '@/components/ui/button'
 import { CollectionEmpty } from '@/components/data-state/collection-layout'
+import { ChooseNativeEngine } from '@/components/projects/choose-native-engine'
 import EditProjectDialog from '@/components/projects/edit-project-dialog'
 import RegisterProjectDialog from '@/components/projects/register-project-dialog'
 import { Badge } from '@/components/ui/badge'
@@ -34,7 +35,7 @@ type Project = {
   kind: 'LOCAL_WORKSPACE' | 'REMOTE_BLACK_BOX'
   displayName: string
   description: string | null
-  automationFramework?: 'PLAYWRIGHT' | null
+  automationFramework?: 'PLAYWRIGHT' | 'SELENIUM' | null
   canonicalIdentity: string
   canonicalPath: string | null
   normalizedRemoteOrigin: string | null
@@ -57,12 +58,14 @@ export default function ProjectManagement({
   returnTo,
   registrationReturnTo,
   activeProjectId,
+  nativeReview,
   providers = { connected: [], checking: false },
 }: {
   /** Used only while there are no projects. */
   providers?: FirstJourneyProviders
   registrationReturnTo?: string
   activeProjectId?: string
+  nativeReview?: boolean
   settingsProjectId?: string
   projects: Project[]
   highlightedPreflightId?: string
@@ -82,6 +85,7 @@ export default function ProjectManagement({
 
   const registration = (
     <RegisterProjectDialog
+      nativeReview={nativeReview}
       triggerVariant={projects.length || providers.connected.length ? 'default' : 'outline'}
       onRegistered={
         registrationReturnTo === undefined
@@ -91,7 +95,7 @@ export default function ProjectManagement({
     />
   )
   if (!projects.length) {
-    return <FirstJourneyStart providers={providers} registration={registration} />
+    return <FirstJourneyStart providers={providers} registration={registration} nativeReview={nativeReview} />
   }
 
   return (
@@ -156,6 +160,7 @@ export default function ProjectManagement({
                   key={project.id + (settingsProjectId === project.id ? '-settings' : '')}
                   project={project}
                   active={project.id === activeProjectId}
+                  nativeReview={nativeReview}
                   returnTo={returnTo}
                   openSettings={settingsProjectId === project.id}
                   showPreflight={Boolean(highlightedPreflightId)}
@@ -177,9 +182,11 @@ function ProjectRow({
   highlightPreflight,
   openSettings,
   returnTo,
+  nativeReview,
 }: {
   project: Project
   active: boolean
+  nativeReview?: boolean
   returnTo?: string
   showPreflight: boolean
   highlightPreflight: boolean
@@ -199,6 +206,15 @@ function ProjectRow({
             </Badge>
           )}
         </div>
+        {nativeReview && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            {project.automationFramework === 'PLAYWRIGHT'
+              ? 'Native Playwright'
+              : project.automationFramework === 'SELENIUM'
+                ? 'Native Selenium WebDriver'
+                : 'Native engine not selected'}
+          </p>
+        )}
         {project.description ? (
           <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{project.description}</p>
         ) : null}
@@ -225,6 +241,7 @@ function ProjectRow({
       ) : null}
       <TableCell role="cell" className="p-0 xl:px-3 xl:py-2">
         <div className="flex flex-wrap gap-2 xl:flex-nowrap xl:justify-end">
+          {nativeReview && active && !project.automationFramework && <ChooseNativeEngine project={project} />}
           <EditProjectDialog
             project={project}
             initiallyOpen={openSettings}

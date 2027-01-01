@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/drawer'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { flowFromNodeOrder, flowWithLocatorNames, type AuthoredFlow } from './authored-flow-model'
+import { protectedLocatorIds } from '@/lib/action-invocation-display'
 import { locatorStepNames } from '@/lib/locator-step-text'
 import { FlowInvocationEditor, type FlowInvocationController } from './flow-invocation-controller'
 import {
@@ -34,12 +35,26 @@ export { isValidFlowConnection } from './use-flow-diagram'
 type FlowDiagramWithControllerProps = FlowDiagramProps & { invocationController: FlowInvocationController }
 
 function useFlowDiagramModel(
-  { nodeOrder, locators, locatorGroups, invocationController }: FlowDiagramWithControllerProps,
+  {
+    nodeOrder,
+    savedNodes,
+    locators,
+    locatorGroups,
+    invocationController,
+    stepDefinitions,
+  }: FlowDiagramWithControllerProps,
   revealDetails: () => void,
 ) {
   const flow = useMemo(
-    () => flowWithLocatorNames(flowFromNodeOrder(nodeOrder), locatorStepNames(locators ?? [], locatorGroups)),
-    [locatorGroups, locators, nodeOrder],
+    () =>
+      flowWithLocatorNames(
+        flowFromNodeOrder(nodeOrder),
+        locatorStepNames(locators ?? [], locatorGroups),
+        stepDefinitions,
+        protectedLocatorIds(locators ?? []),
+        savedNodes,
+      ),
+    [locatorGroups, locators, nodeOrder, savedNodes, stepDefinitions],
   )
   const editor = invocationController
   const graph = useFlowGraph({
@@ -83,8 +98,16 @@ function useFlowDiagramInteractions(flow: AuthoredFlow, editor: FlowInvocationCo
 }
 
 export default function FlowDiagram(props: FlowDiagramWithControllerProps) {
-  const { stepDefinitions, locators, locatorGroups, environments, modules, onInlineLocatorSave, layoutRefreshKey } =
-    props
+  const {
+    stepDefinitions,
+    locators,
+    locatorGroups,
+    environments,
+    modules,
+    onInlineLocatorSave,
+    nativeFixtureProjectId,
+    layoutRefreshKey,
+  } = props
   const flowInstanceRef = useRef<ReactFlowInstance<Node<DiagramNodeData>, Edge> | null>(null)
   const detailsFallbackRef = useRef<HTMLButtonElement>(null)
   const detailsCloseRef = useRef<HTMLButtonElement>(null)
@@ -240,7 +263,14 @@ export default function FlowDiagram(props: FlowDiagramWithControllerProps) {
               <FlowInvocationEditor
                 controller={drawerEditor}
                 variant="sidebar"
-                resources={{ locators, locatorGroups, environments, modules, onInlineLocatorSave }}
+                resources={{
+                  locators,
+                  locatorGroups,
+                  environments,
+                  modules,
+                  onInlineLocatorSave,
+                  nativeFixtureProjectId,
+                }}
               />
             ) : null}
           </FlowAuthoringSidebar>

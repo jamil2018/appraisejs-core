@@ -1,3 +1,4 @@
+import { hasReviewedPlacement, placementConflicts } from './reviewed-placement'
 import { omitFields } from './omit-fields'
 import { assertDesignMappings, currentDesignPlans } from './journey-design-gates-service'
 import { exactReviewedScenarioRevision } from './prepared-scenario-approval'
@@ -30,6 +31,8 @@ import {
 import { readCompletedInternalDiscovery } from './quality-journey-discovery-service'
 import { qualityJourneyRemediationScope } from './quality-journey-remediation-scope'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
+import { currentReviewedGroup } from './journey-suite-custody'
+import { reviewedPlacements, reviewedModule, type ModuleResolution } from '@/lib/quality-journey/journey-suite-grouping'
 import { defaultOperationDefinitions } from '@/lib/operation-catalog'
 import {
   canonicalStepDefinitionJson,
@@ -104,6 +107,8 @@ const idFor = (kind: string, ...parts: string[]) =>
 const tokenHash = (value: string) => createHash('sha256').update(value).digest('hex')
 
 type ApprovedInput = {
+  reviewedPlacement?: boolean
+  correctionSequence?: number
   remediation?: NonNullable<Awaited<ReturnType<typeof qualityJourneyRemediationScope>>>
   journey: Awaited<ReturnType<typeof activeAutomationJourney>>
   portfolio: {
@@ -163,6 +168,7 @@ type AutomationResourceAuthority = {
   verifiedDesign?: boolean
   discoveryRevisionId: string
   resourceResolutionHash: string
+  resolution: ModuleResolution
   destinationModuleId: string
   allowedResourceIds: string[]
   stepDefinitionReferences: Set<string>
@@ -294,6 +300,9 @@ async function approvedInput(journeyId: string, targetProjectId: string, db: Db)
   if (!portfolio)
     throw new ServiceError('Automator materialization requires the exact approved Scenario Portfolio.', 'CONFLICT')
   const approvedPortfolio = assertApprovedPortfolio(journey, portfolio)
+  const reviewedPlacement =
+    journey.hostingMode === 'APP_SERVER_LOCAL_V1' &&
+    (await hasReviewedPlacement(db, approvedPortfolio, targetProjectId, journeyId))
   const remediation = await qualityJourneyRemediationScope(journey.id, journey.activeCycleId, db)
   if (remediation) {
     const selected = approvedPortfolio.scenarios.filter(s =>
@@ -304,9 +313,19 @@ async function approvedInput(journeyId: string, targetProjectId: string, db: Db)
       selected.some(s => !s.decisions.some(d => d.decision === 'APPROVED'))
     )
       throw new ServiceError('Remediation selection is outside approved scenario authority.', 'CONFLICT')
-    return { journey, portfolio: { ...approvedPortfolio, scenarios: selected }, remediation }
+    const cycle = await db.qualityJourneyCycle.findUniqueOrThrow({
+      where: { id: journey.activeCycleId },
+      select: { sequence: true },
+    })
+    return {
+      journey,
+      portfolio: { ...approvedPortfolio, scenarios: selected },
+      remediation,
+      reviewedPlacement,
+      correctionSequence: reviewedPlacement ? cycle.sequence : undefined,
+    }
   }
-  return { journey, portfolio: approvedPortfolio }
+  return { journey, portfolio: approvedPortfolio, reviewedPlacement }
 }
 
 function approvedScenarios(value: ApprovedInput) {
@@ -373,6 +392,8 @@ async function automationResourceAuthority(value: ApprovedInput, db: Db): Promis
       'CONFLICT',
     )
   const bundle = resourceResolutionBundleSchema.parse(JSON.parse(discovery.resourceResolutionJson))
+  if (hash(bundle) !== discovery.resourceResolutionHash)
+    throw new ServiceError('The frozen Resource Resolution Bundle has changed.', 'CONFLICT')
   const destination = bundle.reusable.find(
     resource => resource.resourceKind === 'MODULE' && resource.resourceId === `module:${bundle.destinationModuleId}`,
   )
@@ -491,6 +512,7 @@ async function automationResourceAuthority(value: ApprovedInput, db: Db): Promis
   return {
     discoveryRevisionId: value.portfolio.discoveryRevisionId,
     resourceResolutionHash: discovery.resourceResolutionHash,
+    resolution: bundle,
     destinationModuleId: bundle.destinationModuleId,
     allowedResourceIds,
     stepDefinitionReferences: new Set([
@@ -558,7 +580,10 @@ export async function ensureQualityJourneyAutomationForApprovedScenarios(
     where: { id: input.targetProjectId },
     select: { automationFramework: true },
   })
-  requireCompatibleProjectAutomation(input.targetProjectId, target?.automationFramework)
+  if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1') {
+    if (target?.automationFramework !== 'PLAYWRIGHT' && target?.automationFramework !== 'SELENIUM')
+      throw new ServiceError('Choose the project native automation engine.', 'CONFLICT', 409)
+  } else requireCompatibleProjectAutomation(input.targetProjectId, target?.automationFramework)
   const approved = await approvedInput(input.journeyId, input.targetProjectId, tx)
   const compiled = await scope(approved, tx)
   const initial = qualityJourneyWorkItemId(approved.journey.id, approved.journey.activeCycleId, 'AUTOMATOR')
@@ -597,7 +622,7 @@ export async function ensureQualityJourneyAutomationForApprovedScenarios(
       completionCriteria: [
         'Materialize only exact approved scenario revisions.',
         'Persist source-revision, Step Definition, and operation catalog lineage.',
-        'Write only to the frozen destination module and compatible Resource Resolution resources.',
+        'Write only to reviewed compatible destination modules in the frozen Resource Resolution Bundle.',
         'Prepare a typed capsule without creating a TestRun or RuntimeCapsule.',
       ],
     },
@@ -614,8 +639,12 @@ async function loadMaterializationReferences(
   db: Prisma.TransactionClient,
 ) {
   return Promise.all([
-    db.module.findFirst({
-      where: { id: resources.destinationModuleId, targetProjectId: request.targetProjectId },
+    db.module.findMany({
+      where: {
+        id: { in: resources.allowedResourceIds.filter(id => id.startsWith('module:')).map(id => id.slice(7)) },
+        targetProjectId: request.targetProjectId,
+        archivedAt: null,
+      },
       select: { id: true, name: true, updatedAt: true },
     }),
     db.stepDefinition.findMany({
@@ -647,12 +676,12 @@ async function loadMaterializationReferences(
 
 function assertFrozenResourceContent(
   resources: AutomationResourceAuthority,
-  module: { id: string; name: string; updatedAt: Date } | null,
+  modules: Array<{ id: string; name: string; updatedAt: Date }>,
   definitions: Array<{ id: string; version: string; definitionHash?: string }>,
   locators: Array<{ id: string; value: string; updatedAt: Date; targetProjectId: string }>,
 ) {
   const current = new Map<string, string>()
-  if (module) current.set(`module:${module.id}`, hash(module))
+  for (const destination of modules) current.set(`module:${destination.id}`, hash(destination))
   for (const definition of definitions)
     if (definition.definitionHash) current.set(`step:${definition.id}:${definition.version}`, definition.definitionHash)
   for (const locator of locators) current.set(`locator:${locator.id}`, hash(locator))
@@ -701,7 +730,12 @@ export async function readInternalAutomatorAssignment(
     throw new ServiceError('Approved Scenario Portfolio content has changed.', 'CONFLICT')
   const scenarios = approvedScenarios(approved).map(row => {
     const scenario = portfolio.scenarios.find(candidate => candidate.scenarioRevisionId === row.scenarioRevisionId)
-    if (!scenario || hash(scenario) !== row.contentHash || json(scenario.behavioralIntent) !== row.behavioralIntentJson)
+    if (
+      !scenario ||
+      hash(scenario) !== row.contentHash ||
+      json(scenario.behavioralIntent) !== row.behavioralIntentJson ||
+      json(scenario.enrichment) !== row.enrichmentJson
+    )
       throw new ServiceError('Approved scenario revision content has changed.', 'CONFLICT')
     return scenario
   })
@@ -709,8 +743,8 @@ export async function readInternalAutomatorAssignment(
     { journeyId: journey.id, targetProjectId: journey.targetProjectId, discoveryRevisionId: revision.id },
     tx,
   )
-  const [module, definitions, locators] = await loadMaterializationReferences(item, resources, tx)
-  assertFrozenResourceContent(resources, module, definitions, locators)
+  const [modules, definitions, locators] = await loadMaterializationReferences(item, resources, tx)
+  assertFrozenResourceContent(resources, modules, definitions, locators)
   return {
     inputHash,
     scopeHash,
@@ -1057,9 +1091,9 @@ function executableScenarioAction(action: string, keyword: 'Given' | 'When' | 'T
 function targetBindingPacket(
   targetProjectId: string,
   moduleId: string,
-  suite: { id: string; name: string; description: string | null },
+  suite: AutomationTargetBinding['suite'],
   testCase: { id: string; title: string; description: string },
-  steps: ReturnType<typeof expectedTargetSteps>,
+  steps: AutomationTargetBinding['testCase']['steps'],
 ): AutomationTargetBinding {
   return automationTargetBindingSchema.parse({
     schemaVersion: 'appraise.quality-journey/v1',
@@ -1243,15 +1277,164 @@ async function planMaterializationTarget(
   return target
 }
 
+/** Only form new groups from the exact approved, currently authorized subset. An existing
+ * singleton always retains its suite. A grouped binding remains immutable: equivalent groups
+ * reuse their complete packet, never adopt by a mutable name or add to a retained suite. */
+async function groupNewManagedTargets(
+  request: AutomationMaterializationRequest,
+  plans: PlannedMaterialization[],
+  resources: AutomationResourceAuthority,
+  tx: Prisma.TransactionClient,
+  ownScope: E2BusinessScope | null,
+) {
+  const byRevision = new Map(plans.map(plan => [plan.scenario.scenarioRevisionId, plan]))
+  const groups = reviewedPlacements(
+    plans.map(plan => plan.scenario),
+    resources.resolution,
+  )
+  if (!groups) throw new ServiceError('Review one compatible destination module for each scenario.', 'CONFLICT')
+  for (const group of groups) {
+    const members = group.scenarioRevisionIds.map(id => byRevision.get(id)!)
+    if (members.length < 2 || members.every(plan => plan.replay)) continue
+    if (members.some(plan => !plan.fresh?.target.fresh))
+      throw new ServiceError('The reviewed group overlaps an existing test. Review its original placement.', 'CONFLICT')
+    const originals = members.map(plan => plan.fresh!.target)
+    // Repeated identical authored checks are still one semantic test, not duplicate cases.
+    const distinct = new Set(originals.map(target => target.semanticHash)).size
+    if (group.sharedTarget && distinct === 1) continue
+    if (group.sharedTarget || distinct !== originals.length)
+      throw new ServiceError('Review duplicate scenarios before preparing this group.', 'CONFLICT')
+    const groupHash = hash(originals.map(target => target.semanticHash).sort())
+    const suiteId = idFor('suite-group-v1', request.targetProjectId, group.moduleId, groupHash)
+    const testCases = originals.map(target => ({
+      ...target.testCase,
+      id: idFor('case-group-v1', suiteId, target.semanticHash),
+    }))
+    const suite: AutomationTargetBinding['suite'] = {
+      id: suiteId,
+      name: group.name,
+      description: 'Prepared together from the same reviewed page or requirement set.',
+      membership: { version: 'REVIEWED_REQUIREMENT_GROUP_V1', caseIds: testCases.map(test => test.id).sort() },
+    }
+    const provisional = originals.map((target, index) =>
+      targetBindingPacket(
+        request.targetProjectId,
+        group.moduleId,
+        suite,
+        testCases[index]!,
+        target.binding.testCase.steps,
+      ),
+    )
+    const existing = await Promise.all(
+      provisional.map(binding =>
+        tx.qualityJourneyAutomationTargetBinding.findUnique({
+          where: {
+            targetProjectId_semanticHash: {
+              targetProjectId: request.targetProjectId,
+              semanticHash: targetSemanticHash(binding),
+            },
+          },
+        }),
+      ),
+    )
+    if (existing.some(Boolean) && !existing.every(Boolean))
+      throw new ServiceError('A reviewed grouped suite has incomplete retained member bindings.', 'CONFLICT')
+    if (existing.every(Boolean)) {
+      if (!ownScope)
+        throw new ServiceError('Grouped suite reuse requires a retained materialization owner.', 'CONFLICT')
+      if (!(await currentReviewedGroup(tx, provisional[0]!)))
+        throw new ServiceError('The reviewed grouped suite membership changed.', 'CONFLICT')
+      for (const [index, row] of existing.entries()) {
+        const retained = row!,
+          packet = provisional[index]!,
+          hashes = targetHashes(packet)
+        await validateAutomationMaterializationOwnersInTransaction(tx, {
+          scope: ownScope,
+          targetBindingId: retained.id,
+        })
+        if (
+          retained.bindingJson !== json(packet) ||
+          retained.suiteId !== suite.id ||
+          retained.testCaseId !== packet.testCase.id ||
+          retained.suiteHash !== hashes.suiteHash ||
+          retained.testCaseHash !== hashes.testCaseHash ||
+          retained.stepHash !== hashes.stepHash ||
+          retained.resourceHashJson !== json(resources.frozenResourceHashes)
+        )
+          throw new ServiceError('The reviewed grouped suite binding changed.', 'CONFLICT')
+      }
+    }
+    for (const [index, member] of members.entries()) {
+      const target = originals[index]!,
+        binding = provisional[index]!,
+        retained = existing[index]
+      member.fresh!.target = {
+        ...target,
+        suite,
+        testCase: testCases[index]!,
+        binding,
+        semanticHash: targetSemanticHash(binding),
+        targetBindingId: retained?.id ?? idFor('target-binding-group-v1', suite.id, target.semanticHash),
+        fresh: !retained,
+        steps: retained
+          ? []
+          : target.steps.map((step, order) => ({
+              ...step,
+              id: idFor('step-group-v1', binding.testCase.id, String(order)),
+            })),
+      }
+    }
+  }
+}
+
+async function applyReviewedPlacement(
+  approved: ApprovedInput,
+  request: AutomationMaterializationRequest,
+  plans: PlannedMaterialization[],
+  resources: AutomationResourceAuthority,
+  tx: Prisma.TransactionClient,
+  ownScope: E2BusinessScope | null,
+) {
+  if (approved.reviewedPlacement && !approved.remediation) {
+    await groupNewManagedTargets(request, plans, resources, tx, ownScope)
+  }
+  if (approved.reviewedPlacement) await assertDistinctNewTargets(request.targetProjectId, plans, tx)
+}
+async function assertDistinctNewTargets(
+  targetProjectId: string,
+  plans: PlannedMaterialization[],
+  tx: Prisma.TransactionClient,
+) {
+  const targets = plans.flatMap(plan => (plan.fresh?.target.fresh ? [plan.fresh.target] : []))
+  if (!targets.length) return
+  const groups = new Map<string, { moduleId: string; name: string; titles: string[] }>()
+  const distinct = new Map(targets.map(target => [target.semanticHash, target]))
+  for (const { suite, testCase, binding } of distinct.values()) {
+    const group = groups.get(suite.id) ?? { moduleId: binding.moduleId, name: suite.name, titles: [] }
+    group.titles.push(testCase.title)
+    groups.set(suite.id, group)
+  }
+  if (await placementConflicts(tx, targetProjectId, [...groups.values()]))
+    throw new ServiceError(
+      'A suite or scenario already uses this name in the reviewed module. Review its placement before preparing.',
+      'CONFLICT',
+    )
+}
+
 /** No target lookup or identity substitution occurs after the complete effect batch. */
 async function insertPlannedMaterializationTarget(
   request: AutomationMaterializationRequest,
   target: PlannedMaterializationTarget,
   db: Prisma.TransactionClient,
+  insertedSuites: Set<string>,
 ) {
-  await db.testSuite.create({
-    data: { ...target.suite, moduleId: target.binding.moduleId, targetProjectId: request.targetProjectId },
-  })
+  if (!insertedSuites.has(target.suite.id)) {
+    const { id, name, description } = target.suite
+    await db.testSuite.create({
+      data: { id, name, description, moduleId: target.binding.moduleId, targetProjectId: request.targetProjectId },
+    })
+    insertedSuites.add(id)
+  }
   await db.testCase.create({
     data: {
       ...target.testCase,
@@ -1277,7 +1460,6 @@ async function materializeOne(
   const { materializationId, mappedSteps, target } = plan.fresh
   const createTargetBinding = target.fresh && !insertedTargets.has(target.semanticHash)
   if (createTargetBinding) {
-    await insertPlannedMaterializationTarget(request, target, db)
     insertedTargets.add(target.semanticHash)
   }
   return persistMaterialization(
@@ -1500,7 +1682,7 @@ async function persistMaterialization(
   await db.qualityJourneyAutomationMaterializationBinding.create({
     data: { materializationId, bindingId: resolvedTargetBindingId },
   })
-  if (ownScope) {
+  if (ownScope && !binding.suite.membership) {
     const useRequest = await resolveAutomationMaterializationUseRequestInTransaction(db, {
       scope: ownScope,
       materializationId,
@@ -2001,7 +2183,9 @@ async function planAuthorizedScenarios(
   resources: AutomationResourceAuthority,
   tx: Prisma.TransactionClient,
   ownScope: E2BusinessScope | null,
+  approval: ApprovedInput,
 ) {
+  const managed = approval.reviewedPlacement
   const plans: PlannedMaterialization[] = []
   const pending: Array<{ scenario: ApprovedScenario; proposal: AutomationProposal; requestHash: string }> = []
   // Every immutable consumed-key conflict precedes consumer references and planning.
@@ -2024,10 +2208,10 @@ async function planAuthorizedScenarios(
     } else pending.push({ scenario, proposal, requestHash })
   }
   if (pending.length) {
-    const [module, definitions, locators] = await loadMaterializationReferences(request, resources, tx)
-    if (!module)
+    const [modules, definitions, locators] = await loadMaterializationReferences(request, resources, tx)
+    if (!modules.some(row => row.id === resources.destinationModuleId))
       throw new ServiceError('Materialization requires the frozen target-owned destination module.', 'CONFLICT')
-    assertFrozenResourceContent(resources, module, definitions, locators)
+    assertFrozenResourceContent(resources, modules, definitions, locators)
     const readyDefinitions = readyDefinitionIndex(definitions)
     const knownLocators = new Set(locators.map(locator => locator.id))
     const targets = new Map<string, PlannedMaterializationTarget>()
@@ -2035,6 +2219,9 @@ async function planAuthorizedScenarios(
     let first: ServiceError | null = null
     for (const { scenario, proposal, requestHash } of pending) {
       try {
+        const moduleId = managed ? reviewedModule(scenario, resources.resolution) : resources.destinationModuleId
+        if (!moduleId || (managed && !exactReviewedScenarioRevision(scenario)))
+          throw new ServiceError('The reviewed scenario or its module placement has changed.', 'CONFLICT')
         const intent = parseAndValidateScenarioIntent(scenario, proposal)
         const mappedSteps = materializeSteps(
           proposal,
@@ -2052,10 +2239,12 @@ async function planAuthorizedScenarios(
         )
         const target = await planMaterializationTarget(
           request,
-          intent,
+          approval.correctionSequence === undefined
+            ? intent
+            : { ...intent, title: intent.title + ' · correction ' + approval.correctionSequence },
           mappedSteps,
           materializationId,
-          module.id,
+          moduleId,
           resources,
           tx,
           ownScope,
@@ -2091,21 +2280,36 @@ async function materializeAuthorizedScenarios(
 ) {
   const targets = new Map<string, PlannedMaterializationTarget>()
   for (const plan of plans) if (plan.fresh?.target.fresh) targets.set(plan.fresh.target.semanticHash, plan.fresh.target)
-  const newRoots: SharedResourceMutationKey[] = []
-  for (const target of targets.values())
-    newRoots.push(
-      { kind: 'TEST_SUITE', resourceId: target.suite.id },
-      { kind: 'TEST_CASE', resourceId: target.testCase.id },
-    )
-  newRoots.sort((left, right) => left.kind.localeCompare(right.kind) || left.resourceId.localeCompare(right.resourceId))
+  const roots = new Map<string, SharedResourceMutationKey>()
+  for (const target of targets.values()) {
+    roots.set(`suite:${target.suite.id}`, { kind: 'TEST_SUITE', resourceId: target.suite.id })
+    roots.set(`case:${target.testCase.id}`, { kind: 'TEST_CASE', resourceId: target.testCase.id })
+  }
+  const newRoots = [...roots.values()].sort(
+    (left, right) => left.kind.localeCompare(right.kind) || left.resourceId.localeCompare(right.resourceId),
+  )
   // The unchanged Module parent is an FK read, not a mutable collection effect.
   // Fresh nested steps belong to their new Case roots. No existing target is changed.
   await beforeWrite(tx, request)
   await prepareSharedResourceMutationInTransaction(tx, request.targetProjectId, { existing: [], newRoots, deleted: [] })
   const results: MaterializationResult[] = []
+  // Group membership must exist in full before any member's Use is published.
+  const insertedSuites = new Set<string>()
+  for (const target of targets.values()) await insertPlannedMaterializationTarget(request, target, tx, insertedSuites)
   const insertedTargets = new Set<string>()
   for (const plan of plans)
     results.push(await materializeOne(request, approved, resources, plan, tx, beforeWrite, ownScope, insertedTargets))
+  if (ownScope)
+    for (const [index, plan] of plans.entries()) {
+      if (!plan.fresh?.target.binding.suite.membership) continue
+      const row = results[index]!.materialization
+      const useRequest = await resolveAutomationMaterializationUseRequestInTransaction(tx, {
+        scope: ownScope,
+        materializationId: row.id,
+        materializationHash: row.materializationHash,
+      })
+      await acquireSharedResourceUseInBusinessGroupInTransaction(tx, useRequest, beforeWrite)
+    }
   return results
 }
 
@@ -2193,7 +2397,13 @@ function materializedAutomationResult(
   assertCompletedAutomatorResult(request)
   const outputs = materializedOutputReferences(results)
   if (deriveManagedOutputs)
-    return { ...request, result: workerResultEnvelopeSchema.parse({ ...request.result, outputs }) }
+    return {
+      ...request,
+      result: workerResultEnvelopeSchema.parse({
+        ...request.result,
+        outputs: [...new Map(outputs.map(output => [json(output), output])).values()],
+      }),
+    }
   assertSubmittedMaterializationOutputs(request, outputs)
   return request
 }
@@ -2228,7 +2438,8 @@ async function materializeQualityJourneyApprovedScenariosInTransaction(
   if (!ownScope) observeLegacyDiagnosticEligibility?.()
   // Retain the staged E2 terminal gate until integrated verification and exact review.
   await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, request)
-  const plans = await planAuthorizedScenarios(request, approvedRows, compiled.resources, tx, ownScope)
+  const plans = await planAuthorizedScenarios(request, approvedRows, compiled.resources, tx, ownScope, approved)
+  await applyReviewedPlacement(approved, request, plans, compiled.resources, tx, ownScope)
   const results = await materializeAuthorizedScenarios(
     request,
     approved,
@@ -2438,7 +2649,14 @@ async function acceptExternalAutomation(
 }
 
 function preparationView(row: Parameters<typeof hasVerifiedPreparedIntent>[0]) {
-  const record = omitFields(row, 'scenarioRevision', 'decision', 'portfolioRevision', 'artifact', 'targetBindingAssociations')
+  const record = omitFields(
+    row,
+    'scenarioRevision',
+    'decision',
+    'portfolioRevision',
+    'artifact',
+    'targetBindingAssociations',
+  )
   return { ...record, preparationVerified: hasVerifiedPreparedIntent(row) }
 }
 

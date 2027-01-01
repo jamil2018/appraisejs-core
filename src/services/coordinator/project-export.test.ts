@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { JourneyProjectExport } from '@prisma/client'
 import { digestBytes, publishSingle, withOutput } from './project-export-file'
 import { projectDiff } from './project-export-diff'
-import { projectExport, exportHistory } from './project-export'
+import { projectExport, exportHistory, exportRequest } from './project-export'
 
 const mocks = vi.hoisted(() => ({ compile: vi.fn(), project: vi.fn(), insert: vi.fn() }))
 vi.mock('@/config/db-config', () => {
@@ -47,7 +47,7 @@ function approve(revision: number) {
 async function preview() {
   const state = await projectExport({ selection })
   if (state.kind !== 'preview') throw new Error()
-  return state.confirmation
+  return exportRequest.parse({ selection, confirmation: state.confirmation }).confirmation
 }
 it('uses actual local bytes, rejects stale source or destination and keeps separate redacted receipts', async () => {
   const root = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-export-'))

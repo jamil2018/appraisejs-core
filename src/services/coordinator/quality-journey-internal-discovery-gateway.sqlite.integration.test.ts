@@ -1,3 +1,7 @@
+import { readAutonomousStep, takeAutonomousStep } from './journey-autonomy-service'
+import { readReviewPlacement } from './reviewed-placement'
+import { assertVerifiedPreparedIntent } from './prepared-approved-intent'
+import { verifiedTargetPacket } from './journey-suite-custody'
 import { refuseThenRetry } from '@/test/refused-chatgpt-request'
 import { seedPreDesignerHistory } from '@/test/migrated-test-database'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
@@ -138,14 +142,17 @@ function disposableDiscoveryRuntime(): DiscoveryBrowserRuntime {
 }
 
 async function internalDiscoveryFixture(
-  prepare?: (client: Awaited<ReturnType<typeof createProviderFixture>>['client']) => Promise<void>,
+  prepare?: (
+    client: Awaited<ReturnType<typeof createProviderFixture>>['client'],
+    targetProjectId: string,
+  ) => Promise<void>,
 ) {
   const f = await createProviderFixture()
   fixtures.push(f)
   const { client, scope, credentials, binding, principal } = f
   const { targetProjectId, journeyId } = scope
   await seedPreDesignerHistory(client, journeyId)
-  await prepare?.(client)
+  await prepare?.(client, targetProjectId)
   await client.environment.create({
     data: { id: 'environment-analysis-1', name: 'Disposable', baseUrl: 'http://127.0.0.1:44081', targetProjectId },
   })
@@ -350,7 +357,10 @@ async function captureAnonymousM08Evidence(f: Awaited<ReturnType<typeof internal
 
 async function completeInternalDiscovery(
   f: Awaited<ReturnType<typeof internalDiscoveryFixture>>,
-  additionalResources: ReadonlyArray<{ resourceId: string; resourceKind: 'STEP_DEFINITION' | 'OPERATION' }> = [],
+  additionalResources: ReadonlyArray<{
+    resourceId: string
+    resourceKind: 'STEP_DEFINITION' | 'OPERATION' | 'MODULE'
+  }> = [],
   observationIds = ['m08-observation'],
 ) {
   await expect(f.openGateway('SCOUT')).rejects.toMatchObject({
@@ -758,9 +768,23 @@ describe('M09 internal Scenario Designer and Automator gateway', () => {
         trustedHumanCoordinatorSession,
       ),
     ).rejects.toMatchObject({ code: 'CONFLICT' })
+    const approvedPlacement = await readReviewPlacement(
+      client,
+      {
+        ...reviewed.portfolio,
+        scenarios: reviewed.portfolio.scenarios.filter(row =>
+          approval.approvedScenarioRevisionIds.includes(row.scenarioRevisionId),
+        ),
+      },
+      scope.targetProjectId,
+      scope.journeyId,
+      'SCENARIO_REVIEW',
+      'APP_SERVER_LOCAL_V1',
+    )
     await decideQualityJourneyScenarios(
       {
         ...approval,
+        placementHash: approvedPlacement!.hash,
         command: reviewCommand,
         expectedReviewHash: reviewed.portfolio.reviewHash,
       },
@@ -925,7 +949,7 @@ describe('M09 internal Scenario Designer and Automator gateway', () => {
 })
 
 describe('app-managed Scenario Designer and Automator dispatch', () => {
-  async function localFixture(observationIds?: string[]) {
+  async function localFixture(observationIds?: string[], multiModule = false) {
     const operation = defaultOperationDefinitions.find(
       candidate => candidate.id === 'browser.navigation.assertion.assert.url.route.equals',
     )!
@@ -933,7 +957,8 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
       candidate => candidate.execution.kind === 'operation' && candidate.execution.handlerId === operation.handler.id,
     )!
     const hashes = computeStepDefinitionHashes(definition)
-    const f = await internalDiscoveryFixture(async client => {
+    const f = await internalDiscoveryFixture(async (client, targetProjectId) => {
+      if (multiModule) await client.module.create({ data: { id: 'module-orders', name: 'Orders', targetProjectId } })
       await client.stepDefinition.create({
         data: {
           id: definition.identity.id,
@@ -957,6 +982,7 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
     await completeInternalDiscovery(
       f,
       [
+        ...(multiModule ? [{ resourceId: 'module:module-orders', resourceKind: 'MODULE' as const }] : []),
         {
           resourceId: `step:${definition.identity.id}:${definition.identity.version}`,
           resourceKind: 'STEP_DEFINITION',
@@ -1256,6 +1282,15 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
       expect(localSender.run).toHaveBeenCalledTimes(mode === 'native fixture' ? 1 : 0)
       await expect(startAppManagedScenarioAutomation(await f.input('AUTOMATOR'), f.client)).rejects.toThrow('eligible')
       const { portfolio } = await getQualityJourneyScenarioPortfolio(f.scope, f.client)
+      const placement = await readReviewPlacement(
+        f.client,
+        portfolio,
+        f.scope.targetProjectId,
+        f.scope.journeyId,
+        'SCENARIO_REVIEW',
+        'APP_SERVER_LOCAL_V1',
+      )
+      expect(placement?.groups).toHaveLength(1)
       const approval = {
         approvedScenarioRevisionIds: portfolio.scenarios.map(row => row.scenarioRevisionId),
         rejectedScenarioRevisionIds: [],
@@ -1263,6 +1298,7 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
       await decideQualityJourneyScenarios(
         {
           ...approval,
+          placementHash: placement!.hash,
           expectedReviewHash: portfolio.reviewHash,
           command: {
             ...f.scope,
@@ -1374,63 +1410,120 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
     expect(transport).toHaveBeenCalledOnce()
   }, 30_000)
 
-  it('dispatches Scenario Designer and Automator through Claude with opaque identity and no Codex send', async () => {
-    const f = await localFixture()
-    await f.client.qualityJourney.update({
-      where: { id: f.scope.journeyId },
-      data: { managedWorkerProvider: 'CLAUDE_CODE' },
-    })
-    vi.stubEnv('APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED', 'true')
-    localSender.claudeBind.mockImplementation(async () => ({
-      identity: {
-        executableSha256: 'a'.repeat(64),
-        accountFingerprint: 'b'.repeat(64),
-        protocol: 'claude-code-print/v1',
-      },
-      run: localSender.claudeRun,
-    }))
-    localSender.claudeRun.mockImplementation(async (prompt: string, sentSchema: unknown) => {
-      const context = JSON.parse(prompt.split('\n\n').find(part => part.startsWith('{'))!)
-      if (localSender.claudeRun.mock.calls.length === 1) return scenarioOutput(prompt, 2)
-      expect(sentSchema).toEqual(context.outputSchema)
-      expect(context.outputSchema.properties.arguments.properties.scenarios).toMatchObject({
-        type: 'object',
-        required: ['scenario-1', 'scenario-2'],
-        additionalProperties: false,
-      })
-      return JSON.stringify({
-        toolName: context.toolName,
-        arguments: {
-          idempotencyKey: context.submissionIdempotencyKey,
-          scenarios: Object.fromEntries(
-            context.permissibleChoices.scenarios.map(({ scenarioKey }: { scenarioKey: string }) => [
-              scenarioKey,
-              [
-                {
-                  bindingId: context.permissibleChoices.bindings[0].bindingId,
-                  sourceStepIndex: 0,
-                  parameters: [{ name: 'route', type: 'string', value: { json: '"/checkout"' } }],
-                  testData: [],
-                  locatorRequirements: [],
-                },
-              ],
-            ]),
-          ),
-        },
-      })
-    })
-    await expect(
-      startAppManagedScenarioAutomation(await f.input('TEST_SCENARIO_DESIGNER'), f.client),
-    ).resolves.toMatchObject({ accepted: true })
-    const current = await getQualityJourney(f.scope, f.client)
-    const { portfolio } = await getQualityJourneyScenarioPortfolio(f.scope, f.client)
-    const approval = {
-      approvedScenarioRevisionIds: portfolio.scenarios.map(row => row.scenarioRevisionId),
-      rejectedScenarioRevisionIds: [],
+  async function checkPlacementPolicy(f: Awaited<ReturnType<typeof localFixture>>, multiModule: boolean) {
+    const journey = await f.client.qualityJourney.findUniqueOrThrow({ where: { id: f.scope.journeyId } })
+    const ready = await readAutonomousStep({ ...journey, autonomy: 'FULL' }, f.client)
+    expect(ready).toBe(multiModule ? null : 'APPROVE_SCENARIOS')
+    const native = process.env.APPRAISE_ENGINE_NATIVE_REVIEW
+    try {
+      process.env.APPRAISE_ENGINE_NATIVE_REVIEW = '1'
+      expect(await readAutonomousStep({ ...journey, autonomy: 'FULL' }, f.client)).toBeNull()
+      for (const step of ['APPROVE_SCENARIOS', 'START_RUN'] as const)
+        expect(
+          await takeAutonomousStep({ ...f.scope, expectedStateHash: journey.stateHash }, step, f.client),
+        ).toBe(false)
+    } finally {
+      if (native === undefined) delete process.env.APPRAISE_ENGINE_NATIVE_REVIEW
+      else process.env.APPRAISE_ENGINE_NATIVE_REVIEW = native
     }
-    await decideQualityJourneyScenarios(
-      {
+    expect(await readAutonomousStep({ ...journey, autonomy: 'ASK' }, f.client)).toBeNull()
+  }
+  async function verifySingletonMembership(
+    reopened: import('@prisma/client').PrismaClient,
+    scope: { targetProjectId: string; journeyId: string },
+    ids: string[],
+    id: string,
+    single?: { id: string },
+  ) {
+    if (single) {
+      const where = { id: single.id }
+
+      await reopened.testSuite.update({ where, data: { testCases: { connect: { id } } } })
+      const singleton = await reopened.qualityJourneyAutomationMaterialization.findFirstOrThrow({
+        where: { suiteId: single.id },
+        include: { preparedCapsule: true },
+      })
+      await expect(
+        assertVerifiedPreparedIntent(scope, { ids: [singleton.preparedCapsule!.id] }, reopened),
+      ).rejects.toMatchObject({ code: 'CONFLICT' })
+      await reopened.testSuite.update({ where, data: { testCases: { disconnect: { id } } } })
+      await assertVerifiedPreparedIntent(scope, { ids }, reopened)
+    }
+  }
+  it.each([false, true])(
+    'dispatches Scenario Designer and Automator through Claude with opaque identity and no Codex send, multiple modules %s',
+    async multiModule => {
+      const f = await localFixture(undefined, multiModule)
+      await f.client.qualityJourney.update({
+        where: { id: f.scope.journeyId },
+        data: { managedWorkerProvider: 'CLAUDE_CODE' },
+      })
+      vi.stubEnv('APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED', 'true')
+      localSender.claudeBind.mockImplementation(async () => ({
+        identity: {
+          executableSha256: 'a'.repeat(64),
+          accountFingerprint: 'b'.repeat(64),
+          protocol: 'claude-code-print/v1',
+        },
+        run: localSender.claudeRun,
+      }))
+      localSender.claudeRun.mockImplementation(async (prompt: string, sentSchema: unknown) => {
+        const context = JSON.parse(prompt.split('\n\n').find(part => part.startsWith('{'))!)
+        if (localSender.claudeRun.mock.calls.length === 1) {
+          const output = JSON.parse(scenarioOutput(prompt, multiModule ? 3 : 2))
+          if (multiModule)
+            output.arguments.portfolio.scenarios[2].enrichment.resourceAssumptionIds = ['module:module-orders']
+          return JSON.stringify(output)
+        }
+        expect(sentSchema).toEqual(context.outputSchema)
+        expect(context.outputSchema.properties.arguments.properties.scenarios).toMatchObject({
+          type: 'object',
+          required: multiModule ? ['scenario-1', 'scenario-2', 'scenario-3'] : ['scenario-1', 'scenario-2'],
+          additionalProperties: false,
+        })
+        return JSON.stringify({
+          toolName: context.toolName,
+          arguments: {
+            idempotencyKey: context.submissionIdempotencyKey,
+            scenarios: Object.fromEntries(
+              context.permissibleChoices.scenarios.map(({ scenarioKey }: { scenarioKey: string }) => [
+                scenarioKey,
+                [
+                  {
+                    bindingId: context.permissibleChoices.bindings[0].bindingId,
+                    sourceStepIndex: 0,
+                    parameters: [{ name: 'route', type: 'string', value: { json: '"/checkout"' } }],
+                    testData: [],
+                    locatorRequirements: [],
+                  },
+                ],
+              ]),
+            ),
+          },
+        })
+      })
+      await expect(
+        startAppManagedScenarioAutomation(await f.input('TEST_SCENARIO_DESIGNER'), f.client),
+      ).resolves.toMatchObject({ accepted: true })
+      const current = await getQualityJourney(f.scope, f.client)
+      const { portfolio } = await getQualityJourneyScenarioPortfolio(f.scope, f.client)
+      const placement = await readReviewPlacement(
+        f.client,
+        portfolio,
+        f.scope.targetProjectId,
+        f.scope.journeyId,
+        'SCENARIO_REVIEW',
+        'APP_SERVER_LOCAL_V1',
+      )
+      expect(placement!.groups).toHaveLength(multiModule ? 2 : 1)
+      await checkPlacementPolicy(f, multiModule)
+      const approval = {
+        approvedScenarioRevisionIds: portfolio.scenarios.map(row => row.scenarioRevisionId),
+        rejectedScenarioRevisionIds: [],
+      }
+      const reviewedDecision = {
         ...approval,
+        placementHash: placement!.hash,
         expectedReviewHash: portfolio.reviewHash,
         command: {
           ...f.scope,
@@ -1454,26 +1547,96 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
             portfolioHash: portfolio.contentHash,
           },
         },
-      },
-      f.client,
-      trustedHumanCoordinatorSession,
-    )
-    await expect(startAppManagedScenarioAutomation(await f.input('AUTOMATOR'), f.client)).resolves.toMatchObject({
-      accepted: true,
-    })
-    const attempts = await f.client.qualityJourneyWorkAttempt.findMany({
-      where: { dispatchAdapterId: { startsWith: 'APP_SERVER_LOCAL_V1_PREPARATION_' } },
-    })
-    expect(attempts).toHaveLength(2)
-    for (const attempt of attempts)
-      expect(JSON.parse(attempt.managedDispatchIdentityJson!)).toMatchObject({ provider: 'CLAUDE_CODE' })
-    expect(localSender.claudeRun).toHaveBeenCalledTimes(2)
-    expect(await f.client.testCase.count()).toBe(2)
-    expect(await f.client.qualityJourneyExecutionConsent.count()).toBe(0)
-    expect(await f.client.testRun.count()).toBe(0)
-    expect(localSender.run).not.toHaveBeenCalled()
-    expect(localSender.cleanup).not.toHaveBeenCalled()
-  }, 30_000)
+      }
+      await expect(
+        decideQualityJourneyScenarios(
+          { ...reviewedDecision, placementHash: undefined },
+          f.client,
+          trustedHumanCoordinatorSession,
+        ),
+      ).rejects.toThrow('Confirm the exact placement')
+      const [reject, ...keep] = approval.approvedScenarioRevisionIds
+      const changed = {
+        approvedScenarioRevisionIds: keep,
+        rejectedScenarioRevisionIds: [reject!],
+        feedback: 'Exclude one related check',
+      }
+      await expect(
+        decideQualityJourneyScenarios(
+          {
+            ...reviewedDecision,
+            ...changed,
+            command: { ...reviewedDecision.command, payload: { ...reviewedDecision.command.payload, ...changed } },
+          },
+          f.client,
+          trustedHumanCoordinatorSession,
+        ),
+      ).rejects.toThrow('reviewed placement has changed')
+      expect(await f.client.qualityJourneyScenarioDecision.count()).toBe(0)
+      expect(await f.client.testCase.count()).toBe(0)
+      await decideQualityJourneyScenarios(reviewedDecision, f.client, trustedHumanCoordinatorSession)
+      await expect(startAppManagedScenarioAutomation(await f.input('AUTOMATOR'), f.client)).resolves.toMatchObject({
+        accepted: true,
+      })
+      const attempts = await f.client.qualityJourneyWorkAttempt.findMany({
+        where: { dispatchAdapterId: { startsWith: 'APP_SERVER_LOCAL_V1_PREPARATION_' } },
+      })
+      expect(attempts).toHaveLength(2)
+      for (const attempt of attempts)
+        expect(JSON.parse(attempt.managedDispatchIdentityJson!)).toMatchObject({ provider: 'CLAUDE_CODE' })
+      expect(localSender.claudeRun).toHaveBeenCalledTimes(2)
+      expect(await f.client.testCase.count()).toBe(multiModule ? 3 : 2)
+      const reopened = f.connect()
+      const suites = await reopened.testSuite.findMany({
+        include: { testCases: { include: { steps: true } } },
+        orderBy: { moduleId: 'asc' },
+      })
+      expect(suites).toHaveLength(multiModule ? 2 : 1)
+      expect(suites.map(s => s.name).sort()).toEqual(placement!.groups.map(s => s.suite).sort())
+      const repeatedPlan = await readReviewPlacement(
+        reopened,
+        portfolio,
+        f.scope.targetProjectId,
+        f.scope.journeyId,
+        'SCENARIO_REVIEW',
+        'APP_SERVER_LOCAL_V1',
+      )
+      expect(
+        repeatedPlan!.conflict!.links.map(link => new URL(link.href, 'http://local').searchParams.get('suite')).sort(),
+      ).toEqual(suites.map(s => s.id).sort())
+      const [group, single] = suites
+      expect(group!.moduleId).toBe('module-analysis-1')
+      expect(group!.testCases).toHaveLength(2)
+      if (multiModule)
+        expect(single).toMatchObject({ moduleId: 'module-orders', testCases: [{ title: 'Checkout route 3' }] })
+      const rows = await reopened.qualityJourneyAutomationTargetBinding.findMany({ where: { suiteId: group!.id } })
+      expect(rows).toHaveLength(2)
+      for (const row of rows) {
+        const packet = verifiedTargetPacket(row)!
+        expect(packet.suite.membership?.caseIds).toEqual(group!.testCases.map(tc => tc.id).sort())
+        expect(packet.testCase.steps[0]?.invocationJson).toEqual(
+          group!.testCases.find(tc => tc.id === row.testCaseId)!.steps[0]!.invocationJson,
+        )
+        expect(JSON.parse(packet.testCase.steps[0]!.invocationJson)).toMatchObject({
+          step: { id: f.definition.identity.id },
+          inputs: { route: '/checkout' },
+        })
+      }
+      const ids = (await reopened.qualityJourneyPreparedRuntimeCapsule.findMany()).map(row => row.id)
+      await assertVerifiedPreparedIntent(f.scope, { ids }, reopened)
+      await verifySingletonMembership(reopened, f.scope, ids, group!.testCases[0]!.id, single)
+      await reopened.testSuite.update({
+        where: { id: group!.id },
+        data: { testCases: { disconnect: { id: group!.testCases[0]!.id } } },
+      })
+      await expect(assertVerifiedPreparedIntent(f.scope, { ids }, reopened)).rejects.toMatchObject({ code: 'CONFLICT' })
+      expect(await f.client.qualityJourneyExecutionConsent.count()).toBe(0)
+      expect(await f.client.testRun.count()).toBe(0)
+      expect(localSender.run).not.toHaveBeenCalled()
+      expect(localSender.cleanup).not.toHaveBeenCalled()
+    },
+    30_000,
+  )
 
   it.each([false, true])(
     'retains UNKNOWN after native failure with full-root cleanup verified=%s',

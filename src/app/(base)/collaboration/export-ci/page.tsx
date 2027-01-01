@@ -1,4 +1,7 @@
+import { nativeCiIdentityCandidate } from '@/lib/engine-native/native-ci-identity-review'
+import { nativeCiScopes, nativeCiExecutionChoice } from '@/lib/engine-native/ci-eligibility'
 import { Download, GitBranch } from 'lucide-react'
+import prisma from '@/config/db-config'
 import Link from 'next/link'
 
 import PageHeader from '@/components/typography/page-header'
@@ -22,6 +25,107 @@ export const metadata = { title: 'Export & CI' }
 export default async function PlaywrightExportPage({ searchParams }: { searchParams: Promise<{ project?: string }> }) {
   const query = await searchParams
   const project = await requireActiveProject(typeof query.project === 'string' ? query.project : undefined)
+  if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1') {
+    const candidates = await prisma.testRun.findMany({
+      where: {
+        targetProjectId: project.id,
+        intent: 'INDEPENDENT',
+        status: 'COMPLETED',
+        result: 'PASSED',
+        engineNativeQualification: {
+          is: {
+            status: 'COMPLETED',
+            policyScope: { in: [...nativeCiScopes] },
+          },
+        },
+      },
+      select: {
+        id: true,
+        name: true,
+        startedAt: true,
+        engineNativeQualification: {
+          select: {
+            engine: true,
+            artifactHash: true,
+            policyScope: true,
+            targetReviewJson: true,
+            targetReviewHash: true,
+            credentialMode: true,
+            sessionIdentityApprovalHash: true,
+            apiClientIdentityApprovalHash: true,
+          },
+        },
+      },
+      orderBy: [{ startedAt: 'desc' }, { id: 'asc' }],
+      take: 25,
+    })
+    const runs = candidates.filter(
+      run =>
+        run.engineNativeQualification &&
+        (nativeCiExecutionChoice(run.engineNativeQualification) ||
+          nativeCiIdentityCandidate(run.engineNativeQualification)),
+    )
+    return (
+      <div className="min-w-0 max-w-5xl space-y-4">
+        <header className="space-y-1">
+          <PageHeader>Export &amp; CI</PageHeader>
+          <p className="text-sm text-muted-foreground">{project.displayName}</p>
+        </header>
+        <section aria-label="Reviewed native CI packages" className="space-y-4 rounded-xl border p-4">
+          <h2 className="font-semibold">Reviewed native CI packages</h2>
+          <p className="text-sm text-muted-foreground">
+            Review a passing independent native run and download its exact executable files with a manual GitHub Actions
+            workflow. No test generation or compilation occurs at export. The existing legacy project-wide compiler is
+            not used here.
+          </p>
+          {runs.length ? (
+            <ul className="space-y-2">
+              {runs.map(run => (
+                <li key={run.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-3">
+                  <div>
+                    <p className="font-medium">{run.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      Native {run.engineNativeQualification?.engine} ·{' '}
+                      {run.engineNativeQualification?.artifactHash.slice(0, 19)}
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    nativeButton={false}
+                    render={<Link href={withProjectScope('/test-runs/' + run.id, project.id)} />}
+                  >
+                    Review source and CI package
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No passing independent native run is available yet. Prepare and review the selected engine source from
+              Create Run.
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button nativeButton={false} render={<Link href={withProjectScope('/test-runs/create', project.id)} />}>
+              Create reviewed run
+            </Button>
+            <Button
+              variant="outline"
+              nativeButton={false}
+              render={<Link href={withProjectScope('/test-runs/ci', project.id)} />}
+            >
+              GitHub Actions status
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Download only. Run the standard engine CLI on a review branch immediately. GitHub manual dispatch requires
+            the workflow on the default branch after normal review and registration. No repository is changed, no
+            workflow is dispatched, and the existing setup PR flow is not yet native.
+          </p>
+        </section>
+      </div>
+    )
+  }
   const [preview, preference] = await Promise.all([
     previewPlaywrightProject(project.id).catch((error: unknown) => {
       if (!(error instanceof ServiceError)) throw error

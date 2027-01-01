@@ -1,0 +1,37 @@
+name: Selenium full stock Action qualification
+on:
+  push:
+    branches: [codex/selenium-native-full-action-parity, codex/engine-native-runtime-review, codex/native-full-action-parity-review, codex/native-advanced-automation-review, codex/appraise-1.0-combined-review]
+permissions:
+  contents: read
+jobs:
+  selenium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [new, coverage, regression]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - name: Require real Chrome and ChromeDriver
+        shell: bash
+        run: |
+          set -euo pipefail
+          chrome="$(command -v google-chrome)"
+          driver="$(command -v chromedriver)"
+          "$chrome" --version
+          "$driver" --version
+          echo "CHROME_BIN=$chrome" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$driver" >> "$GITHUB_ENV"
+      - if: matrix.lane == 'new'
+        run: npx --no-install vitest run src/lib/engine-native/selenium-full-action-parity.integration.test.ts --maxWorkers=1 --reporter=default
+      - if: matrix.lane == 'coverage'
+        run: npx --no-install vitest run src/lib/engine-native/selenium-coverage.test.ts src/lib/engine-native/selenium-coverage.integration.test.ts src/lib/engine-native/selenium-stateful.integration.test.ts src/lib/engine-native/selenium-diagnostics.integration.test.ts src/lib/engine-native/selenium-artifact-staging.integration.test.ts src/lib/engine-native/selenium-credential.integration.test.ts --maxWorkers=1 --reporter=default
+      - if: matrix.lane == 'regression'
+        run: npx --no-install vitest run src/lib/engine-native/selenium.test.ts src/lib/engine-native/selenium-result.test.ts src/lib/engine-native/selenium-browser.integration.test.ts src/lib/engine-native/selenium-cancellation.integration.test.ts src/lib/engine-native/selenium-selector.test.ts src/lib/engine-native/selenium-selector.integration.test.ts src/lib/engine-native/selenium-managed-policy.integration.test.ts src/lib/engine-native/selenium-custom.integration.test.ts src/lib/engine-native/selenium-per-request.integration.test.ts src/lib/engine-native/selenium-custom.test.ts --maxWorkers=1 --reporter=default

@@ -2,7 +2,7 @@
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useCallback, useMemo, useState, type ComponentType, type ReactNode } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@xyflow/react', () => ({
   Handle: ({ type, ...props }: { type: string }) => <div data-handle-type={type} {...props} />,
@@ -118,6 +118,54 @@ function chooseStepDefinition(name = 'Set viewport') {
 }
 
 describe('flow authoring projections', () => {
+  // Warm the lazy module separately so transpiling the graph does not consume the UI assertion timeout.
+  beforeAll(async () => {
+    await import('./flow-diagram')
+  })
+
+  it('carries the reviewed fixture scope into both native scenario authoring projections', async () => {
+    const fixtureDefinition: StepDefinitionOption = {
+      ...definition,
+      reference: { id: 'browser.visual.compare.baseline', version: '1', definitionHash: 'sha256:fixture' },
+      title: 'Compare screenshot with reviewed PNG',
+      signature: 'Compare against {baselineRef}',
+      inputs: [{ name: 'baselineRef', type: 'string', required: true }],
+    }
+    const node = createAuthoredFlowNode(fixtureDefinition, 'fixture')
+    const Harness = () => {
+      const [view, setView] = useState<'graph' | 'linear'>('graph')
+      const [nodesOrder, setNodesOrder] = useState({ fixture: node } as NodeOrderMap)
+      const flow = useMemo(() => flowFromNodeOrder(nodesOrder), [nodesOrder])
+      const publish = useCallback((next: AuthoredFlow) => setNodesOrder(nodeOrderFromFlow(next) as NodeOrderMap), [])
+      const invocationController = useFlowInvocationController({ flow, definitions: [fixtureDefinition], publish })
+      return (
+        <>
+          <button onClick={() => setView('linear')}>Linear</button>
+          <TestCaseFlow
+            initialNodesOrder={nodesOrder}
+            stepDefinitions={[fixtureDefinition]}
+            resources={{ ...resources, nativeFixtureProjectId: 'owned-project' }}
+            onNodeOrderChange={setNodesOrder}
+            invocationController={invocationController}
+            view={view}
+          />
+        </>
+      )
+    }
+    render(<Harness />)
+    await screen.findByRole('region', { name: 'Graph step editor' })
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByLabelText('baselineRef')).toHaveAttribute('type', 'file')
+    expect(screen.getByRole('button', { name: 'Bind selected fixture' })).toBeDisabled()
+    closeGraphDetails()
+    fireEvent.click(screen.getByRole('button', { name: 'Linear' }))
+    await screen.findByRole('region', { name: 'Linear step editor' })
+    if (!screen.queryByRole('dialog', { name: 'Configure step parameters' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByLabelText('baselineRef')).toHaveAttribute('type', 'file')
+    expect(screen.getByRole('button', { name: 'Bind selected fixture' })).toBeDisabled()
+  })
+
   it('keeps an invalid invocation draft and its error while switching graph and linear projections', async () => {
     const node = createAuthoredFlowNode(definition, 'viewport')
     const Harness = () => {
@@ -305,10 +353,19 @@ describe('flow authoring projections', () => {
     fireEvent.change(screen.getByLabelText('width'), { target: { value: '1280' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save step' }))
 
+    const assertBoundAction = () => {
+      const action = screen.getByRole('region', { name: 'Action function' })
+      expect(action).toHaveTextContent('browser.viewport.set(width: number)')
+      expect(action).toHaveTextContent('Proposed Action · version 1')
+      expect(action).toHaveTextContent('sha256:ready')
+      expect(action).toHaveTextContent('1280')
+    }
+    assertBoundAction()
     expect(screen.getByText('When I set the viewport to 1280')).toBeVisible()
     closeGraphDetails()
     fireEvent.click(screen.getByRole('button', { name: 'Linear' }))
     expect(screen.getByLabelText('Linear step editor')).toBeVisible()
+    assertBoundAction()
     expect(screen.getByText('When I set the viewport to 1280')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Graph' }))
     expect(screen.getByLabelText('Graph step editor')).toBeVisible()

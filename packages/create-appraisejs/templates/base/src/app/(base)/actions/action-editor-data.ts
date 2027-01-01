@@ -1,3 +1,5 @@
+import { readEffectiveDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
+import { environmentFirst, preferredEnvironment } from '@/lib/workspace-defaults/defaults'
 import {
   listActionEditorsAction,
   listActionTryEnvironmentsAction,
@@ -30,14 +32,20 @@ async function readAgentSetup(): Promise<ActionAgentSetup | undefined> {
 
 /** What the create screen needs besides the draft: where to try the action and what to open its code in. */
 export async function readActionEditorOptions() {
-  const [environments, editors, agent] = await Promise.all([
+  const [environments, editors, agent, projectId] = await Promise.all([
     listActionTryEnvironmentsAction(),
     listActionEditorsAction(),
     readAgentSetup(),
+    requireActiveProjectForMutation()
+      .then(project => project.id)
+      .catch(() => null),
   ])
+  const rows = (environments.data as ActionTryEnvironment[] | undefined) ?? []
+  const defaults = projectId ? await readEffectiveDefaults(projectId) : {}
   return {
     agent,
-    environments: (environments.data as ActionTryEnvironment[] | undefined) ?? [],
+    editorKey: JSON.stringify([projectId, rows.map(row => row.id)]),
+    environments: environmentFirst(rows, preferredEnvironment(rows, defaults, 'actionTrialEnvironmentId')),
     editors: (editors.data as ActionEditor[] | undefined) ?? [],
   }
 }

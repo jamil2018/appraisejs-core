@@ -3,8 +3,8 @@
 ## Start locally
 
 Select your project in **Chats**. On a blank start page, choose **Chat** or **Journey** at the top to
-switch composers in the same project. The switch carries your text, provider, model, effort and autonomy
-in either direction within the current tab, even before you type. Attachments stay specific to each mode. Reloading or switching projects clears the unsent draft and its choices.
+switch composers in the same project. The switch carries your text, autonomy and explicit model choices in the current tab.
+If you leave the model settings untouched, each mode uses its own [defaults](settings.md). Attachments stay specific to each mode. Reloading or switching projects clears the unsent draft and its choices.
 
 Codex is available only for Journeys. Chat shows its own provider when you switch from Codex. Return to
 Journey to resume with Codex, or pick a different provider or model in Chat to carry it back instead.
@@ -113,8 +113,15 @@ then reopen provider setup. A successful lookup alone does not establish Journey
 
 ## Run or export saved tests
 
-In an ordinary chat, ask “Run the Home smoke suite on Local”, “Run “Guest checkout”” or “Run my tests”.
+In the installed native app, ask “Run the Home smoke suite on Local”, “Run “Guest checkout”” or “Run my tests”.
 This works without an AI provider. If you have several environments and name none, Chat asks which one to use.
+
+Review the exact native source, environment and any proposed changes before starting a run, including a
+read-only run. Download the retained source from the run. For independent scenarios, see
+[Reviewing an independent native flow](running-tests.md#reviewing-an-independent-native-flow).
+Whole-project Playwright export is unavailable in native mode.
+
+### Earlier compatibility workspaces
 
 - Tests that only open and read pages start right away.
 - If any test clicks, types or uses a custom step, Chat lists the tests, marks those that may change data and
@@ -125,9 +132,26 @@ The reply follows the run and explains each failure. An assistant can offer a ru
 Ask “Export my tests” to see what is ready and what is left out, then choose **Download tests**. The download
 always covers the whole project. See [running exported tests](running-tests.md#run-journey-tests-outside-appraisejs).
 
+## Review tests suggested in Chat
+
+Ask for scenarios and name the feature module and suite for each group. Check the proposed steps,
+Action functions and destinations. **Save tests** saves the reviewed set together. Leaving it in Chat
+keeps it as a proposal. If a name is ambiguous, give the full module path and ask for a revised proposal.
+A locked Journey suite stays unchanged. Check the proposed separate suite before saving.
+
+In native projects, choose the project engine in **Settings** before asking for a draft. If the engine
+changes, ask for a fresh draft. Selenium can reuse compatible saved CSS controls. For a new button,
+check that its exact `aria-label` matches the proposed name. A visible-text check looks for the exact
+text. If a control needs a different selector, save its CSS locator first.
+
+Choose **Open scenario** or **View flow** to inspect a saved test. Saving a test leaves run permission
+and Journey approval separate. See [Creating tests](creating-tests.md).
+
 ## Set autonomy for new Journeys
 
-**Autonomy** in the composer applies to Journeys you start from this chat. It starts at **Ask at each step**.
+Native Journeys always ask at each step. Choosing a provider or engine gives no run permission.
+
+In compatibility workspaces, **Autonomy** in the composer applies to Journeys you start from this chat. It starts at **Ask at each step**.
 See [what each setting allows](journey.md#choose-how-much-appraise-does-on-its-own) before you raise it.
 
 ## Continue a conversation

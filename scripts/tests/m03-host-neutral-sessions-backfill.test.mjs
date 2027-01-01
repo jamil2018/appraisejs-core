@@ -54,6 +54,7 @@ try {
     const migrationOwnsTransaction = [
       '20261129010000_add_cursor_journey_provider',
       '20261209010000_bind_chatgpt_journey_account',
+    '20270101041000_native_project_engine_choice',
     ].includes(entry.name)
     if (migrationOwnsTransaction) {
       db.exec(sql)

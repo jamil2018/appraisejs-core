@@ -83,6 +83,7 @@ export function JourneyExecutionStatus({
   stage,
   capsuleIds,
   environments,
+  executionTargets = environments,
   scenarioTitles = {},
 }: {
   execution: Execution
@@ -92,6 +93,7 @@ export function JourneyExecutionStatus({
   stage: string
   capsuleIds: string[]
   environments: Array<{ id: string; name: string }>
+  executionTargets?: Array<{ id: string; name: string }>
   scenarioTitles?: Record<string, string>
 }) {
   return (
@@ -104,10 +106,11 @@ export function JourneyExecutionStatus({
       <CardContent className="space-y-5">
         {stage === 'AUTOMATION' ? (
           <JourneyExecutionStartForm
+            key={JSON.stringify([journeyId, stateHash, executionTargets.map(row => row.id)])}
             journeyId={journeyId}
             stateHash={stateHash}
             capsuleIds={capsuleIds}
-            environments={environments}
+            environments={executionTargets}
           />
         ) : null}
 
@@ -211,6 +214,15 @@ export function JourneyExecutionConsentControls({
                 {consent.scope.nativeTarget ? `Native ${readable(consent.scope.nativeTarget)}` : 'Cucumber'}
                 {consent.scope.nativePreflight && ' · Typed preflight v1'}
               </p>
+              {consent.scope.nativeSourceHashes && (
+                <ul aria-label="Retained native source" className="break-all font-mono text-xs">
+                  {Object.entries(consent.scope.nativeSourceHashes).map(([id, hash]) => (
+                    <li key={id}>
+                      {id}: {String(hash)}
+                    </li>
+                  ))}
+                </ul>
+              )}
               <p className="break-all text-xs">{consent.scope.actions.join(', ')}</p>
               <p className="break-all font-mono text-xs">{consent.scopeHash}</p>
               <p className="break-all text-xs">{consent.scope.preparedRuntimeCapsuleIds.join(', ')}</p>

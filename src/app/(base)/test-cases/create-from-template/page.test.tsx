@@ -37,6 +37,10 @@ const {
   requireActiveProjectForMutation: vi.fn(async () => ({ id: 'project-1' })),
 }))
 
+vi.mock('@/services/workspace-defaults/workspace-defaults-service', () => ({
+  readPersonalDefaults: async () => ({ scenarioEditor: 'linear' }),
+}))
+
 vi.mock('@/lib/active-project', () => ({ requireActiveProjectForMutation }))
 
 vi.mock('@/actions/template-test-case/template-test-case-actions', () => ({
@@ -239,6 +243,7 @@ describe('Create Test Scenario From Template page', () => {
             name: 'Login template',
           }),
         ]),
+        initialAuthoringView: 'linear',
         defaultTemplateTestCaseId: 'template-1',
         defaultTitle: 'Login template',
         defaultDescription: 'Reusable login flow',

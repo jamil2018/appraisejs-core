@@ -1,4 +1,6 @@
 'use client'
+import { NativeSessionIdentityApproval, type NativeSessionReview } from './native-session-identity-grant'
+import type { NativeSessionIdentityGrant } from '@/lib/engine-native/native-session-artifact-support'
 
 import { Button } from '@/components/ui/button'
 import ErrorMessage from '@/components/form/error-message'
@@ -7,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { MultiSelect } from '@/components/ui/multi-select'
-import { testRunFormOpts, type TestRun } from '@/constants/form-opts/test-run-form-opts'
+import { testRunSchema, testRunFormOpts, type TestRun } from '@/constants/form-opts/test-run-form-opts'
 import { toast } from '@/hooks/use-toast'
 import { BrowserEngine, Environment, Tag } from '@prisma/client'
 import { useForm } from '@tanstack/react-form'
@@ -17,6 +19,8 @@ import { withProjectScope } from '@/lib/project-scope'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { TestAutomationAccount } from './test-automation-account'
+import { NativeApiClientIdentityApproval, type NativeApiClientReview } from './native-api-client-identity-grant'
+import type { NativeApiClientGrant } from '@/lib/engine-native/native-api-client-contract'
 import { selectedCredentialCase } from '@/lib/test-automation-account'
 import { useRef, useState } from 'react'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
@@ -39,11 +43,15 @@ import {
   validateTestSuiteSelections,
 } from './test-run-form-helpers'
 import { useTestRunNameValidation } from './use-test-run-name-validation'
+import { prepareNativeTestRunAction, createNativeTestRunAction } from '@/actions/test-run/test-run-actions'
 
 type TestRunFormProps = {
   projectId: string
+  nativeReview?: boolean
+  independentTargetReview?: boolean
   moduleId?: string
   defaultValues?: TestRun
+  initialSelection?: TestSelectionType
   successTitle: string
   successMessage: string
   testSuites: TestSuitePickerRow[]
@@ -74,8 +82,11 @@ function TestRunFieldErrors({ errors, isTouched }: TestRunFieldErrorsProps) {
 
 const TestRunForm = ({
   projectId,
+  nativeReview = false,
+  independentTargetReview = false,
   moduleId,
   defaultValues,
+  initialSelection,
   successTitle,
   successMessage,
   testSuites,
@@ -87,12 +98,32 @@ const TestRunForm = ({
   const { push, refresh } = useRouter()
   const { debouncedNameValidation } = useTestRunNameValidation(id)
   const [testSelectionType, setTestSelectionType] = useState<TestSelectionType>(() =>
-    moduleId ? testSelectionTypes.TEST_SUITES : getInitialTestSelectionType(defaultValues),
+    moduleId ? testSelectionTypes.TEST_SUITES : (initialSelection ?? getInitialTestSelectionType(defaultValues)),
   )
   const testSelectionTypeRef = useRef<TestSelectionType>(testSelectionType)
 
   const [readyAccount, setReadyAccount] = useState('')
+  type NativePrepared = {
+    fingerprint: string
+    requestId: string
+    artifactHash: string
+    engine: 'playwright' | 'selenium'
+    executableHash: string
+    files: { path: string; source: string }[]
+    caseCount: number
+    targetReview?: { hash: string; baseUrl: string; changesData: boolean }
+    credentialReview?: { hash: string; baseUrl: string; scopeVersion: number }
+    sessionReview?: NativeSessionReview
+    apiClientReview?: NativeApiClientReview
+  }
+  const [nativePrepared, setNativePrepared] = useState<NativePrepared | null>(null)
+  const [nativeFile, setNativeFile] = useState('')
+  const [approvedNativeChanges, setApprovedNativeChanges] = useState<string | null>(null)
+  const [sessionGrant, setSessionGrant] = useState<NativeSessionIdentityGrant | null>(null)
+  const [apiClientIdentities, setApiClientIdentities] = useState<NativeApiClientGrant | null>(null)
+
   function requiredAccount(values: TestRun) {
+    if (nativeReview) return
     const env = environments.find(e => e.id === values.environmentId)
     if (!env || env.username || env.credentialState !== 'NONE') return
     const { testSuites: chosen, tags } = buildTestRunSubmitValue(values, testSelectionType)
@@ -111,8 +142,59 @@ const TestRunForm = ({
     onSubmit: async ({ value }) => {
       const account = requiredAccount(value)
       if (account && account.identity !== readyAccount) return
-      const submitValue = buildTestRunSubmitValue(value, testSelectionType)
-      const res = await onSubmitAction(undefined, submitValue, id)
+      const submitValue = buildTestRunSubmitValue(value, testSelectionTypeRef.current)
+      // A pending asynchronous name check must not allow a stale invalid selection through.
+      if (
+        !testRunSchema.safeParse(submitValue).success ||
+        validateTagSelections(submitValue.tags, testSelectionTypeRef.current) ||
+        validateTestSuiteSelections(submitValue.testSuites, testSelectionTypeRef.current)
+      )
+        return
+      const fingerprint = JSON.stringify(submitValue)
+      if (nativeReview && (!nativePrepared || nativePrepared.fingerprint !== fingerprint)) {
+        setNativePrepared(null)
+        setApprovedNativeChanges(null)
+        setSessionGrant(null)
+        setApiClientIdentities(null)
+        const prepared = await prepareNativeTestRunAction(submitValue, {
+          projectId,
+          moduleId,
+          independentTarget: independentTargetReview,
+        })
+        if (prepared.status !== 200 || !prepared.data) {
+          toast({
+            title: 'Native source review failed',
+            description: getActionErrorMessage(prepared),
+            variant: 'destructive',
+          })
+          return
+        }
+        const data = prepared.data as Omit<NativePrepared, 'fingerprint' | 'requestId'>
+        setNativePrepared({ ...data, fingerprint, requestId: crypto.randomUUID() })
+        setNativeFile(data.files.find(f => f.path.startsWith('tests/'))?.path ?? data.files[0]?.path ?? '')
+        return
+      }
+      if (nativePrepared?.targetReview?.changesData && approvedNativeChanges !== nativePrepared.targetReview.hash)
+        return
+      if (nativePrepared?.sessionReview && sessionGrant?.approvalHash !== nativePrepared.sessionReview.hash) return
+      if (nativePrepared?.apiClientReview && nativePrepared.apiClientReview.hash !== apiClientIdentities?.approvalHash)
+        return
+      const res =
+        nativeReview && nativePrepared
+          ? await createNativeTestRunAction(submitValue, nativePrepared.artifactHash, nativePrepared.requestId, {
+              projectId,
+              moduleId,
+              independentTargetHash: nativePrepared.targetReview?.hash,
+              credentialTargetHash: nativePrepared.credentialReview?.hash,
+              sessionIdentities: nativePrepared.sessionReview ? (sessionGrant ?? undefined) : undefined,
+              apiClientIdentities: nativePrepared.apiClientReview ? (apiClientIdentities ?? undefined) : undefined,
+              approveDataChanges:
+                !!nativePrepared.targetReview?.changesData &&
+                approvedNativeChanges === nativePrepared.targetReview.hash,
+            })
+          : await onSubmitAction(undefined, submitValue, id)
+      setSessionGrant(null)
+      if (nativePrepared?.apiClientReview) setApiClientIdentities(null)
       if (res.status === 200) {
         toast({
           title: successTitle,
@@ -120,19 +202,9 @@ const TestRunForm = ({
         })
         push(moduleExecutionHref(getTestRunSuccessPath(res.data), projectId, moduleId))
       }
-      if (res.status === 400) {
-        toast({
-          title: 'Error',
-          description: getActionErrorMessage(res),
-          variant: 'destructive',
-        })
-      }
-      if (res.status === 500) {
-        toast({
-          title: 'Error',
-          description: getActionErrorMessage(res),
-          variant: 'destructive',
-        })
+      if (res.status !== 200) {
+        if (nativeReview) setNativePrepared(null)
+        toast({ title: 'Error', description: getActionErrorMessage(res), variant: 'destructive' })
       }
     },
   })
@@ -370,13 +442,9 @@ const TestRunForm = ({
                 {field => {
                   return (
                     <div className="flex min-w-0 flex-col gap-2">
-                      <Label htmlFor={field.name}>Worker count</Label>
-                      <Input
-                        id={field.name}
-                        type="number"
-                        value={field.state.value}
-                        onChange={e => field.handleChange(Number(e.target.value))}
-                      />
+                      <Label htmlFor={field.name}>{id ? 'Requested workers' : 'Worker count'}</Label>
+                      <Input id={field.name} type="number" value={field.state.value} readOnly />
+                      <p className="text-xs text-muted-foreground">This runner uses one test worker.</p>
                       <TestRunFieldErrors errors={field.state.meta.errors} isTouched={field.state.meta.isTouched} />
                     </div>
                   )
@@ -388,6 +456,7 @@ const TestRunForm = ({
                     <div className="flex min-w-0 flex-col gap-2">
                       <Label htmlFor={field.name}>Browser Engine</Label>
                       <Select
+                        disabled={nativeReview}
                         items={getBrowserEngineOptions()}
                         value={field.state.value}
                         onValueChange={value => field.handleChange(value as BrowserEngine)}
@@ -413,6 +482,11 @@ const TestRunForm = ({
           <form.Subscribe selector={s => ({ values: s.values, canSubmit: s.canSubmit, isSubmitting: s.isSubmitting })}>
             {({ values, canSubmit, isSubmitting }) => {
               const account = requiredAccount(values)
+              const currentNative =
+                nativeReview &&
+                nativePrepared?.fingerprint === JSON.stringify(buildTestRunSubmitValue(values, testSelectionType))
+                  ? nativePrepared
+                  : null
               return (
                 <>
                   {account && (
@@ -423,10 +497,149 @@ const TestRunForm = ({
                       onReady={setReadyAccount}
                     />
                   )}
+                  {nativeReview && (
+                    <Card>
+                      <CardHeader className="p-4 pb-2">
+                        <CardTitle className="text-sm">Native source review</CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-3 p-4 pt-0">
+                        <p className="text-sm text-muted-foreground">
+                          {independentTargetReview
+                            ? 'Review the exact source and anonymous target. This standard independent native engine run is not the managed Journey network sandbox. Only use an environment you are authorized to test.'
+                            : "Review the selected engine's exact source before starting. Fixture preview requires one anonymous configured Chromium environment and one worker."}
+                        </p>
+                        {currentNative && (
+                          <>
+                            {currentNative.targetReview && (
+                              <p className="text-sm">
+                                Reviewed target: <code className="break-all">{currentNative.targetReview.baseUrl}</code>
+                              </p>
+                            )}
+                            {currentNative.targetReview?.changesData && (
+                              <label className="flex items-start gap-2 rounded border border-warning-border p-3 text-sm">
+                                <input
+                                  type="checkbox"
+                                  checked={approvedNativeChanges === currentNative.targetReview.hash}
+                                  onChange={event => {
+                                    setApprovedNativeChanges(
+                                      event.target.checked ? currentNative.targetReview!.hash : null,
+                                    )
+                                    if (!event.target.checked) setSessionGrant(null)
+                                  }}
+                                />
+                                <span>
+                                  Allow these reviewed tests to change data on this exact environment. Independent
+                                  native runs do not stop for each browser request.
+                                </span>
+                              </label>
+                            )}
+                            {currentNative.sessionReview && (
+                              <NativeSessionIdentityApproval
+                                key={currentNative.sessionReview.hash}
+                                review={currentNative.sessionReview}
+                                approved={sessionGrant?.approvalHash === currentNative.sessionReview.hash}
+                                onGrant={setSessionGrant}
+                              />
+                            )}
+                            {currentNative.apiClientReview && (
+                              <NativeApiClientIdentityApproval
+                                key={currentNative.apiClientReview.hash}
+                                review={currentNative.apiClientReview}
+                                onGrant={setApiClientIdentities}
+                                approved={apiClientIdentities?.approvalHash === currentNative.apiClientReview.hash}
+                              />
+                            )}
+                            <p className="text-xs text-muted-foreground">
+                              {currentNative.engine} · {currentNative.caseCount} scenarios ·{' '}
+                              {currentNative.executableHash.slice(0, 19)}
+                            </p>
+                            {currentNative.credentialReview && (
+                              <p className="text-xs text-muted-foreground">
+                                Reviewed credential environment: {currentNative.credentialReview.baseUrl} · version{' '}
+                                {currentNative.credentialReview.scopeVersion}
+                              </p>
+                            )}
+                            {currentNative.files.some(
+                              f =>
+                                f.path === 'credential-reporter.cjs' ||
+                                (f.path === 'actions.cjs' &&
+                                  f.source.includes('// appraise-native-credential-custody: v1')),
+                            ) && (
+                              <p className="rounded border bg-muted p-3 text-sm" role="note">
+                                {currentNative.files.some(
+                                  f =>
+                                    f.path.startsWith('tests/') &&
+                                    (f.source.includes('"id":"browser.mouse.click"') ||
+                                      f.source.includes('credentialSubmissionPath:"/login"')),
+                                )
+                                  ? 'Managed credential login preview: one reviewed POST /login on the owned fixture requires your explicit permission. No redirect or second write is allowed.'
+                                  : 'Managed credential preview: fill the configured credential only on the owned fixture. The credential is resolved privately at runtime. Network writes are refused.'}
+                              </p>
+                            )}
+                            <Label htmlFor="native-source-file">Review executable file</Label>
+                            <select
+                              id="native-source-file"
+                              className="w-full rounded border bg-background p-2 text-sm"
+                              value={nativeFile}
+                              onChange={e => setNativeFile(e.target.value)}
+                            >
+                              {currentNative.files.map(f => (
+                                <option key={f.path} value={f.path}>
+                                  {f.path}
+                                </option>
+                              ))}
+                            </select>
+                            <pre className="max-h-96 overflow-auto rounded border bg-muted p-3 text-xs">
+                              {currentNative.files.find(f => f.path === nativeFile)?.source}
+                            </pre>
+                            <Button
+                              nativeButton={false}
+                              variant="outline"
+                              size="sm"
+                              render={
+                                <a
+                                  href={
+                                    '/api/authoring/native-export?' +
+                                    new URLSearchParams({ project: projectId, artifact: currentNative.artifactHash })
+                                  }
+                                />
+                              }
+                            >
+                              Download exact source
+                            </Button>
+                          </>
+                        )}
+                      </CardContent>
+                    </Card>
+                  )}
                   <div>
-                    <Button type="submit" disabled={!canSubmit || (!!account && readyAccount !== account.identity)}>
+                    <Button
+                      type="submit"
+                      disabled={
+                        !canSubmit ||
+                        (!!account && readyAccount !== account.identity) ||
+                        (!!currentNative?.apiClientReview &&
+                          apiClientIdentities?.approvalHash !== currentNative.apiClientReview.hash) ||
+                        (!!currentNative?.targetReview?.changesData &&
+                          approvedNativeChanges !== currentNative.targetReview.hash) ||
+                        (!!currentNative?.sessionReview &&
+                          sessionGrant?.approvalHash !== currentNative.sessionReview.hash)
+                      }
+                    >
                       <Play className="size-4" />
-                      <span className="font-medium">{isSubmitting ? 'Starting…' : 'Start'}</span>
+                      <span className="font-medium">
+                        {nativeReview
+                          ? isSubmitting
+                            ? currentNative
+                              ? 'Starting native run…'
+                              : 'Preparing source…'
+                            : currentNative
+                              ? 'Start reviewed native run'
+                              : 'Review native source'
+                          : isSubmitting
+                            ? 'Starting…'
+                            : 'Start'}
+                      </span>
                     </Button>
                   </div>
                 </>

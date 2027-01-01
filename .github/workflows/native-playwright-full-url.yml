@@ -1,0 +1,20 @@
+name: Playwright native full URL assertion
+on:
+  push:
+    branches: [codex/engine-native-playwright-full-url]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: npx --no-install vitest run src/lib/engine-native/playwright-parity.test.ts src/lib/engine-native/playwright-coverage.test.ts src/lib/engine-native/playwright-stateful.test.ts --maxWorkers=1

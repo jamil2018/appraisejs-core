@@ -11,6 +11,7 @@ export const chatScenarioReviewSchema = z
     portfolioRevisionId: qualityJourneyIdentifierSchema,
     portfolioHash: digest,
     reviewHash: digest,
+    placementHash: digest.optional(),
     stateHash: digest,
     pendingScenarioRevisionIds: z.array(qualityJourneyIdentifierSchema).min(1).max(512),
   })

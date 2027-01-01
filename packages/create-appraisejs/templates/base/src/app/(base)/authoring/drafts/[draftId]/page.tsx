@@ -1,3 +1,4 @@
+import { readPersonalDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
 import Link from 'next/link'
 import { randomUUID } from 'node:crypto'
 import { notFound } from 'next/navigation'
@@ -169,6 +170,7 @@ export default async function ScenarioDraftPage({
         <p role="alert">{loadError}</p>
       ) : (
         <TestCaseForm
+          initialAuthoringView={(await readPersonalDefaults()).scenarioEditor}
           key={draft?.id ?? requestedSuite ?? selectedModule?.id ?? query.offer ?? 'new'}
           {...resources}
           testSuites={availableSuites}

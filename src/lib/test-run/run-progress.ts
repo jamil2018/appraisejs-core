@@ -34,6 +34,8 @@ export type RunPermissionRequest = {
   method: string
   url: string
   body: string
+  /** Managed fixture credential submission; the request body is intentionally not exposed. */
+  protectedCredential?: true
   expiresAt: string
 }
 

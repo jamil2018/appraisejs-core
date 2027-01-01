@@ -2,11 +2,12 @@
 
 import { spawn } from 'node:child_process'
 import path from 'node:path'
+import { readFileSync } from 'node:fs'
 import { attachLauncher, workspaceBinding } from './lib/launcher.mjs'
 
 import { resolveLocalNextArgs } from './lib/local-startup.mjs'
 import { ensureBuiltInStepDefinitionReadiness } from './lib/built-in-readiness.mjs'
-import { ensureCucumberRuntimeReadiness } from './lib/runtime-readiness.mjs'
+import { ensureSelectedRuntimeReadiness } from './lib/runtime-readiness.mjs'
 import { ensureOperationHandlerSourceCurrent } from './lib/operation-handler-source-readiness.mjs'
 import { assertDatabaseCompatibility } from './lib/database-compatibility.mjs'
 
@@ -16,9 +17,16 @@ const nextBin = path.join(process.cwd(), 'node_modules', 'next', 'dist', 'bin', 
 const launched = mode === 'launch'
 try {
   const observeStop = launched ? attachLauncher() : undefined
+  const manifest = JSON.parse(readFileSync(path.join(process.cwd(), 'package.json'), 'utf8'))
+  if (manifest.appraiseNativeReviewOnly === true) {
+    process.env.APPRAISE_ENGINE_NATIVE_REVIEW = '1'
+    process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS = '1'
+    process.env.APPRAISE_NATIVE_PACKAGE_NO_CUCUMBER = '1'
+    if (process.platform === 'win32') process.env.APPRAISE_NATIVE_WINDOWS_QUALIFICATION = '1'
+  }
   await assertDatabaseCompatibility()
   ensureOperationHandlerSourceCurrent()
-  ensureCucumberRuntimeReadiness(process.platform === 'win32' ? 'npm.cmd' : 'npm')
+  ensureSelectedRuntimeReadiness(process.platform === 'win32' ? 'npm.cmd' : 'npm')
   ensureBuiltInStepDefinitionReadiness(process.platform === 'win32' ? 'npm.cmd' : 'npm')
   // Keep Next bound to the SQLite file that passed the startup guard.
   const { workspace, url } = workspaceBinding(process.cwd(), process.env)

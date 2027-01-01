@@ -1,0 +1,76 @@
+name: Native stock scaffold and lint qualification
+on:
+  push:
+    branches: [codex/native-stock-scaffold-lint-fixes]
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm --prefix packages/appraisejs ci
+      - run: npm run lint -- --max-warnings=0
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            packages/appraisejs/package-lock.json
+            packages/create-appraisejs/package-lock.json
+      - run: npm ci
+      - run: npm --prefix packages/appraisejs ci
+      - run: npm --prefix packages/create-appraisejs ci
+      - run: npm --prefix packages/appraisejs run build
+      - run: npm --prefix packages/create-appraisejs run build
+      - run: npm run release:check:packages
+  fallow:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm --prefix packages/appraisejs ci
+      # Historical qualification scripts import the archived compatibility build.
+      # Build that analysis prerequisite only; native app execution/exports remain independent.
+      - run: npx prisma generate
+      - run: npm run build:cucumber-runtime
+      - name: Check existing quality baseline
+        run: npm run quality:fallow:release > fallow-release.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-stock-fallow-report
+          path: fallow-release.json
+      - name: Summarize changed findings without altering the quality gate
+        if: always()
+        run: node -e 'const fs=require("node:fs");const s=fs.readFileSync("fallow-release.json","utf8");console.log(s.slice(-12000))'
+
+  storage-refusal:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: file:./e2e.db
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx vitest run scripts/lib/database-compatibility.test.ts

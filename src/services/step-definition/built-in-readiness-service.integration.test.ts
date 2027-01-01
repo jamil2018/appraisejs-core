@@ -1,3 +1,4 @@
+import { nativeAdvancedActionDefinitions } from '@/lib/engine-native/native-action-catalog'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -16,6 +17,7 @@ import {
 } from './ready-step-definition-search-index'
 import { ensureBuiltInStepDefinitionReadiness } from './built-in-readiness-service'
 
+const readyCount = builtInStepDefinitions.length + nativeAdvancedActionDefinitions.length
 let workspace: string
 let prisma: PrismaClient
 
@@ -35,7 +37,7 @@ describe('built-in Step Definition readiness', { timeout: 60_000 }, () => {
   it('seeds a pristine registry and binds its manifest to immutable source and ready-index content', async () => {
     const receipt = await ensureBuiltInStepDefinitionReadiness(prisma)
 
-    expect(receipt).toMatchObject({ seeded: builtInStepDefinitions.length, repaired: 0, unchanged: 0, conflicting: 0 })
+    expect(receipt).toMatchObject({ seeded: readyCount, repaired: 0, unchanged: 0, conflicting: 0 })
     expect(receipt.manifestHash).toMatch(/^sha256:[a-f0-9]{64}$/)
     expect(receipt.manifestHash).not.toBe(
       stepDefinitionContentHash(builtInStepDefinitions.map(definition => definition.identity)),
@@ -52,7 +54,7 @@ describe('built-in Step Definition readiness', { timeout: 60_000 }, () => {
     expect(replay).toMatchObject({
       seeded: 0,
       repaired: 0,
-      unchanged: builtInStepDefinitions.length,
+      unchanged: readyCount,
       conflicting: 0,
     })
     expect(replay.manifestHash).toBe(first.manifestHash)
@@ -77,7 +79,7 @@ describe('built-in Step Definition readiness', { timeout: 60_000 }, () => {
     await expect(ensureBuiltInStepDefinitionReadiness(prisma)).resolves.toMatchObject({
       seeded: 0,
       repaired: 1,
-      unchanged: builtInStepDefinitions.length - 1,
+      unchanged: readyCount - 1,
       conflicting: 0,
     })
   })

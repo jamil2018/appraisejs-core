@@ -1,3 +1,10 @@
+import { automaticNativeDecision } from '@/services/coordinator/prepared-scenario-approval'
+import { readModulePaths } from '@/services/shared/module-paths'
+import { preparedIntentRelations, verifiedMappings } from '@/services/coordinator/prepared-approved-intent'
+import { verifiedTargetPacket, currentReviewedGroup } from '@/services/coordinator/journey-suite-custody'
+import { readSavedActionDisplays } from '@/services/test-case/saved-action-display'
+import { safeActionText } from '@/lib/action-invocation-display'
+import { withProjectScope } from '@/lib/project-scope'
 import { z } from 'zod'
 
 import type { getQualityJourneyAutomationContext } from '@/services/coordinator/quality-journey-automation-service'
@@ -80,9 +87,16 @@ type SourceScenario = {
   scenarioRevisionId: string
   stableScenarioId: string
   behavioralIntentJson: string
-  decisions?: Array<{ id: string; actor: string; decision: string; carriedFromDecisionId: string | null }>
+  decisions?: Array<{
+    id: string
+    actor: string
+    decision: string
+    idempotencyKey?: string
+    carriedFromDecisionId: string | null
+  }>
 }
 type DisplayMaterialization = Pick<Materialization, 'status' | 'scenarioRevisionId'> & {
+  preparationVerified?: boolean
   decisionId?: string
   preparedCapsule:
     (Pick<NonNullable<Materialization['preparedCapsule']>, 'id' | 'manifestJson'> & { capsuleHash?: string }) | null
@@ -181,7 +195,11 @@ function preparedScenarioFromRecord(
       ...(scenario?.decisions && {
         directApproval: scenario.decisions.some(
           d =>
-            d.id === record.decisionId && d.actor === 'USER' && d.decision === 'APPROVED' && !d.carriedFromDecisionId,
+            !automaticNativeDecision(d.idempotencyKey) &&
+            d.id === record.decisionId &&
+            d.actor === 'USER' &&
+            d.decision === 'APPROVED' &&
+            !d.carriedFromDecisionId,
         ),
       }),
       ...(record.preparedCapsule.capsuleHash ? { capsuleHash: record.preparedCapsule.capsuleHash } : {}),
@@ -207,8 +225,75 @@ export async function readPreparedScenarioData(
       scenarioRevisionId: true,
       stableScenarioId: true,
       behavioralIntentJson: true,
-      decisions: { select: { id: true, actor: true, decision: true, carriedFromDecisionId: true } },
+      decisions: {
+        select: { id: true, actor: true, decision: true, idempotencyKey: true, carriedFromDecisionId: true },
+      },
     },
   })
-  return preparedScenarioData(materializations, sourceScenarios)
+  const scenarios = preparedScenarioData(materializations, sourceScenarios)
+  if (!scenarios.length) return scenarios
+  const ids = materializations.flatMap(row =>
+    row.preparationVerified && row.preparedCapsule ? [row.preparedCapsule.id] : [],
+  )
+  if (!ids.length) return scenarios
+  const rows = await prisma.qualityJourneyAutomationMaterialization.findMany({
+    where: { targetProjectId: scope.projectId, journeyId: scope.journeyId, preparedCapsule: { id: { in: ids } } },
+    include: preparedIntentRelations,
+  })
+  const packets = rows.flatMap(row => {
+    if (!row.preparedCapsule || !verifiedMappings(row)) return []
+    const packet = verifiedTargetPacket(row.targetBindingAssociations[0]!.targetBinding)
+    if (!packet || packet.targetProjectId !== scope.projectId) return []
+    return [{ capsuleId: row.preparedCapsule.id, revisionId: row.scenarioRevisionId, packet }]
+  })
+  const actions = await readSavedActionDisplays(
+    packets.flatMap(({ capsuleId, packet }) =>
+      packet.testCase.steps.map(step => ({ id: capsuleId + ':' + step.order, invocationJson: step.invocationJson })),
+    ),
+    scope.projectId,
+  )
+  const paths = await readModulePaths(prisma, scope.projectId)
+  const activeSuites = new Map<string, boolean>()
+  for (const { capsuleId, revisionId, packet } of packets) {
+    const scenario = scenarios.find(item => item.capsuleId === capsuleId)
+    if (!scenario) continue
+    const current = activeSuites.get(packet.suite.id) ?? (await currentReviewedGroup(prisma, packet))
+    activeSuites.set(packet.suite.id, current)
+    if (current)
+      scenario.workspace = {
+        path: (paths.get(packet.moduleId) ?? 'Module unavailable') + ' / ' + packet.suite.name,
+        href:
+          withProjectScope('/test-cases/' + encodeURIComponent(packet.testCase.id), scope.projectId) +
+          '&capsule=' +
+          encodeURIComponent(capsuleId),
+        revisionId,
+      }
+    attachSavedActions(scenario, actions)
+  }
+  return scenarios
+}
+
+function attachSavedActions(scenario: PreparedScenario, actions: Awaited<ReturnType<typeof readSavedActionDisplays>>) {
+  for (const [index, operation] of scenario.operations.entries()) {
+    const action = actions[scenario.capsuleId + ':' + index] ?? null
+    operation.frozen = !scenario.workspace
+    operation.action = action
+    const step = scenario.steps.find(item => item.id === operation.stepId)
+    protectArguments(operation, step)
+    if (step) {
+      step.action = safeActionText(step.action, action)
+      if (step.expected) step.expected = safeActionText(step.expected, action)
+    }
+  }
+}
+
+function protectArguments(operation: ScenarioOperation, step?: ScenarioFlowStep) {
+  const { action } = operation
+  if (!action?.resolved || action.withheld || confidential.test(step?.action ?? '')) {
+    operation.inputs = operation.inputs.map(input => ({ ...input, value: 'Hidden value' }))
+    if (action) {
+      action.withheld = true
+      action.parameters = action.parameters.map(input => ({ ...input, value: 'Hidden value' }))
+    }
+  }
 }

@@ -2,9 +2,13 @@
   "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
   "entry": [
     "src/app/(base)/**/*.{ts,tsx}",
+    "src/app/not-found.tsx",
     "scripts/**/*.{ts,tsx,js,mjs,cjs}",
     "e2e/helpers/scaffold-installed-smoke.mjs",
     "e2e/helpers/start-chat-journey-server.mjs",
+    "tasks/internal/qualification/native-engine-artifacts/verify.cjs",
+    "tasks/internal/qualification/native-engine-artifacts/playwright/checkout.spec.cjs",
+    "tasks/internal/qualification/native-engine-artifacts/selenium/checkout.test.cjs",
     "src/lib/action-contracts.ts",
     "src/lib/action-catalog/index.ts",
     "src/lib/catalog-contracts/index.ts",
@@ -28,7 +32,8 @@
     "@locator-picker-companion/session-file",
     "@locator-picker-companion/types",
     "chai",
-    "dotenv"
+    "dotenv",
+    "react-dom"
   ],
   "duplicates": {
     "ignore": ["automation/**", "packages/**", "registry/**", "templates/**"]

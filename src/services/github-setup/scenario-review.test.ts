@@ -35,7 +35,16 @@ const files = playwrightProjectFiles(project, [
 ])
 const exported = {
   files,
-  scenarios: [{ scenarioRevisionId, journeyId: 'journey', title: 'Verify receipt', intent: ['Receipt is shown'] }],
+  scenarios: [
+    {
+      scenarioRevisionId,
+      journeyId: 'journey',
+      testCaseId: 'case',
+      changesData: false,
+      title: 'Verify receipt',
+      intent: ['Receipt is shown'],
+    },
+  ],
   review: new Map([[scenarioRevisionId, compile.reviewSteps]]),
 }
 const blob = (path: string) => {

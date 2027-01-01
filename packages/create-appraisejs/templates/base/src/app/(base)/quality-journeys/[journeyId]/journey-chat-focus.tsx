@@ -1,3 +1,4 @@
+import { readJourneyTargets } from '@/services/workspace-defaults/journey-targets'
 import { hasVerifiedPreparedIntent, preparedIntentRelations } from '@/services/coordinator/prepared-approved-intent'
 import Link from 'next/link'
 import { getOperatorTriageAvailable } from '@/services/coordinator/app-managed-triage-service'
@@ -164,17 +165,13 @@ export async function readJourneyChatFocus({
     scenarios,
   })
   const href = `/quality-journeys/${encodeURIComponent(journeyId)}?project=${encodeURIComponent(projectId)}#${focus.destination}`
+  const freshTargets = async () =>
+    (await readJourneyTargets(projectId, journeyId, journey.journey.activeRevisionIds.journey)).execution
   const permission = chatExecution?.permission
   if (savedConversationId && permission && (stage === 'AUTOMATION' || !latestCycle)) {
     const actionablePermission = permission.status === 'REQUESTED' && !permission.stale && !permission.expired
     const replacementEnvironments =
-      stage === 'AUTOMATION' && (permission.stale || permission.expired)
-        ? await prisma.environment.findMany({
-            where: { targetProjectId: projectId, archivedAt: null },
-            select: { id: true, name: true },
-            orderBy: { name: 'asc' },
-          })
-        : null
+      stage === 'AUTOMATION' && (permission.stale || permission.expired) ? await freshTargets() : null
     return {
       observation,
       ...(actionablePermission
@@ -254,11 +251,7 @@ export async function readJourneyChatFocus({
             }),
           ])
         : ([[], []] as const),
-      prisma.environment.findMany({
-        where: { targetProjectId: projectId, archivedAt: null },
-        select: { id: true, name: true },
-        orderBy: { name: 'asc' },
-      }),
+      freshTargets(),
       qualityJourneyRemediationScope(journeyId, journey.journey.activeCycleId, prisma),
     ])
     const scenarioRevisionIds =
@@ -295,6 +288,7 @@ export async function readJourneyChatFocus({
           )}
           {ready ? (
             <ChatRunRequest
+              key={JSON.stringify([journeyId, observation.stateHash, environments.map(row => row.id)])}
               conversationId={savedConversationId}
               journeyId={journeyId}
               expectedStateHash={journey.journey.stateHash}

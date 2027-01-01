@@ -1,3 +1,5 @@
+import { readSavedScenarioLineage } from '@/services/test-case/saved-scenario-lineage'
+import { readReviewPlacement } from './reviewed-placement'
 import { seedHistoricalJourney } from '@/test/historical-journey-fixture'
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
@@ -1028,8 +1030,22 @@ describe('Quality Journey Phase 3 through Phase 5 control plane', () => {
         { journeyId: created.journey.journeyId, targetProjectId: 'target-analysis-1' },
         client,
       )
+      const placement = await readReviewPlacement(
+        client,
+        {
+          ...reviewed.portfolio,
+          scenarios: reviewed.portfolio.scenarios.filter(row => row.scenarioRevisionId !== 'scenario-3-r1'),
+        },
+        'target-analysis-1',
+        created.journey.journeyId,
+        'SCENARIO_REVIEW',
+        'APP_SERVER_LOCAL_V1',
+      )
+      expect(placement?.groups).toMatchObject([{ suite: 'Checkout', sharedTarget: true }])
+      expect(placement?.conflict).toBeNull()
       await decideQualityJourneyScenarios(
         {
+          placementHash: placement!.hash,
           expectedReviewHash: reviewed.portfolio.reviewHash,
           approvedScenarioRevisionIds: ['scenario-1-r1', 'scenario-2-r1'],
           rejectedScenarioRevisionIds: ['scenario-3-r1'],
@@ -1233,6 +1249,26 @@ describe('Quality Journey Phase 3 through Phase 5 control plane', () => {
           where: { journeyId: created.journey.journeyId, status: 'MATERIALIZED' },
         }),
       ).toBe(2)
+      expect(await client.testCase.count({ where: { targetProjectId: 'target-analysis-1', title: 'Checkout' } })).toBe(1)
+      const sharedCase = await client.testCase.findFirstOrThrow({
+        where: { targetProjectId: 'target-analysis-1', title: 'Checkout' },
+        include: { steps: true, TestSuite: true },
+      })
+      const saved = { ...sharedCase, testSuiteIds: sharedCase.TestSuite.map(suite => suite.id) }
+      const approvals = await client.qualityJourneyAutomationMaterialization.findMany({
+        where: { testCaseId: saved.id },
+        include: { preparedCapsule: true, scenarioRevision: true },
+      })
+      expect(approvals).toHaveLength(2)
+      for (const approval of approvals) {
+        const capsuleId = approval.preparedCapsule!.id
+        expect(await readSavedScenarioLineage('target-analysis-1', saved, capsuleId, client)).toMatchObject({
+          revisionId: approval.scenarioRevisionId,
+          approvedSteps: [approval.scenarioRevision.stableScenarioId + '-step'],
+        })
+        expect(await readSavedScenarioLineage('foreign', saved, capsuleId, client)).toBeNull()
+      }
+      expect(await readSavedScenarioLineage('target-analysis-1', saved, 'missing', client)).toBeNull()
       await authority.fenceAndReadAccepted([
         'ANALYSIS_SUBMIT',
         'TARGET_OBSERVATION_SUBMIT',

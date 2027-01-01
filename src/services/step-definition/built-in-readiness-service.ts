@@ -1,3 +1,4 @@
+import { nativeAdvancedActionDefinitions } from '@/lib/engine-native/native-action-catalog'
 import type { PrismaClient } from '@prisma/client'
 
 import {
@@ -31,8 +32,12 @@ type PersistedBuiltIn = {
   publicationReceipt: { receiptJson: string } | null
 }
 
+function reviewedSourceDefinitions() {
+  return [...builtInStepDefinitions, ...nativeAdvancedActionDefinitions]
+}
+
 function sourceRows(): ReadyStepDefinitionRow[] {
-  return builtInStepDefinitions
+  return reviewedSourceDefinitions()
     .map(definition => ({
       id: definition.identity.id,
       version: definition.identity.version,
@@ -46,7 +51,7 @@ function sourceRows(): ReadyStepDefinitionRow[] {
 function sourceManifestHash(readyIndexHash: string) {
   return stepDefinitionContentHash({
     readyIndexHash,
-    definitions: builtInStepDefinitions
+    definitions: reviewedSourceDefinitions()
       .map(definition => ({
         id: definition.identity.id,
         version: definition.identity.version,
@@ -88,7 +93,7 @@ function assertReadyIndexMatchesSource(rows: ReadyStepDefinitionRow[]) {
  * a seed. The final receipt binds source hashes to the ready search index. */
 export async function ensureBuiltInStepDefinitionReadiness(database: PrismaClient): Promise<BuiltInReadinessReceipt> {
   const registry = new StepDefinitionRegistryService(database)
-  const sourceIdentities = builtInStepDefinitions.map(definition => ({
+  const sourceIdentities = reviewedSourceDefinitions().map(definition => ({
     id: definition.identity.id,
     version: definition.identity.version,
   }))
@@ -111,7 +116,7 @@ export async function ensureBuiltInStepDefinitionReadiness(database: PrismaClien
   let unchanged = 0
   let conflicting = 0
 
-  for (const definition of builtInStepDefinitions) {
+  for (const definition of reviewedSourceDefinitions()) {
     const key = `${definition.identity.id}@${definition.identity.version}`
     const prior = existing.get(key)
     try {

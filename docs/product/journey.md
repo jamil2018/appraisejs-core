@@ -2,8 +2,8 @@
 
 ## Before you begin
 
-[Connect a provider](chat.md) first. The **Chat** and **Journey** switch keeps your text, provider,
-model, effort and autonomy in the same project and tab. [See how Journey-only choices work](chat.md#start-locally).
+[Connect a provider](chat.md) first. The **Chat** and **Journey** switch keeps your text, autonomy and explicit model choices
+in the same project and tab. Untouched choices follow the [defaults](settings.md) for each mode. [See how Journey-only choices work](chat.md#start-locally).
 Reloading or changing projects clears the unsent draft and its choices. Use **+** to attach a text file to the
 Journey. Switching modes discards that attachment. Choose an active environment on an owned, disposable site where page reads are safe.
 
@@ -40,6 +40,13 @@ model. They are the agent's notes, so check the saved criteria, scenarios and re
    questions and check exclusions. Approve only the scenarios you intend. A scenario that
    changes data, such as adding an item to a cart, says so. Design checks never send that change.
    **Details** shows how each scenario proves its criteria.
+   Check **Proposed test placement** before approving. Managed preparation groups approved checks
+   on the same page or for the same requirements within their reviewed module. A separate module
+   must be compatible in Discovery and bound to the scenario. When equivalent revisions propose
+   sharing one saved test, preparation verifies that all bound Actions and inputs match.
+   Ask for changes to correct the placement.
+   A retry of the same preparation keeps the original tests. A separate Journey cannot adopt another Journey’s group. Preparation stops if it would have to change group membership
+   or create a conflicting name.
    If a newer version is available, choose **Load latest Journey**. Review actions stay disabled
    until you can see the current scenarios. Recheck the pending count before deciding.
    Open **Ask for changes** to send feedback or reject scenarios. Open **Comments** to leave a note with
@@ -52,7 +59,11 @@ model. They are the agent's notes, so check the saved criteria, scenarios and re
    with literal examples keep those values. For live filtering, say that results change while typing
    without pressing Enter. For an empty result, ask for a term absent from current records. If you name
    a specific search term, Appraise may ask you to confirm public examples before it checks the page.
-4. After preparation, choose **Review run permission**, or type it in the Journey's chat. Verify the environment, the tests
+4. After preparation, use **Open scenario** or **View flow** to inspect the saved case.
+   When several approvals share one test, choose the revision you want. Both views keep its approved steps and source history.
+   Journey locks allow inspection. **Inspect prepared actions** shows the ordered Action functions
+   for each planned step. A step may expand into multiple operations.
+   To run the checks, choose **Review run permission**, or type it in the Journey's chat. Verify the environment, the tests
    and which of them change data. **Details** lists the browser and the exact operations.
    If a binding changed, request a fresh review. Consent only to the reviewed selection.
    Ordinary steps run on their own. When a test is about to change data, the run pauses and shows the exact
@@ -66,7 +77,10 @@ model. They are the agent's notes, so check the saved criteria, scenarios and re
 
 ## Choose how much Appraise does on its own
 
-Set **Autonomy** in the Chat or Journey composer. The initial setting is **Ask at each step**. Switching modes keeps your choice.
+Native Journeys always **Ask at each step**. Approve the scenarios, review the source and grant permission
+for the selected environment separately. Automatic approvals from earlier workspaces do not grant native permission.
+
+In compatibility workspaces, set **Autonomy** in the Chat or Journey composer. The initial setting is **Ask at each step**. Switching modes keeps your choice.
 A checkmark shows the current setting. Select **Learn more** for details about when Appraise always pauses.
 
 | Setting                | Criteria, scenarios and first test run | Changes to data      |

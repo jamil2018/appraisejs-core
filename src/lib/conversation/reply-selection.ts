@@ -11,7 +11,7 @@ import { isChatGptReplyModel } from './reply-selection-models'
 
 export const chatReplyProviderNames = { CHATGPT: 'ChatGPT', CLAUDE_CODE: 'Claude Code', CURSOR: 'Grok Build' } as const
 export const chatReplyProviderRoutes = { CHATGPT: 'chatgpt', CLAUDE_CODE: 'claude-code', CURSOR: 'cursor' } as const
-export const nativeChatReplyProvider = z.enum(['CLAUDE_CODE', 'CURSOR'])
+const nativeChatReplyProvider = z.enum(['CLAUDE_CODE', 'CURSOR'])
 
 const routingSchema = z
   .object({
@@ -28,6 +28,9 @@ const shared = {
   effort: managedWorkerEffortSchema.optional(),
   routing: routingSchema.optional(),
   autonomy: journeyAutonomySchema.optional(),
+  // Only new, untouched Chat selections defer to a separately configured Journey model.
+  // Older saved chats lack provenance, so preserve their exact selection.
+  useJourneyDefaults: z.literal(true).optional(),
 }
 
 const openAiSelection = z
@@ -85,7 +88,7 @@ export function resolveChatSelection(selection: ChatReplySelection, content: str
   return selection
 }
 
-export function savedChatSelection(selection: ChatReplySelection) {
+function savedChatSelection(selection: ChatReplySelection) {
   if (!selection.routing?.primaryOnly) return selection
   const routing = { ...selection.routing }
   delete routing.primaryOnly

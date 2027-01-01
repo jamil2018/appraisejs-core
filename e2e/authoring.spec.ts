@@ -113,6 +113,11 @@ test.describe('Test authoring @authoring', () => {
     await expect(page.getByRole('tab', { name: 'Graph', selected: true })).toBeVisible()
     await addStepDefinitionToFlow(page)
     await expect(page.getByRole('button', { name: 'Remove Navigate to URL' })).toBeVisible()
+    const graphActions = page.getByLabel('Graph step editor').getByRole('region', { name: 'Action function' })
+    const linearActions = page.getByLabel('Linear step editor').getByRole('region', { name: 'Action function' })
+    const navigate = 'browser.navigation.goto(url: string)'
+    const viewport = 'browser.viewport.set(width: number, height: number)'
+    await expect(graphActions.locator(':scope > code')).toHaveText([navigate])
 
     await selectStepDefinitionForFlow(page, 'Set viewport size')
     await expect(page.getByRole('dialog', { name: 'Configure step parameters' })).toBeVisible()
@@ -124,6 +129,8 @@ test.describe('Test authoring @authoring', () => {
     await page.getByRole('tab', { name: 'Linear' }).click()
     await expect(page.getByLabel('Linear step editor')).toBeVisible()
     await expect(page.getByText('When the user navigates to the / url')).toBeVisible()
+    await expect(linearActions.locator(':scope > code')).toHaveText([navigate, viewport])
+    await expect(linearActions.last().locator('dd')).toHaveText(['1440', '900'])
     await page.getByRole('button', { name: 'Move Set viewport size up' }).click()
     await expect(page.getByRole('button', { name: 'Move Set viewport size up' })).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Move Navigate to URL up' })).toBeEnabled()
@@ -207,6 +214,8 @@ test.describe('Test authoring @authoring', () => {
     await expect(page.getByText('When the user navigates to the /linear url')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Move Set viewport size up' })).toBeDisabled()
     await page.getByRole('tab', { name: 'Graph' }).click()
+    await expect(graphActions.locator(':scope > code')).toHaveText([viewport, navigate])
+    await expect(graphActions.last().locator('dd')).toHaveText(['/linear'])
     await page.locator('[data-invocation-edit]').last().click()
     await page.getByRole('textbox', { name: 'url' }).fill('/graph-reloaded')
     await page.getByRole('button', { name: 'Save step' }).click()
@@ -234,6 +243,8 @@ test.describe('Test authoring @authoring', () => {
     await page.getByRole('button', { name: /Continue/ }).click()
     await page.getByRole('tab', { name: 'Linear' }).click()
     await expect(page.getByText('When the user navigates to the /graph-reloaded url')).toBeVisible()
+    await expect(linearActions.locator(':scope > code')).toHaveText([viewport, navigate])
+    await expect(linearActions.last().locator('dd')).toHaveText(['/graph-reloaded'])
     await expect(page.getByText('Legacy sidecar title', { exact: true })).toHaveCount(0)
     await Promise.all(
       Object.entries(legacyFiles).map(async ([name, contents]) => {

@@ -45,7 +45,7 @@ async function directory(root: string, create: boolean) {
 // Name the opened directory itself, so a later rename or link swap cannot
 // redirect a write. macOS cannot resolve names below /dev/fd, but it opens
 // a directory by device and inode, which the open handle keeps in use.
-async function anchorOf(handle: FileHandle, dest: string) {
+export async function anchorOf(handle: FileHandle, dest: string) {
   if (process.platform !== 'darwin') {
     const anchor = (process.platform === 'linux' ? '/proc/self/fd/' : '/dev/fd/') + handle.fd
     if ((await fs.realpath(anchor)) !== dest) throw invalid()

@@ -1,0 +1,42 @@
+name: Native advanced file visual accessibility proof
+on:
+  push:
+    branches: [codex/native-advanced-automation-review, codex/appraise-1.0-combined-review, codex/native-file-visual-accessibility]
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      APPRAISE_ADVANCED_ARTIFACT_PROOF: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install vitest run src/lib/engine-native/advanced-artifact.test.ts src/lib/engine-native/advanced-artifact-browser.integration.test.ts --reporter=default
+  physical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [playwright, selenium]
+    env:
+      APPRAISE_ADVANCED_ARTIFACT_BROWSER: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - if: matrix.engine == 'playwright'
+        run: npx --no-install playwright install --with-deps chromium
+      - if: matrix.engine == 'selenium'
+        run: |
+          set -euo pipefail
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+      - run: npx --no-install vitest run src/lib/engine-native/advanced-artifact-browser.integration.test.ts --reporter=default

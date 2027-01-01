@@ -524,6 +524,98 @@
     {
       "name": "20261229120000_resources_outside_journeys",
       "checksum": "257c58f59527acac8e3ec21b53cb53f95a12d9bf0301aa660478026846a7a10c"
+    },
+    {
+      "name": "20270101040000_engine_native_artifact",
+      "checksum": "90488b0e9dca0ae71f4cc71cee41b349a2f3089f46aca3940446257c2f004c23"
+    },
+    {
+      "name": "20270101041000_native_project_engine_choice",
+      "checksum": "8ba1efbf028f7dbef99f08687e8389849aec4dade2ac9c93c1d1c86d55fcfdf9"
+    },
+    {
+      "name": "20270101042000_engine_native_qualification_receipts",
+      "checksum": "1dcf301da4057962e3f061e5981483f2af7856831b9a19c6c65d721ba27a2fe1"
+    },
+    {
+      "name": "20270101043000_reviewed_extension_engine_binding",
+      "checksum": "1bf93a52196c122c8db8a4f158f1fca1e62b1565b8dc6d641d3981c7ce484521"
+    },
+    {
+      "name": "20270101044000_reviewed_draft_engine_binding",
+      "checksum": "c9b1041c29b79ddc87817df5da014cae756d5f474bf9aa0d30ceda78f82957cb"
+    },
+    {
+      "name": "20270101045000_native_qualification_test_run_binding",
+      "checksum": "c89a34db37efc848ef21efd9592c2894b7bf7e78b1f492ff6a63c78ae1761deb"
+    },
+    {
+      "name": "20270101046000_native_qualification_cancellation",
+      "checksum": "a40682c0442fd92ba702354a304e3de50a05c764749c583c81b51d5fa10c99e2"
+    },
+    {
+      "name": "20270101047000_native_journey_preparation_binding",
+      "checksum": "d183cb297007a02faa063efca4d2d67e49134e11ef1834779c24374e6c1a6e59"
+    },
+    {
+      "name": "20270101048000_native_journey_execution_receipt_scope",
+      "checksum": "8619d7afd50b4c5babbe1a374eb040237ca197eab3b33f32b6be7fb3efddb454"
+    },
+    {
+      "name": "20270101049000_native_journey_source_preparation_revision",
+      "checksum": "e0e877fcc543cfebdcab254039c49e6f77fd7b09d79ef1325dd2a2579446b4ba"
+    },
+    {
+      "name": "20270101050000_native_run_policy_receipt",
+      "checksum": "e04803a6ebdc25e914ea339bf53aefd27edcb81f864b906d7f1918264af6602d"
+    },
+    {
+      "name": "20270101051000_native_run_permission",
+      "checksum": "eec36cb2eeeb11473542fc75130315d9333e7e8932ef8af5c1778167ccc6dc3a"
+    },
+    {
+      "name": "20270101052000_native_run_artifact_custody",
+      "checksum": "2c060b53efec2455f9836cc32130bbef73f3278d9bc07198b3a85af0c846a47d"
+    },
+    {
+      "name": "20270101054000_native_independent_target_review",
+      "checksum": "c6e21ed895eb1d72e40166842f5b57ad6f08852c2dd5405b5d8937a48c6a5cb0"
+    },
+    {
+      "name": "20270101055000_native_credential_issue",
+      "checksum": "70766a6b8fe27cfb17b5dfef02279db93202d874d865a1bb79252fd2978bf398"
+    },
+    {
+      "name": "20270101060000_native_https_trust",
+      "checksum": "1ab9763544f1e716f43d15f6523267e8b64b2560a6ea99790b68fd18263a8de7"
+    },
+    {
+      "name": "20270101090000_workspace_defaults",
+      "checksum": "4848704e3c7c11df46716ce4ac2d3607e45cfe7b198661614baf0b9532688deb"
+    },
+    {
+      "name": "20270101120000_native_reviewed_fixture",
+      "checksum": "3794b1ccff9c4050b83300dba96da3ac905696525920ec2a7172cdf25d0e356f"
+    },
+    {
+      "name": "20270101121500_native_scenario_flow",
+      "checksum": "122cdb0dc54b227041c92429a096d15c51b8fff7c188d77753f8427d90873dc8"
+    },
+    {
+      "name": "20270101121600_native_session_resources",
+      "checksum": "35760f874099c227ba06052b83b791f49c2bd7c8d28a1fc1edb7d290afa7015a"
+    },
+    {
+      "name": "20270101121700_native_flow_skip_reason",
+      "checksum": "353fd5d5a47b631a14ecf9056bc46cb2b2893aa85c2ce7ef77d9e3f2ee991e51"
+    },
+    {
+      "name": "20270101121800_native_advanced_metrics",
+      "checksum": "158374e9ec60a011ba5e3b4b2a86e47aef34d8a353281d3c924798b0aaf61919"
+    },
+    {
+      "name": "20270101134500_native_api_client_resources",
+      "checksum": "e459dfc1ab7c6d22d11e000a240441f9ab216d3e111a8443483eecda5eacaffc"
     }
   ]
 }

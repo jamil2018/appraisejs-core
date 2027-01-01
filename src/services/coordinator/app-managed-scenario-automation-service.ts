@@ -30,7 +30,7 @@ import { assertCurrentCoordinatorSession, readScopedQualityJourney } from './qua
 import { readInternalWorkerAuthority } from './quality-journey-internal-worker-authority'
 import { withAppManagedWorker, type AppManagedWorkerReservation } from './app-managed-worker-pool'
 import { ManagedScenarioCoverageError } from './managed-scenario-coverage'
-import { requestQualityJourneyRejectedDesignerReplacement } from './quality-journey-service'
+import { requestQualityJourneyRejectedDesignerReplacement } from './quality-journey-designer-replacement'
 import {
   publishQualityJourneyScenarioPortfolio,
   startQualityJourneyScenarioDesign,

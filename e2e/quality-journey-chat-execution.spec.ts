@@ -480,6 +480,20 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
   }
 })
 
+async function saveExecutionDefault(context: BrowserContext, projectId: string, environmentId: string) {
+  const settings = await context.newPage()
+  try {
+    await settings.goto('/settings?project=' + projectId)
+    const project = settings.getByRole('form', { name: /^Defaults for / })
+    await project.locator('summary').filter({ hasText: 'Project environments' }).click()
+    await project.getByLabel('Journey execution', { exact: true }).selectOption(environmentId)
+    await project.getByRole('button', { name: 'Save project defaults' }).click()
+    await expect(project.getByRole('status')).toHaveText('Defaults saved.')
+  } finally {
+    await settings.close()
+  }
+}
+
 test('typed run permission starts one passing checkout only after the exact card is reviewed', async ({
   page,
   context,
@@ -516,6 +530,9 @@ test('typed run permission starts one passing checkout only after the exact card
     const { targetProjectId, journeyId, conversationId } = prepared
     const where = { targetProjectId, journeyId }
     await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
+    const local = await client.environment.findFirstOrThrow({ where: { targetProjectId, name: 'local' } })
+    await saveExecutionDefault(context, targetProjectId, local.id)
+    expect(await client.qualityJourneyExecutionConsent.count({ where })).toBe(0)
     await page.goto(`/conversations/${conversationId}?project=${targetProjectId}`)
     const composer = page.getByRole('textbox', { name: 'Message' })
     const transcript = page.getByRole('list', { name: 'Messages' })
@@ -526,22 +543,49 @@ test('typed run permission starts one passing checkout only after the exact card
     await page.getByRole('button', { name: 'Review run permission' }).click()
     const permission = page.getByRole('article', { name: 'Run permission' })
     await expect(permission).toContainText(prepared.preparedRuntimeCapsuleIds[0]!)
+    const reviewed = await client.qualityJourneyExecutionConsent.findFirstOrThrow({ where })
+    const other = await client.environment.create({
+      data: { targetProjectId, name: 'Other site', baseUrl: 'http://127.0.0.1:9110' },
+    })
+    await saveExecutionDefault(context, targetProjectId, other.id)
+    expect(await client.qualityJourneyExecutionConsent.findMany({ where })).toEqual([reviewed])
+    await expect(permission).toContainText(prepared.preparedRuntimeCapsuleIds[0]!)
     expect(await client.qualityJourneyExecutionCycle.count({ where })).toBe(0)
     expect(checkoutVisits).toBe(0)
     await composer.fill('Allow and run these tests')
     await composer.press('Enter')
     const receipt = transcript.getByText(/Run permission recorded\. Check the saved Journey activity/)
     await expect(receipt).toBeVisible({ timeout: capsuleStartTimeout })
-    await expect.poll(() => checkoutVisits, { timeout: capsuleStartTimeout }).toBe(1)
     const cycle = await client.qualityJourneyExecutionCycle.findFirstOrThrow({ where, include: { testRuns: true } })
     expect(cycle.testRuns).toHaveLength(1)
     const run = cycle.testRuns[0]!
     await expect
-      .poll(() => client.testRun.findUnique({ where: { id: run.testRunId } }), { timeout: capsuleStartTimeout })
-      .toMatchObject({
-        status: 'COMPLETED',
-        result: 'PASSED',
+      .poll(async () => (await client.testRun.findUnique({ where: { id: run.testRunId } }))?.status, {
+        timeout: capsuleStartTimeout,
       })
+      .toBe('COMPLETED')
+    const recorded = await client.testRun.findUniqueOrThrow({
+      where: { id: run.testRunId },
+      include: { runtimeCapsuleExecutionAttempt: true },
+    })
+    // A completed infrastructure failure is not a browser visit. Surface its
+    // exact synthetic test fixture error instead of timing out on the counter.
+    if (recorded.result !== 'PASSED') {
+      const logs = await client.testRunLog.findUnique({ where: { testRunId: recorded.runId } })
+      console.error(
+        'Typed permission fixture terminal evidence',
+        JSON.stringify({
+          status: recorded.status,
+          result: recorded.result,
+          evidenceHealth: recorded.evidenceHealth,
+          failure: recorded.runtimeCapsuleExecutionAttempt?.failure,
+          preflight: recorded.runtimeCapsuleExecutionAttempt?.preflightResultJson,
+          logs: logs?.logs.slice(0, 6000),
+        }),
+      )
+    }
+    expect(recorded).toMatchObject({ status: 'COMPLETED', result: 'PASSED' })
+    expect(checkoutVisits).toBe(1)
     await expect(page.getByRole('article', { name: 'Activity' })).toContainText('Passed', { timeout: 20_000 })
     await page.getByText('Lookup settings', { exact: true }).click()
     await page.getByRole('button', { name: 'Use ChatGPT for lookups' }).click()

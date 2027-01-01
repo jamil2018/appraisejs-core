@@ -1,3 +1,4 @@
+import { legacyIntentHash, readReviewPlacement } from './reviewed-placement'
 import { coverageCriteria, coverageGaps, type CoverageCharter } from '@/lib/quality-journey/requirement-coverage'
 import { coverageSections, scenarioGaps } from '@/lib/quality-journey/scenario-clarification'
 import { assertDesignPortfolio, assertStoredDesignPortfolio, currentDesignPlans } from './journey-design-gates-service'
@@ -310,6 +311,7 @@ async function carryForwardUnchangedScenarioDecisions(
   predecessor: { id: string; discoveryCompletionHash: string; graphJson: string; coverageRationale: string },
   successor: { id: string; discoveryCompletionHash: string; graphJson: string; coverageRationale: string },
   tx: Prisma.TransactionClient,
+  managed: boolean,
 ) {
   if (!unchangedApprovalContext(predecessor, successor)) return
   const [previous, next] = await Promise.all([
@@ -320,10 +322,16 @@ async function carryForwardUnchangedScenarioDecisions(
     tx.qualityJourneyScenarioRevision.findMany({ where: { portfolioRevisionId: successor.id } }),
   ])
   const nextByStableId = new Map(next.map(scenario => [scenario.stableScenarioId, scenario]))
-  for (const scenario of previous) {
+  const unchanged = previous.flatMap(scenario => {
     const decision = scenario.decisions[0]
     const successorScenario = nextByStableId.get(scenario.stableScenarioId)
-    if (!decision || !successorScenario || !unchangedScenarioContent(scenario, successorScenario)) continue
+    if (!decision || !successorScenario || !unchangedScenarioContent(scenario, successorScenario)) return []
+    return [{ decision, successorScenario }]
+  })
+  // A complete set of carried decisions would finalize without a person seeing
+  // the successor's exact suite membership. Keep the new managed plan in review.
+  if (managed && unchanged.length === next.length) return
+  for (const { decision, successorScenario } of unchanged) {
     const requestHash = carriedDecisionHash(decision.id, successorScenario, predecessor)
     await tx.qualityJourneyScenarioDecision.create({
       data: {
@@ -591,7 +599,7 @@ async function persistScenarioPortfolioSubmission(
   portfolio: ScenarioPortfolio,
   contentHash: string,
   submissionHash: string,
-  journey: { id: string; targetProjectId: string; activeCycleId: string },
+  journey: Pick<QualityJourney, 'id' | 'targetProjectId' | 'activeCycleId' | 'hostingMode'>,
   discovery: { id: string; completionHash: string | null },
   predecessor: { id: string; discoveryCompletionHash: string; graphJson: string; coverageRationale: string } | null,
   item: { id: string },
@@ -671,7 +679,13 @@ async function persistScenarioPortfolioSubmission(
       { portfolioId: created.id, contentHash },
     )
   }
-  if (predecessor) await carryForwardUnchangedScenarioDecisions(predecessor, created, tx)
+  if (predecessor)
+    await carryForwardUnchangedScenarioDecisions(
+      predecessor,
+      created,
+      tx,
+      journey.hostingMode === 'APP_SERVER_LOCAL_V1',
+    )
   return created
 }
 
@@ -1236,6 +1250,7 @@ function scenarioRequirementIds(row: { behavioralIntentJson: string }): string[]
 }
 
 type ScenarioDecisionInput = {
+  placementHash?: string | null
   command: {
     schemaVersion: string
     commandId: string
@@ -1379,6 +1394,34 @@ async function persistScenarioDecisions(
   }
 }
 
+async function confirmedIntentHash(
+  tx: Prisma.TransactionClient,
+  value: ScenarioDecisionInput,
+  portfolio: CurrentScenarioPortfolio,
+  scenarios: CurrentScenarioPortfolio['scenarios'],
+) {
+  const journey = await tx.qualityJourney.findFirstOrThrow({
+    where: { id: value.command.journeyId, targetProjectId: value.command.targetProjectId },
+    select: { hostingMode: true },
+  })
+  if (journey.hostingMode !== 'APP_SERVER_LOCAL_V1') return legacyIntentHash(scenarios)
+  if (!value.placementHash)
+    throw new ServiceError('Confirm the exact placement before approving these scenarios.', 'CONFLICT')
+  const plan = await readReviewPlacement(
+    tx,
+    { ...portfolio, scenarios },
+    value.command.targetProjectId,
+    value.command.journeyId,
+    'SCENARIO_REVIEW',
+    journey.hostingMode,
+  )
+  if (!plan || plan.conflict || value.placementHash !== plan.hash)
+    throw new ServiceError(
+      'The reviewed placement has changed. Review the remaining scenarios before approving.',
+      'CONFLICT',
+    )
+  return plan.hash
+}
 async function finalizeScenarioDecisions(
   value: ScenarioDecisionInput,
   journeyId: string,
@@ -1412,6 +1455,7 @@ async function finalizeScenarioDecisions(
       'CONFLICT',
     )
   }
+  const approvedIntentHash = await confirmedIntentHash(tx, value, portfolio, approvedRows)
   // Final approval remains an unresolved E2 work-issuance/supersession group.
   await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, value.command)
   await beforeWrite(tx, value.command)
@@ -1443,12 +1487,7 @@ async function finalizeScenarioDecisions(
     where: { id: portfolio.id },
     data: {
       status: 'APPROVED',
-      approvedIntentHash: hash(
-        approvedRows.map(row => ({
-          scenarioRevisionId: row.scenarioRevisionId,
-          behavioralIntentHash: row.behavioralIntentHash,
-        })),
-      ),
+      approvedIntentHash,
       approvedCoverageHash: hash([...covered].sort()),
       decisionSetHash: hash(
         all

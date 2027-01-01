@@ -40,3 +40,12 @@ it('keeps setup requirements ahead of cached chat models', async () => {
     CLAUDE_CODE: { state: 'install', models: [] },
   })
 })
+
+it('distinguishes an empty observed catalog from an unknown catalog during refresh', async () => {
+  f.choices.mockResolvedValueOnce({ readiness: {}, availableModels: { CHATGPT: [] }, refreshing: true })
+  expect(await readChatReplyCatalog('project')).toMatchObject({
+    CHATGPT: { state: 'available', models: [] },
+    CLAUDE_CODE: { state: 'unavailable', models: [] },
+    refreshing: true,
+  })
+})

@@ -1,13 +1,20 @@
 'use server'
+import {
+  nativeSessionIdentityGrantSchema,
+  type NativeSessionIdentityGrant,
+} from '@/lib/engine-native/native-session-artifact-support'
 
 import { testRunSchema } from '@/constants/form-opts/test-run-form-opts'
 import { ActionResponse } from '@/types/form/actionHandler'
 import { z } from 'zod'
+import { nativeApiClientGrantSchema, type NativeApiClientGrant } from '@/lib/engine-native/native-api-client-contract'
 import { revalidatePath } from 'next/cache'
 import {
   cancelTestRunService,
   checkTraceViewerStatusService,
   createTestRunFromValidatedValue,
+  prepareNativeFixtureRunSource,
+  startNativeFixtureRunFromValue,
   deleteTestRunsByIds,
   getTestRunLogsService,
   getTestRunByIdOrThrow,
@@ -111,6 +118,8 @@ export async function createTestRunAction(
     testRunSchema.parse(value)
 
     const project = await requireActiveProjectForMutation(scope?.projectId)
+    if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1')
+      throw new ServiceError('Prepare and review the selected native source before starting a run.', 'CONFLICT', 409)
     const result = await createTestRunFromValidatedValue(value, project.id, scope?.moduleId)
     await new RuntimeCapsuleTestRunService().startIndependentAuthored({ testRunDbId: result.id })
 
@@ -127,6 +136,70 @@ export async function createTestRunAction(
     }
     return unknownErrorToActionResponse(error)
   }
+}
+
+export async function prepareNativeTestRunAction(
+  value: unknown,
+  scope: { projectId: string; moduleId?: string; independentTarget?: boolean },
+): Promise<ActionResponse> {
+  return runProjectAction(async () => {
+    const parsed = testRunSchema.parse(value)
+    const project = await requireActiveProjectForMutation(scope.projectId)
+    return {
+      data: await prepareNativeFixtureRunSource(parsed, project.id, scope.moduleId, scope.independentTarget === true),
+    }
+  }, unknownErrorToActionResponse)
+}
+export async function createNativeTestRunAction(
+  value: unknown,
+  artifactHash: string,
+  requestId: string,
+  scope: {
+    projectId: string
+    moduleId?: string
+    independentTargetHash?: string
+    approveDataChanges?: boolean
+    credentialTargetHash?: string
+    sessionIdentities?: NativeSessionIdentityGrant
+    apiClientIdentities?: NativeApiClientGrant
+  },
+): Promise<ActionResponse> {
+  return runProjectAction(async () => {
+    const parsed = testRunSchema.parse(value)
+    const hash = z
+      .string()
+      .regex(/^sha256:[a-f0-9]{64}$/)
+      .parse(artifactHash)
+    const request = z.guid().parse(requestId)
+    const project = await requireActiveProjectForMutation(scope.projectId)
+    const targetHash = z
+      .string()
+      .regex(/^sha256:[a-f0-9]{64}$/)
+      .optional()
+      .parse(scope.independentTargetHash)
+    const sessionGrant = nativeSessionIdentityGrantSchema.optional().safeParse(scope.sessionIdentities)
+    if (!sessionGrant.success) throw Error('Native session identity input is invalid.')
+    const grant = nativeApiClientGrantSchema.optional().safeParse(scope.apiClientIdentities)
+    if (!grant.success) throw new ServiceError('Invalid private API client approval.', 'VALIDATION', 400)
+    const run = await startNativeFixtureRunFromValue(
+      parsed,
+      project.id,
+      hash,
+      request,
+      scope.moduleId,
+      targetHash,
+      scope.approveDataChanges === true,
+      z
+        .string()
+        .regex(/^sha256:[a-f0-9]{64}$/)
+        .optional()
+        .parse(scope.credentialTargetHash),
+      sessionGrant.data,
+      grant.data,
+    )
+    revalidatePath('/test-runs')
+    return { data: { testRunId: run.runId, id: run.id } }
+  }, unknownErrorToActionResponse)
 }
 
 export async function checkTraceViewerStatusAction(testRunId: string, testCaseId: string): Promise<ActionResponse> {

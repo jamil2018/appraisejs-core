@@ -1,0 +1,50 @@
+name: Owned reviewed file flow and exact artifact custody
+on:
+  push:
+    branches: [codex/native-advanced-automation-astra-final, codex/native-reviewed-file-flow-composition, codex/native-advanced-automation-review, codex/appraise-1.0-combined-review]
+permissions:
+  contents: read
+jobs:
+  native-file-flow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      APPRAISE_NATIVE_FILE_FLOW_PROOF: '1'
+      APPRAISE_NATIVE_FLOW_API_PROOF: '1'
+      APPRAISE_NATIVE_ARTIFACT_FLOW_PROOF: '1'
+      APPRAISE_NATIVE_FLOW_BROWSER_PROOF: '1'
+      DATABASE_URL: file:./native-file-flow.db
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: |
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+      - run: npx --no-install vitest run src/lib/engine-native/native-reviewed-file-flow.integration.test.ts src/lib/engine-native/native-reviewed-download.test.ts src/lib/engine-native/native-flow-resources.test.ts src/lib/engine-native/native-flow-api-composition.integration.test.ts src/lib/engine-native/native-flow-artifact-composition.integration.test.ts src/lib/engine-native/native-scenario-flow.test.ts --reporter=default
+      - run: npx --no-install tsc -p tsconfig.native-flow-check.json --noEmit
+  app-file-flow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS: '1'
+      E2E_PORT: '3249'
+      NEXT_TELEMETRY_DISABLED: '1'
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.native-playwright-browsers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: |
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+      - run: npx --no-install playwright test --config=e2e/native-reviewed-file-flow.playwright.config.ts --workers=1

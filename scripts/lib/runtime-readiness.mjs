@@ -24,3 +24,22 @@ export function ensureCucumberRuntimeReadiness(npmCommand, options = {}) {
   if (!filesExist()) throw new Error(`Cucumber runtime readiness did not produce ${requiredFiles.join(' and ')}.`)
   return { built: true, requiredFiles }
 }
+
+/** Native preview is explicitly opted in. Do not build a legacy executable merely
+ * to serve the native source review, native execution or historical report reader. */
+export function ensureSelectedRuntimeReadiness(npmCommand, options = {}) {
+  const env = options.env ?? process.env
+  if (env.APPRAISE_ENGINE_NATIVE_REVIEW !== '1')
+    return { mode: 'legacy', ...ensureCucumberRuntimeReadiness(npmCommand, options) }
+  const cwd = options.cwd ?? process.cwd()
+  const requiredFiles = [
+    'scripts/engine-native-browser-bridge.mjs',
+    'scripts/owned-process-supervisor.mjs',
+    'src/lib/engine-native/artifact.ts',
+    'src/lib/engine-native/playwright.ts',
+    'src/lib/engine-native/selenium.ts',
+  ].map(file => path.join(cwd, file))
+  if (!requiredFiles.every(options.existsSync ?? existsSync))
+    throw new Error('The native engine source or owned browser lifecycle helper is missing.')
+  return { mode: 'native', built: false, requiredFiles }
+}

@@ -1,3 +1,6 @@
+import { readEffectiveDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
+import { formatRunName, preferredEnvironment } from '@/lib/workspace-defaults/defaults'
+import { testRunFormOpts } from '@/constants/form-opts/test-run-form-opts'
 import { EntityHeader } from '@/components/data-state/entity-screen'
 import AuthoringLoadError from '@/components/data-state/authoring-load-error'
 import { createTestRunAction } from '@/actions/test-run/test-run-actions'
@@ -22,7 +25,10 @@ const CreateTestRun = async ({
   const project = await requireActiveProject(query?.project)
   const selectedModule = await requireExecutionModule(project.id, query?.module)
   const back = moduleExecutionHref('/test-runs', project.id, selectedModule?.id)
-  const pageData = await loadCreateTestRunPageData(project.id)
+  const [pageData, defaults] = await Promise.all([
+    loadCreateTestRunPageData(project.id),
+    readEffectiveDefaults(project.id),
+  ])
 
   async function createScopedRun(previous: unknown, value: TestRun) {
     'use server'
@@ -53,7 +59,20 @@ const CreateTestRun = async ({
         back={{ href: back, label: selectedModule ? 'Back to module runs' : 'Back to project runs' }}
       />
       <TestRunForm
+        key={project.id}
         projectId={project.id}
+        nativeReview={process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1'}
+        independentTargetReview={process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS === '1'}
+        initialSelection={defaults.selection}
+        defaultValues={{
+          ...testRunFormOpts.defaultValues,
+          name: formatRunName(defaults.runNamePattern, project.displayName),
+          environmentId: preferredEnvironment(pageData.environments, defaults) ?? '',
+          browserEngine:
+            process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1'
+              ? 'CHROMIUM'
+              : (defaults.browser ?? testRunFormOpts.defaultValues.browserEngine),
+        }}
         moduleId={selectedModule?.id}
         testSuites={
           selectedModule

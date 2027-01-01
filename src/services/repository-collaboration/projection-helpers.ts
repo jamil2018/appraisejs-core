@@ -1,3 +1,4 @@
+import { hasNativeScenarioBindings } from '@/lib/engine-native/native-scenario-bindings'
 import type { CollaborationEntityKind, Prisma } from '@prisma/client'
 
 import {
@@ -270,6 +271,10 @@ async function projectTestCases(
 ) {
   const records: CollaborationRecord[] = []
   for (const item of entities.testCases) {
+    if (hasNativeScenarioBindings(item))
+      throw Error(
+        'Scenario Git exchange cannot preserve native flows, sessions or API clients. Export reviewed native source instead.',
+      )
     const content = await projectScenarioContent(transaction, item.steps, item.flowBlocks, portable, {
       stepTable: 'testCaseStep',
       blockTable: 'testCaseFlowBlock',

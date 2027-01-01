@@ -5,6 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TestRunStatus } from '@prisma/client'
 
 import { LogViewer } from './log-viewer'
+import { TestRunLogPanel } from './test-run-log-panel'
+import type { TestRunDetailsData } from './test-run-details-helpers'
+
+vi.mock('@/actions/test-run/test-run-status-actions', () => ({ getTestRunStatusAction: vi.fn() }))
 
 const { getTestRunLogsAction } = vi.hoisted(() => ({
   getTestRunLogsAction: vi.fn(),
@@ -76,6 +80,57 @@ function captureEventSources() {
 describe('LogViewer', () => {
   beforeEach(() => {
     getTestRunLogsAction.mockReset()
+  })
+
+  it('shows native receipt status until scoped saved logs are ready without opening a process stream', async () => {
+    const sources = captureEventSources()
+    const run = {
+      runId: 'native-run',
+      targetProjectId: 'scope',
+      status: TestRunStatus.RUNNING,
+      runSummary: { nativeSource: { engine: 'selenium', artifactHash: 'sha256:reviewed' } },
+    } as TestRunDetailsData
+    const view = render(<TestRunLogPanel testRun={run} />)
+    expect(screen.getByText('Native selenium · RUNNING')).toBeVisible()
+    expect(screen.getByText('sha256:reviewed')).toBeVisible()
+    view.rerender(<TestRunLogPanel testRun={{ ...run, status: TestRunStatus.CANCELLING }} />)
+    expect(screen.getByText('Native selenium · CANCELLING')).toBeVisible()
+    expect(getTestRunLogsAction).not.toHaveBeenCalled()
+    getTestRunLogsAction.mockResolvedValue({
+      status: 200,
+      data: [{ type: 'status', message: 'Native cancellation verified', timestamp: new Date() }],
+    })
+    view.rerender(<TestRunLogPanel testRun={{ ...run, status: TestRunStatus.CANCELLED }} />)
+    expect(await screen.findByText('Native cancellation verified')).toBeVisible()
+    expect(getTestRunLogsAction).toHaveBeenCalledWith('native-run', 'scope')
+    expect(sources).toHaveLength(0)
+  })
+
+  it('waits for Journey launch and preserves archived logs on cancelled runs with a capsule', async () => {
+    const sources = captureEventSources()
+    const run = {
+      runId: 'waiting',
+      targetProjectId: 'scope',
+      intent: 'QUALITY_JOURNEY',
+      status: TestRunStatus.QUEUED,
+      hasRuntimeCapsule: false,
+      runSummary: { attempt: null },
+    } as TestRunDetailsData
+    const view = render(<TestRunLogPanel testRun={run} />)
+    fireEvent.click(screen.getByText('Technical logs'))
+    expect(await screen.findByText('Waiting for the run to start.')).toBeVisible()
+    const cancelled = { ...run, status: TestRunStatus.CANCELLED }
+    view.rerender(<TestRunLogPanel testRun={cancelled} />)
+    expect(screen.getByText('This cancelled Journey has no recorded execution logs.')).toBeVisible()
+    expect(sources).toHaveLength(0)
+    expect(getTestRunLogsAction).not.toHaveBeenCalled()
+    getTestRunLogsAction.mockResolvedValue({
+      status: 200,
+      data: [{ type: 'status', message: 'Original saved log', timestamp: new Date() }],
+    })
+    view.rerender(<TestRunLogPanel testRun={{ ...cancelled, hasRuntimeCapsule: true }} />)
+    expect(await screen.findByText('Original saved log')).toBeVisible()
+    expect(getTestRunLogsAction).toHaveBeenCalledWith('waiting', 'scope')
   })
 
   it('switches to saved logs if the run finishes before the stream opens', async () => {

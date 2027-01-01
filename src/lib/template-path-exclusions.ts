@@ -19,6 +19,7 @@ const REPOSITORY_ONLY_TEMPLATE_PREFIXES = [
   'src/test/',
   'tests/',
   'scripts/tests/',
+  'tasks/internal/qualification/',
   'lib/runtime-capsule/fixtures/',
   'src/lib/runtime-capsule/fixtures/',
   'lib/managed-journey-',

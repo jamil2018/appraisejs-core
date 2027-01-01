@@ -1,0 +1,487 @@
+name: Engine-native qualification
+on:
+  push:
+    branches: [codex/engine-native-runtime-review, codex/native-full-action-parity-review, codex/native-advanced-automation-review, codex/appraise-1.0-combined-review]
+permissions:
+  contents: read
+jobs:
+  playwright:
+    name: Playwright native execution
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APPRAISE_NATIVE_PLAYWRIGHT_BROWSER_PROOF: '1'
+      APPRAISE_NATIVE_MANAGED_ENGINE: playwright
+      APPRAISE_NATIVE_CANCELLATION_PROOF: '1'
+      DATABASE_URL: file:./native-qualification.db
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: npx --no-install vitest run src/lib/engine-native/playwright.test.ts src/lib/engine-native/playwright-coverage.test.ts src/lib/engine-native/playwright-stateful.test.ts src/lib/engine-native/playwright-parity.test.ts src/lib/engine-native/playwright-artifact-staging.test.ts src/lib/engine-native/playwright-structured.test.ts src/lib/engine-native/playwright-origin-policy.test.ts src/lib/engine-native/playwright-per-request-permission.test.ts src/lib/engine-native/playwright-cancellation.test.ts src/lib/engine-native/playwright-reviewed-extension.test.ts src/lib/engine-native/playwright-credential.test.ts src/services/engine-native/reviewed-native-extension.integration.test.ts src/lib/engine-native/playwright.integration.test.ts src/lib/engine-native/playwright-result.test.ts src/lib/engine-native/playwright-lifecycle.test.ts src/services/engine-native/managed-native-qualification.integration.test.ts --reporter=default
+  selenium:
+    name: Selenium native execution
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APPRAISE_NATIVE_MANAGED_ENGINE: selenium
+      APPRAISE_NATIVE_CANCELLATION_PROOF: '1'
+      DATABASE_URL: file:./native-qualification.db
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - name: Require native Chrome and ChromeDriver
+        shell: bash
+        run: |
+          set -euo pipefail
+          chrome="$(command -v google-chrome)"
+          driver="$(command -v chromedriver)"
+          "$chrome" --version
+          "$driver" --version
+          echo "CHROME_BIN=$chrome" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$driver" >> "$GITHUB_ENV"
+      - run: npx --no-install vitest run src/lib/engine-native/selenium.test.ts src/lib/engine-native/selenium-coverage.test.ts src/lib/engine-native/selenium-coverage.integration.test.ts src/lib/engine-native/selenium-stateful.integration.test.ts src/lib/engine-native/selenium-diagnostics.integration.test.ts src/lib/engine-native/selenium-selector.test.ts src/lib/engine-native/selenium-selector.integration.test.ts src/lib/engine-native/selenium-custom.test.ts src/lib/engine-native/selenium-custom.integration.test.ts src/lib/engine-native/selenium-cancellation.integration.test.ts src/services/step-definition/action-selenium-authoring.integration.test.ts src/services/engine-native/reviewed-native-extension.integration.test.ts src/lib/engine-native/selenium-browser.integration.test.ts src/lib/engine-native/selenium-result.test.ts src/lib/engine-native/selenium-managed-policy.integration.test.ts src/lib/engine-native/selenium-per-request.integration.test.ts src/lib/engine-native/selenium-artifact-staging.integration.test.ts src/services/engine-native/managed-native-qualification.integration.test.ts --maxWorkers=1 --reporter=default
+  artifact:
+    env:
+      APPRAISE_NATIVE_MANAGED_PROOF: '1'
+    name: Retained artifact source identity
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+        env:
+          DATABASE_URL: file:./native-qualification.db
+      - run: npm run migration:inventory:check
+      - run: npx --no-install vitest run src/lib/engine-native/artifact.test.ts src/lib/engine-native/repository.sqlite.integration.test.ts src/services/engine-native/saved-scenario-source.sqlite.integration.test.ts src/lib/engine-native/browser-bridge.test.ts src/lib/engine-native/project-engine-migration.test.ts src/services/test-run/run-evidence-summary-service.test.ts src/services/engine-native/native-artifact-custody.test.ts src/services/engine-native/native-artifact-storage.integration.test.ts src/services/engine-native/journey-native-source.integration.test.ts src/lib/engine-native/managed-policy-result.test.ts src/services/engine-native/native-journey-policy.test.ts src/services/engine-native/native-journey-admission-refusal.test.ts src/services/engine-native/native-project-export-files.test.ts src/services/engine-native/native-project-export.test.ts src/services/coordinator/project-export.test.ts --reporter=default
+  journey-source-ui:
+    name: Native approved Journey source review
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APPRAISE_ENGINE_NATIVE_REVIEW: '1'
+      APPRAISE_E2E_NATIVE_SOURCE_REVIEW: '1'
+      E2E_PORT: '3217'
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: npx --no-install playwright test --config=e2e/chat-journey.playwright.config.ts scoped-checkout.browser.ts --workers=1
+  test-run-ui:
+    name: Native Create Run review UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      E2E_PORT: '3218'
+      APPRAISE_ENGINE_NATIVE_MANAGED_POLICY: '1'
+      APPRAISE_E2E_NATIVE_RETAINED_RUN_UI: '1'
+      NEXT_TELEMETRY_DISABLED: '1'
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.native-playwright-browsers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Require Chrome and ChromeDriver
+        run: |
+          set -euo pipefail
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+      - run: npx --no-install playwright test --config=e2e/native-run-review.playwright.config.ts --workers=1
+  native-journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [Playwright, Selenium]
+    env:
+      E2E_PORT: '3219'
+      APPRAISE_ENGINE_NATIVE_REVIEW: '1'
+      APPRAISE_ENGINE_NATIVE_JOURNEY_RUN_QUALIFICATION: '1'
+      APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME: '1'
+      APPRAISE_E2E_NATIVE_PROJECT_FOLDER: '1'
+      APPRAISE_NATIVE_FIXTURE_ORIGIN: http://127.0.0.1:43218
+      NEXT_TELEMETRY_DISABLED: '1'
+      # The controlled server sets HOME to its disposable app; share only the
+      # installed browser binaries with the server and native runner.
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.native-playwright-browsers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Require native Selenium Chrome and driver
+        if: matrix.engine == 'Selenium'
+        run: |
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+          google-chrome --version
+          chromedriver --version
+      - run: npx --no-install playwright test --config=e2e/journey-design.playwright.config.ts --grep 'read-only approved Journey runs exact native ${{ matrix.engine }} source' --workers=1
+  native-journey-prelaunch-refusal:
+    name: Native prelaunch fault injection
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      E2E_PORT: '3219'
+      APPRAISE_ENGINE_NATIVE_REVIEW: '1'
+      APPRAISE_ENGINE_NATIVE_JOURNEY_RUN_QUALIFICATION: '1'
+      APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME: '1'
+      APPRAISE_E2E_NATIVE_ADMISSION_REFUSAL: '1'
+      APPRAISE_NATIVE_FIXTURE_ORIGIN: http://127.0.0.1:43218
+      NEXT_TELEMETRY_DISABLED: '1'
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.native-playwright-browsers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: npx --no-install vitest run src/services/engine-native/native-journey-admission-refusal.test.ts src/services/engine-native/native-project-export-files.test.ts src/services/engine-native/native-project-export.test.ts src/services/coordinator/project-export.test.ts --reporter=default
+      - run: npx --no-install playwright test --config=e2e/journey-design.playwright.config.ts --grep 'read-only approved Journey runs exact native Playwright source' --workers=1
+
+  broker:
+    runs-on: ubuntu-latest
+    env:
+      APPRAISE_NATIVE_PERMISSION_BROKER_SOCKET_PROOF: '1'
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run migration:inventory:check
+      - run: npx --no-install vitest run src/services/engine-native/native-permission-broker.test.ts src/services/engine-native/native-run-permission-service.test.ts src/services/engine-native/native-run-permission-storage.integration.test.ts src/services/test-run/run-permission-service.test.ts --reporter=default
+  native-request-ui:
+    name: Native Journey permission UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [Playwright, Selenium]
+        decision: [ALLOWED, REFUSED]
+    env:
+      E2E_PORT: '3219'
+      APPRAISE_ENGINE_NATIVE_REVIEW: '1'
+      APPRAISE_ENGINE_NATIVE_JOURNEY_RUN_QUALIFICATION: '1'
+      APPRAISE_ENGINE_NATIVE_JOURNEY_PERMISSION_QUALIFICATION: '1'
+      APPRAISE_E2E_NATIVE_MUTATION_PERMISSION: '1'
+      APPRAISE_NATIVE_FIXTURE_ORIGIN: http://127.0.0.1:43218
+      NEXT_TELEMETRY_DISABLED: '1'
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.native-playwright-browsers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Require native Selenium Chrome and driver
+        if: matrix.engine == 'Selenium'
+        run: |
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+          google-chrome --version
+          chromedriver --version
+      - run: npx --no-install playwright test --config=e2e/journey-design.playwright.config.ts --grep 'native approved ${{ matrix.engine }} one-click permission ${{ matrix.decision }}' --workers=1
+
+  native-artifact-ui:
+    name: Native retained screenshot UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      E2E_PORT: '3218'
+      APPRAISE_ENGINE_NATIVE_MANAGED_POLICY: '1'
+      APPRAISE_E2E_NATIVE_RETAINED_RUN_UI: '1'
+      APPRAISE_E2E_NATIVE_CUSTODY: '1'
+      NEXT_TELEMETRY_DISABLED: '1'
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.native-playwright-browsers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Require Chrome and ChromeDriver
+        run: |
+          set -euo pipefail
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+      - run: npx --no-install playwright test --config=e2e/native-run-review.playwright.config.ts --workers=1
+
+  chat-native-ui:
+    name: Chat reviewed native run
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      E2E_PORT: '3221'
+      APPRAISE_ENGINE_NATIVE_MANAGED_POLICY: '1'
+      APPRAISE_E2E_NATIVE_CHAT_RUN: '1'
+      APPRAISE_E2E_NATIVE_RETAINED_RUN_UI: '1'
+      NEXT_TELEMETRY_DISABLED: '1'
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.native-playwright-browsers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npx --no-install vitest run src/services/conversation/saved-test-run.sqlite.integration.test.ts src/lib/conversation/saved-test-request.test.ts --reporter=default
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Require Chrome and ChromeDriver
+        run: |
+          set -euo pipefail
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+      - run: npx --no-install playwright test --config=e2e/native-run-review.playwright.config.ts --workers=1
+
+  native-first:
+    name: Provider-free first test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [PLAYWRIGHT, SELENIUM]
+    env:
+      E2E_PORT: '3222'
+      APPRAISE_ENGINE_NATIVE_MANAGED_POLICY: '1'
+      APPRAISE_E2E_FIRST_ENGINE: ${{ matrix.engine }}
+      NEXT_TELEMETRY_DISABLED: '1'
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.native-playwright-browsers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Require Chrome and ChromeDriver
+        run: |
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+      - run: npx --no-install playwright test --config=e2e/native-first-test.playwright.config.ts --workers=1
+
+  historical-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      ENVIRONMENT: local
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Actual previous release run then reopen existing evidence in candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$(git rev-parse HEAD)"
+          cp e2e/helpers/native-historical-reopen.mjs "$RUNNER_TEMP/native-historical-reopen.mjs"
+          export CHROME_BIN="$(command -v google-chrome)"
+          database="$RUNNER_TEMP/historical-native-upgrade.db"
+          export DATABASE_URL="file:$database"
+          checkpoint="$RUNNER_TEMP/historical-native-evidence.json"
+          app_pid=''
+          stop_app() {
+            if [ -n "$app_pid" ]; then
+              kill -TERM -- "-$app_pid" 2>/dev/null || true
+              wait "$app_pid" 2>/dev/null || true
+              app_pid=''
+            fi
+          }
+          trap 'stop_app; tail -80 "$RUNNER_TEMP/historical-app.log" || true' EXIT
+          start_app() {
+            setsid node node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 3220 > "$RUNNER_TEMP/historical-app.log" 2>&1 &
+            app_pid=$!
+            for i in $(seq 1 120); do
+              if curl -fsS 'http://127.0.0.1:3220/projects' >/dev/null 2>&1; then return; fi
+              if ! kill -0 "$app_pid" 2>/dev/null; then cat "$RUNNER_TEMP/historical-app.log"; return 1; fi
+              sleep 2
+            done
+            return 1
+          }
+          git checkout --detach 2bdc144c3356db724c30f6df57dd60041e3145df
+          npm ci --ignore-scripts
+          npx --no-install prisma generate
+          node e2e/apply-migrations.mjs
+          npm run build:cucumber-runtime
+          npm run build:locator-picker-companion
+          npm run build:appraisejs
+          npm run sync-step-definitions
+          npx --no-install playwright install --with-deps chromium
+          start_app
+          node "$RUNNER_TEMP/native-historical-reopen.mjs" legacy 3220 "$database" "$checkpoint"
+          stop_app
+          git checkout --detach "$candidate"
+          npm ci --ignore-scripts
+          npx --no-install prisma generate
+          node e2e/apply-migrations.mjs
+          npm run build:locator-picker-companion
+          npm run build:appraisejs
+          # The source candidate still contains legacy contracts and dependencies;
+          # this gate tests the historical reader without its executable, not package parity.
+          rm -rf packages/cucumber-runtime/dist node_modules/.bin/cucumber-js node_modules/@cucumber/cucumber/bin .next
+          test ! -e packages/cucumber-runtime/dist
+          test ! -e node_modules/.bin/cucumber-js
+          test ! -e node_modules/@cucumber/cucumber/bin
+          start_app
+          node "$RUNNER_TEMP/native-historical-reopen.mjs" reopen 3220 "$database" "$checkpoint"
+          stop_app
+          test ! -e packages/cucumber-runtime/dist
+          test ! -e node_modules/.bin/cucumber-js
+
+  native-ci-ui:
+    name: Native CI package and direct engine CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      E2E_PORT: '3223'
+      APPRAISE_ENGINE_NATIVE_MANAGED_POLICY: '1'
+      APPRAISE_E2E_NATIVE_CI: '1'
+      NEXT_TELEMETRY_DISABLED: '1'
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.native-playwright-browsers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npx --no-install vitest run src/lib/engine-native/ci-package.test.ts --reporter=default
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Require Chrome and ChromeDriver
+        run: |
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+      - run: npx --no-install playwright test --config=e2e/native-run-review.playwright.config.ts --workers=1
+
+  independent-https:
+    name: Native independent HTTPS (mutation ${{ matrix.mutation }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mutation: ['0', '1']
+    timeout-minutes: 20
+    env:
+      E2E_PORT: '3225'
+      APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS: '1'
+      APPRAISE_E2E_NATIVE_HTTPS_TARGET: '1'
+      APPRAISE_E2E_NATIVE_INDEPENDENT_MUTATION: ${{ matrix.mutation }}
+      APPRAISE_E2E_NATIVE_RETAINED_RUN_UI: '1'
+      NEXT_TELEMETRY_DISABLED: '1'
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.native-playwright-browsers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - run: npm run migration:inventory:check && npx --no-install vitest run src/lib/engine-native/independent-target.test.ts src/services/test-run/run-evidence-summary-service.test.ts --reporter=default
+      - run: npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Trust only disposable fixture CA in isolated CI browser trust stores
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libnss3-tools
+          tls="$RUNNER_TEMP/appraise-native-tls"
+          mkdir -p "$tls" "$HOME/.pki/nssdb"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tls/ca.key" -out "$tls/ca.crt" -days 1 -subj '/CN=Appraise native synthetic CA'
+          openssl req -newkey rsa:2048 -nodes -keyout "$tls/server.key" -out "$tls/server.csr" -subj '/CN=127.0.0.1'
+          printf 'subjectAltName=IP:127.0.0.1\nbasicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\n' > "$tls/leaf.ext"
+          openssl x509 -req -in "$tls/server.csr" -CA "$tls/ca.crt" -CAkey "$tls/ca.key" -CAcreateserial -out "$tls/server.crt" -days 1 -extfile "$tls/leaf.ext"
+          if [ ! -e "$HOME/.pki/nssdb/cert9.db" ]; then certutil -N -d "sql:$HOME/.pki/nssdb" --empty-password; fi
+          certutil -A -d "sql:$HOME/.pki/nssdb" -n 'Appraise native synthetic CA' -t 'C,,' -i "$tls/ca.crt"
+          sudo cp "$tls/ca.crt" /usr/local/share/ca-certificates/appraise-native-synthetic.crt
+          sudo update-ca-certificates
+          echo "APPRAISE_E2E_TLS_KEY=$tls/server.key" >> "$GITHUB_ENV"
+          echo "APPRAISE_E2E_TLS_CERT=$tls/server.crt" >> "$GITHUB_ENV"
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "CHROMEDRIVER_PATH=$(command -v chromedriver)" >> "$GITHUB_ENV"
+      - run: npx --no-install playwright test --config=e2e/native-run-review.playwright.config.ts --workers=1
+
+  native-windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [playwright, selenium]
+    env:
+      APPRAISE_NATIVE_MANAGED_ENGINE: ${{ matrix.engine }}
+      APPRAISE_NATIVE_WINDOWS_QUALIFICATION: '1'
+      APPRAISE_ENGINE_NATIVE_MANAGED_POLICY: '1'
+      APPRAISE_NATIVE_CANCELLATION_PROOF: '1'
+      DATABASE_URL: file:./native-windows.db
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - name: Verify real native browser and driver
+        shell: pwsh
+        run: |
+          $chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (!$chrome) { throw "Chrome unavailable" }
+          $driver = (Get-Command chromedriver -ErrorAction SilentlyContinue).Source
+          if (!$driver) { $driver = "C:\SeleniumWebDrivers\ChromeDriver\chromedriver.exe" }
+          if (!(Test-Path $driver)) { throw "ChromeDriver unavailable" }
+          & $chrome --version
+          & $driver --version
+          "CHROME_BIN=$chrome" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "CHROMEDRIVER_PATH=$driver" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Independent native engine, exact artifact and actual cancellation
+        run: npx --no-install vitest run src/services/engine-native/managed-native-qualification.integration.test.ts --reporter=default

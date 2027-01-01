@@ -1,4 +1,4 @@
-import type { Edge, Node } from '@xyflow/react'
+import type { Node } from '@xyflow/react'
 
 import type { FlowBlock } from '@/types/diagram/diagram'
 
@@ -11,7 +11,7 @@ export type FlowBlockBounds = FlowBlock & {
   height: number
 }
 
-export function normalizeFlowBlocks(flowBlocks: FlowBlock[], validNodeIds?: Set<string>): FlowBlock[] {
+function normalizeFlowBlocks(flowBlocks: FlowBlock[], validNodeIds?: Set<string>): FlowBlock[] {
   return flowBlocks
     .map(block => {
       const nodeIds = Array.from(new Set(block.nodeIds.filter(nodeId => !validNodeIds || validNodeIds.has(nodeId))))
@@ -22,40 +22,6 @@ export function normalizeFlowBlocks(flowBlocks: FlowBlock[], validNodeIds?: Set<
       }
     })
     .filter(block => block.nodeIds.length >= 2)
-}
-
-export function getFlowBlockMembershipMap(flowBlocks: FlowBlock[]) {
-  const membership = new Map<string, string>()
-  flowBlocks.forEach(block => {
-    block.nodeIds.forEach(nodeId => membership.set(nodeId, block.id))
-  })
-  return membership
-}
-
-export function isEdgeWithinSameFlowBlock(
-  edge: Pick<Edge, 'source' | 'target'>,
-  flowBlockMembership: Map<string, string>,
-) {
-  const sourceBlockId = flowBlockMembership.get(edge.source)
-  return Boolean(sourceBlockId && sourceBlockId === flowBlockMembership.get(edge.target))
-}
-
-export function hasOrphanedFlowNode(nodes: Node[], edges: Edge[]) {
-  const realNodeIds = new Set(nodes.filter(node => !isAddNodePromptNode(node)).map(node => node.id))
-
-  if (realNodeIds.size === 0) {
-    return false
-  }
-
-  const connectedNodeIds = new Set<string>()
-  edges.forEach(edge => {
-    if (realNodeIds.has(edge.source) && realNodeIds.has(edge.target)) {
-      connectedNodeIds.add(edge.source)
-      connectedNodeIds.add(edge.target)
-    }
-  })
-
-  return Array.from(realNodeIds).some(nodeId => !connectedNodeIds.has(nodeId))
 }
 
 export function getFlowBlockBounds(nodes: Node[], flowBlocks: FlowBlock[]): FlowBlockBounds[] {

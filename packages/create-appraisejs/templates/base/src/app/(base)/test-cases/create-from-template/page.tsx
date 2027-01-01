@@ -1,3 +1,4 @@
+import { readPersonalDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
 import { BackLink } from '@/components/navigation/back-link'
 import { CollectionEmpty } from '@/components/data-state/collection-layout'
 import { Button } from '@/components/ui/button'
@@ -87,6 +88,7 @@ const CreateTestCaseFromTemplate = async ({
         </CollectionEmpty>
       ) : (
         <CreateFromTemplateForm
+          initialAuthoringView={(await readPersonalDefaults()).scenarioEditor}
           resources={resources}
           templateTestCases={templateTestCases}
           selectedTemplateTestCase={selectedTemplateTestCase}

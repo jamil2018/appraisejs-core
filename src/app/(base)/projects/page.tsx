@@ -86,6 +86,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams?: Pr
         </p>
       )}
       <ProjectManagement
+        nativeReview={process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1'}
         returnTo={returnTo}
         registrationReturnTo={registrationReturnTo}
         activeProjectId={activeProjectId}

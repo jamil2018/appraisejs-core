@@ -1,11 +1,17 @@
 import prisma from '@/config/db-config'
 import type { Prisma } from '@prisma/client'
 import { ServiceError } from '@/services/shared/errors'
-import { withRunSummary, journeyRunBindingSelection, runAttemptSelection } from './test-run-summary'
+import {
+  withRunSummary,
+  journeyRunBindingSelection,
+  runAttemptSelection,
+  nativeRunReceiptSelection,
+} from './test-run-summary'
 
 const summarySelection = {
   environment: true,
   runtimeCapsuleExecutionAttempt: runAttemptSelection,
+  engineNativeQualification: nativeRunReceiptSelection,
   qualityJourneyExecutionBinding: journeyRunBindingSelection,
 } as const
 
