@@ -1,6 +1,10 @@
 import { z } from 'zod'
 import { createHash } from 'node:crypto'
-import { parsePlaywrightNativePolicyEvidence, parsePlaywrightNativeResult } from './playwright-result'
+import {
+  parsePlaywrightNativeCredentialEvidence,
+  parsePlaywrightNativePolicyEvidence,
+  parsePlaywrightNativeResult,
+} from './playwright-result'
 import { parseSeleniumNativePolicyEvidence, parseSeleniumNativeResult } from './selenium-result'
 import type { SealedNativeArtifact } from './artifact'
 import type { EngineNativeArtifactRepository } from './repository'
@@ -67,13 +71,72 @@ export function readNativePermissionProofs(
   return { projected, proofs }
 }
 
+export const playwrightCredentialScope = 'http-loopback-credential-broker-v1'
+export function readNativeCredentialProof(
+  retained: SealedNativeArtifact,
+  result: {
+    engine: 'playwright' | 'selenium'
+    reportText: string
+    exitCode: number | null
+  },
+  environmentId: string,
+) {
+  if (
+    retained.artifact.engine !== 'playwright' ||
+    result.engine !== 'playwright' ||
+    retained.artifact.cases.length !== 1
+  )
+    throw Error('Unsupported native credential evidence.')
+  const expectedCases = retained.artifact.cases.map(c => ({
+    caseId: c.caseId,
+    stepIds: retained.artifact.stepMappings.filter(s => s.caseId === c.caseId).map(s => s.stepId),
+  }))
+  const expectedCredentialSteps = retained.artifact.stepMappings
+    .filter(s => s.action.id === 'browser.forms.fill.configured.credential')
+    .map(({ caseId, stepId }) => ({ caseId, stepId }))
+  if (!expectedCredentialSteps.length) throw Error('Native credential Action evidence required.')
+  const payload = {
+    reportText: result.reportText,
+    exitCode: result.exitCode,
+    expectedCases,
+    expectedCredentialSteps,
+    expectedCredentialEnvironmentId: environmentId,
+    requireManagedPolicy: true,
+    requireManagedPermission: true,
+    requireManagedCredentials: true,
+  }
+  const projected = parsePlaywrightNativeResult(payload)
+  const proofs = parsePlaywrightNativeCredentialEvidence(payload).cases
+  const policy = parsePlaywrightNativePolicyEvidence(payload).cases[0]?.policyReceipt
+  const proof = proofs[0]
+  if (
+    !proof?.credentialReceipt ||
+    !policy ||
+    policy.scope !== 'http-loopback-per-request-v1' ||
+    policy.permissionRequests ||
+    policy.permissionApprovals ||
+    policy.permissionConsumes ||
+    policy.permissionViolations ||
+    policy.permissionRequestIds?.length ||
+    policy.permissionConsumedIds?.length ||
+    policy.continuedMutationRequests ||
+    policy.proxiedMutationAttempts ||
+    policy.deniedRequests ||
+    !policy.continuedReadRequests ||
+    !policy.proxiedReadAttempts ||
+    !['passed', 'failed'].includes(projected.cases[0]?.status ?? '')
+  )
+    throw Error('Native DOM-only credential execution did not establish a verdict with zero writes.')
+  return { projected, proof: proof.credentialReceipt }
+}
+
 /** Native reporters are normalized by engine, not by compiling Cucumber output.
  * Every step is matched to the retained action/step identity. */
 export async function readNativeQualificationResult(input: {
   repository: EngineNativeArtifactRepository
   projectId: string
   result: Awaited<ReturnType<typeof launchMaterializedNativeQualification>>
-  policy?: { scope: string; requireNavigation: boolean }
+  policy?: { scope: string; requireNavigation: boolean; credentialEnvironmentId?: string }
 }) {
   const { result } = input
   const retained = await input.repository.read({
@@ -88,7 +151,7 @@ export async function readNativeQualificationResult(input: {
 export function verifyHistoricalNativeResult(
   retained: SealedNativeArtifact,
   result: Awaited<ReturnType<typeof launchMaterializedNativeQualification>>,
-  policy?: { scope: string; requireNavigation: boolean },
+  policy?: { scope: string; requireNavigation: boolean; credentialEnvironmentId?: string },
 ) {
   if (
     retained.artifactHash !== result.artifactHash ||
@@ -105,6 +168,8 @@ export function verifyHistoricalNativeResult(
   const payload = { reportText: result.reportText, exitCode: result.exitCode, expectedCases }
   if (!policy)
     return result.engine === 'playwright' ? parsePlaywrightNativeResult(payload) : parseSeleniumNativeResult(payload)
+  if (policy.scope === playwrightCredentialScope && policy.credentialEnvironmentId)
+    return readNativeCredentialProof(retained, result, policy.credentialEnvironmentId).projected
   if (policy.scope === 'http-loopback-per-request-v1') return readNativePermissionProofs(retained, result).projected
   if (policy.scope !== nativePolicyScope(result.engine))
     throw Error('Native policy scope differs from the admitted engine.')

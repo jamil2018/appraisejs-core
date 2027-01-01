@@ -4,6 +4,7 @@ import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import {
   verifyNativeQualificationArtifactLedger,
   verifyNativeQualificationPermissionLedger,
+  verifyNativeQualificationCredentialLedger,
   verifyNativeQualificationReceipt,
 } from '@/services/engine-native/qualification-history'
 
@@ -46,6 +47,7 @@ export async function RetainedNativeSourcePanel({
       try {
         const result = verifyNativeQualificationReceipt(receipt, retained)
         await verifyNativeQualificationPermissionLedger(prisma, receipt, retained)
+        await verifyNativeQualificationCredentialLedger(prisma, receipt, retained)
         artifacts = await verifyNativeQualificationArtifactLedger(prisma, receipt, retained, result)
       } catch {
         custodyUnavailable = true

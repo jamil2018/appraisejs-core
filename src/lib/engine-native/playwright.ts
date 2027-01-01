@@ -232,7 +232,11 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
           implementation.name +
           '(activePage, baseURL, ' +
           stringify(validated) +
-          (stateful ? ', state, ' + stringify(step.stepId) : '') +
+          (stateful
+            ? ', state, ' + stringify(step.stepId)
+            : step.operationId === credentialOperationId
+              ? ', ' + stringify(step.stepId)
+              : '') +
           ')'
       }
       ids.add(step.stepId)
@@ -273,29 +277,30 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
 const actions = require('../actions.cjs')
 
 test(${stringify(testCase.caseId + ': ' + testCase.title)}, { annotation: { type: 'appraise.caseId', description: ${stringify(testCase.caseId)} } }, async ({ page }) => {
-${requiresChanges ? "  test.skip(process.env.APPRAISE_ALLOW_CHANGES !== 'true', 'This test may change the target; set APPRAISE_ALLOW_CHANGES=true.')\n" : ''}${testCase.steps.some(step => step.reviewedExtension) ? "  if (process.env.APPRAISE_NATIVE_POLICY === '1') throw Error('Managed origin policy does not admit reviewed extension browser code.')\n" : ''}${credentialProtected ? '  actions.assertCredentialRuntime(test.info())\n' : ''}  const baseURL = actions.environmentURL()
+${requiresChanges ? "  test.skip(process.env.APPRAISE_ALLOW_CHANGES !== 'true', 'This test may change the target; set APPRAISE_ALLOW_CHANGES=true.')\n" : ''}${testCase.steps.some(step => step.reviewedExtension) ? "  if (process.env.APPRAISE_NATIVE_POLICY === '1') throw Error('Managed origin policy does not admit reviewed extension browser code.')\n" : ''}  const baseURL = actions.environmentURL()
   let activePage = page
-${
-  usesState
-    ? '  const state = actions.createActionState(test.info().annotations' +
-      (usesArtifacts
-        ? (observesDiagnostics ? ', page' : ', undefined') + ', (...segments) => test.info().outputPath(...segments)'
-        : observesDiagnostics
-          ? ', page'
-          : '') +
-      ')\n  try {\n' +
-      calls
-        .map(call =>
-          call
-            .split('\n')
-            .map(line => '  ' + line)
-            .join('\n'),
-        )
-        .join('\n') +
-      '\n  } finally { await actions.finishActionState(state) }'
-    : calls.join('\n')
-}
-})
+${credentialProtected ? '  await actions.assertCredentialRuntime(test.info(),page,baseURL)\n  try {\n' : ''}${
+        usesState
+          ? '  const state = actions.createActionState(test.info().annotations' +
+            (usesArtifacts
+              ? (observesDiagnostics ? ', page' : ', undefined') +
+                ', (...segments) => test.info().outputPath(...segments)'
+              : observesDiagnostics
+                ? ', page'
+                : '') +
+            ')\n  try {\n' +
+            calls
+              .map(call =>
+                call
+                  .split('\n')
+                  .map(line => '  ' + line)
+                  .join('\n'),
+              )
+              .join('\n') +
+            '\n  } finally { await actions.finishActionState(state) }'
+          : calls.join('\n')
+      }
+${credentialProtected ? '  } finally { actions.clearCredentialRuntime(page) }\n' : ''}})
 `,
     })
   }
@@ -325,9 +330,9 @@ ${includesState ? playwrightStatefulSource : ''}
 ${includesDiagnostics ? diagnosticSource : ''}
 ${includesArtifacts ? artifactStagingSource : ''}
 ${credentialProtected ? credentialGuardSource : ''}
-${definitions.map(({ name, body, reviewed, stateful }) => `async function ${name}(page, baseURL, input${reviewed ? ', locatorBindings' : stateful ? ', state, stepId' : ''}) {\n  ${body}\n}`).join('\n\n')}
+${definitions.map(({ name, body, reviewed, stateful }) => `async function ${name}(page, baseURL, input${reviewed ? ', locatorBindings' : stateful ? ', state, stepId' : name === credentialFunction.name ? ', stepId' : ''}) {\n  ${body}\n}`).join('\n\n')}
 
-module.exports = { environmentURL, ${credentialProtected ? 'assertCredentialRuntime, ' : ''}${includesState ? 'createActionState, finishActionState, ' : ''}${definitions.map(({ name }) => name).join(', ')} }
+module.exports = { environmentURL, ${credentialProtected ? 'assertCredentialRuntime, clearCredentialRuntime, ' : ''}${includesState ? 'createActionState, finishActionState, ' : ''}${definitions.map(({ name }) => name).join(', ')} }
 `
   const files = [
     { path: 'actions.cjs', source: actionsSource },
@@ -336,7 +341,7 @@ module.exports = { environmentURL, ${credentialProtected ? 'assertCredentialRunt
     ...(credentialProtected ? [{ path: 'credential-reporter.cjs', source: credentialReporterSource }] : []),
     {
       path: 'playwright-fixtures.cjs',
-      source: credentialProtected ? credentialFixtureSource : playwrightFixtureSource,
+      source: credentialProtected ? credentialFixtureSource(input.cases.length) : playwrightFixtureSource,
     },
     {
       path: 'playwright.config.cjs',

@@ -70,6 +70,7 @@ export async function launchMaterializedNativeQualification(input: {
   allowFixtureChanges?: boolean
   enforceManagedPolicy?: boolean
   permission?: { socketPath: string; token: string; waitMs: number }
+  credential?: { socketPath: string; token: string; environmentId: string }
   onControl?: (control: NativeCancellationControl) => Promise<void>
 }) {
   if (process.platform === 'win32') throw Error('Native browser ownership still requires Windows qualification.')
@@ -95,6 +96,18 @@ export async function launchMaterializedNativeQualification(input: {
       input.permission.waitMs > 600000)
   )
     throw Error('Native request permission requires exact owned fixture admission.')
+  if (
+    input.credential &&
+    (input.engine !== 'playwright' ||
+      !input.permission ||
+      !input.enforceManagedPolicy ||
+      !input.allowFixtureChanges ||
+      target.hostname !== '127.0.0.1' ||
+      !/^\/[a-zA-Z0-9._/ -]{1,200}$/.test(input.credential.socketPath) ||
+      !/^[a-f0-9]{64}$/.test(input.credential.token) ||
+      !/^[A-Za-z0-9._-]{1,128}$/.test(input.credential.environmentId))
+  )
+    throw Error('Native credential execution requires exact owned fixture admission.')
   const retained = await input.repository.read(input)
   const { artifact } = retained
   if (
@@ -108,6 +121,15 @@ export async function launchMaterializedNativeQualification(input: {
     input.materialized.executableHash !== artifact.executableHash
   )
     throw Error('Materialized native execution does not match its retained artifact.')
+  if (
+    input.credential &&
+    (!artifact.files.some(
+      f => f.path === 'actions.cjs' && f.source.includes('// appraise-native-managed-credential-broker: v1'),
+    ) ||
+      !artifact.files.some(f => f.path === 'credential-reporter.cjs') ||
+      artifact.cases.length !== 1)
+  )
+    throw Error('Retained source lacks qualified managed credential protection.')
   const root = await realpath(input.materialized.root)
   for (const file of artifact.files) {
     const resolved = await realpath(path.join(root, file.path))
@@ -144,7 +166,18 @@ export async function launchMaterializedNativeQualification(input: {
     env.APPRAISE_NATIVE_PERMISSION_WAIT_MS = String(input.permission.waitMs)
   }
 
-  for (const key of runtimeFields) if (process.env[key]) env[key] = process.env[key]!
+  if (input.credential) {
+    env.APPRAISE_NATIVE_CREDENTIAL_MODE = 'brokered-http-loopback-v1'
+    env.APPRAISE_NATIVE_CREDENTIAL_SOCKET = input.credential.socketPath
+    env.APPRAISE_NATIVE_CREDENTIAL_TOKEN = input.credential.token
+    env.APPRAISE_NATIVE_CREDENTIAL_ENVIRONMENT_ID = input.credential.environmentId
+  }
+  for (const key of runtimeFields)
+    if (
+      process.env[key] &&
+      !(input.credential && ['CHROME_BIN', 'PLAYWRIGHT_BROWSERS_PATH', 'CHROMEDRIVER_PATH'].includes(key))
+    )
+      env[key] = process.env[key]!
   // This bounded fixture qualification does not auto-grant data-changing operations.
   const bridge = path.resolve('scripts/engine-native-browser-bridge.mjs')
   const supervisorPath = path.resolve('scripts/owned-process-supervisor.mjs')

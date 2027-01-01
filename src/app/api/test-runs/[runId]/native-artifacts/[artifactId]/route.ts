@@ -6,6 +6,7 @@ import { EngineNativeArtifactRepository } from '@/lib/engine-native/repository'
 import {
   verifyNativeQualificationArtifactLedger,
   verifyNativeQualificationPermissionLedger,
+  verifyNativeQualificationCredentialLedger,
   verifyNativeQualificationReceipt,
 } from '@/services/engine-native/qualification-history'
 
@@ -41,6 +42,7 @@ export async function GET(
     })
     const result = verifyNativeQualificationReceipt(receipt, retained)
     await verifyNativeQualificationPermissionLedger(prisma, receipt, retained)
+    await verifyNativeQualificationCredentialLedger(prisma, receipt, retained)
     const artifacts = await verifyNativeQualificationArtifactLedger(prisma, receipt, retained, result)
     const artifact = artifacts.find(f => f.artifactId === artifactId)
     if (!artifact) throw Error()
