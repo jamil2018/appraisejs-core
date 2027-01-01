@@ -7,6 +7,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { preparePlaywrightArtifact } from './playwright'
+import { parsePlaywrightNativePolicyEvidence, parsePlaywrightNativeResult } from './playwright-result'
 import { playwrightLifecycleSource } from './playwright-lifecycle'
 
 const exec = promisify(execFile)
@@ -141,6 +142,8 @@ describe.skipIf(process.platform === 'win32')('native cancellation', () => {
             APPRAISE_BASE_URL: 'http://127.0.0.1:' + address.port,
             APPRAISE_NATIVE_LIFECYCLE_SOCKET: socketPath,
             APPRAISE_NATIVE_CANCEL_FILE: cancelFile,
+            APPRAISE_NATIVE_POLICY: '1',
+            APPRAISE_ALLOW_CHANGES: 'false',
           },
         }).then(
           result => ({ code: 0, ...result }),
@@ -154,11 +157,29 @@ describe.skipIf(process.platform === 'win32')('native cancellation', () => {
         expect(closedAt - blockedAt).toBeLessThan(10000)
         expect(events.map(e => e.type)).toEqual(['launch', 'closed'])
         expect(events[0].id).toBe(events[1].id)
-        const report = JSON.parse(await readFile(path.join(cwd, 'test-results/report.json'), 'utf8'))
+        const reportText = await readFile(path.join(cwd, 'test-results/report.json'), 'utf8')
+        const report = JSON.parse(reportText)
         const attempt = report.suites[0].specs[0].tests[0].results[0]
         expect(attempt.status).not.toBe('passed')
         expect(attempt.steps.map((s: { title: string }) => s.title)).toEqual(['start', 'blocked'])
         expect(attempt.steps[1].error).toBeTruthy()
+        const input = {
+          reportText,
+          exitCode: 1,
+          expectedCases: [{ caseId: 'cancel-case', stepIds: ['start', 'blocked', 'must-not-run'] }],
+          requireManagedPolicy: true,
+        }
+        const result = parsePlaywrightNativeResult(input)
+        expect(result.cases[0].status).toBe('error')
+        const receipt = parsePlaywrightNativePolicyEvidence(input).cases[0].policyReceipt
+        expect(receipt).toMatchObject({
+          caseId: 'cancel-case',
+          mutationAllowed: false,
+          proxiedMutationAttempts: 0,
+          deniedRequests: 0,
+        })
+        expect(receipt!.continuedReadRequests).toBeGreaterThanOrEqual(2)
+        expect(receipt!.proxiedReadAttempts).toBeGreaterThanOrEqual(2)
         for (const file of artifact.files) expect(await readFile(path.join(cwd, file.path), 'utf8')).toBe(file.source)
       } finally {
         server.closeAllConnections()
