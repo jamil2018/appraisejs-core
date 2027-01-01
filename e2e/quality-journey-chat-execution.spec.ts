@@ -532,16 +532,36 @@ test('typed run permission starts one passing checkout only after the exact card
     await composer.press('Enter')
     const receipt = transcript.getByText(/Run permission recorded\. Check the saved Journey activity/)
     await expect(receipt).toBeVisible({ timeout: capsuleStartTimeout })
-    await expect.poll(() => checkoutVisits, { timeout: capsuleStartTimeout }).toBe(1)
     const cycle = await client.qualityJourneyExecutionCycle.findFirstOrThrow({ where, include: { testRuns: true } })
     expect(cycle.testRuns).toHaveLength(1)
     const run = cycle.testRuns[0]!
     await expect
-      .poll(() => client.testRun.findUnique({ where: { id: run.testRunId } }), { timeout: capsuleStartTimeout })
-      .toMatchObject({
-        status: 'COMPLETED',
-        result: 'PASSED',
+      .poll(async () => (await client.testRun.findUnique({ where: { id: run.testRunId } }))?.status, {
+        timeout: capsuleStartTimeout,
       })
+      .toBe('COMPLETED')
+    const recorded = await client.testRun.findUniqueOrThrow({
+      where: { id: run.testRunId },
+      include: { runtimeCapsuleExecutionAttempt: true },
+    })
+    // A completed infrastructure failure is not a browser visit. Surface its
+    // exact synthetic test fixture error instead of timing out on the counter.
+    if (recorded.result !== 'PASSED') {
+      const logs = await client.testRunLog.findUnique({ where: { testRunId: recorded.runId } })
+      console.error(
+        'Typed permission fixture terminal evidence',
+        JSON.stringify({
+          status: recorded.status,
+          result: recorded.result,
+          evidenceHealth: recorded.evidenceHealth,
+          failure: recorded.runtimeCapsuleExecutionAttempt?.failure,
+          preflight: recorded.runtimeCapsuleExecutionAttempt?.preflightResultJson,
+          logs: logs?.logs.slice(0, 6000),
+        }),
+      )
+    }
+    expect(recorded).toMatchObject({ status: 'COMPLETED', result: 'PASSED' })
+    expect(checkoutVisits).toBe(1)
     await expect(page.getByRole('article', { name: 'Activity' })).toContainText('Passed', { timeout: 20_000 })
     await page.getByText('Lookup settings', { exact: true }).click()
     await page.getByRole('button', { name: 'Use ChatGPT for lookups' }).click()

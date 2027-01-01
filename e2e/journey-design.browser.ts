@@ -215,6 +215,7 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
         test.setTimeout(360000)
         const site = await product(false, 43218)
         const rerunNative = process.env.APPRAISE_E2E_NATIVE_HISTORICAL_RERUN === '1'
+        const typedNative = process.env.APPRAISE_E2E_NATIVE_TYPED_PERMISSION === '1'
         const id = randomUUID()
         const workspace = await mkdtemp(join(tmpdir(), 'native-journey-project-'))
         try {
@@ -290,10 +291,32 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
           }
           expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(0)
           expect(await prisma.qualityJourneyExecutionCycle.count({ where })).toBe(0)
+          if (typedNative) {
+            const conversation = await prisma.projectConversation.findFirstOrThrow({
+              where: { targetProjectId: id },
+              orderBy: { createdAt: 'desc' },
+            })
+            await page.goto(
+              '/conversations/' + conversation.id + '?project=' + id + '&kind=quality-journey&record=' + journeyId,
+            )
+            const composer = page.getByRole('textbox', { name: 'Message the assistant' })
+            const transcript = page.getByRole('list', { name: 'Messages' })
+            const hitsBeforeReview = site.counts.explore
+            await composer.fill('Allow and run these tests')
+            await composer.press('Enter')
+            await expect(
+              transcript.getByText(/Review the current Run permission card before allowing tests/),
+            ).toBeVisible()
+            expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(0)
+            expect(await prisma.qualityJourneyExecutionCycle.count({ where })).toBe(0)
+            expect(site.counts.explore).toBe(hitsBeforeReview)
+          }
           await page.getByRole('button', { name: 'Review run permission' }).click()
           const allow = page.getByRole('button', { name: 'Allow and run these tests' })
           await expect(allow).toBeEnabled()
-          const scope = page.getByRole('region', { name: 'Reviewed run scope' })
+          const scope = typedNative
+            ? page.getByRole('article', { name: 'Run permission' })
+            : page.getByRole('region', { name: 'Reviewed run scope' })
           await scope.getByText('Details', { exact: true }).click()
           await expect(scope).toContainText(native.artifactHash)
           const consent = await prisma.qualityJourneyExecutionConsent.findFirstOrThrow({ where })
@@ -308,7 +331,16 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
             site.armSession()
           }
           if (rerunNative) site.setExploreHeading('Temporarily unavailable')
-          await allow.click()
+          if (typedNative) {
+            const composer = page.getByRole('textbox', { name: 'Message the assistant' })
+            await composer.fill('Allow and run these tests')
+            await composer.press('Enter')
+            await expect(
+              page
+                .getByRole('list', { name: 'Messages' })
+                .getByText(/Run permission recorded\. Check the saved Journey activity/),
+            ).toBeVisible({ timeout: 60000 })
+          } else await allow.click()
           await expect
             .poll(
               async () => {
@@ -412,6 +444,19 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
             (await prisma.qualityJourneyExecutionConsent.findUniqueOrThrow({ where: { id: consent.id } })).status,
           ).toBe('CONSUMED')
           expect(site.counts.denied).toBe(0)
+          if (typedNative) {
+            expect(site.counts.explore).toBe(beforeNativeHits + 1)
+            expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(1)
+            expect(await prisma.qualityJourneyExecutionCycle.count({ where })).toBe(1)
+            await page.reload()
+            await expect(page.getByRole('article', { name: 'Activity' })).toContainText('Passed', { timeout: 60000 })
+            await expect(
+              page
+                .getByRole('list', { name: 'Messages' })
+                .getByText(/Run permission recorded\. Check the saved Journey activity/),
+            ).toHaveCount(1)
+            expect(site.counts.explore).toBe(beforeNativeHits + 1)
+          }
           if (rerunNative) {
             const { readHistoricalRerun } = await import('../src/services/test-run/historical-rerun-service')
             await expect

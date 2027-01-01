@@ -8,6 +8,7 @@ on:
         codex/native-session-report-typecheck,
         codex/engine-native-runtime-review,
         codex/native-full-action-parity-review,
+        codex/native-stock-integration-runtime-fixes,
       ]
 permissions:
   contents: read

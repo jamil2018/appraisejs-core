@@ -18,6 +18,10 @@ const server = createServer((req, res) =>
 await new Promise(resolve => server.listen(43217, '127.0.0.1', resolve))
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN })
 const db = new DatabaseSync(dbPath, { readOnly: true })
+// The app persists a real run and its evidence in short SQLite write transactions.
+// The observation connection is read-only and waits at most five seconds per lock;
+// no application action, assertion, or run is retried.
+db.exec('PRAGMA busy_timeout = 5000')
 try {
   const context = await browser.newContext()
   await context.route('**/*', route =>
