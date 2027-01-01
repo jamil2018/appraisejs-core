@@ -69,15 +69,29 @@ const stepSchema = z
   .strict()
 const lifecycleEvents = ['launch-intent', 'session-created', 'driver-quit-completed'] as const
 const lifecycleSchema = z.object({ caseId: identifier, event: z.enum(lifecycleEvents) }).strict()
-const policyReceipt = z
-  .object({
-    caseId: identifier,
-    scope: z.literal('http-loopback-get-head-v1'),
-    continuedReadRequests: z.number().int().nonnegative(),
-    proxiedReadAttempts: z.number().int().nonnegative(),
-    unscopedWireDenials: z.number().int().nonnegative(),
-  })
-  .strict()
+const policyBase = z.object({
+  caseId: identifier,
+  continuedReadRequests: z.number().int().nonnegative(),
+  proxiedReadAttempts: z.number().int().nonnegative(),
+  unscopedWireDenials: z.number().int().nonnegative(),
+})
+const policyReceipt = z.union([
+  policyBase.extend({ scope: z.literal('http-loopback-get-head-v1') }).strict(),
+  policyBase
+    .extend({
+      scope: z.literal('http-loopback-per-request-v1'),
+      permissionMode: z.literal('per-request-v1'),
+      permissionRequests: z.number().int().nonnegative(),
+      permissionApprovals: z.number().int().nonnegative(),
+      permissionConsumes: z.number().int().nonnegative(),
+      permissionViolations: z.literal(0),
+    })
+    .strict()
+    .refine(
+      row => row.permissionRequests === row.permissionApprovals && row.permissionApprovals === row.permissionConsumes,
+      'Incoherent native permission receipt',
+    ),
+])
 const reportCase = z
   .object({
     caseId: identifier,
