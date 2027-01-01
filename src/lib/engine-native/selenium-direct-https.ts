@@ -108,8 +108,8 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
     directResponseBytes=0,tlsVerifiedRequests=0,tlsRejectedRequests=0,
     permissionRequests=0,permissionApprovals=0,permissionConsumes=0,permissionViolations=0
   const permissionRequestIds=[],permissionConsumedIds=[]
-  const violate=()=>{if(armed&&violations.length<128)violations.push('Direct HTTPS request or response denied')}
-  const denyPermission=()=>{permissionViolations++;if(currentStep)currentStep.invalid=true;violate()}
+  const violate=(phase='browser wire or context')=>{if(armed&&violations.length<128)violations.push('Direct HTTPS denied during '+phase)}
+  const denyPermission=phase=>{permissionViolations++;if(currentStep)currentStep.invalid=true;violate(phase)}
   const attributeWireDenial=raw=>{
     let authority
     try{authority=new URL(raw.includes('://')?raw:'https://'+raw).host}catch{}
@@ -248,23 +248,27 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
         if(!request||typeof request.request!=='string'||typeof request.url!=='string'||typeof request.method!=='string'||typeof event.isBlocked!=='boolean'){violate();return}
         if(!event.isBlocked){if(!seen.has(request.request)&&event.context===topContext)violate();return}
         if(event.context===topContext&&typeof event.navigation==='string'&&event.navigation!==lastCompletedNavigation)activeNavigation=event.navigation
+        let phase='request interception'
         const work=Promise.resolve().then(async()=>{
           const url=exactUrl(request.url)
           if(!intercept||!event.intercepts?.includes(intercept)||event.context!==topContext||!url||event.redirectCount!==0||
             seen.has(request.request)||seen.size>=MAX_REQUESTS||signal?.aborted)throw failure()
           seen.add(request.request)
+          phase='request header admission'
           const headers=requestHeaders(request,origin,request.method)
           let result
           if(request.method==='GET'||request.method==='HEAD'){
             if(request.bodySize!==0&&request.bodySize!==null)throw failure()
             directAuthorizedReadRequests++
+            phase='verified upstream response'
             result=await forward(url,request.method,headers,Buffer.alloc(0))
-          }else result=await mutation(event,request,url,headers)
+          }else {phase='reviewed mutation authorization or upstream response';result=await mutation(event,request,url,headers)}
           signal?.throwIfAborted()
+          phase='native response fulfillment'
           await domain.provideResponse({request:request.request,...result})
           directFulfilledResponses++
         }).catch(async()=>{
-          if(request.method==='POST'&&permission)denyPermission();else violate()
+          if(request.method==='POST'&&permission)denyPermission(phase);else violate(phase)
           try{await domain.failRequest({request:request.request})}catch{}
         })
         pending.add(work);work.finally(()=>pending.delete(work))

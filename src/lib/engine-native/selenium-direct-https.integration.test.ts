@@ -42,6 +42,9 @@ const cases = [
     }),
   ]),
   make('wrong', [open('/page?mode=wrong'), assertText('Original')]),
+  make('client-error', [open('/client-error'), assertText('Not found')]),
+  make('server-error', [open('/server-error'), assertText('Healthy')]),
+  make('post-error', [open('/page?mode=post-error'), click, wait(250), assertText('Accepted')]),
   ...['allow', 'refuse', 'cancel', 'replay', 'no-permission', 'write-redirect', 'wrong-method'].map(id =>
     make(id, [open('/page?mode=' + id), click, wait(250), assertText('Accepted')]),
   ),
@@ -140,6 +143,16 @@ it.runIf(enabled)(
         res.writeHead(302, { Location: '/successor' }).end()
         return
       }
+      if (url.pathname === '/client-error' || url.pathname === '/server-error') {
+        res
+          .writeHead(url.pathname === '/client-error' ? 404 : 503, { 'Content-Type': 'text/html' })
+          .end(
+            '<!doctype html><h1 id="result">' +
+              (url.pathname === '/client-error' ? 'Not found' : 'Unavailable') +
+              '</h1>',
+          )
+        return
+      }
       if (url.pathname === '/oversize') {
         res.end('x'.repeat(2 * 1024 * 1024 + 1))
         return
@@ -158,6 +171,10 @@ it.runIf(enabled)(
         return
       }
       if (url.pathname === '/write') {
+        if (url.searchParams.get('mode') === 'post-error') {
+          res.writeHead(422, { 'Content-Type': 'text/plain' }).end('Rejected')
+          return
+        }
         if (url.searchParams.get('mode') === 'write-redirect') {
           res.writeHead(307, { Location: '/successor' }).end()
           return
@@ -372,6 +389,12 @@ it.runIf(enabled)(
       const wrong = await run('wrong')
       expect(wrong.projected.status, wrong.result.stdout).toBe('failed')
       expect(wrong.policy?.scope).toBe('https-direct-authorized-read-v1')
+      const missingPage = await run('client-error')
+      expect(missingPage.projected.status, missingPage.result.stdout).toBe('passed')
+      expect(missingPage.policy?.scope).toBe('https-direct-authorized-read-v1')
+      const unhealthy = await run('server-error')
+      expect(unhealthy.projected.status, unhealthy.result.stdout).toBe('failed')
+      expect(unhealthy.policy?.scope).toBe('https-direct-authorized-read-v1')
       const approved = await run('allow', { permission: true })
       expect(approved.projected.status, approved.result.stdout + '\n' + approved.result.stderr).toBe('passed')
       expect(approved.requests).toHaveLength(1)
@@ -391,6 +414,14 @@ it.runIf(enabled)(
         permissionRequestIds: [approved.requests[0].requestId],
         permissionConsumedIds: [approved.requests[0].requestId],
       })
+      const rejectedWrite = await run('post-error', { permission: true })
+      expect(rejectedWrite.projected.status, rejectedWrite.result.stdout).toBe('failed')
+      expect(rejectedWrite.policy).toMatchObject({
+        scope: 'https-direct-authorized-per-request-v1',
+        directUpstreamMutationAttempts: 1,
+        permissionConsumes: 1,
+      })
+      expect(rejectedWrite.hits.filter(x => x.method === 'POST')).toHaveLength(1)
       for (const id of [
         'refuse',
         'cancel',
