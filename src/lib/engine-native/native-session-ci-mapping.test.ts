@@ -107,7 +107,7 @@ it('standalone preflight admits only the exact full reviewed target, ref list an
     }
     const invoke = (env: Record<string, string>) =>
       spawnSync(process.execPath, ['-e', 'require(' + JSON.stringify(file) + ').preflight(["ROLE_A","ROLE_B"])'], {
-        env,
+        env: { ...env, NODE_ENV: 'test' },
         encoding: 'utf8',
       })
     expect(invoke(valid).status).toBe(0)

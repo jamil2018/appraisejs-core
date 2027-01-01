@@ -75,7 +75,6 @@ it.skipIf(process.env.APPRAISE_ADVANCED_ARTIFACT_PROOF !== '1')(
           path: 'package.json',
           source: JSON.stringify({
             name: lock.name,
-            version: lock.version,
             private: true,
             dependencies: (lock.packages[''] as { dependencies?: Record<string, string> }).dependencies,
             devDependencies: (lock.packages[''] as { devDependencies?: Record<string, string> }).devDependencies,

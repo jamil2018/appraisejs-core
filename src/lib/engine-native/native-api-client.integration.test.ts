@@ -201,7 +201,10 @@ for (const engine of ['playwright', 'selenium'] as const) {
           timeout: 90000,
           maxBuffer: 5 * 1024 * 1024,
         })
-        const run = async (overrides: Record<string, string> = {}, credentials: Record<string, string> = envs) => {
+        const run = async (
+          overrides: Record<string, string | undefined> = {},
+          credentials: Record<string, string> = envs,
+        ) => {
           const env = {
             ...Object.fromEntries(
               [
@@ -227,6 +230,7 @@ for (const engine of ['playwright', 'selenium'] as const) {
             APPRAISE_BASE_URL: baseUrl,
             APPRAISE_ALLOW_CHANGES: 'true',
             ...overrides,
+            NODE_ENV: 'test' as const,
           }
           const argv =
             engine === 'playwright'

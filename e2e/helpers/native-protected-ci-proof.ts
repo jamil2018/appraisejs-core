@@ -64,23 +64,26 @@ export async function verifyProtectedNativeCiExport(input: {
     expect(
       job.steps.find((step: { name?: string }) => step.name === 'Require explicit data-changing execution approval'),
     ).toBeDefined()
-    const publicEnv = Object.fromEntries(
-      Object.entries(process.env).filter(([key]) =>
-        [
-          'PATH',
-          'HOME',
-          'TMPDIR',
-          'TMP',
-          'TEMP',
-          'LANG',
-          'LC_ALL',
-          'CHROME_BIN',
-          'CHROMEDRIVER_PATH',
-          'PLAYWRIGHT_BROWSERS_PATH',
-          'CI',
-        ].includes(key),
+    const publicEnv: NodeJS.ProcessEnv = {
+      NODE_ENV: 'test',
+      ...Object.fromEntries(
+        Object.entries(process.env).filter(([key]) =>
+          [
+            'PATH',
+            'HOME',
+            'TMPDIR',
+            'TMP',
+            'TEMP',
+            'LANG',
+            'LC_ALL',
+            'CHROME_BIN',
+            'CHROMEDRIVER_PATH',
+            'PLAYWRIGHT_BROWSERS_PATH',
+            'CI',
+          ].includes(key),
+        ),
       ),
-    )
+    }
     const env: NodeJS.ProcessEnv = { ...publicEnv, APPRAISE_BASE_URL: input.target, APPRAISE_ALLOW_CHANGES: 'true' }
     for (const [key, raw] of Object.entries(runStep.env as Record<string, string>)) {
       const match = /^\$\{\{ secrets\.([A-Z0-9_]+) \}\}$/.exec(raw)

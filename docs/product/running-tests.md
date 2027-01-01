@@ -28,6 +28,33 @@ count as Journey evidence.
 
 You can also [ask for a run in Chat](chat.md#run-or-export-saved-tests).
 
+## Reviewing an independent native flow
+
+In the native review build, open an independent Playwright or Selenium scenario. Under **Executable native flow**,
+expand **Action IDs and native flow syntax**. The editor starts with the saved steps in order. Keep the initial
+navigation unconditional and use the listed IDs when moving steps into setup, a branch, a loop or teardown.
+Use synthetic values because the input becomes part of downloadable source. A repeat accepts 1 to 16 iterations.
+The entire flow can contain up to 128 action occurrences.
+
+For example, a POST can return a shipping mode. Extract the value as a string, compare it in an **if** condition
+and repeat the selected browser assertion and screenshot twice. A visual comparison needs a reviewed PNG and
+a stable viewport. An accessibility scan reports findings for the selected element. To check a downloaded order,
+use a separate scenario on an owned HTTP loopback server. Approval lets the browser click the download link.
+The download policy still blocks upstream writes, direct API requests and browser mocks in that scenario.
+
+1. Choose **Save executable flow**, then **Prepare native source**. Review the generated code before starting a run.
+2. In **Create run**, select the suite and environment. Choose **Review native source** and check the target.
+   Approve changes only if you authorize the listed effects, then choose **Start reviewed native run**.
+3. Open the report to inspect individual iterations, skipped branches and any retained files or scan results.
+   An ordinary failure still runs teardown. A forced stop can interrupt cleanup.
+4. Use **Download exact native source** on the run to get the reviewed files. For an eligible run, open
+   **Export & CI** and choose **Review source and CI package**. The native workflow requires a manual start.
+   Protected tests also require a separately reviewed mapping to secret names. Keep credential values out of
+   scenario inputs, files and source.
+
+Choose **Restore linear execution** before changing the saved action templates. Prepare and review the updated source
+again after editing. Managed Journeys use their own execution controls.
+
 ## Following a run
 
 Open **Technical logs** on the run details page. For more than 500 lines, use **Earlier** and

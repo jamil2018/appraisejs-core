@@ -35,12 +35,14 @@ const composed = process.env.APPRAISE_NATIVE_SESSION_FLOW_PROOF === '1'
 const ciMappingProof = process.env.APPRAISE_NATIVE_SESSION_CI_MAPPING_PROOF === '1'
 const selected = process.env.APPRAISE_NATIVE_SESSION_ENGINE as NativeEngine | undefined
 const engineList: NativeEngine[] = selected ? [selected] : ['playwright', 'selenium']
-const scopedEnvironment = () =>
-  Object.fromEntries(
+const scopedEnvironment = () => ({
+  NODE_ENV: 'test' as const,
+  ...Object.fromEntries(
     ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'PLAYWRIGHT_BROWSERS_PATH', 'CHROME_BIN', 'CHROMEDRIVER_PATH'].flatMap(
       k => (process.env[k] ? [[k, process.env[k]]] : []),
     ),
-  )
+  ),
+})
 
 for (const engine of engineList)
   it.skipIf(!enabled)(
@@ -267,7 +269,7 @@ for (const engine of engineList)
           const runPortable = (env: Record<string, string>) =>
             exec('npm', ['test', '--silent'], {
               cwd: exported,
-              env,
+              env: { ...env, NODE_ENV: 'test' },
               timeout: 240000,
               maxBuffer: 4 * 1024 * 1024,
             })
