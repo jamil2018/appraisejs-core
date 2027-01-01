@@ -47,7 +47,8 @@ try {
     await page.getByText('Or test one page without AI').click()
     await page.getByRole('textbox', { name: 'Web address' }).fill('127.0.0.1:' + fixture.address().port)
     await page.getByRole('button', { name: 'Create and run test' }).click()
-    await page.getByRole('heading', { name: 'Run passed' }).waitFor({ timeout: 120000 })
+    try { await page.getByRole('heading', { name: 'Run passed' }).waitFor({ timeout: 120000 }) }
+    catch (error) { console.error('Legacy fixture status', (await page.locator('main').innerText()).slice(0, 3000)); throw error }
   }
   const snapshot = read()
   const path = '?project=' + snapshot.run.targetProjectId

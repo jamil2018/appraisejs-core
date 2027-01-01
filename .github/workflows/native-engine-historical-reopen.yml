@@ -28,7 +28,6 @@ jobs:
           export CHROME_BIN="$(command -v google-chrome)"
           database="$RUNNER_TEMP/historical-native-upgrade.db"
           export DATABASE_URL="file:$database"
-          export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/historical-native-browsers"
           checkpoint="$RUNNER_TEMP/historical-native-evidence.json"
           app_pid=''
           stop_app() {
