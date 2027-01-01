@@ -31,7 +31,7 @@ const caseFor = (id: string) => ({
     s('username', seleniumCredentialOperationId, { target: '#username' }),
     s('password', seleniumCredentialOperationId, { target: '#password' }),
     s('submit', 'browser.mouse.click', { target: '#submit' }),
-    s('wait', 'browser.waits.timeout', { timeout: id === 'late' ? 800 : 200 }),
+    s('wait', 'browser.waits.timeout', { timeout: id.startsWith('late') ? 800 : 200 }),
     s('verify', 'browser.assertions.text', { target: '#status', text: 'accepted' }),
   ],
 })
@@ -164,18 +164,18 @@ it
       const mode = url.searchParams.get('mode') ?? 'allow'
       res.setHeader('Content-Type', 'text/html')
       res.end(`<!doctype html><input id="username" autocomplete="username"><input id="password" type="password"><button id="submit">Submit</button><p id="status">waiting</p>
-    <script>const u=document.querySelector('#username'),p=document.querySelector('#password'),status=document.querySelector('#status'),mode=${JSON.stringify(mode)};
-    function send(){let body={username:u.value,password:p.value};const headers={'Content-Type':'application/json'};let route='/auth';
-      if(mode==='extra')body.extra=p.value;
-      if(mode==='wrong-path')route='/other';
-      if(mode==='query')route+='?password='+encodeURIComponent(p.value);
-      if(mode==='header')headers['X-Secret']=p.value;
-      if(mode==='format')return fetch(route,{method:'POST',headers,body:JSON.stringify(body,null,2)}).catch(()=>{});
-      if(mode==='external')route=${JSON.stringify(outside + '/auth')};
-      return fetch(route,{method:'POST',headers,body:JSON.stringify(body)}).then(r=>r.text()).then(t=>status.textContent=t).catch(()=>{});
-    }
-    document.querySelector('#submit').onclick=()=>{if(mode==='late')setTimeout(send,350);else if(mode==='duplicate'){send();setTimeout(send,500)}else if(mode==='simultaneous'){send();send()}else send()};
-    </script>`)
+  <script>const u=document.querySelector('#username'),p=document.querySelector('#password'),status=document.querySelector('#status'),mode=${JSON.stringify(mode)};
+  function send(){let body={username:u.value,password:p.value};const headers={'Content-Type':'application/json'};let route='/auth';
+    if(mode==='extra')body.extra=p.value;
+    if(mode==='wrong-path')route='/other';
+    if(mode==='query')route+='?password='+encodeURIComponent(p.value);
+    if(mode==='header')headers['X-Secret']=p.value;
+    if(mode==='format')return fetch(route,{method:'POST',headers,body:JSON.stringify(body,null,2)}).catch(()=>{});
+    if(mode==='external')route=${JSON.stringify(outside + '/auth')};
+    return fetch(route,{method:'POST',headers,body:JSON.stringify(body)}).then(r=>r.text()).then(t=>status.textContent=t).catch(()=>{});
+  }
+  document.querySelector('#submit').onclick=()=>{if(mode.startsWith('late'))setTimeout(send,350);else if(mode==='duplicate'){send();setTimeout(send,500)}else if(mode==='simultaneous'){send();send()}else send()};
+  </script>`)
     })
     const cred = createSocketServer(socket => {
       let data = ''
@@ -283,6 +283,7 @@ it
       for (const label of ['managed', 'exported']) {
         for (const id of [
           'allow',
+          'allow-repeat',
           'wrong',
           'echo-response',
           'refuse',
@@ -296,6 +297,7 @@ it
           'duplicate',
           'simultaneous',
           'late',
+          'late-repeat',
           'pending-cancel',
           'held-cancel',
         ]) {
@@ -378,6 +380,7 @@ it
           expect(credentials[initial.credentials].valid).toBe(true)
           const expectedPermission = [
             'allow',
+            'allow-repeat',
             'wrong',
             'echo-response',
             'refuse',
@@ -395,7 +398,11 @@ it
             expect(permissions.slice(initial.permissions).length, result.stdout).toBeLessThanOrEqual(1)
           } else expect(permissions.slice(initial.permissions), result.stdout).toHaveLength(expectedPermission)
           expect(permissions.slice(initial.permissions).every(item => item.valid)).toBe(true)
-          const expectedHit = ['allow', 'wrong', 'echo-response', 'redirect', 'held-cancel'].includes(id) ? 1 : 0
+          const expectedHit = ['allow', 'allow-repeat', 'wrong', 'echo-response', 'redirect', 'held-cancel'].includes(
+            id,
+          )
+            ? 1
+            : 0
           expect(authHits.slice(initial.hits)).toHaveLength(expectedHit)
           for (const hit of authHits.slice(initial.hits))
             expect(hit).toMatchObject({
@@ -405,8 +412,8 @@ it
               headersSafe: true,
               tls: ownedHttps,
             })
-          if (id === 'allow' || id === 'wrong' || id === 'echo-response') {
-            expect(projected.status, result.stdout).toBe(id === 'allow' ? 'passed' : 'failed')
+          if (id.startsWith('allow') || id === 'wrong' || id === 'echo-response') {
+            expect(projected.status, result.stdout).toBe(id.startsWith('allow') ? 'passed' : 'failed')
             expect(policy).toMatchObject({
               scope: transport.authScope,
               credentialMode: transport.credentialMode,

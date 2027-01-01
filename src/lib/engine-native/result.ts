@@ -39,7 +39,10 @@ const permissionProofSchema = z
       .string()
       .regex(/^sha256:[a-f0-9]{64}$/)
       .optional(),
-    directTrustHash: z.string().regex(/^sha256:[a-f0-9]{64}$/).optional(),
+    directTrustHash: z
+      .string()
+      .regex(/^sha256:[a-f0-9]{64}$/)
+      .optional(),
     permissionMode: z.literal('per-request-v1'),
     continuedReadRequests: z.number().int().nonnegative(),
     proxiedReadAttempts: z.number().int().nonnegative(),
@@ -62,34 +65,40 @@ const permissionProofSchema = z
     'Native request permission proof is inconsistent.',
   )
 
-const directProof = z.object({
-  scope: z.enum([nativeDirectHttpsReadScope, nativeDirectHttpsPermissionScope]),
-  directTrustHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-  mutationAllowed: z.boolean(),
-  continuedReadRequests: z.literal(0),
-  continuedMutationRequests: z.literal(0),
-  proxiedReadAttempts: z.literal(0),
-  proxiedMutationAttempts: z.literal(0),
-  deniedRequests: z.literal(0),
-  directAuthorizedReadRequests: z.number().int().min(0),
-  directAuthorizedMutationRequests: z.number().int().min(0).max(1),
-  directUpstreamReadAttempts: z.number().int().min(0),
-  directUpstreamMutationAttempts: z.number().int().min(0).max(1),
-  directFulfilledResponses: z.number().int().min(0),
-  directDroppedCookieResponses: z.literal(0),
-  tlsVerifiedRequests: z.number().int().min(0),
-  tlsRejectedRequests: z.literal(0),
-}).passthrough()
+const directProof = z
+  .object({
+    scope: z.enum([nativeDirectHttpsReadScope, nativeDirectHttpsPermissionScope]),
+    directTrustHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+    mutationAllowed: z.boolean(),
+    continuedReadRequests: z.literal(0),
+    continuedMutationRequests: z.literal(0),
+    proxiedReadAttempts: z.literal(0),
+    proxiedMutationAttempts: z.literal(0),
+    deniedRequests: z.literal(0),
+    directAuthorizedReadRequests: z.number().int().min(0),
+    directAuthorizedMutationRequests: z.number().int().min(0).max(1),
+    directUpstreamReadAttempts: z.number().int().min(0),
+    directUpstreamMutationAttempts: z.number().int().min(0).max(1),
+    directFulfilledResponses: z.number().int().min(0),
+    directDroppedCookieResponses: z.literal(0),
+    tlsVerifiedRequests: z.number().int().min(0),
+    tlsRejectedRequests: z.literal(0),
+  })
+  .passthrough()
 function assertDirectProof(value: unknown, scope: string, trustHash: string | undefined, requireNavigation: boolean) {
   const p = directProof.parse(value)
-  if (p.scope !== scope || !trustHash || p.directTrustHash !== trustHash ||
-      p.mutationAllowed !== (scope === nativeDirectHttpsPermissionScope) ||
-      p.directAuthorizedReadRequests !== p.directUpstreamReadAttempts ||
-      p.directAuthorizedMutationRequests !== p.directUpstreamMutationAttempts ||
-      p.directFulfilledResponses !== p.directUpstreamReadAttempts + p.directUpstreamMutationAttempts ||
-      p.tlsVerifiedRequests !== p.directFulfilledResponses ||
-      (scope === nativeDirectHttpsReadScope && p.directUpstreamMutationAttempts !== 0) ||
-      (requireNavigation && p.directUpstreamReadAttempts === 0))
+  if (
+    p.scope !== scope ||
+    !trustHash ||
+    p.directTrustHash !== trustHash ||
+    p.mutationAllowed !== (scope === nativeDirectHttpsPermissionScope) ||
+    p.directAuthorizedReadRequests !== p.directUpstreamReadAttempts ||
+    p.directAuthorizedMutationRequests !== p.directUpstreamMutationAttempts ||
+    p.directFulfilledResponses !== p.directUpstreamReadAttempts + p.directUpstreamMutationAttempts ||
+    p.tlsVerifiedRequests !== p.directFulfilledResponses ||
+    (scope === nativeDirectHttpsReadScope && p.directUpstreamMutationAttempts !== 0) ||
+    (requireNavigation && p.directUpstreamReadAttempts === 0)
+  )
     throw Error('Native direct HTTPS guard did not prove the reviewed navigation or exact trusted request.')
   return p
 }
@@ -104,7 +113,11 @@ export function readNativePermissionProofs(
   const payload = {
     reportText: result.reportText,
     exitCode: result.exitCode,
-    ...(tlsTrustHash ? directHttps ? { expectedDirectHttpsTrustHash: tlsTrustHash } : { expectedHttpsTrustHash: tlsTrustHash } : {}),
+    ...(tlsTrustHash
+      ? directHttps
+        ? { expectedDirectHttpsTrustHash: tlsTrustHash }
+        : { expectedHttpsTrustHash: tlsTrustHash }
+      : {}),
     expectedCases: retained.artifact.cases.map(c => ({
       caseId: c.caseId,
       stepIds: retained.artifact.stepMappings.filter(s => s.caseId === c.caseId).map(s => s.stepId),
@@ -114,7 +127,11 @@ export function readNativePermissionProofs(
     ...payload,
     requireManagedPolicy: true,
     requireManagedPermission: true,
-    ...(tlsTrustHash ? directHttps ? { requireManagedDirectHttpsPolicy: true } : { requireManagedHttpsPolicy: true } : {}),
+    ...(tlsTrustHash
+      ? directHttps
+        ? { requireManagedDirectHttpsPolicy: true }
+        : { requireManagedHttpsPolicy: true }
+      : {}),
   }
   const projected =
     result.engine === 'playwright' ? parsePlaywrightNativeResult(pwPayload) : parseSeleniumNativeResult(payload)
@@ -130,12 +147,14 @@ export function readNativePermissionProofs(
       if (proof.caseId !== c.caseId) throw Error('Native permission proof case differs.')
       if (directHttps) {
         const direct = assertDirectProof(raw, nativeDirectHttpsPermissionScope, tlsTrustHash, true)
-        if (proof.permissionConsumes !== direct.directUpstreamMutationAttempts) throw Error('Direct HTTPS permission consumption differs.')
+        if (proof.permissionConsumes !== direct.directUpstreamMutationAttempts)
+          throw Error('Direct HTTPS permission consumption differs.')
       } else if (
         !proof.continuedReadRequests ||
         !proof.proxiedReadAttempts ||
         proof.scope !== (tlsTrustHash ? nativeHttpsPermissionScope : 'http-loopback-per-request-v1') ||
-        proof.tlsTrustHash !== tlsTrustHash || proof.directTrustHash !== undefined
+        proof.tlsTrustHash !== tlsTrustHash ||
+        proof.directTrustHash !== undefined
       )
         throw Error('Native permission proof lacks the reviewed case navigation.')
       return { caseId: c.caseId, requestIds: proof.permissionRequestIds, consumedIds: proof.permissionConsumedIds }
@@ -314,22 +333,34 @@ export function verifyHistoricalNativeResult(
     ? ownedNativeJourneyPolicyScope(result.engine, false, true, directHttps)
     : nativePolicyScope(result.engine)
   if (policy.scope !== expectedScope) throw Error('Native policy scope differs from the admitted engine.')
-  const httpsPayload = policy.tlsTrustHash ?
-    { ...payload, ...(directHttps ? { expectedDirectHttpsTrustHash: policy.tlsTrustHash } : { expectedHttpsTrustHash: policy.tlsTrustHash }) } : payload
+  const httpsPayload = policy.tlsTrustHash
+    ? {
+        ...payload,
+        ...(directHttps
+          ? { expectedDirectHttpsTrustHash: policy.tlsTrustHash }
+          : { expectedHttpsTrustHash: policy.tlsTrustHash }),
+      }
+    : payload
   const pwPayload = {
     ...httpsPayload,
     requireManagedPolicy: true,
-    ...(https ? directHttps ? { requireManagedDirectHttpsPolicy: true } : { requireManagedHttpsPolicy: true } : {}),
+    ...(https ? (directHttps ? { requireManagedDirectHttpsPolicy: true } : { requireManagedHttpsPolicy: true }) : {}),
   }
   const projected =
     result.engine === 'playwright' ? parsePlaywrightNativeResult(pwPayload) : parseSeleniumNativeResult(httpsPayload)
   if (directHttps) {
-    const proofs = result.engine === 'playwright'
-      ? parsePlaywrightNativePolicyEvidence(pwPayload).cases.map(c => ({ caseId: c.caseId, proof: c.policyReceipt }))
-      : parseSeleniumNativePolicyEvidence(httpsPayload).map(c => ({ caseId: c.caseId, proof: c.policy }))
+    const proofs =
+      result.engine === 'playwright'
+        ? parsePlaywrightNativePolicyEvidence(pwPayload).cases.map(c => ({ caseId: c.caseId, proof: c.policyReceipt }))
+        : parseSeleniumNativePolicyEvidence(httpsPayload).map(c => ({ caseId: c.caseId, proof: c.policy }))
     for (const c of projected.cases)
       if (c.status === 'passed' || c.status === 'failed')
-        assertDirectProof(proofs.find(p => p.caseId === c.caseId)?.proof, nativeDirectHttpsReadScope, policy.tlsTrustHash, policy.requireNavigation)
+        assertDirectProof(
+          proofs.find(p => p.caseId === c.caseId)?.proof,
+          nativeDirectHttpsReadScope,
+          policy.tlsTrustHash,
+          policy.requireNavigation,
+        )
     return projected
   }
   // An assertion failure is product evidence too. Without an actual guard

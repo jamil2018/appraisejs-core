@@ -1,6 +1,7 @@
 import { createConnection } from 'node:net'
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
+import { readDirectNativeHttpsTrust } from './managed-https-admission'
 import { startNativePermissionBroker, validateNativePermissionRequest } from './native-permission-broker'
 
 const origin = 'http://127.0.0.1:43218'
@@ -81,6 +82,53 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PERMISSION_BROKER_SOCKET_PROOF !== '
         await broker.close()
       }
     })
+
+    it.skipIf(process.platform !== 'linux')(
+      'binds direct HTTPS to exact configured trust and only POST without reaching the external host',
+      async () => {
+        // Only the local Unix broker is exercised; no request is sent to this reserved example origin.
+        const target = 'https://example.com'
+        vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_POLICY', 'authorized-request-v1')
+        vi.stubEnv('APPRAISE_ENGINE_NATIVE_MANAGED_DIRECT_HTTPS_QUALIFICATION', '1')
+        vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_ORIGIN', target)
+        vi.stubEnv('APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE', undefined)
+        const onPending = vi.fn(async () => undefined),
+          onDecision = vi.fn(async () => undefined)
+        try {
+          const trust = await readDirectNativeHttpsTrust()
+          const config = {
+            origin: target,
+            approvedSteps,
+            timeoutMs: 5000,
+            onPending,
+            onDecision,
+            directHttps: true,
+            httpsTrustHash: trust,
+          }
+          await expect(
+            startNativePermissionBroker({ ...config, httpsTrustHash: 'sha256:' + 'f'.repeat(64) }),
+          ).rejects.toThrow()
+          await expect(startNativePermissionBroker({ ...config, origin: 'https://example.net' })).rejects.toThrow()
+          await expect(startNativePermissionBroker({ ...config, allowedMethods: ['DELETE'] })).rejects.toThrow()
+          const broker = await startNativePermissionBroker(config)
+          try {
+            const req = { ...request(broker.token), origin: target }
+            const client = connect(broker.socketPath, req)
+            await vi.waitFor(() => expect(broker.getPending()?.requestId).toBe(req.requestId))
+            await broker.answer(req.requestId, 'ALLOWED')
+            expect(await client.response).toMatchObject({ answer: 'ALLOWED', requestId: req.requestId })
+            expect(
+              await connect(broker.socketPath, { ...request(broker.token), origin: 'https://example.net' }).response,
+            ).toBeNull()
+            expect(onPending).toHaveBeenCalledTimes(1)
+          } finally {
+            await broker.close()
+          }
+        } finally {
+          vi.unstubAllEnvs()
+        }
+      },
+    )
 
     it('grants just one authenticated exact request, refuses duplicate/foreign and never journals token', async () => {
       const onPending = vi.fn(async (_request: unknown) => undefined)

@@ -16,6 +16,7 @@ import {
   seleniumCredentialSubmissionPath,
 } from './selenium-credential'
 import { seleniumManagedPolicySource } from './selenium-managed-policy'
+import { seleniumMutationActivationSource } from './selenium-mutation-activation'
 import { seleniumOwnedHttpsSource } from './selenium-owned-https'
 import { seleniumDirectHttpsSource } from './selenium-direct-https'
 import { seleniumStockSelector, seleniumSelectorSource, parseSeleniumNativeLocator } from './selenium-selector'
@@ -212,7 +213,7 @@ async function waitMilliseconds({signal}, {timeout}) { await sleep(timeout,undef
 async function waitSeconds({signal}, {duration}) { await sleep(duration*1000,undefined,{signal}) }
 async function click(context, {target}) {
   const {driver,policy}=context
-  if(policy.permissionMode==='per-request-v1')return nativeBidiClickTarget(context,target,await driver.getWindowHandle())
+  if(policy.permissionMode==='per-request-v1')return nativeBidiClickTarget(context,target,await driver.getWindowHandle(),true)
   await (await one(driver, target)).click()
 }
 async function clear({driver}, {elementName}) { await (await one(driver, elementName)).clear() }
@@ -311,6 +312,7 @@ export function prepareSeleniumArtifact(value: {
     { path: 'reporter.cjs', source: credentialProtected ? seleniumCredentialReporter : seleniumNativeReporter },
     { path: 'lifecycle.cjs', source: seleniumLifecycleSource },
     { path: 'managed-policy.cjs', source: seleniumManagedPolicySource },
+    { path: 'mutation-activation.cjs', source: seleniumMutationActivationSource },
     { path: 'owned-https.cjs', source: seleniumOwnedHttpsSource },
     { path: 'direct-https.cjs', source: seleniumDirectHttpsSource },
     {

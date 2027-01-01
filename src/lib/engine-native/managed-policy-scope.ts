@@ -17,7 +17,11 @@ export const nativeJourneyPolicyScopeSchema = z.enum([
 export type NativeJourneyPolicyScope = z.infer<typeof nativeJourneyPolicyScopeSchema>
 
 export function isNativeJourneyPermissionScope(scope: unknown): boolean {
-  return scope === 'http-loopback-per-request-v1' || scope === nativeHttpsPermissionScope || scope === nativeDirectHttpsPermissionScope
+  return (
+    scope === 'http-loopback-per-request-v1' ||
+    scope === nativeHttpsPermissionScope ||
+    scope === nativeDirectHttpsPermissionScope
+  )
 }
 export function isNativeDirectHttpsPolicyScope(scope: unknown): boolean {
   return scope === nativeDirectHttpsReadScope || scope === nativeDirectHttpsPermissionScope

@@ -4,7 +4,7 @@ import { chmod, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { nativeDirectTargetOrigin } from './managed-https-admission'
+import { ownedNativeTargetScope } from './managed-https-admission'
 
 const identifier = z.string().regex(/^[A-Za-z0-9._:-]{1,256}$/)
 const requestSchema = z
@@ -101,7 +101,16 @@ function socketAnswer(socket: Socket, requestId: string, answer: NativePermissio
 export async function startNativePermissionBroker(input: BrokerInput) {
   if (process.platform === 'win32') throw invalid()
   const origin = new URL(input.origin)
-  if (input.directHttps && (origin.protocol !== 'https:' || nativeDirectTargetOrigin(input.origin) !== input.origin)) throw invalid()
+  if (input.directHttps) {
+    const admitted = await ownedNativeTargetScope(input.origin).catch(() => null)
+    if (
+      !admitted?.https ||
+      !admitted.direct ||
+      admitted.origin !== input.origin ||
+      admitted.trustHash !== input.httpsTrustHash
+    )
+      throw invalid()
+  }
   if (
     (origin.protocol !== 'http:' &&
       !(origin.protocol === 'https:' && /^sha256:[a-f0-9]{64}$/.test(input.httpsTrustHash ?? ''))) ||

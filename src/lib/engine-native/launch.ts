@@ -156,7 +156,9 @@ export async function launchMaterializedNativeQualification(input: {
   const { artifact } = retained
   if (
     input.enforceManagedPolicy &&
-    (!hasManagedNativePolicy(artifact) || artifact.extensions?.length || (!input.directHttps && target.hostname !== '127.0.0.1'))
+    (!hasManagedNativePolicy(artifact) ||
+      artifact.extensions?.length ||
+      (!input.directHttps && target.hostname !== '127.0.0.1'))
   )
     throw Error('Retained source lacks qualified managed origin policy for this fixture.')
   if (
@@ -202,8 +204,7 @@ export async function launchMaterializedNativeQualification(input: {
     env.APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH = input.tlsTrustHash!
     if (process.env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE)
       env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE = process.env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE
-    if (target.hostname === '127.0.0.1')
-      env.APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK = '1'
+    if (target.hostname === '127.0.0.1') env.APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK = '1'
   } else if (input.tlsTrustHash) {
     env.APPRAISE_NATIVE_HTTPS_POLICY = nativeHttpsOwnedPolicy
     env.APPRAISE_NATIVE_HTTPS_DIRECTORY = process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY!

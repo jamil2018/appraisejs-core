@@ -11,6 +11,7 @@ const fs=require('node:fs')
 const path=require('node:path')
 const {createHash,X509Certificate,randomUUID}=require('node:crypto')
 const {setTimeout:sleep}=require('node:timers/promises')
+const {beginActivation,endActivation,activationAccepts,drainActivation}=require('./mutation-activation.cjs')
 const hash=bytes=>createHash('sha256').update(bytes).digest()
 const MAX_BODY=2048,MAX_RESPONSE=2*1024*1024,MAX_TOTAL=16*1024*1024,MAX_REQUESTS=128
 const failure=()=>Error('Direct HTTPS authorization or trusted certificate configuration unavailable')
@@ -42,18 +43,20 @@ function trustConfiguration(){
 const publicIPv4=address=>{
   if(!net.isIPv4(address))return false
   const [a,b,c]=address.split('.').map(Number)
-  return a>0&&a<224&&a!==10&&a!==127&&!(a===100&&b>=64&&b<=127)&&!(a===169&&b===254)&&!(a===172&&b>=16&&b<=31)&&!(a===192&&(b===168||b===0||b===2))&&!(a===198&&(b===18||b===19||b===51&&c===100))&&!(a===203&&b===0&&c===113)
+  return a>0&&a<224&&a!==10&&a!==127&&!(a===100&&b>=64&&b<=127)&&!(a===169&&b===254)&&!(a===172&&b>=16&&b<=31)&&!(a===192&&(b===168||b===0||b===2||b===88&&c===99))&&!(a===198&&(b===18||b===19||b===51&&c===100))&&!(a===203&&b===0&&c===113)
 }
-async function pinnedTarget(target){
+async function pinnedTarget(target,trust){
   if(target.protocol!=='https:'||target.username||target.password||target.search||target.hash||
     !/^[a-z0-9.-]{1,253}$/.test(target.hostname)||target.hostname.startsWith('.')||target.hostname.endsWith('.')||target.hostname.includes('..'))throw failure()
   const host=target.hostname,port=Number(target.port||443)
-  if(host==='127.0.0.1'){if(!target.port)throw failure();return {host,port,address:host}}
+  const ownedLoopback=process.env.APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK
+  if(host==='127.0.0.1'){if(ownedLoopback!=='1'||trust.directTrustMode!=='custom-public-ca'||!target.port)throw failure();return {host,port,address:host}}
+  if(ownedLoopback)throw failure()
   // Pin validated public IPv4 for the whole case; no private/metadata,
   // mixed private DNS answers, DNS rebinding or ambient upstream proxy.
   if(net.isIP(host)){if(!publicIPv4(host))throw failure();return {host,port,address:host}}
-  const addresses=await dns.lookup(host,{family:4,all:true,verbatim:true})
-  if(!addresses.length||addresses.some(value=>!publicIPv4(value.address)))throw failure()
+  const addresses=await dns.lookup(host,{all:true,verbatim:true})
+  if(!addresses.length||addresses.some(value=>value.family!==4||!publicIPv4(value.address)))throw failure()
   return {host,port,address:addresses[0].address}
 }
 const requestHeaders=(request,origin,method)=>{
@@ -98,7 +101,7 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
     process.env.APPRAISE_NATIVE_ALLOW_MUTATIONS==='true'||process.env.SELENIUM_REMOTE_URL||!process.env.CHROME_BIN||!process.env.CHROMEDRIVER_PATH||
     process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY||process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH)
     throw failure()
-  const trust=trustConfiguration(),deployment=await pinnedTarget(target)
+  const trust=trustConfiguration(),deployment=await pinnedTarget(target,trust)
   const origin=target.origin,signal=configuration.signal,permission=guard.permission
   const pending=new Set(),sockets=new Set(),upstreams=new Set()
   const seen=new Set(),violations=[]
@@ -202,10 +205,10 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
     while(activeNavigation){signal?.throwIfAborted();await check();if(Date.now()>=until)throw failure();await sleep(25,undefined,{signal})}
     await check()
   }
-  async function mutation(event,request,url,headers){
+  async function mutation(event,request,url,headers,receivedWall,receivedMono){
     const step=currentStep
     if(!permission||permissionRequests>0||!step?.eligible||step.invalid||step.claimed||event.context!==step.context||event.navigation!==null||
-      event.redirectCount!==0||request.method!=='POST'||signal?.aborted)throw failure()
+      event.redirectCount!==0||request.method!=='POST'||signal?.aborted||!activationAccepts(step,event,receivedWall,receivedMono))throw failure()
     const exactPath=guard.requestPath(url),type=String(headers['content-type']??'').split(';')[0].trim().toLowerCase()
     if(exactPath===undefined||!Number.isSafeInteger(request.bodySize)||request.bodySize<0||request.bodySize>MAX_BODY||
       !['','application/json','text/plain','application/x-www-form-urlencoded'].includes(type)||!type&&request.bodySize>0)throw failure()
@@ -276,6 +279,7 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
         if(!request||typeof request.request!=='string'||typeof request.url!=='string'||typeof request.method!=='string'||typeof event.isBlocked!=='boolean'){violate('invalid native request event');return}
         if(!event.isBlocked){if(!seen.has(request.request)&&event.context===topContext&&/^(?:https?|wss?):/i.test(request.url))violate('unintercepted native network request');return}
         if(event.context===topContext&&typeof event.navigation==='string'&&event.navigation!==lastCompletedNavigation)activeNavigation=event.navigation
+        const receivedWall=Date.now(),receivedMono=performance.now()
         let phase='request interception'
         const work=Promise.resolve().then(async()=>{
           const url=exactUrl(request.url)
@@ -290,7 +294,7 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
             directAuthorizedReadRequests++
             phase='verified upstream response'
             result=await forward(url,request.method,headers,Buffer.alloc(0))
-          }else {phase='reviewed mutation authorization or upstream response';result=await mutation(event,request,url,headers)}
+          }else {phase='reviewed mutation authorization or upstream response';result=await mutation(event,request,url,headers,receivedWall,receivedMono)}
           signal?.throwIfAborted()
           phase='native response fulfillment'
           await domain.provideResponse({request:request.request,...result})
@@ -329,9 +333,16 @@ async function createDirectHttpsPolicy(target,options,configuration,guard){
       const handle=await driver.getWindowHandle(),top=await driver.executeScript(()=>window===window.top)
       currentStep={id:identity.stepId,eligible:top&&handle===topContext,context:handle,claimed:false,invalid:false}
     },
+    beginActivation(context){
+      if(!permission||context!==topContext||signal?.aborted)throw failure()
+      beginActivation(currentStep,context)
+    },
+    endActivation(context,completed){
+      if(!endActivation(currentStep,context,completed))denyPermission('trusted pointer activation failed')
+    },
     async endStep(){
       if(!permission)return
-      try{if(currentStep?.eligible)await sleep(100,undefined,{signal});await check();await waitNavigation()}
+      try{await drainActivation(currentStep,signal,()=>!!violations.length);await check();await waitNavigation()}
       finally{if(currentStep)currentStep.invalid=true;currentStep=null}
     },
     check,

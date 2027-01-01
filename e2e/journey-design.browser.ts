@@ -20,10 +20,14 @@ const shop = '00000000-0000-4000-8000-000000000222'
 
 const httpsJourney = process.env.APPRAISE_E2E_NATIVE_HTTPS_JOURNEY === '1'
 const directHttpsJourney = process.env.APPRAISE_E2E_NATIVE_DIRECT_HTTPS_JOURNEY === '1'
-const tlsTrustHash = directHttpsJourney ? process.env.APPRAISE_E2E_NATIVE_DIRECT_HTTPS_TRUST_HASH : process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH
+const tlsTrustHash = directHttpsJourney
+  ? process.env.APPRAISE_E2E_NATIVE_DIRECT_HTTPS_TRUST_HASH
+  : process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH
 async function ownedJourneyServer(port: number, handler: RequestListener) {
   if (!httpsJourney || port !== 43218) return createServer(handler)
-  const dir = directHttpsJourney ? process.env.APPRAISE_E2E_NATIVE_HTTPS_FIXTURE_DIR : process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY
+  const dir = directHttpsJourney
+    ? process.env.APPRAISE_E2E_NATIVE_HTTPS_FIXTURE_DIR
+    : process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY
   if (!dir) throw Error('Owned fixture TLS directory unavailable')
   return createHttpsServer(
     { key: await readFile(join(dir, 'private-key.pem')), cert: await readFile(join(dir, 'certificate.pem')) },
@@ -325,8 +329,7 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
               evidenceHealth: 'infrastructure_failure',
               missingArtifacts: ['report'],
             })
-            if (httpsJourney)
-              expect(run.engineNativeQualification?.tlsTrustHash).toBe(tlsTrustHash)
+            if (httpsJourney) expect(run.engineNativeQualification?.tlsTrustHash).toBe(tlsTrustHash)
             expect(await prisma.runtimeCapsule.count({ where: { testRunId: run.id } })).toBe(0)
             expect(
               (await prisma.qualityJourneyExecutionConsent.findUniqueOrThrow({ where: { id: consent.id } })).status,
@@ -343,13 +346,15 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
           })
           expect(run.engineNativeQualification).toMatchObject({
             engine: engine.toLowerCase(),
-            policyScope: directHttpsJourney ? 'https-direct-authorized-read-v1' : httpsJourney
-              ? engine === 'PLAYWRIGHT'
-                ? 'https-loopback-origin-method-v1'
-                : 'https-loopback-get-head-v1'
-              : engine === 'PLAYWRIGHT'
-                ? 'http-loopback-origin-method-v1'
-                : 'http-loopback-get-head-v1',
+            policyScope: directHttpsJourney
+              ? 'https-direct-authorized-read-v1'
+              : httpsJourney
+                ? engine === 'PLAYWRIGHT'
+                  ? 'https-loopback-origin-method-v1'
+                  : 'https-loopback-get-head-v1'
+                : engine === 'PLAYWRIGHT'
+                  ? 'http-loopback-origin-method-v1'
+                  : 'http-loopback-get-head-v1',
             artifactHash: native.artifactHash,
             status: 'COMPLETED',
             journeyExecutionCycleId: cycle.id,
@@ -365,8 +370,7 @@ if (process.env.APPRAISE_E2E_NATIVE_JOURNEY_RUNTIME === '1') {
             result: rerunNative ? 'FAILED' : 'PASSED',
             evidenceHealth: 'valid',
           })
-          if (httpsJourney)
-            expect(run.engineNativeQualification?.tlsTrustHash).toBe(tlsTrustHash)
+          if (httpsJourney) expect(run.engineNativeQualification?.tlsTrustHash).toBe(tlsTrustHash)
           expect(await prisma.runtimeCapsule.count({ where: { testRunId: run.id } })).toBe(0)
           expect(
             (await prisma.qualityJourneyExecutionConsent.findUniqueOrThrow({ where: { id: consent.id } })).status,
@@ -1308,9 +1312,11 @@ if (process.env.APPRAISE_E2E_NATIVE_MUTATION_PERMISSION === '1') {
           await expect(allowRun).toBeEnabled()
           const consent = await prisma.qualityJourneyExecutionConsent.findFirstOrThrow({ where })
           expect(JSON.parse(consent.scopeJson).nativePolicyScopes).toEqual({
-            [binding.preparedCapsuleId]: directHttpsJourney ? 'https-direct-authorized-per-request-v1' : httpsJourney
-              ? 'https-loopback-per-request-v1'
-              : 'http-loopback-per-request-v1',
+            [binding.preparedCapsuleId]: directHttpsJourney
+              ? 'https-direct-authorized-per-request-v1'
+              : httpsJourney
+                ? 'https-loopback-per-request-v1'
+                : 'http-loopback-per-request-v1',
           })
           if (httpsJourney) {
             expect(JSON.parse(consent.scopeJson).nativeTlsTrustHashes).toEqual({
@@ -1347,10 +1353,13 @@ if (process.env.APPRAISE_E2E_NATIVE_MUTATION_PERMISSION === '1') {
           expect(row.decisionSource).toBe('UI')
           expect(site.changes).toEqual(decision === 'ALLOWED' ? ['/api/items /jam'] : [])
           expect(run.engineNativeQualification?.policyScope).toBe(
-            directHttpsJourney ? 'https-direct-authorized-per-request-v1' : httpsJourney ? 'https-loopback-per-request-v1' : 'http-loopback-per-request-v1',
+            directHttpsJourney
+              ? 'https-direct-authorized-per-request-v1'
+              : httpsJourney
+                ? 'https-loopback-per-request-v1'
+                : 'http-loopback-per-request-v1',
           )
-          if (httpsJourney)
-            expect(run.engineNativeQualification?.tlsTrustHash).toBe(tlsTrustHash)
+          if (httpsJourney) expect(run.engineNativeQualification?.tlsTrustHash).toBe(tlsTrustHash)
           expect(await prisma.runtimeCapsule.count({ where: { testRunId: run.id } })).toBe(0)
           expect(cycle.evidenceReceipts).toHaveLength(1)
           expect(

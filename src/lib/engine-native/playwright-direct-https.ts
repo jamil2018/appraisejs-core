@@ -46,6 +46,51 @@ function directTrust(){
     return {authorities,trustMode,trustHash}
   }catch{throw Error('Managed direct HTTPS requires its exact approved public CA trust identity.')}
 }
+// Use a single resolver snapshot before browser launch. Every later socket
+// uses only the selected address; TLS still validates the original URL host.
+function directPublicIPv4(address){
+  if(!require('node:net').isIPv4(address))return false
+  const [a,b,c]=address.split('.').map(Number)
+  return a>0&&a<224&&a!==10&&a!==127&&!(a===100&&b>=64&&b<=127)&&!(a===169&&b===254)&&
+    !(a===172&&b>=16&&b<=31)&&!(a===192&&(b===168||b===0||b===2||b===88&&c===99))&&
+    !(a===198&&(b===18||b===19||b===51&&c===100))&&!(a===203&&b===0&&c===113)
+}
+async function directPinnedTarget(target,trustMode){
+  const net=require('node:net'),dns=require('node:dns/promises')
+  const host=target.hostname,port=Number(target.port||443)
+  const failure=()=>Error('Managed direct HTTPS requires an approved public IPv4 target or explicit owned loopback qualification.')
+  const own=process.env.APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK
+  if(own&&own!=='1')throw failure()
+  const isOwned=own==='1'
+  if(isOwned&&(trustMode!=='custom-public-ca'||!target.port||!['127.0.0.1','localhost'].includes(host)))throw failure()
+  if(net.isIP(host)){
+    if(isOwned?host!=='127.0.0.1':!directPublicIPv4(host))throw failure()
+    return {host,port,address:host}
+  }
+  if(!isOwned&&(host==='localhost'||host.endsWith('.localhost')||host.endsWith('.local')||host.endsWith('.internal')))throw failure()
+  let results,timer
+  try{
+    results=await Promise.race([dns.lookup(host,{all:true,verbatim:true}),
+      new Promise((_,reject)=>{timer=setTimeout(()=>reject(failure()),5000)})])
+  }catch{throw failure()}finally{clearTimeout(timer)}
+  if(!Array.isArray(results)||!results.length||results.length>32)throw failure()
+  if(isOwned){
+    if(host!=='localhost'||!results.some(item=>item.address==='127.0.0.1'&&item.family===4)||
+      results.some(item=>!((item.address==='127.0.0.1'&&item.family===4)||(item.address==='::1'&&item.family===6))))throw failure()
+    return {host,port,address:'127.0.0.1'}
+  }
+  // IPv4-only admission: reject mixed or special answers rather than selecting
+  // a convenient public result from a potentially private/rebinding response.
+  if(results.some(item=>item.family!==4||!directPublicIPv4(item.address)))throw failure()
+  return {host,port,address:results[0].address}
+}
+function directPinnedLookup(deployment){
+  return (hostname,options,callback)=>{
+    if(hostname!==deployment.host)return callback(Error('Managed direct HTTPS pinned host changed.'))
+    if(options?.all)return callback(null,[{address:deployment.address,family:4}])
+    callback(null,deployment.address,4)
+  }
+}
 async function startDirectHttpsTransport(baseUrl,allowChanges){
   if(process.env.APPRAISE_NATIVE_POLICY!=='1'||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY!=='authorized-request-v1'||process.platform==='win32'||
      process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY||process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH||
@@ -55,7 +100,7 @@ async function startDirectHttpsTransport(baseUrl,allowChanges){
   if(target.protocol!=='https:'||target.username||target.password||target.search||target.hash||
      !/^[a-z0-9.-]{1,253}$/.test(target.hostname)||target.hostname.startsWith('.')||target.hostname.endsWith('.')||target.hostname.includes('..'))
     throw Error('Managed direct HTTPS requires an exact approved HTTPS origin.')
-  const trust=directTrust()
+  const trust=directTrust(),deployment=await directPinnedTarget(target,trust.trustMode)
   const permission=createPermissionGate(target.origin,allowChanges)
   if(allowChanges&&!permission)throw Error('Managed direct HTTPS writes require one explicit reviewed permission.')
   const http=require('node:http')
@@ -69,8 +114,8 @@ async function startDirectHttpsTransport(baseUrl,allowChanges){
   server.on('upgrade',(_request,socket)=>{egressDenials++;socket.destroy()})
   server.on('clientError',(_error,socket)=>{egressDenials++;socket.destroy()})
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)})
-  return {directMode:true,target,trust,permission,mutationAllowed:allowChanges,egressDenials:()=>egressDenials,
-    args:['--proxy-server=http://127.0.0.1:'+server.address().port,'--proxy-bypass-list=<-loopback>','--disable-quic','--disable-http2','--disable-background-networking','--dns-prefetch-disable','--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
+  return {directMode:true,target,trust,deployment,permission,mutationAllowed:allowChanges,egressDenials:()=>egressDenials,
+    args:['--proxy-server=http://127.0.0.1:'+server.address().port,'--proxy-bypass-list=<-loopback>','--disable-quic','--disable-http2','--disable-background-networking','--dns-prefetch-disable','--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1','--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
     close:async()=>{permission?.close();for(const socket of sockets)socket.destroy();await new Promise(resolve=>server.close(resolve))}
   }
 }
@@ -134,8 +179,8 @@ async function guardDirectHttpsContext(context,policy,use,testInfo){
       let req
       try{
         req=https.request(url,{method,headers,ca:policy.trust.authorities,rejectUnauthorized:true,
-          checkServerIdentity:tls.checkServerIdentity,agent:false,signal:controller.signal},response=>{
-          if(!response.socket?.encrypted||response.socket.authorized!==true){response.destroy();finish(true);return}
+          checkServerIdentity:tls.checkServerIdentity,minVersion:'TLSv1.2',family:4,autoSelectFamily:false,lookup:directPinnedLookup(policy.deployment),agent:false,signal:controller.signal},response=>{
+          if(!response.socket?.encrypted||response.socket.authorized!==true||response.socket.remoteAddress!==policy.deployment.address||response.socket.remotePort!==policy.deployment.port){response.destroy();finish(true);return}
           verified=true;tlsVerified++
           const status=response.statusCode||0,h=response.headers
           const declared=h['content-length']

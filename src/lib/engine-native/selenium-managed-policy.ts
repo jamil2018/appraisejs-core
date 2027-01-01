@@ -3,6 +3,7 @@
 export const seleniumManagedPolicySource = `// APPRAISE_NATIVE_SELENIUM_POLICY_V1
 const http=require('node:http')
 const {ownedHttpsConfiguration,createOwnedHttpsRelay}=require('./owned-https.cjs')
+const {beginActivation,endActivation,activationAccepts,drainActivation}=require('./mutation-activation.cjs')
 const {createDirectHttpsPolicy}=require('./direct-https.cjs')
 const net=require('node:net')
 const fs=require('node:fs')
@@ -86,7 +87,7 @@ function explain(origin,method,raw){
 async function createManagedPolicy(target,options,configuration={}){
   const mode=process.env.APPRAISE_NATIVE_POLICY
   const permission=permissionConfiguration(mode,configuration)
-  const directRuntime=process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE
+  const directRuntime=process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK
   if(directRuntime)return createDirectHttpsPolicy(target,options,configuration,{permission,askPermission,requestPath})
   const credentialMode=configuration.credentialProtected?process.env.APPRAISE_NATIVE_CREDENTIAL_MODE:null
   const credentialAuthPath=configuration.credentialSubmissionPath
@@ -287,7 +288,7 @@ async function createManagedPolicy(target,options,configuration={}){
     }
     await check()
   }
-  async function decideMutation(event,request){
+  async function decideMutation(event,request,receivedWall,receivedMono){
     const step=currentStep
     const refuse=async(reason)=>{
       denyPermission(reason)
@@ -297,6 +298,8 @@ async function createManagedPolicy(target,options,configuration={}){
       event.redirectCount!==0||event.navigation!==null||signal?.aborted||request.method!=='POST'||!sameOrigin(origin,request.url)||
       !Array.isArray(request.headers)||request.headers.some(header=>typeof header?.name!=='string'||reserved(header.name)))
       return refuse('Managed native policy denied an out-of-scope or duplicate mutation')
+    if(!activationAccepts(step,event,receivedWall,receivedMono))
+      return refuse('Managed native policy denied mutation outside trusted native activation timing')
     const url=new URL(request.url),exactPath=requestPath(url)
     const credentialAuth=credentialShield&&!!credentialAuthPath
     if(credentialShield&&(!credentialAuth||!exactCredentialAuthUrl(url)||!exactCredentialFields()||
@@ -390,10 +393,17 @@ async function createManagedPolicy(target,options,configuration={}){
       const handle=await driver.getWindowHandle()
       currentStep={id:identity.stepId,eligible:topLevel&&handle===topContext,context:handle,claimed:false,invalid:false}
     },
+    beginActivation(context){
+      if(!permission||context!==topContext||signal?.aborted)throw Error('Managed native pointer activation unavailable')
+      beginActivation(currentStep,context)
+    },
+    endActivation(context,completed){
+      if(!endActivation(currentStep,context,completed))revoke()
+    },
     async endStep(){
       if(!permission)return
       try{
-        if(currentStep?.eligible)await sleep(50,undefined,{signal})
+        await drainActivation(currentStep,signal,()=>!!violations.length)
         await check()
         if(currentStep?.consumed){
           // Wire consumption proves dispatch, not response observation. A
@@ -442,6 +452,7 @@ async function createManagedPolicy(target,options,configuration={}){
       // Native protocol revisions may add optional metadata. Validate only the
       // actual guard-critical wire fields rather than trusting a broader generated record.
       subscription=await domain.addCallback({method:'network.beforeRequestSent'},event=>{
+        const receivedWall=Date.now(),receivedMono=performance.now()
         const request=event?.request
         if(!request||typeof request.request!=='string'||typeof request.url!=='string'||typeof request.method!=='string'||typeof event.isBlocked!=='boolean'){
           violate('Managed native browser emitted an invalid request decision event')
@@ -460,7 +471,7 @@ async function createManagedPolicy(target,options,configuration={}){
             await domain.failRequest({request:request.request});return
           }
           if(!allowed||credentialShield){
-            if(permission&&(!credentialShield||credentialAuthPath))return decideMutation(event,request)
+            if(permission&&(!credentialShield||credentialAuthPath))return decideMutation(event,request,receivedWall,receivedMono)
             violate(credentialShield?shieldError:explain(origin,request.method,request.url))
             await domain.failRequest({request:request.request});return
           }

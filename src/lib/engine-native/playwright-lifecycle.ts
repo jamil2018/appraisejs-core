@@ -112,7 +112,7 @@ const test = base.extend({
     if(process.env.APPRAISE_NATIVE_PERMISSION_MODE && process.env.APPRAISE_NATIVE_POLICY !== '1') throw Error('Native per-request permission requires managed origin policy.')
     if((process.env.APPRAISE_NATIVE_HTTPS_POLICY||process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY||process.env.APPRAISE_NATIVE_HTTPS_TRUST_HASH)&&process.env.APPRAISE_NATIVE_POLICY!=='1')throw Error('Managed HTTPS requires its exact origin policy.')
     const direct=process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY
-    if((direct||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH)&&
+    if((direct||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH||process.env.APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK)&&
       (process.env.APPRAISE_NATIVE_POLICY!=='1'||direct!=='authorized-request-v1'))throw Error('Managed direct HTTPS requires its exact mode.')
     const policy = process.env.APPRAISE_NATIVE_POLICY === '1'
       ? await (direct?startDirectHttpsTransport:startOriginProxy)(process.env.APPRAISE_BASE_URL, process.env.APPRAISE_ALLOW_CHANGES === 'true')
@@ -123,7 +123,7 @@ const test = base.extend({
         const browser = await playwright.chromium.launch({
           ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : {}),
           ...(policy ? { args: policy.args } : {}),
-          ...(policy?.permission||policy?.httpsMode||policy?.directMode ? {env:Object.fromEntries(Object.entries(process.env).filter(([name])=>!['APPRAISE_NATIVE_PERMISSION_TOKEN','APPRAISE_NATIVE_PERMISSION_SOCKET','APPRAISE_NATIVE_HTTPS_DIRECTORY','APPRAISE_NATIVE_HTTPS_TRUST_HASH','APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE','APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH','APPRAISE_NATIVE_DIRECT_HTTPS_POLICY'].includes(name)))} : {}),
+          ...(policy?.permission||policy?.httpsMode||policy?.directMode ? {env:Object.fromEntries(Object.entries(process.env).filter(([name])=>!['APPRAISE_NATIVE_PERMISSION_TOKEN','APPRAISE_NATIVE_PERMISSION_SOCKET','APPRAISE_NATIVE_HTTPS_DIRECTORY','APPRAISE_NATIVE_HTTPS_TRUST_HASH','APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE','APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH','APPRAISE_NATIVE_DIRECT_HTTPS_POLICY','APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK'].includes(name)))} : {}),
         })
         if(policy) managedPolicies.set(browser,policy)
         return browser

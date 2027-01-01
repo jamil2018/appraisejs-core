@@ -55,27 +55,47 @@ export async function readOwnedNativeHttpsTrust(directory: string) {
  * Match the intersection of both worker trust-source constraints. */
 export async function readDirectNativeHttpsTrust(file = process.env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE) {
   if (!file) return playwrightDirectHttpsTrustHash(rootCertificates)
-  if (process.platform !== 'linux' || !path.isAbsolute(file) || file.length > 512 || await realpath(file) !== file)
+  if (process.platform !== 'linux' || !path.isAbsolute(file) || file.length > 512 || (await realpath(file)) !== file)
     throw Error('Native direct HTTPS public root file is not admissible.')
   const directory = await lstat(path.dirname(file))
-  if (!directory.isDirectory() || directory.isSymbolicLink() || directory.uid !== process.getuid?.() || (directory.mode & 0o077))
+  if (
+    !directory.isDirectory() ||
+    directory.isSymbolicLink() ||
+    directory.uid !== process.getuid?.() ||
+    directory.mode & 0o077
+  )
     throw Error('Native direct HTTPS public root directory is not private.')
   const fd = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW)
   try {
     const stat = await fd.stat()
-    if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid?.() || (stat.mode & 0o077) || stat.size < 1 || stat.size > 65536)
+    if (
+      !stat.isFile() ||
+      stat.nlink !== 1 ||
+      stat.uid !== process.getuid?.() ||
+      stat.mode & 0o077 ||
+      stat.size < 1 ||
+      stat.size > 65536
+    )
       throw Error('Native direct HTTPS public root file is not admissible.')
     const bytes = await fd.readFile()
     if (!/^-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----$/.test(bytes.toString().trim()))
       throw Error('Native direct HTTPS requires one public root certificate.')
     const cert = new X509Certificate(bytes)
-    if (!cert.ca || !cert.verify(cert.publicKey) || Date.now() < Date.parse(cert.validFrom) || Date.now() > Date.parse(cert.validTo))
+    if (
+      !cert.ca ||
+      !cert.verify(cert.publicKey) ||
+      Date.now() < Date.parse(cert.validFrom) ||
+      Date.now() > Date.parse(cert.validTo)
+    )
       throw Error('Native direct HTTPS requires a currently valid public root certificate.')
     return playwrightDirectHttpsTrustHash([bytes])
-  } finally { await fd.close() }
+  } finally {
+    await fd.close()
+  }
 }
-type ManagedTarget = { origin: string; https: false; direct?: false } |
-  { origin: string; https: true; trustHash: string; direct?: boolean }
+type ManagedTarget =
+  | { origin: string; https: false; direct?: false }
+  | { origin: string; https: true; trustHash: string; direct?: boolean }
 
 /** Explicit admin-configured origin; the Journey separately freezes the reviewed
  * environment, exact source and trust digest. No fallback to the owned relay. */
@@ -83,30 +103,53 @@ export function nativeDirectTargetOrigin(baseUrl: string) {
   const target = new URL(baseUrl)
   const configured = process.env.APPRAISE_NATIVE_DIRECT_HTTPS_ORIGIN
   const origin = configured ? new URL(configured) : null
-  if (!origin || origin.href !== origin.origin + '/' || target.origin !== origin.origin ||
-      process.platform !== 'linux' || target.protocol !== 'https:' ||
-      target.username || target.password || target.search || target.hash ||
-      !/^[a-z0-9.-]{1,253}$/.test(target.hostname) || target.hostname.startsWith('.') ||
-      target.hostname.endsWith('.') || target.hostname.includes('..') ||
-      target.hostname === 'localhost' ||
-      (target.hostname === '127.0.0.1' &&
-        (process.env.APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK !== '1' || !target.port ||
-         !process.env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE)) ||
-      (target.hostname !== '127.0.0.1' && process.env.APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK === '1') ||
-      [process.env.PORT ?? '3000', process.env.APPRAISE_MCP_PORT ?? '3010', process.env.E2E_PORT]
-        .filter(Boolean).includes(target.port || '443'))
+  if (
+    !origin ||
+    origin.href !== origin.origin + '/' ||
+    target.origin !== origin.origin ||
+    process.platform !== 'linux' ||
+    target.protocol !== 'https:' ||
+    target.username ||
+    target.password ||
+    target.search ||
+    target.hash ||
+    !/^[a-z0-9.-]{1,253}$/.test(target.hostname) ||
+    target.hostname.startsWith('.') ||
+    target.hostname.endsWith('.') ||
+    target.hostname.includes('..') ||
+    target.hostname === 'localhost' ||
+    (target.hostname === '127.0.0.1' &&
+      (process.env.APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK !== '1' ||
+        !target.port ||
+        !process.env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE)) ||
+    (target.hostname !== '127.0.0.1' && process.env.APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK === '1') ||
+    [process.env.PORT ?? '3000', process.env.APPRAISE_MCP_PORT ?? '3010', process.env.E2E_PORT]
+      .filter(Boolean)
+      .includes(target.port || '443')
+  )
     throw Error('Native direct HTTPS requires its exact configured anonymous target.')
   return target.origin
 }
 
 /** Scope is explicitly owned qualification only. Never turn this into a general remote TLS relay. */
-export async function ownedNativeTargetScope(baseUrl: string, configured = process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN): Promise<ManagedTarget> {
+export async function ownedNativeTargetScope(
+  baseUrl: string,
+  configured = process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN,
+): Promise<ManagedTarget> {
   if (process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY) {
-    if (process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY !== nativeDirectHttpsPolicy ||
-        process.env.APPRAISE_ENGINE_NATIVE_MANAGED_DIRECT_HTTPS_QUALIFICATION !== '1' ||
-        process.env.APPRAISE_NATIVE_HTTPS_POLICY || process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY)
+    if (
+      process.env.APPRAISE_NATIVE_DIRECT_HTTPS_POLICY !== nativeDirectHttpsPolicy ||
+      process.env.APPRAISE_ENGINE_NATIVE_MANAGED_DIRECT_HTTPS_QUALIFICATION !== '1' ||
+      process.env.APPRAISE_NATIVE_HTTPS_POLICY ||
+      process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY
+    )
       throw Error('Native direct HTTPS mode is unavailable or conflicts with owned HTTPS mode.')
-    return { origin: nativeDirectTargetOrigin(baseUrl), https: true, direct: true, trustHash: await readDirectNativeHttpsTrust() }
+    return {
+      origin: nativeDirectTargetOrigin(baseUrl),
+      https: true,
+      direct: true,
+      trustHash: await readDirectNativeHttpsTrust(),
+    }
   }
   const target = new URL(baseUrl)
   const configuredUrl = configured ? new URL(configured) : null

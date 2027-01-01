@@ -70,8 +70,11 @@ export async function recordNativeJourneyPrelaunchRefusal(
         (s: { preparedCapsuleId: string }) => s.preparedCapsuleId === owner.preparedCapsuleId,
       )
       const direct = isNativeDirectHttpsPolicyScope(selected?.retainedNativeSource?.policyScope)
-      const configured = direct ? process.env.APPRAISE_NATIVE_DIRECT_HTTPS_ORIGIN : process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN
-      if (!configured || fixture.origin !== new URL(configured).origin || (!direct && fixture.hostname !== '127.0.0.1')) return false
+      const configured = direct
+        ? process.env.APPRAISE_NATIVE_DIRECT_HTTPS_ORIGIN
+        : process.env.APPRAISE_NATIVE_FIXTURE_ORIGIN
+      if (!configured || fixture.origin !== new URL(configured).origin || (!direct && fixture.hostname !== '127.0.0.1'))
+        return false
       if (
         !selected?.retainedNativeSource ||
         isNativeHttpsPolicyScope(selected.retainedNativeSource.policyScope) !== (fixture.protocol === 'https:') ||

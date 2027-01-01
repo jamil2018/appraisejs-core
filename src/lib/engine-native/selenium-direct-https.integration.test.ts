@@ -45,7 +45,7 @@ const cases = [
   make('client-error', [open('/client-error'), assertText('Not found')]),
   make('server-error', [open('/server-error'), assertText('Healthy')]),
   make('post-error', [open('/page?mode=post-error'), click, wait(250), assertText('Accepted')]),
-  ...['allow', 'refuse', 'cancel', 'replay', 'no-permission', 'write-redirect', 'wrong-method'].map(id =>
+  ...['allow', 'refuse', 'cancel', 'replay', 'late', 'no-permission', 'write-redirect', 'wrong-method'].map(id =>
     make(id, [open('/page?mode=' + id), click, wait(250), assertText('Accepted')]),
   ),
   make('external', [open('/page?mode=external'), wait(250), assertText('Accepted')]),
@@ -55,6 +55,8 @@ const cases = [
   make('encoded', [open('/encoded')]),
   make('socket', [open('/page?mode=socket'), wait(600), assertText('Opened')]),
   make('worker', [open('/page?mode=worker'), wait(1500), assertText('Worker wrote')]),
+  make('missing-owned-flag', [open('/page?mode=wrong'), assertText('Original')]),
+  make('localhost-flag', [open('/page?mode=wrong'), assertText('Original')]),
   make('wrong-trust', [open('/page?mode=wrong'), assertText('Original')]),
   make('untrusted-ca', [open('/page?mode=wrong'), assertText('Original')]),
   make('builtin-ca', [open('/page?mode=wrong'), assertText('Original')]),
@@ -210,13 +212,15 @@ it.runIf(enabled)(
               ? 'const socket=new WebSocket(location.origin.replace("https:","wss:")+"/socket");socket.onopen=()=>result.textContent="Opened"'
               : mode === 'worker'
                 ? 'navigator.serviceWorker.register("/sw.js").catch(()=>{})'
-                : mode === 'replay'
-                  ? 'send.onclick=()=>' +
-                    send +
-                    '.then(r=>r.text()).then(t=>{result.textContent=t;return ' +
-                    send +
-                    '}).catch(()=>{})'
-                  : 'send.onclick=()=>' + send + '.then(r=>r.text()).then(t=>result.textContent=t).catch(()=>{})'
+                : mode === 'late'
+                  ? 'send.onclick=()=>setTimeout(()=>' + send + '.catch(()=>{}),350)'
+                  : mode === 'replay'
+                    ? 'send.onclick=()=>' +
+                      send +
+                      '.then(r=>r.text()).then(t=>{result.textContent=t;return ' +
+                      send +
+                      '}).catch(()=>{})'
+                    : 'send.onclick=()=>' + send + '.then(r=>r.text()).then(t=>result.textContent=t).catch(()=>{})'
       res.setHeader('Content-Type', 'text/html')
       res.end(
         '<!doctype html><h1 id="result">Changed</h1><button id="send">Send</button><script>' + script + '</script>',
@@ -301,6 +305,8 @@ it.runIf(enabled)(
           ca?: string
           trustHash?: string
           builtin?: boolean
+          ownedLoopback?: boolean
+          target?: string
         } = {},
       ) => {
         const file = 'tests/' + createHash('sha256').update(id).digest('hex') + '.test.cjs'
@@ -314,13 +320,14 @@ it.runIf(enabled)(
           ),
         )
         Object.assign(env, {
-          APPRAISE_BASE_URL: origin,
+          APPRAISE_BASE_URL: options.target ?? origin,
           APPRAISE_ALLOW_CHANGES: 'true',
           APPRAISE_NATIVE_POLICY: '1',
           APPRAISE_NATIVE_DIRECT_HTTPS_POLICY: 'authorized-request-v1',
           APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH: expectedDirectHttpsTrustHash,
           APPRAISE_NATIVE_LIFECYCLE_SOCKET: lifeSocket,
         })
+        if (options.ownedLoopback !== false) env.APPRAISE_NATIVE_DIRECT_HTTPS_OWNED_LOOPBACK = '1'
         if (!options.builtin) env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE = options.ca ?? caFile
         if (options.permission)
           Object.assign(env, {
@@ -366,7 +373,14 @@ it.runIf(enabled)(
         }
       }
       const read = await run('read')
-      expect(read.projected.status, read.result.stdout + '\n' + read.result.stderr + '\nOwned fixture upstream evidence: '+JSON.stringify(read.hits.map(({method,url,tls})=>({method,url,tls})))).toBe('passed')
+      expect(
+        read.projected.status,
+        read.result.stdout +
+          '\n' +
+          read.result.stderr +
+          '\nOwned fixture upstream evidence: ' +
+          JSON.stringify(read.hits.map(({ method, url, tls }) => ({ method, url, tls }))),
+      ).toBe('passed')
       expect(read.hits).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ method: 'GET', url: '/get', tls: true }),
@@ -426,6 +440,7 @@ it.runIf(enabled)(
         'refuse',
         'cancel',
         'replay',
+        'late',
         'no-permission',
         'write-redirect',
         'wrong-method',
@@ -438,7 +453,7 @@ it.runIf(enabled)(
         'worker',
       ]) {
         const result = await run(id, {
-          permission: ['refuse', 'cancel', 'replay', 'write-redirect', 'wrong-method'].includes(id),
+          permission: ['refuse', 'cancel', 'replay', 'late', 'write-redirect', 'wrong-method'].includes(id),
           cancel: id === 'cancel',
         })
         expect(result.projected.status, id + ' ' + result.result.stdout).not.toBe('passed')
@@ -455,10 +470,20 @@ it.runIf(enabled)(
           result.events.map(e => e.type),
           id,
         ).toEqual(['launch', 'closed'])
+        if (id === 'late') expect(result.requests).toHaveLength(0)
       }
       expect(outsideHits).toBe(0)
       expect(successorHits).toBe(0)
       expect(upgrades).toBe(0)
+      for (const [id, config] of [
+        ['missing-owned-flag', { ownedLoopback: false }],
+        ['localhost-flag', { target: origin.replace('127.0.0.1', 'localhost') }],
+      ] as const) {
+        const denied = await run(id, config)
+        expect(denied.projected.status, denied.result.stdout).toBe('error')
+        expect(denied.hits).toHaveLength(0)
+        expect(denied.events).toHaveLength(0)
+      }
       const invalid = await run('wrong-trust', { trustHash: 'sha256:' + '0'.repeat(64) })
       expect(invalid.projected.status, invalid.result.stdout).toBe('error')
       expect(invalid.hits).toHaveLength(0)
@@ -471,6 +496,7 @@ it.runIf(enabled)(
       expect(builtin.projected.status, builtin.result.stdout).toBe('error')
       expect(builtin.hits).toHaveLength(0)
       expect(builtin.policy).toBeNull()
+      expect(builtin.events).toHaveLength(0)
       expect(hits.every(x => x.tls && !x.reserved)).toBe(true)
     } finally {
       for (const s of [server, external]) {

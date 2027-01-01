@@ -602,7 +602,8 @@ async function reserveExecution(
       if (retained.artifact.artifact.extensions?.length || !hasManagedNativePolicy(retained.artifact.artifact))
         throw conflict('Prepare policy-capable native source for this exact approved check.')
       if (
-        ownedTarget.https && !ownedTarget.direct &&
+        ownedTarget.https &&
+        !ownedTarget.direct &&
         !retained.artifact.artifact.files.some(
           f =>
             f.path === 'owned-https.cjs' ||
@@ -610,9 +611,14 @@ async function reserveExecution(
         )
       )
         throw conflict('Prepare explicitly HTTPS-capable native source for the exact approved check.')
-      if (ownedTarget.direct && !retained.artifact.artifact.files.some(f =>
-        (f.path === 'direct-https.cjs' || f.path === 'managed-policy.cjs') &&
-        f.source.includes('APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH')))
+      if (
+        ownedTarget.direct &&
+        !retained.artifact.artifact.files.some(
+          f =>
+            (f.path === 'direct-https.cjs' || f.path === 'managed-policy.cjs') &&
+            f.source.includes('APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH'),
+        )
+      )
         throw conflict('Prepare explicitly direct-HTTPS-capable native source for this exact approved check.')
       if (perRequest) {
         if (

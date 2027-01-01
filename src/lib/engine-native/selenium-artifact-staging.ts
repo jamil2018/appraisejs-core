@@ -175,7 +175,7 @@ async function readOwnedDownload(file,limit){
     return bytes
   }finally{await handle.close()}
 }
-async function nativeBidiClickTarget(context,elementName,window){
+async function nativeBidiClickTarget(context,elementName,window,observeMutationActivation=false){
   const {driver}=context
   const element=await one(driver,elementName)
   if(!await element.isDisplayed()||!await element.isEnabled())throw Error('Native pointer target is not interactable')
@@ -192,7 +192,12 @@ async function nativeBidiClickTarget(context,elementName,window){
   if(!point)throw Error('Native pointer target center is obstructed or outside viewport')
   const {Input}=require('selenium-webdriver/bidi/generated/input')
   const domain=await Input.create(driver)
-  await domain.performActions({context:window,actions:[{type:'pointer',id:'appraise-native-download-pointer',parameters:{pointerType:'mouse'},actions:[{type:'pointerMove',x:point.x,y:point.y,origin:'viewport'},{type:'pointerDown',button:0},{type:'pointerUp',button:0}]}]})
+  if(observeMutationActivation)context.policy.beginActivation(window)
+  let completed=false
+  try{
+    await domain.performActions({context:window,actions:[{type:'pointer',id:'appraise-native-download-pointer',parameters:{pointerType:'mouse'},actions:[{type:'pointerMove',x:point.x,y:point.y,origin:'viewport'},{type:'pointerDown',button:0},{type:'pointerUp',button:0}]}]})
+    completed=true
+  }finally{if(observeMutationActivation)context.policy.endActivation(window,completed)}
 }
 async function getDownload(context,elementName){
   const {driver,artifacts:state,signal}=context

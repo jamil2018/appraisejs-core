@@ -1,4 +1,8 @@
-import { isNativeHttpsPolicyScope, isNativeJourneyPermissionScope, isNativeDirectHttpsPolicyScope } from '@/lib/engine-native/managed-policy-scope'
+import {
+  isNativeHttpsPolicyScope,
+  isNativeJourneyPermissionScope,
+  isNativeDirectHttpsPolicyScope,
+} from '@/lib/engine-native/managed-policy-scope'
 import { createHash } from 'node:crypto'
 import {
   nativeCredentialLoginScopeForEngine,

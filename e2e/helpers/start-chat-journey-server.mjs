@@ -101,7 +101,10 @@ if (
   )
 }
 if (controlled && process.env.APPRAISE_E2E_NATIVE_HTTPS_JOURNEY === '1') {
-  const ca = process.env.APPRAISE_E2E_NATIVE_DIRECT_HTTPS_JOURNEY === '1' ? process.env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE : join(process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY, 'ca.pem')
+  const ca =
+    process.env.APPRAISE_E2E_NATIVE_DIRECT_HTTPS_JOURNEY === '1'
+      ? process.env.APPRAISE_NATIVE_DIRECT_HTTPS_CA_FILE
+      : join(process.env.APPRAISE_NATIVE_HTTPS_DIRECTORY, 'ca.pem')
   const nss = join(app, '.pki', 'nssdb')
   // The owned HTTPS worker forbids executable/cache overrides. Point its
   // disposable HOME's normal pinned Chromium cache at the test-installed copy.
