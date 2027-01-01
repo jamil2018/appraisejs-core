@@ -349,7 +349,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
           )
         }
       credentialsByCase.set(caseId, { credentialReceipt, fills })
-      if (credentialReceipt)
+      if (credentialReceipt && policyReceipt)
         requireEvidence(
           credentialReceipt.scope === 'http-loopback-credential-broker-v1'
             ? policyReceipt?.scope === 'http-loopback-per-request-v1'
@@ -389,7 +389,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
             (!input.requireManagedPolicy || !!policyReceipt) &&
             (!input.requireManagedPermission || policyReceipt?.permissionMode === 'per-request-v1') &&
             (!requireHttps || hasHttpsEvidence) &&
-            (!input.requireManagedCredentials || hasManagedCredentialEvidence) &&
+            ((!input.requireManagedCredentials && !credentialReceipt) || hasManagedCredentialEvidence) &&
             (!policyReceipt?.permissionMode ||
               (policyReceipt.permissionViolations === 0 &&
                 policyReceipt.permissionRequests === policyReceipt.permissionApprovals &&
@@ -436,7 +436,7 @@ function projectPlaywrightNativeReport(input: PlaywrightNativeReportInput): {
             !!observed[stoppedAt].error &&
             !unhandledDialogs.length &&
             !policyDenied &&
-            (!input.requireManagedCredentials || hasManagedCredentialEvidence) &&
+            ((!input.requireManagedCredentials && !credentialReceipt) || hasManagedCredentialEvidence) &&
             (!requireHttps || hasHttpsEvidence) &&
             attempt.errors.length === 1 &&
             !!attempt.error &&

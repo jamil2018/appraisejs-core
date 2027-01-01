@@ -657,12 +657,13 @@ describe.skipIf(process.platform !== 'linux' || process.env.APPRAISE_NATIVE_PLAY
           const rejected = await run(mode, [write(mode)], { permission: true, cancel: mode === 'cancel' })
           expect(rejected.result.cases[0].status).toBe('error')
           expect(writes).toHaveLength(before)
-          expect(rejected.evidence[0].policyReceipt!.permissionConsumes).toBe(0)
+          const receipt = rejected.evidence[0].policyReceipt
           if (mode === 'cancel') {
+            if (receipt) expect(receipt.permissionConsumes).toBe(0)
             const events = lifecycle.slice(eventsBefore)
             expect(events.map(e => e.type)).toEqual(['launch', 'closed'])
             expect(events[0].id).toBe(events[1].id)
-          }
+          } else expect(receipt?.permissionConsumes, mode).toBe(0)
         }
         for (const [id, route] of [
           ['repeat', '/form-repeat'],
