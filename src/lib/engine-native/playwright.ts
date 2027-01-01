@@ -238,11 +238,12 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
         action: { ...step.action },
       })
       return `  await test.step(${stringify(step.stepId)}, async () => {
+    const permission = beginPermissionAction(activePage,${stringify(testCase.caseId)},${stringify(step.stepId)},${stringify(step.action)})
     try { ${call} }
     catch (error) {
       if (error?.constructor?.name === 'ExpectError' && typeof error.matcherResult?.pass === 'boolean') test.info().annotations.push({ type: 'appraise.assertionFailure', description: ${stringify(step.stepId)} })
       ${credentialProtected ? "throw Error('Credential-protected native action or runner error.')" : 'throw error'}
-    }
+    } finally { await finishPermissionAction(permission) }
   })`
     })
     const requiresChanges =
@@ -263,7 +264,7 @@ export function preparePlaywrightArtifact(input: PlaywrightArtifactInput) {
     const usesState = testCase.steps.some(step => !step.reviewedExtension && isStateful(step.operationId))
     specs.push({
       path: `tests/case-${index + 1}.spec.cjs`,
-      source: `const { test } = require('../playwright-fixtures.cjs')
+      source: `const { test, beginPermissionAction, finishPermissionAction } = require('../playwright-fixtures.cjs')
 const actions = require('../actions.cjs')
 
 test(${stringify(testCase.caseId + ': ' + testCase.title)}, { annotation: { type: 'appraise.caseId', description: ${stringify(testCase.caseId)} } }, async ({ page }) => {
