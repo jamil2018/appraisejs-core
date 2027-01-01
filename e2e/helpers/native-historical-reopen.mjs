@@ -69,7 +69,8 @@ try {
   const raw = JSON.parse(execFileSync('unzip', ['-p', archive, 'cucumber.json'], { encoding: 'utf8' }))
   assert.ok(Array.isArray(raw) && raw.length > 0)
   assert.ok(JSON.stringify(raw).includes(marker))
-  const exact = { ...snapshot, files }
+  // node:sqlite rows have null prototypes; compare their serialized values, not JavaScript object prototypes.
+  const exact = JSON.parse(JSON.stringify({ ...snapshot, files }))
   if (phase === 'legacy') await writeFile(checkpoint, JSON.stringify(exact))
   else assert.deepEqual(exact, JSON.parse(await readFile(checkpoint, 'utf8')))
   console.log(JSON.stringify({ phase, evidenceEntries: files.map(file => file.name), steps: snapshot.steps.length, result: snapshot.run.result }))
