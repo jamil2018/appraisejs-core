@@ -259,7 +259,7 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
     ...(visualGroups.length ? { visualGroups } : {}),
   }
   if (appliedSessions) validateNativeSessionCases([{ ...flowCase, sessions: appliedSessions.sessions }])
-  else prepareNativeFlow(flowCase)
+  else prepareNativeFlow({ ...flowCase, steps: stockSteps })
   const isMutating = engine === 'playwright' ? isNativePlaywrightMutating : isNativeSeleniumMutating
   const changesData = !!appliedSessions || reviewedExtensions.length > 0 || steps.some(s => isMutating(s.operationId))
   // Bounded qualification: source explicitly binds the single reviewed POST /login, never an export/run rewrite.
