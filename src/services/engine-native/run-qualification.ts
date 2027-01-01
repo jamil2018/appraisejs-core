@@ -44,6 +44,8 @@ export async function runSavedNativeQualification(input: {
   qualificationTestRunId?: string
   createQualificationTestRun?: boolean
   runSelection?: {
+    /** The chat offer claims a UUID before admission so two tabs cannot start two runs. */
+    id?: string
     name: string
     environmentId: string
     membership: Array<{ testCaseId: string; testSuiteId?: string | null }>
@@ -160,6 +162,7 @@ export async function runSavedNativeQualification(input: {
         if (testRunId) throw Error('Choose one native fixture TestRun admission path.')
         const created = await tx.testRun.create({
           data: {
+            ...(input.runSelection?.id ? { id: input.runSelection.id } : {}),
             name:
               input.runSelection?.name ??
               'Native fixture: ' +

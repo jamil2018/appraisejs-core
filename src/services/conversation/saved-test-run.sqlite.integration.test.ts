@@ -200,3 +200,32 @@ it('keeps the reason and lets the person try again when a run cannot be created'
   await service.startReadingTestRun(reply)
   expect((await savedRecords(reply.messageId))[0]?.savedRun?.testRunId).toBeTruthy()
 })
+
+it('native Chat preview never auto-starts, refuses stale or missing source and does not call the legacy launcher', async () => {
+  vi.stubEnv('APPRAISE_ENGINE_NATIVE_REVIEW', '1')
+  try {
+    const reading = await saveReply(
+      (await service.answerSavedTestRun(targetProjectId, { scope: 'suite', name: 'Reading' })).records,
+    )
+    const [record] = await savedRecords(reading.messageId)
+    const shown = (await service.reviewSavedTests(targetProjectId, record!))!
+    const before = await client.testRun.count()
+    const calls = launch.mock.calls.length
+    await service.startReadingTestRun(reading)
+    await expect(service.startReviewedTestRun(reading, shown.hash)).rejects.toThrow('Review the exact native source')
+    await expect(service.prepareReviewedNativeChatRun(reading, '0'.repeat(64))).rejects.toThrow('changed')
+    await expect(
+      service.prepareReviewedNativeChatRun({ ...reading, targetProjectId: 'another-project' }, shown.hash),
+    ).rejects.toThrow('no longer available')
+    const changing = await saveReply(
+      (await service.answerSavedTestRun(targetProjectId, { scope: 'suite', name: 'Checkout smoke' })).records,
+    )
+    const [changingRecord] = await savedRecords(changing.messageId)
+    const changeReview = (await service.reviewSavedTests(targetProjectId, changingRecord!))!
+    await expect(service.prepareReviewedNativeChatRun(changing, changeReview.hash)).rejects.toThrow('read-only')
+    expect(await client.testRun.count()).toBe(before)
+    expect(launch.mock.calls.length).toBe(calls)
+  } finally {
+    vi.stubEnv('APPRAISE_ENGINE_NATIVE_REVIEW', undefined)
+  }
+})
