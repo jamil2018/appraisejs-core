@@ -158,8 +158,8 @@ async function goToPath({driver, baseURL,policy}, {url}) {
 async function reload({driver}) { await driver.navigate().refresh() }
 async function assertTitle({driver}, {expected}) { assert.equal(await driver.getTitle(), expected) }
 async function assertFullUrl({driver}, {expected}) { assert.equal(await driver.getCurrentUrl(), expected) }
-async function assertUrlContains({driver}, {expected}) {
-  const observed = await driver.getCurrentUrl()
+async function assertUrlContains({driver,policy}, {expected}) {
+  const observed = await policy.currentUrl(driver)
   assert.ok(observed.includes(expected), 'URL did not include expected value')
 }
 async function assertTextContains({driver}, {target, text}) {

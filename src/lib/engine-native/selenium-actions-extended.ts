@@ -264,16 +264,16 @@ async function assertOrderedTexts({driver},{target,expectedTexts}) {
 
 async function goBack({driver}) {await driver.navigate().back()}
 async function goForward({driver}) {await driver.navigate().forward()}
-async function waitUrl({driver},{expected}) {
-  await driver.wait(async()=> (await driver.getCurrentUrl()).includes(expected),10000,'Expected URL substring did not become available')
+async function waitUrl({driver,policy},{expected}) {
+  await driver.wait(async()=> (await policy.currentUrl(driver)).includes(expected),10000,'Expected URL substring did not become available')
 }
-async function waitRoute({driver},{route}) {
-  await driver.wait(async()=>{const pathname=new URL(await driver.getCurrentUrl()).pathname;return pathname===route||pathname.endsWith(route)},10000,'Expected route did not become available')
+async function waitRoute({driver,policy},{route}) {
+  await driver.wait(async()=>{const pathname=new URL(await policy.currentUrl(driver)).pathname;return pathname===route||pathname.endsWith(route)},10000,'Expected route did not become available')
 }
-async function assertRoute({driver},{route}) {
+async function assertRoute({driver,policy},{route}) {
   const expected=route.toLowerCase()
   // A route assertion may wait; expiry is an assertion outcome only for an observed mismatching route.
-  const matched=await driver.wait(async()=>new URL(await driver.getCurrentUrl()).pathname===expected,10000).catch(error=>{
+  const matched=await driver.wait(async()=>new URL(await policy.currentUrl(driver)).pathname===expected,10000).catch(error=>{
     if(error.name==='TimeoutError') return false
     throw error
   })
