@@ -104,6 +104,21 @@ export function validateNativeSessionCases(cases: readonly SessionCaseForPrepara
     throw Error('A native session suite must use explicit resources in every case (maximum 16).')
   const identityDefinitions = new Map<string, string>()
   for (const c of cases) {
+    const enriched = c as SessionCaseForPreparation & {
+      flow?: unknown
+      nativeFlow?: unknown
+      visualGroups?: unknown[]
+      apiClients?: unknown[]
+    }
+    if (
+      enriched.flow != null ||
+      enriched.nativeFlow != null ||
+      enriched.visualGroups?.length ||
+      enriched.apiClients?.length
+    )
+      throw Error(
+        'Combining native session resources with advanced flows, visual groups or API clients is not yet qualified.',
+      )
     const resources = nativeSessionResourceListSchema.parse(c.sessions)
     const byName = new Map(resources.map(r => [r.name, r]))
     if (byName.size !== resources.length) throw Error('Duplicate native session resource.')

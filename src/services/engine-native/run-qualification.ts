@@ -1,4 +1,9 @@
 import {
+  readSessionManifest,
+  sessionIdentityEnvironment,
+  type NativeSessionIdentityGrant,
+} from '@/lib/engine-native/native-session-artifact-support'
+import {
   isNativeHttpsPolicyScope,
   isNativeDirectHttpsPolicyScope,
   isNativeDirectSessionScope,
@@ -76,6 +81,7 @@ export async function runSavedNativeQualification(input: {
   approveDataChanges?: boolean
   credentialTargetHash?: string
   requireCredentialTargetReview?: boolean
+  sessionIdentities?: NativeSessionIdentityGrant
   managedRoot: string
   /** Internal fixture TestRun binding, not admitted from the ordinary UI until lifecycle parity. */
   qualificationTestRunId?: string
@@ -228,6 +234,23 @@ export async function runSavedNativeQualification(input: {
         : undefined
       if (targetReview && targetReview.hash !== input.independentTargetHash)
         throw Error('The selected environment changed. Review the exact native target again.')
+      const sessionResources = readSessionManifest(retained.artifact.files)
+      if (sessionResources) {
+        if (
+          !targetReview ||
+          !input.approveDataChanges ||
+          !input.sessionIdentities ||
+          credentialQualification ||
+          process.platform === 'win32'
+        )
+          throw Error('Approve exact named fixture identities before starting ordinary native session execution.')
+        sessionIdentityEnvironment(
+          { projectId: input.projectId, artifactHash: input.artifactHash, baseUrl: targetReview.value.baseUrl },
+          sessionResources,
+          input.sessionIdentities,
+        )
+      } else if (input.sessionIdentities) throw Error('Unexpected native session identity grant.')
+
       if (credentialQualification && !privateCredentialReference(env.passwordEnvironmentVariable))
         throw Error('Configure a private runtime credential reference for the owned fixture.')
       if (credentialQualification && (input.requireCredentialTargetReview || input.credentialTargetHash)) {
@@ -372,6 +395,7 @@ export async function runSavedNativeQualification(input: {
                 ? nativePolicyScope(engine)
                 : null,
           ...(targetReview ? { targetReviewHash: targetReview.hash, targetReviewJson: targetReview.json } : {}),
+          ...(sessionResources ? { sessionIdentityApprovalHash: input.sessionIdentities!.approvalHash } : {}),
           ...(credentialQualification
             ? { credentialMode: 'brokered-http-loopback-v1', credentialScopeVersion: env.scopeVersion }
             : {}),
@@ -405,6 +429,7 @@ export async function runSavedNativeQualification(input: {
     enforceManagedPolicy,
     enforceNativeCredentials: credentialQualification,
     enforceNativeCredentialLogin: loginQualification,
+    sessionIdentities: input.sessionIdentities,
   })
 }
 
@@ -420,6 +445,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
   enforceNativePermission?: boolean
   enforceNativeCredentials?: boolean
   enforceNativeCredentialLogin?: boolean
+  sessionIdentities?: NativeSessionIdentityGrant
 }) {
   const { receipt, engine, baseUrl } = input
   const persisted = await input.client.engineNativeQualificationReceipt.findUniqueOrThrow({ where: { id: receipt.id } })
@@ -433,6 +459,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
     persisted.fixtureOrigin !== receipt.fixtureOrigin ||
     persisted.policyScope !== receipt.policyScope ||
     persisted.targetReviewHash !== receipt.targetReviewHash ||
+    persisted.sessionIdentityApprovalHash !== receipt.sessionIdentityApprovalHash ||
     persisted.tlsTrustHash !== receipt.tlsTrustHash ||
     persisted.targetReviewJson !== receipt.targetReviewJson ||
     persisted.credentialMode !== receipt.credentialMode ||
@@ -517,6 +544,14 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
   )
     throw Error('Native run policy does not match its exact admitted scope.')
   const repository = new EngineNativeArtifactRepository(input.client)
+  if (
+    Boolean(receipt.sessionIdentityApprovalHash) !== Boolean(input.sessionIdentities) ||
+    (input.sessionIdentities &&
+      (!portableTarget ||
+        !approvedIndependentChanges ||
+        receipt.sessionIdentityApprovalHash !== input.sessionIdentities.approvalHash))
+  )
+    throw Error('Native session identity approval is missing or changed.')
   const ownerRun = receipt.testRunId
     ? await input.client.testRun.findUniqueOrThrow({ where: { id: receipt.testRunId }, select: { runId: true } })
     : null
@@ -587,7 +622,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
         cwd: materialized.root,
         timeout: 120000,
         maxBuffer: 1024 * 1024,
-        ...(input.enforceNativeCredentials
+        ...(input.enforceNativeCredentials || input.sessionIdentities
           ? {
               env: {
                 // A fixed value, not inherited credential or provider environment.
@@ -637,6 +672,7 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
         ? { approvedIndependentTarget: baseUrl, allowIndependentChanges: approvedIndependentChanges }
         : {}),
       ...(input.enforceManagedPolicy ? { enforceManagedPolicy: true } : {}),
+      ...(input.sessionIdentities ? { sessionIdentities: input.sessionIdentities } : {}),
       ...(permissionSession
         ? {
             allowFixtureChanges: true,
@@ -750,6 +786,9 @@ export async function executeAdmittedNativeFixtureReceipt(input: {
             fixtureOrigin: receipt.fixtureOrigin,
             ...(receipt.policyScope ? { policyScope: receipt.policyScope } : {}),
             ...(receipt.targetReviewHash ? { targetReviewHash: receipt.targetReviewHash } : {}),
+            ...(receipt.sessionIdentityApprovalHash
+              ? { sessionIdentityApprovalHash: receipt.sessionIdentityApprovalHash }
+              : {}),
             ...(receipt.tlsTrustHash ? { tlsTrustHash: receipt.tlsTrustHash } : {}),
             ...(custody ? { artifactManifestHash: custody.manifestHash } : {}),
             ...(credentialIssueHash

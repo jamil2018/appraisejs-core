@@ -20,6 +20,7 @@ import {
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { ServiceError } from '@/services/shared/errors'
 import { NativeSourceReview } from './native-source-review'
+import { NativeSessionResourceEditor } from './native-session-resource-editor'
 import { readLatestNativeQualification } from '@/services/engine-native/qualification-history'
 
 export const metadata = { title: 'Test Scenario' }
@@ -144,6 +145,18 @@ function TestCaseDetails({
           <TestCaseSteps steps={testCase.steps} locatorNames={locatorNames} />
         </CardContent>
       </Card>
+      {nativeReview && !embedded && canEdit && (
+        <NativeSessionResourceEditor
+          key={testCase.updatedAt.toISOString()}
+          projectId={projectId}
+          caseId={testCase.id}
+          expectedUpdatedAt={testCase.updatedAt.toISOString()}
+          configuration={testCase.nativeSessionResourceJson}
+          steps={testCase.steps
+            .toSorted((a, b) => a.order - b.order)
+            .map(s => ({ id: s.id, label: s.label || s.gherkinStep }))}
+        />
+      )}
       {nativeReview && !embedded && (
         <NativeSourceReview
           projectId={projectId}

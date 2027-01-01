@@ -95,6 +95,14 @@ const secret = z
       }),
   )
 export type ApprovedSessionIdentity = { ref: string; username: string; password: string }
+export const nativeSessionIdentityGrantSchema = z
+  .object({
+    approvalHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+    values: z
+      .array(z.object({ ref: z.string().regex(/^[A-Z][A-Z0-9_]{0,31}$/), username: secret, password: secret }).strict())
+      .max(64),
+  })
+  .strict()
 export type NativeSessionIdentityGrant = {
   approvalHash: string
   /** Values resolve in the owning app after the exact reference approval. */

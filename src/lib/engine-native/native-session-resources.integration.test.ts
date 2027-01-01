@@ -1,5 +1,3 @@
-import { createServer } from 'node:http'
-import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -8,6 +6,7 @@ import { promisify } from 'node:util'
 import { PrismaClient } from '@prisma/client'
 import { expect, it } from 'vitest'
 import { copyMigratedTestDatabase } from '@/test/migrated-test-database'
+import {nativeSessionFixture} from '@/test/native-session-fixture'
 import { nativeSessionTestPlan } from './native-session-test-plans'
 import { prepareReviewedEngineSource } from './prepare'
 import { EngineNativeArtifactRepository } from './repository'
@@ -34,119 +33,6 @@ const scopedEnvironment = () =>
     ),
   )
 
-function fixture() {
-  const values = [
-    { ref: 'ROLE_A', username: 'user-a-' + randomUUID(), password: 'password-a-' + randomUUID() },
-    { ref: 'ROLE_B', username: 'user-b-' + randomUUID(), password: 'password-b-' + randomUUID() },
-  ]
-  const cookies = new Map<string, string>()
-  const hits = { loginPosts: 0, roleA: 0, roleB: 0, anonymous: 0, rejected: 0 }
-  let override = false,
-    changed = false,
-    held = false
-  let holdResolve: () => void = () => {}
-  let holdSeen = new Promise<void>(resolve => {
-    holdResolve = resolve
-  })
-  const server = createServer((request, response) => {
-    request.on('error', () => response.destroy())
-    response.on('error', () => {})
-    const role = cookies.get(
-      String(request.headers.cookie ?? '')
-        .split(';')
-        .map(x => x.trim())
-        .find(x => x.startsWith('fixtureAuth='))
-        ?.slice('fixtureAuth='.length) ?? '',
-    )
-    const url = new URL(request.url ?? '/', 'http://fixture.invalid')
-    if (url.pathname === '/login' && request.method === 'GET') {
-      response.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' })
-      response.end(
-        '<!doctype html><title>Fixture login</title><form method="POST" action="/signin"><input id="username" name="username" autocomplete="username" type="text"><input id="password" name="password" type="password"><button id="submit" type="submit"' +
-          (override ? ' formaction="/unreviewed"' : '') +
-          '>Sign in</button></form>',
-      )
-      return
-    }
-    if (url.pathname === '/signin' && request.method === 'POST') {
-      hits.loginPosts++
-      let encoded = ''
-      request.on('data', piece => {
-        encoded += piece
-        if (encoded.length > 32768) request.destroy()
-      })
-      request.on('end', () => {
-        const body = new URLSearchParams(encoded)
-        const index = values.findIndex(v => v.username === body.get('username') && v.password === body.get('password'))
-        if (index < 0 || [...body.keys()].length !== 2) {
-          hits.rejected++
-          response.writeHead(401).end()
-          return
-        }
-        const token = randomUUID()
-        cookies.set(token, index === 0 ? 'Role A' : 'Role B')
-        response
-          .writeHead(303, {
-            Location: '/account',
-            'Set-Cookie': 'fixtureAuth=' + token + '; Path=/; HttpOnly; SameSite=Lax',
-            'Cache-Control': 'no-store',
-          })
-          .end()
-      })
-      return
-    }
-    if (url.pathname === '/account' && request.method === 'GET') {
-      if (role === 'Role A') hits.roleA++
-      else if (role === 'Role B') hits.roleB++
-      else hits.anonymous++
-      response.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' })
-      response.end(
-        '<!doctype html><title>Account</title><h1 id="role">' +
-          (role ? (changed && role === 'Role A' ? 'Changed role' : role) : 'Anonymous') +
-          '</h1>',
-      )
-      return
-    }
-    if (url.pathname === '/hold' && request.method === 'GET' && held) {
-      holdResolve()
-      return
-    }
-    if (url.pathname === '/' && request.method === 'GET') {
-      response
-        .writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' })
-        .end('<!doctype html><title>Fixture home</title><a href="/login">Login</a>')
-      return
-    }
-    if (url.pathname === '/favicon.ico') {
-      response.writeHead(404).end()
-      return
-    }
-    hits.rejected++
-    response.writeHead(404).end()
-  })
-  return {
-    server,
-    values,
-    hits,
-    reset() {
-      for (const key of Object.keys(hits) as (keyof typeof hits)[]) hits[key] = 0
-      cookies.clear()
-    },
-    change(failure: boolean) {
-      changed = failure
-    },
-    overrideForm(value: boolean) {
-      override = value
-    },
-    hold() {
-      held = true
-      holdSeen = new Promise<void>(resolve => {
-        holdResolve = resolve
-      })
-      return holdSeen
-    },
-  }
-}
 
 for (const engine of engineList)
   it.skipIf(!enabled)(
@@ -158,7 +44,7 @@ for (const engine of engineList)
       const db = path.join(root, 'fixture.db')
       await copyMigratedTestDatabase(db)
       const prisma = new PrismaClient({ datasources: { db: { url: 'file:' + db } } })
-      const owned = fixture()
+      const owned = nativeSessionFixture()
       try {
         await new Promise<void>(resolve => owned.server.listen(0, '127.0.0.1', resolve))
         const address = owned.server.address()
@@ -276,6 +162,12 @@ for (const engine of engineList)
           env: portableEnv,
           timeout: 240000,
           maxBuffer: 4 * 1024 * 1024,
+        }).catch((error: {stdout?:string;stderr?:string;code?:number})=>{
+          const raw=String(error.stdout??'');checkNoSecrets(raw+String(error.stderr??''))
+          let summary:unknown
+          try{const json=JSON.parse(raw);summary={cases:json.cases?.map((c:{caseId:string;outcome:string;steps:Array<{stepId:string;status:string}>})=>({caseId:c.caseId,outcome:c.outcome,steps:c.steps.map(s=>({stepId:s.stepId,status:s.status}))})),invalid:json.invalid,summary:json.summary}}
+          catch{summary={noNativeJson:true,stdoutSize:raw.length,stderrSize:String(error.stderr??'').length}}
+          throw Error('Portable native session execution failed: '+JSON.stringify({summary,fixture:owned.hits,code:error.code}))
         })
         checkNoSecrets(portable.stdout + portable.stderr)
         const portableReport =

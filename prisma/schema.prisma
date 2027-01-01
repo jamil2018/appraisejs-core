@@ -307,6 +307,7 @@ model TestCase {
   archivedAt           DateTime?
   collaborationManaged Boolean             @default(false)
   archiveVersion       Int                 @default(0)
+  nativeSessionResourceJson String?
 
   @@index([targetProjectId])
 }
@@ -637,6 +638,7 @@ model EngineNativeQualificationReceipt {
   artifactManifestHash String?
   targetReviewJson String?
   targetReviewHash String?
+  sessionIdentityApprovalHash String?
   tlsTrustHash String?
   credentialMode String?
   credentialScopeVersion Int?

@@ -1,4 +1,8 @@
 'use server'
+import {
+  nativeSessionIdentityGrantSchema,
+  type NativeSessionIdentityGrant,
+} from '@/lib/engine-native/native-session-artifact-support'
 
 import { testRunSchema } from '@/constants/form-opts/test-run-form-opts'
 import { ActionResponse } from '@/types/form/actionHandler'
@@ -155,6 +159,7 @@ export async function createNativeTestRunAction(
     independentTargetHash?: string
     approveDataChanges?: boolean
     credentialTargetHash?: string
+    sessionIdentities?: NativeSessionIdentityGrant
   },
 ): Promise<ActionResponse> {
   return runProjectAction(async () => {
@@ -170,6 +175,8 @@ export async function createNativeTestRunAction(
       .regex(/^sha256:[a-f0-9]{64}$/)
       .optional()
       .parse(scope.independentTargetHash)
+    const sessionGrant = nativeSessionIdentityGrantSchema.optional().safeParse(scope.sessionIdentities)
+    if (!sessionGrant.success) throw Error('Native session identity input is invalid.')
     const run = await startNativeFixtureRunFromValue(
       parsed,
       project.id,
@@ -183,6 +190,7 @@ export async function createNativeTestRunAction(
         .regex(/^sha256:[a-f0-9]{64}$/)
         .optional()
         .parse(scope.credentialTargetHash),
+      sessionGrant.data,
     )
     revalidatePath('/test-runs')
     return { data: { testRunId: run.runId, id: run.id } }

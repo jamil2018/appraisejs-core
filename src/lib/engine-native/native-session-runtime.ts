@@ -44,6 +44,7 @@ function childEnv(){
     .flatMap(name=>process.env[name]===undefined?[]:[[name,process.env[name]]]))
 }
 function pathOf(origin,raw){
+  if(typeof raw!=='string'||!raw)throw Error(SAFE)
   const value=new URL(raw,origin)
   if(value.origin!==origin||value.username||value.password||value.hash)throw Error(SAFE)
   return value

@@ -1,3 +1,5 @@
+import { parseNativeSessionConfiguration } from '@/lib/engine-native/native-session-authoring'
+import { applyNativeSessionConfiguration } from './native-session-authoring-service'
 import { createHash } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
@@ -131,6 +133,7 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
     select: {
       id: true,
       title: true,
+      nativeSessionResourceJson: true,
       updatedAt: true,
       steps: {
         select: { id: true, order: true, invocationJson: true },
@@ -167,7 +170,7 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
         await readReviewedNativeExtension(tx, { engine, sealed, invocations: matching, locators }),
       )
   }
-  const steps = invocations.map((invocation, index) => {
+  const stockSteps = invocations.map((invocation, index) => {
     const custom = reviewedExtensions.find(
       e => canonicalContractJson(e.action) === canonicalContractJson(invocation.step),
     )
@@ -199,12 +202,22 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
       action: invocation.step,
     }
   })
+  const sessionConfiguration = parseNativeSessionConfiguration(testCase.nativeSessionResourceJson)
+  const appliedSessions = sessionConfiguration
+    ? applyNativeSessionConfiguration(
+        testCase.id,
+        sessionConfiguration,
+        stockSteps as Parameters<typeof applyNativeSessionConfiguration>[2],
+      )
+    : undefined
+  const steps = appliedSessions?.steps ?? stockSteps
   if (
+    !appliedSessions &&
     !['browser.navigation.goto', 'browser.navigation.navigate.to.environment.base.url'].includes(steps[0]!.operationId)
   )
     throw new ServiceError('Native preparation requires a first Action opening the selected site.', 'VALIDATION', 400)
   const isMutating = engine === 'playwright' ? isNativePlaywrightMutating : isNativeSeleniumMutating
-  const changesData = reviewedExtensions.length > 0 || steps.some(s => isMutating(s.operationId))
+  const changesData = !!appliedSessions || reviewedExtensions.length > 0 || steps.some(s => isMutating(s.operationId))
   // Bounded qualification: source explicitly binds the single reviewed POST /login, never an export/run rewrite.
   const credentialSubmissionPath =
     engine === 'selenium' &&
@@ -223,6 +236,7 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
         caseId: testCase.id,
         title: testCase.title,
         steps,
+        ...(appliedSessions ? { sessions: appliedSessions.sessions } : {}),
         changesData,
         engine,
         ...(credentialSubmissionPath ? { credentialSubmissionPath, permissionMode: 'per-request-v1' } : {}),
@@ -239,7 +253,15 @@ export async function readSavedNativeScenarioPlan(tx: Prisma.TransactionClient, 
   const scenarioRevisionId = testCase.id + ':' + revisionDigest
   const plan = engineNativePlanSchema.parse({
     compilerRevision: ENGINE_NATIVE_COMPILER_REVISION,
-    cases: [{ caseId: testCase.id, scenarioRevisionId, title: testCase.title, steps }],
+    cases: [
+      {
+        caseId: testCase.id,
+        scenarioRevisionId,
+        title: testCase.title,
+        steps,
+        ...(appliedSessions ? { sessions: appliedSessions.sessions } : {}),
+      },
+    ],
     changesData,
     ...(credentialSubmissionPath ? { credentialSubmissionPath, permissionMode: 'per-request-v1' } : {}),
     ...(reviewedExtensions.length ? { reviewedExtensions } : {}),
