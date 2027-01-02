@@ -4,7 +4,7 @@ import { realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
 import mcpContractFixture from '../mcp-contract.fixture.json' with { type: 'json' }
-import { canonicalMcpResourceUris, canonicalMcpToolNames } from './contract.js'
+import { canonicalMcpResourceUris, publishedMcpToolNames } from './contract.js'
 import type { createCoordinatorApiClient } from './coordinator-call.js'
 import { diagnoseProject } from '../diagnostics.js'
 
@@ -18,7 +18,6 @@ export * from './coordinator-call.js'
 const require = createRequire(import.meta.url)
 const packageJson = require('../../package.json') as { version?: string }
 const serverStartedAt = new Date().toISOString()
-const workflowTools = canonicalMcpToolNames
 const workflowResources = Object.freeze(Object.values(canonicalMcpResourceUris))
 const MCP_CONTRACT_SCHEMA_VERSION = 'appraise.mcp-contract/v1'
 
@@ -65,33 +64,48 @@ export function mcpContractHash(definitions: unknown): string {
     .digest('hex')}`
 }
 
-export const mcpCapabilityMetadata = {
-  packageVersion: packageJson.version ?? '0.0.0',
-  mcpSurfaceVersion: '2026-11-19.managed-journey-cutover',
-  mcpContractHash: mcpContractHash(mcpContractFixture.default),
-  serverStartedAt,
-  workflowCriticalTools: [...workflowTools],
-  workflowResourceUris: [...workflowResources],
+function capabilityMetadata(externalTools: boolean) {
+  const workflowTools = publishedMcpToolNames(externalTools)
+  const identity = {
+    packageVersion: packageJson.version ?? '0.0.0',
+    mcpSurfaceVersion: '2027-01-02.external-tools-opt-in',
+    mcpContractHash: mcpContractHash(
+      externalTools ? [...mcpContractFixture.default, ...mcpContractFixture.externalTools] : mcpContractFixture.default,
+    ),
+    serverStartedAt,
+    externalToolsEnabled: externalTools,
+  }
+  return {
+    full: {
+      ...identity,
+      workflowCriticalTools: [...workflowTools],
+      workflowResourceUris: [...workflowResources],
+    },
+    compact: {
+      ...identity,
+      workflowCriticalToolCount: workflowTools.length,
+      workflowResourceCount: workflowResources.length,
+      workflowSentinelTools: [
+        'project_diagnostic',
+        'quality_journey_create',
+        'quality_journey_analysis_get',
+        'locator_ensure',
+        'locator_search',
+        'quality_journey_execution_start',
+        'quality_journey_triage_submit',
+      ],
+      workflowSentinelResources: ['appraise://project', 'appraise://target-projects'],
+      fullCapabilityResource: 'appraise://project',
+    },
+  }
 }
 
-export const compactMcpCapabilityMetadata = {
-  packageVersion: mcpCapabilityMetadata.packageVersion,
-  mcpSurfaceVersion: mcpCapabilityMetadata.mcpSurfaceVersion,
-  mcpContractHash: mcpCapabilityMetadata.mcpContractHash,
-  serverStartedAt,
-  workflowCriticalToolCount: workflowTools.length,
-  workflowResourceCount: workflowResources.length,
-  workflowSentinelTools: [
-    'project_diagnostic',
-    'quality_journey_create',
-    'quality_journey_analysis_get',
-    'locator_ensure',
-    'locator_search',
-    'quality_journey_execution_start',
-    'quality_journey_triage_submit',
-  ],
-  workflowSentinelResources: ['appraise://project', 'appraise://target-projects'],
-  fullCapabilityResource: 'appraise://project',
+const defaultCapabilities = capabilityMetadata(false)
+const externalCapabilities = capabilityMetadata(true)
+
+/** Identity and inventory of the surface this server published, which depends on its external tools option. */
+export function mcpCapabilities(externalTools = false) {
+  return externalTools ? externalCapabilities : defaultCapabilities
 }
 
 type AgentPreflightObservation = {
@@ -119,14 +133,17 @@ function observedCapabilityState(observed: string[] | undefined, expected: strin
   return { status: missing.length === 0 ? ('ready' as const) : ('blocked' as const), missing }
 }
 
-function observedContractState(observation: AgentPreflightObservation) {
+function observedContractState(
+  observation: AgentPreflightObservation,
+  current: { mcpSurfaceVersion: string; mcpContractHash: string },
+) {
   const observed = {
     ...(observation.observedMcpSurfaceVersion ? { mcpSurfaceVersion: observation.observedMcpSurfaceVersion } : {}),
     ...(observation.observedMcpContractHash ? { mcpContractHash: observation.observedMcpContractHash } : {}),
   }
   const expected = {
-    mcpSurfaceVersion: mcpCapabilityMetadata.mcpSurfaceVersion,
-    mcpContractHash: mcpCapabilityMetadata.mcpContractHash,
+    mcpSurfaceVersion: current.mcpSurfaceVersion,
+    mcpContractHash: current.mcpContractHash,
   }
   if (!observed.mcpSurfaceVersion && !observed.mcpContractHash)
     return { status: 'unverified' as const, expected, observed }
@@ -140,13 +157,12 @@ function observedContractState(observation: AgentPreflightObservation) {
 export function buildAgentPreflight(
   diagnostic: Awaited<ReturnType<typeof diagnoseProject>>,
   observation: AgentPreflightObservation = {},
+  externalTools = false,
 ) {
-  const tools = observedCapabilityState(observation.observedTools, compactMcpCapabilityMetadata.workflowSentinelTools)
-  const resources = observedCapabilityState(
-    observation.observedResources,
-    compactMcpCapabilityMetadata.workflowSentinelResources,
-  )
-  const contract = observedContractState(observation)
+  const capabilities = mcpCapabilities(externalTools).compact
+  const tools = observedCapabilityState(observation.observedTools, capabilities.workflowSentinelTools)
+  const resources = observedCapabilityState(observation.observedResources, capabilities.workflowSentinelResources)
+  const contract = observedContractState(observation, capabilities)
   const expectedPath = observation.expectedTargetWorkspacePath?.trim()
   const targetFound = expectedPath
     ? diagnostic.targetProjects.some(project =>
@@ -190,8 +206,8 @@ export function buildAgentPreflight(
         status: 'ready',
         message: 'The MCP request reached this server.',
         serverStartedAt,
-        mcpSurfaceVersion: mcpCapabilityMetadata.mcpSurfaceVersion,
-        mcpContractHash: mcpCapabilityMetadata.mcpContractHash,
+        mcpSurfaceVersion: capabilities.mcpSurfaceVersion,
+        mcpContractHash: capabilities.mcpContractHash,
       },
       contractCompatibility: {
         status: contract.status,
@@ -287,10 +303,10 @@ export function diagnosticGuidance(
   }
 }
 
-export function projectPayload(api: Awaited<ReturnType<typeof createCoordinatorApiClient>>) {
+export function projectPayload(api: Awaited<ReturnType<typeof createCoordinatorApiClient>>, externalTools = false) {
   return {
     projectFingerprint: api.identity.projectFingerprint,
     canonicalProjectPath: api.project.canonicalProjectPath,
-    capabilities: mcpCapabilityMetadata,
+    capabilities: mcpCapabilities(externalTools).full,
   }
 }

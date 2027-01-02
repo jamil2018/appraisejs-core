@@ -5,9 +5,10 @@ import type { CoordinatorOptions as McpOptions } from '../coordinator-client.js'
 import { CoordinatorRequestError, coordinatorRequestError, toolError } from './coordinator-call.js'
 import {
   canonicalMcpResourceNames,
-  canonicalMcpToolNames,
+  externalMcpToolNames,
   mcpResourceAnnotations,
   mcpToolAnnotations,
+  publishedMcpToolNames,
   type McpResourceAnnotations,
 } from './contract.js'
 import { registerResourcesOperations } from './domains/resources.js'
@@ -25,6 +26,8 @@ export type McpRegistryContext = {
   server: McpServer
   api: Awaited<ReturnType<typeof import('../coordinator-client.js').createCoordinatorClient>>
   options: McpOptions
+  /** Also publish the EXTERNAL_V1 tools that only a legacy external Journey needs. */
+  externalTools?: boolean
 }
 
 export type McpContractDefinition = {
@@ -69,7 +72,11 @@ export function withStructuredCoordinatorErrors(handler: ToolHandler): ToolHandl
   }
 }
 
-function registrationTarget(server: McpServer, definitions: McpContractDefinition[]): McpServer {
+function registrationTarget(
+  server: McpServer,
+  definitions: McpContractDefinition[],
+  externalTools: boolean,
+): McpServer {
   const names = new Set<string>()
   return {
     registerTool(
@@ -78,6 +85,7 @@ function registrationTarget(server: McpServer, definitions: McpContractDefinitio
       handler: unknown,
     ) {
       if (!mcpToolAnnotations(name)) throw new Error(`Non-canonical MCP tool registration attempted: ${name}`)
+      if (!externalTools && externalMcpToolNames.includes(name)) return undefined
       if (!name || names.has(`tool:${name}`)) throw new Error(`Duplicate or invalid MCP tool definition: ${name}`)
       if (typeof handler !== 'function') throw new Error(`MCP tool ${name} does not have an implemented handler.`)
       names.add(`tool:${name}`)
@@ -123,7 +131,7 @@ function registrationTarget(server: McpServer, definitions: McpContractDefinitio
       }
       return server.registerResource(name, uri as never, config, resourceHandler as never)
     },
-  } as McpServer
+  } as unknown as McpServer
 }
 
 const domainRegistries = Object.freeze([
@@ -151,7 +159,10 @@ export function assertUniqueMcpDefinitions(definitions: readonly McpContractDefi
   }
 }
 
-export function assertCanonicalMcpDefinitions(definitions: readonly McpContractDefinition[]): void {
+export function assertCanonicalMcpDefinitions(
+  definitions: readonly McpContractDefinition[],
+  externalTools = false,
+): void {
   assertUniqueMcpDefinitions(definitions)
   for (const definition of definitions)
     if (!definition.annotations)
@@ -164,7 +175,7 @@ export function assertCanonicalMcpDefinitions(definitions: readonly McpContractD
     .filter(definition => definition.kind === 'resource')
     .map(definition => definition.name)
     .sort()
-  const expectedTools = [...canonicalMcpToolNames].sort()
+  const expectedTools = [...publishedMcpToolNames(externalTools)].sort()
   const expectedResources = [...canonicalMcpResourceNames].sort()
   if (JSON.stringify(actualTools) !== JSON.stringify(expectedTools)) {
     throw new Error(`MCP tool contract does not match the canonical allowlist.`)
@@ -175,12 +186,17 @@ export function assertCanonicalMcpDefinitions(definitions: readonly McpContractD
 }
 
 export function registerAppraiseOperations(context: McpRegistryContext): readonly McpContractDefinition[] {
+  const externalTools = context.externalTools ?? false
   const definitions: McpContractDefinition[] = []
-  const registryContext = { ...context, server: registrationTarget(context.server, definitions) }
+  const registryContext = {
+    ...context,
+    externalTools,
+    server: registrationTarget(context.server, definitions, externalTools),
+  }
   for (const register of domainRegistries) register(registryContext)
-  assertCanonicalMcpDefinitions(definitions)
+  assertCanonicalMcpDefinitions(definitions, externalTools)
   const immutableDefinitions = Object.freeze(definitions.map(definition => Object.freeze(definition)))
-  const contractKey = 'default'
+  const contractKey = externalTools ? 'external' : 'default'
   const canonical = canonicalContracts.get(contractKey)
   if (canonical && JSON.stringify(canonical) !== JSON.stringify(immutableDefinitions)) {
     throw new Error(`MCP ${contractKey} definitions changed within the running process.`)

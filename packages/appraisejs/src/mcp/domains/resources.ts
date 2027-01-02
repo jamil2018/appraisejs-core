@@ -2,7 +2,7 @@ import type { McpRegistryContext } from '../registry.js'
 import { LOCATOR_GRAPH_CONTRACT_VERSION, OPERATION_CATALOG_CONTRACT_VERSION, projectPayload } from '../shared.js'
 
 export function registerResourcesOperations(context: McpRegistryContext): void {
-  const { server, api } = context
+  const { server, api, externalTools } = context
   const phase1Contracts = [
     {
       name: 'operation-catalog-contract',
@@ -50,7 +50,7 @@ export function registerResourcesOperations(context: McpRegistryContext): void {
         {
           uri: uri.href,
           mimeType: 'application/json',
-          text: JSON.stringify(projectPayload(api)),
+          text: JSON.stringify(projectPayload(api, externalTools)),
         },
       ],
     }),

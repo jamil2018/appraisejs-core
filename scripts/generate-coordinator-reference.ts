@@ -16,7 +16,7 @@ type McpDefinition = {
   uri?: string
   annotations?: { readOnlyHint?: boolean }
 }
-type McpFixture = { default: McpDefinition[] }
+type McpFixture = { default: McpDefinition[]; externalTools: McpDefinition[] }
 export type PublicOperationReference =
   | { kind: 'coordinator'; operation: CoordinatorOperationId }
   | { kind: 'coordinator-route'; reason: string }
@@ -71,10 +71,16 @@ function escapeCell(value: string): string {
 
 export function generateCoordinatorReference(fixture: McpFixture): string {
   const knownOperations = new Set(coordinatorOperationRegistry.definitions.map(item => item.id))
-  const definitions = fixture.default.map(item => ({
-    ...item,
-    availability: item.annotations?.readOnlyHint ? 'read-only' : 'default',
-  }))
+  const definitions = [
+    ...fixture.default.map(item => ({
+      ...item,
+      availability: item.annotations?.readOnlyHint ? 'read-only' : 'default',
+    })),
+    ...fixture.externalTools.map(item => ({
+      ...item,
+      availability: item.annotations?.readOnlyHint ? 'read-only, `--external-tools`' : '`--external-tools`',
+    })),
+  ]
   const toolRows = definitions
     .filter((item): item is McpDefinition & { availability: string } => item.kind === 'tool')
     .sort((left, right) => left.name.localeCompare(right.name))
@@ -113,6 +119,8 @@ the canonical MCP registry. Human-owned lifecycle meaning and examples remain in
 ${routeRows.join('\n')}
 
 ## MCP tools
+
+Tools marked \`--external-tools\` are published only when the MCP server starts with that option.
 
 | Tool | Availability | Coordinator or local boundary | Description |
 | --- | --- | --- | --- |

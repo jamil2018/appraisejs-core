@@ -73,6 +73,9 @@ Codex plugin compatibility is a host setup plane, not a coordinator lifecycle op
 `project_diagnostic` remains authoritative for hub identity, authentication, selected-target binding, current-task
 tool/resource sentinels, and MCP surface version/contract hash. Neither result admits a role or advances a Journey.
 
+The MCP server publishes the `quality_journey_external_*` tools only when started with `--external-tools`; see
+[MCP setup](agent-mcp-setup.md).
+
 The retained `EXTERNAL_V1` admission slice is a separate, opt-in contract for an already-running eligible role:
 Requirement Analyzer, Scout, Resource Explorer, Test Scenario Designer, Automator, or Triager.
 `quality_journey_external_work_claim_v1` and `quality_journey_external_work_admit_v1` are the role-neutral native

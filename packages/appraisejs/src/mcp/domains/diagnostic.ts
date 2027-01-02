@@ -4,16 +4,17 @@ import {
   canonicalExpectedTargetWorkspacePath,
   compactAgentPreflight,
   compactProjectDiagnostic,
-  compactMcpCapabilityMetadata,
   diagnoseProject,
   diagnosticGuidance,
+  mcpCapabilities,
   text,
   withGuidance,
   z,
 } from '../shared.js'
 
 export function registerDiagnosticOperations(context: McpRegistryContext): void {
-  const { server, api, options } = context
+  const { server, api, options, externalTools } = context
+  const capabilities = mcpCapabilities(externalTools).compact
   server.registerTool(
     'project_diagnostic',
     {
@@ -38,17 +39,21 @@ export function registerDiagnosticOperations(context: McpRegistryContext): void 
       expectedTargetWorkspacePath,
     }) => {
       const diagnostic = await diagnoseProject(options, {
-        mcpSurfaceVersion: compactMcpCapabilityMetadata.mcpSurfaceVersion,
-        mcpContractHash: compactMcpCapabilityMetadata.mcpContractHash,
+        mcpSurfaceVersion: capabilities.mcpSurfaceVersion,
+        mcpContractHash: capabilities.mcpContractHash,
       })
       const canonicalTargetWorkspacePath = await canonicalExpectedTargetWorkspacePath(expectedTargetWorkspacePath)
-      const agentPreflight = buildAgentPreflight(diagnostic, {
-        observedTools,
-        observedResources,
-        observedMcpSurfaceVersion,
-        observedMcpContractHash,
-        expectedTargetWorkspacePath: canonicalTargetWorkspacePath,
-      })
+      const agentPreflight = buildAgentPreflight(
+        diagnostic,
+        {
+          observedTools,
+          observedResources,
+          observedMcpSurfaceVersion,
+          observedMcpContractHash,
+          expectedTargetWorkspacePath: canonicalTargetWorkspacePath,
+        },
+        externalTools,
+      )
       const preflightReceipt = await api.request('diagnostic/preflight', {
         method: 'POST',
         body: JSON.stringify({
@@ -56,9 +61,9 @@ export function registerDiagnosticOperations(context: McpRegistryContext): void 
           expectedTargetWorkspacePath: canonicalTargetWorkspacePath,
           preflight: agentPreflight,
           capabilities: {
-            mcpSurfaceVersion: compactMcpCapabilityMetadata.mcpSurfaceVersion,
-            mcpContractHash: compactMcpCapabilityMetadata.mcpContractHash,
-            serverStartedAt: compactMcpCapabilityMetadata.serverStartedAt,
+            mcpSurfaceVersion: capabilities.mcpSurfaceVersion,
+            mcpContractHash: capabilities.mcpContractHash,
+            serverStartedAt: capabilities.serverStartedAt,
           },
         }),
       })
@@ -68,7 +73,7 @@ export function registerDiagnosticOperations(context: McpRegistryContext): void 
             ...compactProjectDiagnostic(diagnostic),
             agentPreflight: compactAgentPreflight(agentPreflight),
             preflightReceipt,
-            capabilities: compactMcpCapabilityMetadata,
+            capabilities,
             capabilityStatus: 'available',
           },
           diagnosticGuidance(diagnostic, agentPreflight),
