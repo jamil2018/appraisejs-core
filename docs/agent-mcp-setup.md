@@ -48,7 +48,7 @@ appraisejs agent compatibility --json
 Installation registers the package-shipped marketplace when needed and installs the exact package-versioned plugin.
 Any mutation reports `reconnectRequired: true`; use a fresh Codex task before checking skill recognition.
 `agent compatibility` separately inspects marketplace, plugin version, and the named `appraisejs` MCP registration.
-Malformed or unsupported Codex output is reported as unknown rather than guessed as missing. Registration evidence is
+Malformed or unsupported Codex output is reported as unknown rather than guessed as missing. An untested Codex version is a warning, not a failure. Registration evidence is
 not current-task capability evidence, so call `project_diagnostic` after reconnect and supply observed tools,
 resources, surface version, contract hash, and selected local target when available.
 
