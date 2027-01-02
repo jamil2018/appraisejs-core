@@ -1,6 +1,6 @@
 ---
 name: swarm-orchestrator
-description: Classify every project-engineering task and route only when needed among the coordinator, evidence-focused investigators, high-judgment solvers, bounded executors, and independent judges.
+description: Route AppraiseJS engineering work that is not simple. Use when facts are missing or disputed, judgment or consequences are high, verification is weak, or you are about to delegate to a subagent.
 ---
 
 # Swarm Orchestrator
@@ -9,7 +9,8 @@ Optimize for verified accuracy per unit of agent work, not agent count.
 
 1. Keep the primary agent responsible for user communication, universal bounded classification, routing, integration,
    and the final claim.
-2. Read `references/routing-and-evolution.md`.
+2. Before delegating, scoring a run or recording a receipt, read `references/routing-and-evolution.md`. A task that
+   turns out to be `coordinator-only` doesn't need it.
 3. Classify the task before delegation. `coordinator-only` with zero subagents is the normal result for trivial,
    localized, or strongly verifiable work.
 4. Delegate only a concrete unresolved question or executable assignment.

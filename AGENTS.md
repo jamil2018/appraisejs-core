@@ -33,7 +33,7 @@ When instructions conflict, follow this order:
 - Agent harness map: `docs/agent-harness.md`
 - Agent task recipes: `docs/agent-task-recipes.md`
 - Agent validation matrix: `docs/agent-validation-matrix.md`
-- Agent swarm routing and evolution: `.agents/skills/swarm-orchestrator/SKILL.md`
+- Agent swarm routing and evolution, for tasks that are not simple: `.agents/skills/swarm-orchestrator/SKILL.md`
 - Agent Graphify workflow: `docs/agent-graphify.md`
 - Generated artifact map: `docs/agent-generated-artifacts.md`
 - Appraise lifecycle flow: `docs/agent-lifecycle-flow.md`
@@ -65,31 +65,20 @@ Check links with `npm run docs:check-links`. See the [site handoff](docs/product
 
 ## Task Routing
 
-Classify every project-engineering task through `swarm-orchestrator` before deciding whether to delegate. Keep the
-classification bounded: assess missing evidence, judgment, consequence, deterministic verifiability, separability,
-and estimated effort. `coordinator-only` is the default for trivial or strongly verifiable local work and uses zero
-subagents. Route missing facts to `investigator`, irreducible judgment after evidence exists to `solver`, settled
-implementation to `executor` or `executor-advanced`, and consequential residual uncertainty to an independent
-`judge`. Prefer deterministic verification over model consensus. Do not delegate trivial work, duplicate evidence
-lanes, or allow concurrent overlapping writes. This custom engineering swarm does not replace Appraise-owned product
-lifecycle gates.
+First decide whether the task is simple. A task is simple when its facts are known, its scope is local, strong
+deterministic checks can verify it, and it carries no security, migration, persistence or public-contract risk. Do a
+simple task yourself, with no subagents, no routing receipt and no swarm skill.
 
-Persist a compact routing receipt only for meaningful project work, delegated work, routing anomalies, or
-consequential decisions. Truly trivial coordinator-only work should not create ledger bureaucracy. A receipt records
-the requested route and runtime-proof status; it must not claim the host enforced a role, model, context boundary, or
-sandbox without host evidence.
+For any other task, load `swarm-orchestrator` before delegating or deciding. It defines the routes, context limits,
+receipts, and how lessons and improvement proposals are kept. In short: `investigator` finds missing facts, `solver`
+settles judgment once evidence exists, `executor` or `executor-advanced` does settled work, and `judge` independently
+checks consequential results that stay uncertain. Prefer deterministic verification over model consensus. Do not
+duplicate evidence lanes or allow concurrent overlapping writes.
 
-Before finishing a swarm run, apply the skill's evolution criteria to performance, resource use, governance, and
-harness usability. Capture useful observations and maintain sanitized lessons and improvement proposals under
-`docs/development-harness/`. Proposed or deferred improvements do not block unrelated task completion. Advisory
-learning and backlog maintenance may happen automatically; changes to routing, prompts, models, tools, context
-boundaries, concurrency, permissions, or quality gates require explicit user guidance. Implement only that approved
-change, then verify and independently re-evaluate its exact artifact. See `docs/development-harness.md`.
-The local `.appraisejs/swarm-events.jsonl` journal is Git-ignored process evidence; host-conversation user guidance
-and Appraise lifecycle approvals remain authoritative. Static agent configuration does not prove the effective named
-role or sandbox at runtime: retain host receipts where available and disclose missing proof.
-Give `solver` and `judge` no inherited parent transcript, or the smallest deliberate bounded context supported by the
-host, so their judgment is not anchored by a producing agent's narrative.
+Changes to routing, prompts, models, tools, context boundaries, concurrency, permissions or quality gates need
+explicit user guidance. This engineering swarm does not replace Appraise-owned product lifecycle gates. Static agent
+configuration and the local `.appraisejs/swarm-events.jsonl` journal are not proof of what the host enforced; disclose
+missing proof. See `docs/development-harness.md`.
 
 For CRUD/domain work, start with `src/actions/*`, `src/services/*`, `prisma/schema.prisma`, and the matching
 page/form/table under `src/app/(base)`.

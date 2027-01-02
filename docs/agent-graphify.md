@@ -12,10 +12,10 @@ development graphs.
 - Python 3.10 or newer.
 - `uv` for the recommended install path.
 
-Install Graphify once per machine:
+Install Graphify once per machine. Use this version, because the repository skill is written for it:
 
 ```bash
-uv tool install graphifyy
+uv tool install graphifyy==0.8.50
 ```
 
 `npm run setup` runs a best-effort Graphify setup step for development machines. It installs Graphify through `uv` when
@@ -24,8 +24,8 @@ uv tool install graphifyy
 Fallback install options:
 
 ```bash
-pipx install graphifyy
-pip install graphifyy
+pipx install graphifyy==0.8.50
+pip install graphifyy==0.8.50
 ```
 
 Do not use the unrelated Node package `@sentropic/graphify`.
