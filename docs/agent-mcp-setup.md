@@ -61,6 +61,13 @@ Explicit `agent reconnect --cwd <hub> --json` rotates credentials, then use setu
 Active work remains subject to local pause/reconciliation. See the
 [storage and client compatibility matrix](quality-journey-compatibility.md) for version refusal and trust limits.
 
+The `quality_journey_external_*` tools are hidden by default, because only a legacy external Journey needs them and they
+add about half again to the tool definitions a client loads. To continue such a Journey, start the server with
+`appraisejs mcp --external-tools` or `appraisejs mcp-http --external-tools`, or set `APPRAISE_MCP_EXTERNAL_TOOLS=1` for
+`npm run dev` and `npm run dev:mcp`. For stdio, add the flag to the registered command. Then reconnect the client: the
+published contract hash changes with this option, and `project_diagnostic` reports it as
+`capabilities.externalToolsEnabled`.
+
 An explicit `EXTERNAL_V1` path is available only through its versioned claim, admission, role-specialized submission,
 and outcome-read tools. The coordinator derives its sole route principal from the authenticated project credential;
 this is `PROJECT_CREDENTIAL_ONLY`, not a human, task, host, or isolation identity. The role-neutral claim/admission

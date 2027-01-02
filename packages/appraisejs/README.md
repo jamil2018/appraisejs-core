@@ -112,6 +112,8 @@ prepared capsule receipts through an admitted `EXTERNAL_V1` assignment and
 prepared artifacts do not start execution; generated `automation/` output and autonomous target product-code repair
 are outside this assignment. Reconcile uncertain submissions through
 `quality_journey_external_work_outcome_get_v1` before an exact replay.
+The server hides these `quality_journey_external_*` tools by default; start it with `--external-tools`, or with
+`APPRAISE_MCP_EXTERNAL_TOOLS=1`, to continue such an assignment.
 
 The MCP execution surface provides `quality_journey_execution_get`, `quality_journey_execution_start`,
 `quality_journey_execution_cancel`, `quality_journey_execution_reconcile`, `quality_journey_rerun_propose`, and

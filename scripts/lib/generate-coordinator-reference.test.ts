@@ -9,7 +9,9 @@ const fixture = JSON.parse(readFileSync('packages/appraisejs/src/mcp-contract.fi
 describe('public coordinator operation reference', () => {
   it('classifies every canonical MCP tool against a coordinator operation or local boundary', () => {
     const operationIds = new Set(coordinatorOperationRegistry.definitions.map(item => item.id))
-    for (const definition of fixture.default.filter((item: { kind: string }) => item.kind === 'tool')) {
+    for (const definition of [...fixture.default, ...fixture.externalTools].filter(
+      (item: { kind: string }) => item.kind === 'tool',
+    )) {
       const reference = referenceForMcpTool(definition.name)
       if (reference.kind === 'coordinator') expect(operationIds.has(reference.operation), definition.name).toBe(true)
       else expect(reference.reason.length, definition.name).toBeGreaterThan(0)
@@ -31,5 +33,6 @@ describe('public coordinator operation reference', () => {
     expect(output).toContain('<!-- GENERATED')
     expect(output).toContain('`quality-write`')
     expect(output).toContain('`quality_journey_create`')
+    expect(output).toMatch(/`quality_journey_external_work_claim_v1`\s*\| `--external-tools`/)
   })
 })

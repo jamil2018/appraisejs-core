@@ -3,7 +3,6 @@ import http from 'node:http'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 
-import type { CoordinatorOptions } from '../coordinator-client.js'
 import { formatMcpBootstrapError } from '../diagnostics.js'
 import {
   assertLoopbackMcpHost,
@@ -15,9 +14,9 @@ import {
   validateHttpMcpRequest,
 } from '../mcp-http-security.js'
 import { ensureLocalProjectIdentity } from '../project-identity.js'
-import { createAppraiseMcpServer } from './server-factory.js'
+import { createAppraiseMcpServer, type AppraiseMcpServerOptions } from './server-factory.js'
 
-export type AppraiseHttpMcpOptions = CoordinatorOptions & {
+export type AppraiseHttpMcpOptions = AppraiseMcpServerOptions & {
   host: string
   port: number
   path: string

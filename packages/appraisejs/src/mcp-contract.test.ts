@@ -8,30 +8,74 @@ import {
   mcpContractForServer,
   type McpContractDefinition,
 } from './mcp/registry.js'
-import { canonicalMcpResourceAnnotations, canonicalMcpToolAnnotations, canonicalMcpToolNames } from './mcp/contract.js'
+import {
+  canonicalMcpResourceAnnotations,
+  canonicalMcpToolAnnotations,
+  canonicalMcpToolNames,
+  externalMcpToolNames,
+} from './mcp/contract.js'
+import { mcpCapabilities, mcpContractHash } from './mcp/shared.js'
 
-type ContractFixture = { schemaVersion: 2; default: McpContractDefinition[] }
+type ContractFixture = {
+  schemaVersion: 3
+  default: McpContractDefinition[]
+  externalTools: McpContractDefinition[]
+}
 
 async function fixture(): Promise<ContractFixture> {
   return JSON.parse(await readFile(new URL('./mcp-contract.fixture.json', import.meta.url), 'utf8'))
 }
 
+async function publishedContract(externalTools?: boolean): Promise<McpContractDefinition[]> {
+  const server = await createAppraiseMcpServer({ cwd: process.cwd(), baseUrl: 'http://127.0.0.1:3000', externalTools })
+  try {
+    return [...mcpContractForServer(server)].sort(
+      (left, right) => left.kind.localeCompare(right.kind) || left.name.localeCompare(right.name),
+    )
+  } finally {
+    await server.close()
+  }
+}
+
 describe('canonical MCP contract registry', () => {
   let contract: readonly McpContractDefinition[]
   beforeAll(async () => {
-    const server = await createAppraiseMcpServer({ cwd: process.cwd(), baseUrl: 'http://127.0.0.1:3000' })
-    try {
-      contract = [...mcpContractForServer(server)].sort(
-        (left, right) => left.kind.localeCompare(right.kind) || left.name.localeCompare(right.name),
-      )
-    } finally {
-      await server.close()
-    }
+    contract = await publishedContract()
   })
 
   it('matches the complete Journey-only names and schemas without depending on registration order', async () => {
     const expected = await fixture()
     expect(contract).toEqual(expected.default)
+  })
+
+  it('publishes the legacy external Journey tools only when the server is started with them', async () => {
+    const expected = await fixture()
+    const withExternalTools = await publishedContract(true)
+    const names = (definitions: readonly McpContractDefinition[]) => definitions.map(definition => definition.name)
+
+    expect(names(contract).filter(name => externalMcpToolNames.includes(name))).toEqual([])
+    expect(
+      names(withExternalTools)
+        .filter(name => !names(contract).includes(name))
+        .sort(),
+    ).toEqual([...externalMcpToolNames].sort())
+    expect(withExternalTools.filter(definition => externalMcpToolNames.includes(definition.name))).toEqual(
+      expected.externalTools,
+    )
+  })
+
+  it('reports a contract identity that matches the published surface', async () => {
+    const expected = await fixture()
+    expect(mcpCapabilities().compact).toMatchObject({
+      externalToolsEnabled: false,
+      mcpContractHash: mcpContractHash(expected.default),
+      workflowCriticalToolCount: canonicalMcpToolNames.length,
+    })
+    expect(mcpCapabilities(true).compact).toMatchObject({
+      externalToolsEnabled: true,
+      workflowCriticalToolCount: canonicalMcpToolNames.length + externalMcpToolNames.length,
+    })
+    expect(mcpCapabilities(true).compact.mcpContractHash).not.toBe(mcpCapabilities().compact.mcpContractHash)
   })
 
   it('has the exact Journey allowlist, real handlers, and annotations', () => {

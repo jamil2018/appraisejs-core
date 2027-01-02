@@ -183,6 +183,7 @@ export function createExternalWorkerGateway(options: {
   // Capture the canonical Zod validators and handlers without creating a public MCP transport.
   const definitions = registerAppraiseOperations({
     ...options.context,
+    externalTools: true,
     server: {
       registerTool(
         name: string,

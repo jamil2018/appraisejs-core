@@ -5,10 +5,18 @@ import type { CoordinatorOptions } from '../coordinator-client.js'
 import { registerAppraiseOperations } from './registry.js'
 import { createCoordinatorApiClient } from './shared.js'
 
-export async function createAppraiseMcpServer(options: CoordinatorOptions): Promise<McpServer> {
+export type AppraiseMcpServerOptions = CoordinatorOptions & {
+  /** Also publish the EXTERNAL_V1 tools that only a legacy external Journey needs. */
+  externalTools?: boolean
+}
+
+export async function createAppraiseMcpServer({
+  externalTools,
+  ...options
+}: AppraiseMcpServerOptions): Promise<McpServer> {
   const api = await createCoordinatorApiClient(options)
   const packageJson = createRequire(import.meta.url)('../../package.json') as { version: string }
   const server = new McpServer({ name: 'appraisejs', version: packageJson.version })
-  registerAppraiseOperations({ server, api, options })
+  registerAppraiseOperations({ server, api, options, externalTools })
   return server
 }

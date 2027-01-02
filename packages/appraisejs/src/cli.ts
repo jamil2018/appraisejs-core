@@ -254,18 +254,22 @@ function parsePort(value: string): number {
   return port
 }
 
+const externalToolsHelp = 'also publish the tools that continue a legacy external Journey'
+
 program
   .command('mcp')
   .description('Run the AppraiseJS MCP server over stdio')
   .option('--cwd <path>', 'Appraise project directory', process.cwd())
   .option('--base-url <url>', 'local AppraiseJS application URL', 'http://127.0.0.1:3000')
   .option('--coordinator-id <id>', 'stable coordinator identity', process.env.APPRAISE_COORDINATOR_ID ?? 'coordinator')
-  .action(async (options: { cwd: string; baseUrl: string; coordinatorId: string }) => {
+  .option('--external-tools', externalToolsHelp, process.env.APPRAISE_MCP_EXTERNAL_TOOLS === '1')
+  .action(async (options: { cwd: string; baseUrl: string; coordinatorId: string; externalTools: boolean }) => {
     try {
       await runAppraiseMcp({
         cwd: path.resolve(options.cwd),
         baseUrl: options.baseUrl,
         coordinatorId: options.coordinatorId,
+        externalTools: options.externalTools,
       })
     } catch (error) {
       console.error(formatMcpBootstrapError(error))
@@ -284,6 +288,7 @@ program
   .option('--path <path>', 'HTTP MCP endpoint path', process.env.APPRAISE_MCP_PATH ?? '/mcp')
   .option('--body-limit-bytes <bytes>', 'maximum JSON request size', String(DEFAULT_HTTP_MCP_BODY_LIMIT_BYTES))
   .option('--max-concurrency <count>', 'maximum concurrent MCP requests', '16')
+  .option('--external-tools', externalToolsHelp, process.env.APPRAISE_MCP_EXTERNAL_TOOLS === '1')
   .action(
     async (options: {
       cwd: string
@@ -294,6 +299,7 @@ program
       path: string
       bodyLimitBytes: string
       maxConcurrency: string
+      externalTools: boolean
     }) => {
       try {
         await runAppraiseHttpMcp({
@@ -305,6 +311,7 @@ program
           path: options.path.startsWith('/') ? options.path : `/${options.path}`,
           bodyLimitBytes: parsePositiveInteger(options.bodyLimitBytes, '--body-limit-bytes'),
           maxConcurrency: parsePositiveInteger(options.maxConcurrency, '--max-concurrency'),
+          externalTools: options.externalTools,
         })
       } catch (error) {
         console.error(formatMcpBootstrapError(error))

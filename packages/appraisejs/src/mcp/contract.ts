@@ -42,7 +42,7 @@ const externalCollaborationMutation = Object.freeze({
 } satisfies ToolAnnotations)
 
 /**
- * The sole public MCP surface. Keep this list limited to handlers that are
+ * Every MCP tool a server can publish. Keep this list limited to handlers that are
  * registered by the quality-owned domain registries.
  */
 export const canonicalMcpToolAnnotations = Object.freeze({
@@ -151,7 +151,35 @@ export const canonicalMcpResourceUris = Object.freeze({
   'operation-catalog': 'appraise://operations/catalog',
 } as const)
 
-export const canonicalMcpToolNames = Object.freeze(Object.keys(canonicalMcpToolAnnotations))
+/**
+ * EXTERNAL_V1 assignment tools. Only a legacy external Journey needs them, and they largely repeat the
+ * schemas of the managed Journey tools, so a server publishes them only when started with external tools.
+ */
+export const externalMcpToolNames: readonly string[] = Object.freeze([
+  'quality_journey_external_analyzer_claim_v1',
+  'quality_journey_external_analyzer_admit_v1',
+  'quality_journey_external_work_claim_v1',
+  'quality_journey_external_work_admit_v1',
+  'quality_journey_external_work_outcome_get_v1',
+  'quality_journey_external_scout_target_observation_submit_v1',
+  'quality_journey_external_resource_explorer_resolution_submit_v1',
+  'quality_journey_external_analyzer_analysis_submit_v1',
+  'quality_journey_external_scenarios_submit_v1',
+  'quality_journey_external_triage_submit_v1',
+  'quality_journey_external_automator_materialize_v1',
+] satisfies (keyof typeof canonicalMcpToolAnnotations)[])
+
+const allMcpToolNames: readonly string[] = Object.freeze(Object.keys(canonicalMcpToolAnnotations))
+
+/** The tools a server publishes by default. */
+export const canonicalMcpToolNames: readonly string[] = Object.freeze(
+  allMcpToolNames.filter(name => !externalMcpToolNames.includes(name)),
+)
+
+export function publishedMcpToolNames(externalTools = false): readonly string[] {
+  return externalTools ? allMcpToolNames : canonicalMcpToolNames
+}
+
 export const canonicalMcpResourceNames = Object.freeze(Object.keys(canonicalMcpResourceAnnotations))
 
 export function mcpToolAnnotations(name: string): ToolAnnotations | undefined {

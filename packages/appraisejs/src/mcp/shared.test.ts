@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { agentPreflightSchema } from '../../../../src/lib/agent-preflight/contracts.ts'
 import { expectedAgentCapabilities } from '../agent-setup-capabilities.js'
 
-import { buildAgentPreflight, diagnosticGuidance, mcpCapabilityMetadata, mcpContractHash } from './shared.js'
+import { buildAgentPreflight, diagnosticGuidance, mcpCapabilities, mcpContractHash } from './shared.js'
 
 describe('agent preflight contract', () => {
   it('includes the receipt fields required by the coordinator API', () => {
@@ -17,8 +17,8 @@ describe('agent preflight contract', () => {
       {
         observedTools: expectedAgentCapabilities.tools,
         observedResources: expectedAgentCapabilities.resources,
-        observedMcpSurfaceVersion: mcpCapabilityMetadata.mcpSurfaceVersion,
-        observedMcpContractHash: mcpCapabilityMetadata.mcpContractHash,
+        observedMcpSurfaceVersion: mcpCapabilities().full.mcpSurfaceVersion,
+        observedMcpContractHash: mcpCapabilities().full.mcpContractHash,
         expectedTargetWorkspacePath: '/target',
       },
     )
@@ -74,8 +74,8 @@ describe('agent preflight contract', () => {
       {
         observedTools: [],
         observedResources: [],
-        observedMcpSurfaceVersion: mcpCapabilityMetadata.mcpSurfaceVersion,
-        observedMcpContractHash: mcpCapabilityMetadata.mcpContractHash,
+        observedMcpSurfaceVersion: mcpCapabilities().full.mcpSurfaceVersion,
+        observedMcpContractHash: mcpCapabilities().full.mcpContractHash,
       },
     )
 
@@ -93,8 +93,8 @@ describe('agent preflight contract', () => {
   })
 
   it.each([
-    { observedMcpSurfaceVersion: mcpCapabilityMetadata.mcpSurfaceVersion },
-    { observedMcpContractHash: mcpCapabilityMetadata.mcpContractHash },
+    { observedMcpSurfaceVersion: mcpCapabilities().full.mcpSurfaceVersion },
+    { observedMcpContractHash: mcpCapabilities().full.mcpContractHash },
   ])('does not accept a one-sided contract observation', observation => {
     const preflight = buildAgentPreflight(
       {

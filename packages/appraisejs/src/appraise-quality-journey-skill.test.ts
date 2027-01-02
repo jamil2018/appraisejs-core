@@ -1,10 +1,9 @@
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 
-const skillUrl = new URL(
-  '../codex-marketplace/plugins/appraise-quality-journey/skills/appraise-quality-journey/SKILL.md',
-  import.meta.url,
-)
+const skillDirectory = '../codex-marketplace/plugins/appraise-quality-journey/skills/appraise-quality-journey/'
+const skillUrl = new URL(`${skillDirectory}SKILL.md`, import.meta.url)
+const externalReferenceUrl = new URL(`${skillDirectory}references/legacy-external-journeys.md`, import.meta.url)
 
 describe('Appraise Quality Journey skill', () => {
   it('teaches managed admission and preserves only historical handoff inspection', async () => {
@@ -13,11 +12,13 @@ describe('Appraise Quality Journey skill', () => {
     expect(skill).toContain('quality_journey_handoff_inspect')
     expect(skill).toContain('Legacy external Journeys require an explicit managed ownership transfer')
     expect(skill).toContain('no general production dispatcher')
-    expect(skill).toContain('do not restore desktop onboarding or grant access to managed Journeys')
+    expect(skill).toContain('do not restore desktop onboarding or\ngrant access to managed Journeys')
+    expect(skill).toContain('references/legacy-external-journeys.md')
   })
 
-  it('preserves the authoritative Analysis human-wait and reconnect protocol', async () => {
-    const skill = await readFile(skillUrl, 'utf8')
+  it('preserves the authoritative Analysis human-wait and reconnect protocol for legacy external Journeys', async () => {
+    const skill = await readFile(externalReferenceUrl, 'utf8')
+    expect(skill).toContain('--external-tools')
 
     for (const requiredBoundary of [
       'quality_journey_library_list',
