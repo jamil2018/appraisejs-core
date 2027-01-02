@@ -162,12 +162,10 @@ export async function chatGptResponseError(response: Response) {
   const { status } = response
   const body = await errorBody(response)
   const refused = status >= 400 && status < 500 && status !== 408
-  // A gateway can fail while OpenAI is still working. OpenAI's own error body means that it stopped.
-  return new ChatGptRequestError(
-    describe(body, status),
-    refused,
-    refused || Boolean(payload.safeParse(body).data?.error),
-  )
+  // A gateway can return JSON while the upstream request is still running.
+  // Only an identified provider refusal proves non-execution on a 5xx.
+  const overloaded = status === 503 && payload.safeParse(body).data?.error?.code === 'server_is_overloaded'
+  return new ChatGptRequestError(describe(body, status), refused, refused || overloaded)
 }
 
 // These happen before any part of the request can leave this computer.

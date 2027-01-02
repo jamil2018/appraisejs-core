@@ -23,12 +23,12 @@ type Evidence = {
 
 export function newestEvidence<T extends Evidence>(runs: T[]) {
   const priority = {
-    validation: 3,
-    environment: 3,
-    data: 3,
-    intermittent: 3,
-    defect: 5,
-    regression: 4,
+    validation: 4,
+    environment: 4,
+    data: 4,
+    intermittent: 4,
+    defect: 6,
+    regression: 5,
     inconclusive: 3,
     blocked: 2,
     verified: 0,
@@ -37,12 +37,10 @@ export function newestEvidence<T extends Evidence>(runs: T[]) {
   return [...runs].sort(
     (a, b) =>
       (b.coverageCompletedAt ?? b.completedAt).getTime() - (a.coverageCompletedAt ?? a.completedAt).getTime() ||
-      priority[b.state ?? 'verified'] - priority[a.state ?? 'verified'],
+      priority[effectiveState(b)] - priority[effectiveState(a)],
   )
 }
-export function evidenceState(item: { runs: Evidence[]; kind: 'behavior' | 'fact' }) {
-  const latest = newestEvidence(item.runs)[0]
-  if (!latest) return item.kind
+function effectiveState(latest: Evidence): EvidenceState {
   if (latest.investigation) {
     const labels: Record<string, EvidenceState> = {
       TARGET_DEFECT: 'defect',
@@ -54,4 +52,9 @@ export function evidenceState(item: { runs: Evidence[]; kind: 'behavior' | 'fact
     return labels[latest.investigation.verdict] ?? 'inconclusive'
   }
   return latest.designWarning ? 'regression' : (latest.state ?? 'verified')
+}
+
+export function evidenceState(item: { runs: Evidence[]; kind: 'behavior' | 'fact' }) {
+  const latest = newestEvidence(item.runs)[0]
+  return latest ? effectiveState(latest) : item.kind
 }

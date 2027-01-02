@@ -1,7 +1,7 @@
 import { groundedAssessment, investigationHash } from './investigation-result'
 import { evidenceState } from '@/lib/quality-journey/understanding-evidence'
 import { hashQualityJourneyExecutionValue as hash } from '@/lib/quality-journey/execution-contracts'
-import { evidenceRuns } from './knowledge-run-evidence'
+import { evidenceRuns, type RunSource } from './knowledge-run-evidence'
 import type { PrismaClient, TestRun } from '@prisma/client'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -67,6 +67,66 @@ it('projects independently cited investigation facts in their source feature', (
   ])
   expect(facts[0].sources[0].investigation).toMatchObject({ scenarioId: 'scenario', citations: [2] })
   expect(facts.every(fact => fact.runs.length === 0)).toBe(true)
+})
+
+it('ranks a reproduced defect above an inconclusive sibling and keeps every current investigation', () => {
+  const run: RunSource = {
+    id: 'group',
+    completedAt: new Date(1),
+    coverageCompletedAt: new Date(2),
+    coverageReportId: 'current',
+    state: 'inconclusive',
+    scenarioIds: ['first'],
+  }
+  function investigated(scenarioId: string, verdict: string, reportId = 'current'): RunSource {
+    return {
+      ...run,
+      scenarioIds: [scenarioId],
+      coverageReportId: reportId,
+      investigation: {
+        journeyId: 'journey',
+        reportId,
+        scenarioId,
+        attemptId: 'attempt-' + scenarioId,
+        verdict,
+        summary: 'Checked search',
+        behaviors: [
+          {
+            label: 'Search',
+            statement: 'Observed ' + scenarioId,
+            subfeature: 'Matching',
+            citations: [1],
+            confidence: 'HIGH',
+          },
+        ],
+      },
+    }
+  }
+  const second = investigated('second', 'TARGET_DEFECT')
+  const third = investigated('third', 'ENVIRONMENT')
+  const stale = investigated('stale', 'ENVIRONMENT', 'old')
+  const runs = [run, second, third, third, stale]
+  expect(evidenceState({ kind: 'behavior', runs })).toBe('defect')
+  expect(evidenceState({ kind: 'behavior', runs: [run, third] })).toBe('environment')
+  expect(evidenceState({ kind: 'behavior', runs: [run, { ...run, designWarning: true }] })).toBe('regression')
+  const facts = investigationFacts([
+    {
+      kind: 'behavior',
+      statement: 'Search',
+      runs,
+      sources: [
+        {
+          id: 'revision',
+          journeyId: 'journey',
+          revision: 1,
+          anchor: 'requirement-search',
+          features: [{ path: ['Search'], relationships: [] }],
+        },
+      ],
+    },
+  ])
+  expect(facts.map(fact => fact.sources[0].investigation?.scenarioId)).toEqual(['second', 'third'])
+  expect(facts.map(fact => fact.statement)).toEqual(['Observed second', 'Observed third'])
 })
 
 const charter = {

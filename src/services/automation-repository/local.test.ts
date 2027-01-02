@@ -146,3 +146,36 @@ it('stops before committing in a checkout with required commit hooks', async () 
   )
   expect(git(root, 'ls-files')).toBe('')
 })
+
+it.each([
+  ['--assume-unchanged', 'replacement'],
+  ['--assume-unchanged', null],
+  ['--skip-worktree', 'replacement'],
+  ['--skip-worktree', null],
+] as const)('protects hidden edits under %s when publishing %s', async (flag, content) => {
+  const root = await fixture()
+  const name = 'automation/APPRAISE.md'
+  const head = await publishLocal(root, 'main', '', new Map([[name, 'original']]), 'Initial')
+  git(root, 'update-index', flag, name)
+  await writeFile(path.join(root, name), 'private edit')
+  expect(git(root, 'status', '--porcelain')).toBe('')
+  const flags = git(root, 'ls-files', '-v')
+  await expect(publishLocal(root, 'main', head, new Map([[name, content]]), 'Publish')).rejects.toMatchObject({
+    code: 'CONFLICT',
+  })
+  expect(await readFile(path.join(root, name), 'utf8')).toBe('private edit')
+  expect(git(root, 'rev-parse', 'HEAD')).toBe(head)
+  expect(git(root, 'ls-files', '-v')).toBe(flags)
+  await expect(readFile(path.join(root, '.git/index.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('leaves unrelated index flags intact when publication would replace the index', async () => {
+  const root = await fixture()
+  const head = await publishLocal(root, 'main', '', new Map([['app.js', 'original']]), 'Initial')
+  git(root, 'update-index', '--assume-unchanged', 'app.js')
+  const files = new Map([['automation/APPRAISE.md', 'generated']])
+  await expect(publishLocal(root, 'main', head, files, 'Publish')).rejects.toThrow('assume-unchanged')
+  expect(git(root, 'ls-files', '-v')).toBe('h app.js')
+  expect(git(root, 'rev-parse', 'HEAD')).toBe(head)
+  await expect(readFile(path.join(root, 'automation/APPRAISE.md'))).rejects.toMatchObject({ code: 'ENOENT' })
+})

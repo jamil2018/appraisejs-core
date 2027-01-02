@@ -289,6 +289,12 @@ export async function publishLocal(
     )
       throw conflict('The checkout changed during publication.')
 
+    // Replacing the index from HEAD would drop flags even on unrelated files. Check under
+    // index.lock because assume-unchanged (lowercase) and skip-worktree (S) can hide edits.
+    const tracked = await gitText(root, ['ls-files', '-v', '-z'])
+    if (tracked.split('\0').some(record => record && !record.startsWith('H ')))
+      throw conflict('Use a full checkout without assume-unchanged or skip-worktree flags before publishing.')
+
     for (const item of originals) {
       const content = files.get(item.name)!
       if (content !== null && item.bytes?.equals(Buffer.from(content))) continue

@@ -142,52 +142,74 @@ export type KnowledgeItem = {
   }[]
 }
 
+function sameCoverage(run: RunSource, latest: RunSource) {
+  const reportId = latest.coverageReportId ?? latest.investigation?.reportId
+  return (
+    run.investigation?.reportId === reportId &&
+    (run.coverageCompletedAt ?? run.completedAt).getTime() ===
+      (latest.coverageCompletedAt ?? latest.completedAt).getTime()
+  )
+}
+
+function* latestInvestigations(item: KnowledgeItem) {
+  const runs = newestEvidence(item.runs)
+  const latest = runs[0]
+  if (!latest) return
+  const seen = new Set<string>()
+  for (const run of runs) {
+    const investigation = run.investigation
+    if (!investigation?.attemptId || !investigation.scenarioId || seen.has(investigation.attemptId)) continue
+    if (!sameCoverage(run, latest)) continue
+    seen.add(investigation.attemptId)
+    yield { ...investigation, attemptId: investigation.attemptId, scenarioId: investigation.scenarioId }
+  }
+}
+
 /** Each observation remains a separate fact, attached to its own cited investigation. */
 export function investigationFacts(items: KnowledgeItem[]) {
   const facts: KnowledgeItem[] = []
   for (const item of items) {
     if (item.kind !== 'behavior' || item.needsReview) continue
-    const latest = newestEvidence(item.runs)[0]
-    const investigation = latest?.investigation
-    if (!investigation?.attemptId || !investigation.scenarioId) continue
-    const source = item.sources.find(candidate => candidate.journeyId === investigation.journeyId)
-    const feature = source?.features?.[0]
-    if (!source || !feature?.path.length) continue
-    for (const [index, behavior] of (investigation.behaviors ?? []).entries()) {
-      const statement = behavior.statement.trim().replace(/\s+/gu, ' ')
-      const label = behavior.label.trim()
-      if (
-        !statement ||
-        !label ||
-        !behavior.citations.length ||
-        !shareableKnowledge(JSON.stringify([statement, label, behavior.subfeature]))
-      )
-        continue
-      const path = behavior.subfeature.trim() ? [...feature.path, behavior.subfeature.trim()] : [...feature.path]
-      const route = behavior.route && /^\/(?!\/)[\w.~/-]*$/.test(behavior.route) ? behavior.route : undefined
-      facts.push({
-        kind: 'fact',
-        statement,
-        label,
-        route,
-        runs: [],
-        sources: [
-          {
-            id: source.id,
-            revision: source.revision,
-            journeyId: investigation.journeyId,
-            anchor: `investigation-${investigation.attemptId}-${index}`,
-            features: [{ path, relationships: feature.relationships }],
-            investigation: {
-              reportId: investigation.reportId,
-              scenarioId: investigation.scenarioId,
-              attemptId: investigation.attemptId,
-              citations: behavior.citations,
-              confidence: behavior.confidence,
+    for (const investigation of latestInvestigations(item)) {
+      const source = item.sources.find(candidate => candidate.journeyId === investigation.journeyId)
+      const feature = source?.features?.[0]
+      if (!source || !feature?.path.length) continue
+      for (const [index, behavior] of (investigation.behaviors ?? []).entries()) {
+        const statement = behavior.statement.trim().replace(/\s+/gu, ' ')
+        const label = behavior.label.trim()
+        if (
+          !statement ||
+          !label ||
+          !behavior.citations.length ||
+          !shareableKnowledge(JSON.stringify([statement, label, behavior.subfeature]))
+        )
+          continue
+        const path = behavior.subfeature.trim() ? [...feature.path, behavior.subfeature.trim()] : [...feature.path]
+        const route = behavior.route && /^\/(?!\/)[\w.~/-]*$/.test(behavior.route) ? behavior.route : undefined
+        facts.push({
+          kind: 'fact',
+          statement,
+          label,
+          route,
+          runs: [],
+          sources: [
+            {
+              id: source.id,
+              revision: source.revision,
+              journeyId: investigation.journeyId,
+              anchor: `investigation-${investigation.attemptId}-${index}`,
+              features: [{ path, relationships: feature.relationships }],
+              investigation: {
+                reportId: investigation.reportId,
+                scenarioId: investigation.scenarioId,
+                attemptId: investigation.attemptId,
+                citations: behavior.citations,
+                confidence: behavior.confidence,
+              },
             },
-          },
-        ],
-      })
+          ],
+        })
+      }
     }
   }
   return facts

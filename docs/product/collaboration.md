@@ -16,7 +16,9 @@ and your application settings unchanged.
    - For local Git, browse or enter the absolute path to the root of a trusted Git checkout on the machine running
      AppraiseJS. Check out the intended branch first. A new repository initialized with `git init` also works.
      Configure a Git name and email, and commit or stash edits before publishing.
-     Local publication requires SHA-1 Git objects. If commit hooks enforce repository checks, use the ZIP download
+     Use a full checkout with SHA-1 Git objects. AppraiseJS stops if any tracked file has the
+     `assume-unchanged` or `skip-worktree` flag because these flags can hide local edits.
+     If commit hooks enforce repository checks, use the ZIP download
      and your usual commit flow to run those checks.
 2. Choose **Repository root** for a dedicated automation repository. Choose **Subdirectory** and enter a folder
    such as `packages/e2e` to keep a self-contained test package alongside application code.

@@ -86,6 +86,7 @@ export type RunSource = {
   id: string
   completedAt: Date
   coverageCompletedAt?: Date
+  coverageReportId?: string
   scenarioIds?: string[]
   state?: EvidenceState
   designWarning?: boolean
@@ -292,7 +293,7 @@ export function evidenceRuns(row: Scope, excludeInvestigationReportId?: string) 
         const coverageCompletedAt = new Date(Math.max(...citations.map(run => run.completedAt.getTime())))
         evidence.set(
           coverage.requirementId,
-          citations.map(run => ({ ...run, coverageCompletedAt })),
+          citations.map(run => ({ ...run, coverageCompletedAt, coverageReportId: active.id })),
         )
       }
       for (const [key, values] of evidence) {
