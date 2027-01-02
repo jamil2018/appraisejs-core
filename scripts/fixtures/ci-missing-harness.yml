@@ -33,6 +33,7 @@ jobs:
     steps:
       - run: npm run build
       - run: npm run validate:e2e -- --machine=${{ matrix.machine }}
+  windows-providers: {}
   appraisejs-package: {}
   create-appraisejs-package:
     steps:
@@ -52,6 +53,7 @@ jobs:
         root-app,
         unit-tests,
         browser-tests,
+        windows-providers,
         appraisejs-package,
         create-appraisejs-package,
         security-and-quality,

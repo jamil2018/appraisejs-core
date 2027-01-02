@@ -2,12 +2,17 @@ name: Release CI
 
 on:
   push:
-    branches: [main, appraise-1.0, codex/native-full-action-parity-review, codex/native-advanced-automation-review, codex/appraise-1.0-combined-review]
+    branches: [main, appraise-1.0]
   pull_request:
     branches: [main, appraise-1.0]
 
 permissions:
   contents: read
+
+# A new push to a pull request replaces its unfinished run. Runs on main and appraise-1.0 always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 env:
   NODE_VERSION: 22
@@ -251,6 +256,7 @@ jobs:
         root-app,
         unit-tests,
         browser-tests,
+        windows-providers,
         appraisejs-package,
         create-appraisejs-package,
         security-and-quality,
