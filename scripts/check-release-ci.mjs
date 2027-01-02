@@ -6,6 +6,7 @@ const requiredJobs = [
   'root-app',
   'unit-tests',
   'browser-tests',
+  'windows-providers',
   'appraisejs-package',
   'create-appraisejs-package',
   'security-and-quality',

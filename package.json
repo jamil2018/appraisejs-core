@@ -87,7 +87,7 @@
     "validate": "npm run validate:unit && npm run validate:e2e",
     "quality:fallow": "fallow --format json --quiet --explain",
     "quality:fallow:ci": "fallow --format json --quiet --explain --fail-on-issues",
-    "quality:fallow:release": "fallow -r . --format json --quiet --fail-on-regression --regression-baseline config/fallow-baseline-root.json && fallow -r packages/appraisejs --format json --quiet --fail-on-regression --regression-baseline config/fallow-baseline-appraisejs.json && fallow -r packages/create-appraisejs --format json --quiet --fail-on-regression --regression-baseline config/fallow-baseline-create-appraisejs.json",
+    "quality:fallow:release": "fallow -r . --only dead-code --format json --quiet --fail-on-regression --regression-baseline config/fallow-baseline-root.json && fallow -r packages/appraisejs --only dead-code --format json --quiet --fail-on-regression --regression-baseline config/fallow-baseline-appraisejs.json && fallow -r packages/create-appraisejs --only dead-code --format json --quiet --fail-on-regression --regression-baseline config/fallow-baseline-create-appraisejs.json",
     "quality:ratchet": "node scripts/check-quality-ratchet.mjs",
     "quality:fallow:commit": "node ./scripts/run-fallow-commit.mjs",
     "quality:react-doctor": "react-doctor . --project appraise --offline --full",
