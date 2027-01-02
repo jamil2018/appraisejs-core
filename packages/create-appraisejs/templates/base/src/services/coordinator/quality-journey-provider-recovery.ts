@@ -55,11 +55,18 @@ export async function hasUnreconciledProviderEffects(scope: RunScope, tx: Prisma
 export async function assertProviderEffectsQuiescent(scope: Scope, tx: Prisma.TransactionClient) {
   // A live setup can still arm. Fence it during ownership changes, but never
   // count it as a physical send in the worker's own pre-arm check.
-  await assertNoManagedWorkerReservation(scope, tx)
+  // Analysis may activate its initial owner inside an ordinary setup lease.
+  const investigation = await tx.qualityJourneyManagedWorkerSlot.count({
+    where: {
+      ...scopeFields(scope),
+      reservationId: { startsWith: 'investigation:' },
+      setupExpiresAt: { gt: new Date() },
+    },
+  })
   const pending = await tx.qualityJourneyProviderDispatchIntent.count({
     where: { run: runScope(scope), reconciledAt: null, invalidatedAt: null },
   })
-  if (pending || (await hasUnreconciledProviderEffects(scope, tx)))
+  if (investigation || pending || (await hasUnreconciledProviderEffects(scope, tx)))
     throw new ServiceError(
       'Provider intent or physical effects require reconciliation before transfer or resume.',
       'CONFLICT',
