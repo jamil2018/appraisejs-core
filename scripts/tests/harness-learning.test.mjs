@@ -730,10 +730,11 @@ test('Markdown proposal status must match a continuous authorized history', () =
     paths: ['scripts'],
   })
   assert.throws(() => validateProposal({ ...proposal, status: 'accepted' }), /final history state/)
+  const at = proposal.history.at(-1).at
   const invalidTransition = structuredClone(proposal)
   invalidTransition.status = 'implementing'
   invalidTransition.history.push({
-    at: '2027-01-02T00:00:00.000Z',
+    at,
     from: 'proposed',
     to: 'implementing',
     reason: 'Hand edited.',
@@ -745,7 +746,7 @@ test('Markdown proposal status must match a continuous authorized history', () =
   const invalidDeferred = structuredClone(proposal)
   invalidDeferred.status = 'deferred'
   invalidDeferred.history.push({
-    at: '2027-01-02T00:00:00.000Z',
+    at,
     from: 'proposed',
     to: 'deferred',
     reason: 'Hand edited.',
