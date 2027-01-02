@@ -1,7 +1,6 @@
 'use client'
 
 import { useState } from 'react'
-import dynamic from 'next/dynamic'
 import { Eye, EyeOff } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -9,9 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
-const ScenarioCode = dynamic(() => import('./scenario-code'), {
-  loading: () => <div className="h-[200px] animate-pulse rounded bg-muted" aria-label="Loading scenario preview" />,
-})
+import { ScenarioCode } from './scenario-code'
 
 type TestScenarioPreviewProps = {
   title: string

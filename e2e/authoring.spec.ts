@@ -80,7 +80,7 @@ test.describe('Test authoring @authoring', () => {
     await expect(page.getByText('Test Scenario Flow', { exact: true }).first()).toBeVisible()
     await page.getByRole('button', { name: 'Show test scenario preview' }).click()
     await expect(page.getByText('Test Scenario(Preview)')).toBeVisible()
-    await expect(page.locator('.cm-content')).toContainText('Given the user navigates to the / url')
+    await expect(page.getByLabel('Scenario', { exact: true })).toContainText('Given the user navigates to the / url')
   })
 
   test('leaving with unsaved changes asks first', async ({ page }) => {
