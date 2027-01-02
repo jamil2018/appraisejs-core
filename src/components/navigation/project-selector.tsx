@@ -1,20 +1,16 @@
 'use client'
 
+import { useParkComposerDraft } from './composer-draft'
+
 import { Check, ChevronsUpDown, Folder, Plus, Settings } from 'lucide-react'
-import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { useState, useTransition } from 'react'
-import { selectTargetProjectAction } from '@/actions/target-project/target-project-actions'
+import { useRef, useState, useTransition } from 'react'
+import { recentProjectIds, resumePath } from './project-resume'
+import EditProjectDialog from '@/components/projects/edit-project-dialog'
 import RegisterProjectDialog from '@/components/projects/register-project-dialog'
 import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { toast } from '@/hooks/use-toast'
+import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { authoringReturnTo } from '@/lib/authoring-location'
 import { playwrightExportPath } from '@/lib/project-export/playwright-export-links'
 import { withProjectScope } from '@/lib/project-scope'
@@ -40,6 +36,7 @@ const COLLECTION_ROUTES = new Set([
 function equivalentProjectRoute(pathname: string) {
   if (pathname === '/collaboration/export-ci/setup' || pathname === '/collaboration/setup-ci')
     return playwrightExportPath
+  if (pathname === '/projects') return '/projects?configure=1'
   const [segment] = pathname.split('/').filter(Boolean)
   if (segment === 'quality-journeys' || segment === 'conversations') return `/${segment}/new`
   return segment && COLLECTION_ROUTES.has(segment) ? `/${segment}` : pathname
@@ -49,15 +46,17 @@ export default function ProjectSelector({
   projects,
   cookieProjectId,
   className,
-  composer = false,
+  compact = false,
   onNavigate,
 }: {
   projects: NonNullable<ProjectNavigationProps['projects']>
   cookieProjectId?: string
   className?: string
-  composer?: boolean
+  compact?: boolean
   onNavigate?: () => void
 }) {
+  const park = useParkComposerDraft()
+  const trigger = useRef<HTMLButtonElement>(null)
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const { push } = useRouter()
@@ -66,114 +65,156 @@ export default function ProjectSelector({
   const activeProjectId = resolveNavigationProjectId(projects, searchParams.get('project'), cookieProjectId)
   const activeProject = projects.find(project => project.id === activeProjectId)
 
-  function switchProject(targetProjectId: string) {
-    startTransition(async () => {
-      const response = await selectTargetProjectAction({ targetProjectId })
-      const fromAuthoring =
-        activeProjectId &&
-        /^(\/test-cases|\/test-suites|\/locators)\//.test(pathname) &&
-        authoringReturnTo(searchParams.get('back'), activeProjectId)
-      if (!response.success) {
-        toast({ title: 'Project selection failed', description: response.message, variant: 'destructive' })
-        return
-      }
+  const [open, setOpen] = useState(false)
+  const [recent, setRecent] = useState<string[]>([])
+  const recentProjects = recent.flatMap(id => projects.filter(project => project.id === id))
+  const others = projects.filter(project => !recent.includes(project.id))
+  const label = activeProject?.displayName ?? 'Select project'
+
+  function navigate(href: string) {
+    setOpen(false)
+    leavePage(() => {
+      park?.()
       onNavigate?.()
-      push(withProjectScope(fromAuthoring ? '/authoring' : equivalentProjectRoute(pathname), targetProjectId))
+      startTransition(() => push(href))
     })
   }
 
+  function switchProject(targetProjectId: string) {
+    if (activeProjectId === targetProjectId) {
+      setOpen(false)
+      return
+    }
+    const fromAuthoring =
+      activeProjectId &&
+      /^\/(test-cases|test-suites|locators)\//.test(pathname) &&
+      authoringReturnTo(searchParams.get('back'), activeProjectId)
+    const fallback = fromAuthoring ? '/authoring' : equivalentProjectRoute(pathname)
+    navigate(withProjectScope(resumePath(targetProjectId, fallback), targetProjectId))
+  }
+
+  function group(title: string, items: typeof projects) {
+    if (!items.length) return null
+    return (
+      <CommandGroup heading={title}>
+        {items.map(project => (
+          <CommandItem
+            key={project.id}
+            value={project.id}
+            keywords={[project.displayName, project.canonicalPath, project.description ?? '']}
+            aria-label={project.displayName}
+            aria-current={project.id === activeProjectId ? 'true' : undefined}
+            onSelect={() => switchProject(project.id)}
+            title={project.canonicalPath}
+          >
+            <Folder aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">{project.displayName}</span>
+              <span className="block truncate text-xs text-muted-foreground">
+                {project.description || project.canonicalPath}
+              </span>
+            </span>
+            {project.id === activeProjectId && <Check aria-hidden="true" />}
+            <EditProjectDialog
+              project={project}
+              title={`Settings for ${project.displayName}`}
+              popover
+              selector
+              active={project.id === activeProjectId}
+              onSaved={() => setOpen(false)}
+              trigger={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="app-focus ml-auto size-8 shrink-0"
+                  aria-label={`Project settings for ${project.displayName}`}
+                  title={`Settings for ${project.displayName}`}
+                  onClick={event => event.stopPropagation()}
+                  onPointerDown={event => event.stopPropagation()}
+                  onKeyDown={event => event.stopPropagation()}
+                >
+                  <Settings aria-hidden="true" />
+                </Button>
+              }
+            />
+          </CommandItem>
+        ))}
+      </CommandGroup>
+    )
+  }
+
   return (
-    <div className={cn('flex min-w-0 items-center gap-1', className)}>
-      <DropdownMenu>
-        <DropdownMenuTrigger
+    <div className={cn('min-w-0', className)}>
+      <Popover
+        open={open}
+        onOpenChange={next => {
+          if (next) setRecent(recentProjectIds())
+          setOpen(next)
+        }}
+      >
+        <PopoverTrigger
           render={
             <Button
-              variant={composer ? 'ghost' : 'outline'}
+              ref={trigger}
+              variant={compact ? 'ghost' : 'outline'}
               size="sm"
               disabled={isPending}
-              className={cn(
-                'h-full min-w-0 flex-1',
-                composer ? 'justify-start px-2 text-xs' : 'justify-between gap-1.5 px-2',
-              )}
-              aria-label={
-                composer
-                  ? `Switch project: ${activeProject?.displayName ?? 'Select project'}`
-                  : `Active project: ${activeProject?.displayName ?? 'Select project'}`
-              }
+              className={compact ? 'size-9 rounded-xl' : 'h-full w-full justify-start gap-2 px-2.5'}
+              aria-label={'Active project: ' + label}
+              title={label}
             />
           }
         >
-          {composer && <Folder className="shrink-0 text-primary" aria-hidden="true" />}
-          <span title={activeProject?.displayName} className={cn('min-w-0 truncate text-left', !composer && 'flex-1')}>
-            {activeProject?.displayName ?? 'Select project'}
-          </span>
-          <ChevronsUpDown aria-hidden="true" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent side={composer ? 'top' : 'bottom'} className="w-64 max-w-[calc(100vw-2rem)]">
-          {projects.map(project => (
-            <DropdownMenuItem
-              key={project.id}
-              aria-current={project.id === activeProjectId ? 'true' : undefined}
-              onClick={() => project.id !== activeProjectId && leavePage(() => switchProject(project.id))}
-              aria-label={project.displayName}
-              title={project.canonicalPath}
-            >
-              <Folder aria-hidden="true" />
-              <span className="min-w-0 flex-1 py-0.5">
-                <span className="block truncate font-medium">{project.displayName}</span>
-                {project.description && (
-                  <span className="block truncate text-xs text-muted-foreground">{project.description}</span>
-                )}
-              </span>
-              {project.id === activeProjectId && <Check aria-hidden="true" />}
-            </DropdownMenuItem>
-          ))}
-          {!composer && (
+          <Folder aria-hidden="true" className="shrink-0 text-primary" />
+          {!compact && (
             <>
-              {projects.length > 0 && <DropdownMenuSeparator />}
-              <DropdownMenuItem onClick={() => setRegisterOpen(true)}>
-                <Plus aria-hidden="true" /> New project
-              </DropdownMenuItem>
+              <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+              <ChevronsUpDown className="text-muted-foreground" aria-hidden="true" />
             </>
           )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {!composer && activeProject && (
-        <Button
-          variant="ghost"
-          size="icon"
-          nativeButton={false}
-          className="size-7 shrink-0"
-          aria-label="Project settings"
-          title="Project settings"
-          render={<Link onNavigate={onNavigate} href={withProjectScope('/projects?configure=1', activeProject.id)} />}
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          side={compact ? 'right' : 'bottom'}
+          className="w-80 max-w-[calc(100vw-2rem)] overflow-hidden p-0"
+          aria-label="Switch project"
         >
-          <Settings aria-hidden="true" />
-        </Button>
-      )}
-      {!composer && (
-        <>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7 shrink-0"
-            onClick={() => setRegisterOpen(true)}
-            aria-label="New project"
-            title="New project"
-          >
-            <Plus aria-hidden="true" />
-          </Button>
-          <RegisterProjectDialog
-            open={registerOpen}
-            onOpenChange={setRegisterOpen}
-            hideTrigger
-            // The first project continues to a first Journey, as it does from Projects.
-            onRegistered={
-              projects.length ? undefined : projectId => push(withProjectScope('/quality-journeys/new', projectId))
-            }
-          />
-        </>
-      )}
+          <Command label="Search projects">
+            <CommandInput placeholder="Search projects…" />
+            <CommandList className="max-h-[min(22rem,calc(var(--available-height)-8rem))]">
+              <CommandEmpty>No matching projects</CommandEmpty>
+              {group('Recent', recentProjects)}
+              {group(recentProjects.length ? 'Other projects' : 'Projects', others)}
+            </CommandList>
+          </Command>
+          <div className="grid gap-0.5 border-t p-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="justify-start"
+              onClick={() => {
+                setOpen(false)
+                leavePage(() => setRegisterOpen(true))
+              }}
+            >
+              <Plus aria-hidden="true" />
+              New project
+            </Button>
+          </div>
+        </PopoverContent>
+      </Popover>
+      <RegisterProjectDialog
+        open={registerOpen}
+        onOpenChange={setRegisterOpen}
+        finalFocus={trigger}
+        hideTrigger
+        onRegistered={id => {
+          park?.()
+          onNavigate?.()
+          push(withProjectScope('/quality-journeys/new', id))
+        }}
+      />
     </div>
   )
 }

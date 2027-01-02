@@ -75,7 +75,7 @@ export async function getManagedJourneyProviderObservation(
       return view('unavailable', 'ChatGPT is unavailable on this host or in this review.', null)
     return (await readChatGptJourneyConnection())
       ? view('ready', null, null)
-      : view('sign_in', 'Connect ChatGPT in Integrations → AI providers.', 'Connect ChatGPT')
+      : view('sign_in', 'Connect ChatGPT in Settings → AI providers.', 'Connect ChatGPT')
   }
   if (provider !== 'CODEX') {
     const connectionStatus = managedJourneyProviderEnabled(provider)

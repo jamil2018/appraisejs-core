@@ -1,4 +1,5 @@
 'use client'
+import { repositoryTestDataSchema } from '@/lib/quality-journey/repository-test-data'
 import type { ReviewPlacementData } from '@/services/coordinator/reviewed-placement'
 import { ReviewPlacement } from './reviewed-placement'
 
@@ -256,6 +257,7 @@ function ScenarioReviewCard({
   autonomy?: JourneyAutonomy
 }) {
   const intent = read(scenario.behavioralIntentJson)
+  const policy = repositoryTestDataSchema.safeParse(intent.repositoryTestData).data
   const steps = plannedSteps(intent).map(step =>
     step.expected && unresolvedStep(step.expected) ? { ...step, expected: 'Pending review of this step' } : step,
   )
@@ -269,6 +271,18 @@ function ScenarioReviewCard({
         <DecisionBadge decision={scenario.decisions[0]?.decision} />
       </div>
       {narrative && <p className="text-sm text-foreground">{narrative}</p>}
+      {policy && (
+        <p className="text-sm text-muted-foreground">
+          Repository test ·{' '}
+          {policy.mode === 'live' ? (
+            <>
+              Live data from <code>{policy.referencePath}</code>
+            </>
+          ) : (
+            'Fixed values'
+          )}
+        </p>
+      )}
       <ScenarioSteps steps={steps} title={title} />
       <div className="text-sm [overflow-wrap:anywhere]">
         {design && !check && <p className="text-warning">This revision has no linked design evidence available.</p>}

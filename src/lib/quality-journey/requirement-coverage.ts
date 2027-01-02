@@ -51,7 +51,7 @@ export function excludedSearchField(charter: CoverageCharter, criteria: string, 
  */
 function pageInstruction(behavior: string) {
   if (explicitInstruction({ behavior })) return { rest: behavior }
-  const [, on, action] = /^On (\/[a-zA-Z0-9_/-]*), (.+)$/.exec(behavior) ?? []
+  const [, on, action] = /^On (\/[a-zA-Z0-9_/-]*)(?: as a signed-out visitor)?, (.+)$/i.exec(behavior) ?? []
   if (on) return { page: on, rest: action[0].toUpperCase() + action.slice(1) }
   const [, open, check] =
     /^Open (\/[a-zA-Z0-9_/-]*)(?:\.|,? (?:and|then|and then) ((?:look for|find|check|see) .+))?$/i.exec(behavior) ?? []
@@ -150,6 +150,18 @@ export function searchNeeds(charter: CoverageCharter, id: string) {
     retain: /\b(?:term|query|text|value|input) (?:remains?|stays?|is retained)\b/i.test(text),
     text,
   }
+}
+
+/** A search on a named page cannot be satisfied by the same field on another page. */
+export function searchPage(charter: CoverageCharter, id: string): string | null | undefined {
+  const requirement = charter.requirements.find(r => r.requirementId === id)
+  if (!requirement) return
+  const assigned = coverageCriteria(charter).filter(c => c.requirementId === id)
+  const routes = new Set(assigned.map(criterionPage).filter((route): route is string => !!route))
+  // Requirements may name the page while their obligations start with "Type".
+  for (const match of requirement.statement.matchAll(/\bon (\/[a-zA-Z0-9_/-]*)(?=$|[\s.,])/gi)) routes.add(match[1])
+  if (routes.size > 1) return null
+  return routes.values().next().value
 }
 
 // Only a complete, approved action and an exact new signal can describe a
@@ -334,8 +346,10 @@ export function missingDesignCoverage(charter: CoverageCharter, probes: DesignPr
   if (explicit.size && hasUnassignedSearch(charter, criteria, probes)) return true
   // Criteria on named pages are matched to their own check, like actions.
   const interactive =
-    criteria.some(c => interactionIntent(c) || criterionPage(c)) ||
-    probes.some(p => p.kind === 'activate' || p.kind === 'type')
+    criteria.some(c => {
+      const needs = c.requirementId && searchNeeds(charter, c.requirementId)
+      return interactionIntent(c) || (criterionPage(c) && !(needs?.match || needs?.empty))
+    }) || probes.some(p => p.kind === 'activate' || p.kind === 'type')
   const localIds = new Set<string>()
   if (interactive) {
     for (const r of charter.requirements.filter(r => !explicit.has(r.requirementId))) {
@@ -364,6 +378,8 @@ export function missingDesignCoverage(charter: CoverageCharter, probes: DesignPr
     if (!linked.length) return true
     const assigned = criteria.filter(c => c.requirementId === id)
     if (explicit.has(id)) return !matchesSearchProbe(explicitSearch(charter, assigned), linked)
+    const page = searchPage(charter, id)
+    if (page === null || (page && linked.some(p => p.route !== page))) return true
     const cases = assigned.filter(c => c.searchCase)
     if (
       cases.some(

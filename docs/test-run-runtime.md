@@ -3,6 +3,8 @@
 Every TestRun executes from an immutable runtime capsule with an exact command receipt, selected cases, Step
 Definitions, locators, environment identity, and expected-case manifest.
 
+Project Understandings supply background to planning and triage prompts only in the Journey workflow. They are excluded from capsule materialization, consent scope, launch and result evaluation.
+
 A Journey groups compatible Cucumber scenarios from one approved execution into a single TestRun. Each scenario
 keeps its own browser context, case link and result. The run binds the ordered prepared capsules to the cycle.
 Report matching uses the validation, suite and case tags from the frozen selection, even when report order differs.
@@ -48,8 +50,17 @@ same-origin links, local controls, text filters, native GET forms and keyboard s
 redirect or changed submission fails the check. Native execution, credentials, traces, screenshots and raw browser
 diagnostics are unavailable for these runs. When a result check fails on a settled public page, the report names the
 approved text that was missing. It adds the closest text only when exactly one short, ordinary phrase on the page
-shares most of its words, ignoring numbers. Text marked private, and public examples chosen at run time, are never quoted. Design evidence and preparation rechecks never count as execution.
+shares most of its words, ignoring numbers. Text marked private is never quoted. For anonymous live search,
+the sealed Cucumber report can include a public comparison attachment on passing field and result assertions.
+The reporter samples the approved public listing and checks the actual field and visible result against that sample.
+Triage checks the case, step, operation, selection rule and prepared manifest. Missing evidence cannot confirm coverage.
+Design evidence and preparation rechecks never count as execution.
 For server-discovered public examples, the design pin also binds the selection rule and any preceding search.
+For signed-out search discovery and replay, the guard supports one initial unfiltered Next.js listing read
+per document. It checks the loaded script reference, same approved public page, first-page defaults and a
+bounded page size (1–50). Only get/list PaginatedPosts, Articles, Items or Products references qualify.
+The guard uses an isolated request without visitor credentials, rejects redirects and revalidation, and
+requires a page-one data response. No provider decides the request or supplies the article at execution.
 Before input, the guarded page must provide a stable eligible record. Each scenario derives its own query,
 including case, prefix, body-word and generated negative variants. Case changes invert each letter independently.
 For generated negative searches, design and execution check candidate terms against all rendered public
@@ -169,6 +180,11 @@ An independent run that is refused before launch is recorded as `COMPLETED` with
 infrastructure-failure evidence. The app shows it as **Not started**, leaves it out of failed totals and frees its name.
 
 ## Exact Journey launch and retained scenario identity
+
+For a verified search that samples public data, the capsule’s hashed support hook allows up to five seconds
+after the first successful navigation for network activity and busy indicators to settle. The existing browser
+guard still checks scope, document readiness, signed-out access and stable examples before input. A timeout
+never grants access or substitutes sample data. Static checks and subsequent steps skip this wait.
 
 Journey launch captures the retained run, cycle, prepared capsule, binding, intent, target and resource-use identity
 inside the existing launch-claim transaction. This inert copied identity is forwarded through the specialized launch

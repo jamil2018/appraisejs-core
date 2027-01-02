@@ -20,6 +20,7 @@ describe('project scope route gate', () => {
     expect(isProjectScopedPath('/settings/appearance')).toBe(false)
     expect(isProjectScopedPath('/environments')).toBe(true)
     expect(isProjectScopedPath('/collaboration/ai-providers')).toBe(false)
+    expect(isProjectScopedPath('/settings/ai-providers')).toBe(false)
     expect(isProjectScopedPath('/settings/agent-setup')).toBe(true)
     expect(isProjectScopedPath('/collaboration/repository')).toBe(true)
     expect(isProjectScopedPath('/collaboration/changes')).toBe(true)
@@ -29,7 +30,7 @@ describe('project scope route gate', () => {
   it('requires selection only when both URL and cookie scope are absent', () => {
     expect(shouldRequireProjectSelection({ pathname: '/quality-journeys' })).toBe(true)
     expect(shouldRequireProjectSelection({ pathname: '/collaboration' })).toBe(false)
-    expect(shouldRequireProjectSelection({ pathname: '/collaboration/ai-providers' })).toBe(false)
+    expect(shouldRequireProjectSelection({ pathname: '/settings/ai-providers' })).toBe(false)
     expect(shouldRequireProjectSelection({ pathname: '/collaboration/changes' })).toBe(true)
     expect(shouldRequireProjectSelection({ pathname: '/quality-journeys', urlProjectId: 'project-1' })).toBe(false)
     expect(shouldRequireProjectSelection({ pathname: '/quality-journeys', cookieProjectId: 'project-1' })).toBe(false)

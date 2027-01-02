@@ -2,6 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
   "entry": [
     "src/app/(base)/**/*.{ts,tsx}",
+    "src/app/not-found.tsx",
     "scripts/**/*.{ts,tsx,js,mjs,cjs}",
     "src/lib/action-contracts.ts",
     "src/lib/action-catalog/index.ts",
@@ -25,7 +26,8 @@
     "@locator-picker-companion/session-file",
     "@locator-picker-companion/types",
     "chai",
-    "dotenv"
+    "dotenv",
+    "react-dom"
   ],
   "duplicates": {
     "ignore": [

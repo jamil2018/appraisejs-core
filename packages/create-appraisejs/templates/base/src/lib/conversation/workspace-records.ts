@@ -50,6 +50,7 @@ export type ConversationRecord = Omit<WorkspaceRecord, 'kind'> & {
   suitePrefill?: { name?: string }
   /** A test this reply saved. The chat shows its steps. */
   testPreview?: true
+  testDraft?: import('@/services/conversation/drafted-tests').ChatDraft
   /** Saved tests offered or started from this reply. */
   savedRun?: SavedRun
   /** The project export this reply described. Another export needs a new reply. */
@@ -88,7 +89,7 @@ const records: Record<ConversationRecordKind, { label: string; plural: string; r
   MODULE: { label: 'Module', plural: 'modules', route: '/modules/modify' },
   SCENARIO_DRAFT: { label: 'Scenario draft', plural: 'scenario drafts', route: '/authoring/drafts' },
   TAG: { label: 'Tag', plural: 'tags', route: '/tags/modify' },
-  PROJECT: { label: 'Project', plural: 'projects', route: '/projects' },
+  PROJECT: { label: 'Project', plural: 'projects', route: '/projects?configure=1' },
   ENVIRONMENT: { label: 'Environment', plural: 'environments', route: '/environments/modify' },
   LOCATOR: { label: 'Locator', plural: 'locators', route: '/locators/modify' },
   LOCATOR_GROUP: { label: 'Locator group', plural: 'locator groups', route: '/locator-groups/modify' },
@@ -154,6 +155,8 @@ export function workspaceRecordHref(
     const query = new URLSearchParams({ fromChat: source.conversationId, offer: source.messageId })
     return withProjectScope(`${creationRoutes.TEST_SUITE}?${query}`, projectId)
   }
+  if (record.kind === 'TEST_CASE' && record.testPreview && !record.destination)
+    return withProjectScope('/test-cases/' + encodeURIComponent(record.id), projectId)
   if (record.kind === 'REPORT' && record.reportStepId)
     return reportStepEvidenceHref(projectId, record.id, record.reportStepId)
   if (record.destination === 'create' && isCreatableRecordKind(record.kind))

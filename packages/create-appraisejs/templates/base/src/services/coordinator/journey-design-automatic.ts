@@ -15,6 +15,7 @@ import {
   matchesSearchField,
   passiveCriterion,
   searchNeeds,
+  searchPage,
   missingDesignCoverage,
   type CoverageCharter,
 } from '@/lib/quality-journey/requirement-coverage'
@@ -313,7 +314,9 @@ function searchActions(criteria: Criteria, route: string) {
   const actions: Criteria = []
   for (const criterion of criteria) {
     const prefix =
-      criterion.searchCase && /^On (\/[a-zA-Z0-9_/-]*) as a signed-out visitor,\s+(?=type )/i.exec(criterion.behavior)
+      /^On (\/[a-zA-Z0-9_/-]*)(?: as a signed-out visitor)?,\s+(?=(?:type|enter|search|fill|submit)\b)/i.exec(
+        criterion.behavior,
+      )
     if (prefix && prefix[1] !== route) return
     actions.push(prefix ? { ...criterion, behavior: criterion.behavior.slice(prefix[0].length) } : criterion)
   }
@@ -340,8 +343,15 @@ export function searchDesign(
     }))
     .filter(r => r.needs?.match || r.needs?.empty)
   if (!requirements.length) return
+  const allCriteria = coverageCriteria(charter)
+  const assignedCriteria = allCriteria.filter(c => requirements.some(r => r.id === c.requirementId))
+  const namedRoutes = requirements.map(r => searchPage(charter, r.id))
+  if (namedRoutes.some(route => route === null)) return
+  const approvedRoutes = new Set(namedRoutes.filter((route): route is string => !!route))
+  if (approvedRoutes.size > 1) return
+  const approvedRoute = approvedRoutes.values().next().value
   const allFields = preview.pages.flatMap(page =>
-    page.observed && routes.includes(page.path)
+    page.observed && routes.includes(page.path) && (!approvedRoute || page.path === approvedRoute)
       ? page.controls
           .filter(
             c =>
@@ -365,7 +375,7 @@ export function searchDesign(
       : [],
   )
   // Pages opened only for other criteria can repeat a header search. Search the page these criteria share.
-  const others = new Set(coverageCriteria(charter).map(criterionPage))
+  const others = new Set(allCriteria.filter(c => !assignedCriteria.includes(c)).map(criterionPage))
   const unnamed = allFields.filter(f => !others.has(f.route))
   const fields = unnamed.length ? unnamed : allFields
   const starting = fields.filter(f => f.route === preview.pages[0].path)
@@ -374,13 +384,13 @@ export function searchDesign(
     starting[0].field.region === 'header' &&
     fields.every(f => f.field.region === 'header' && f.field.name === starting[0].field.name)
   const candidates =
-    sharedHeader || (starting.length && requirements.every(r => /\b(starting|start|home) page\b/i.test(r.needs!.text)))
+    !approvedRoute &&
+    (sharedHeader ||
+      (starting.length && requirements.every(r => /\b(starting|start|home) page\b/i.test(r.needs!.text))))
       ? starting
       : fields
   if (candidates.length !== 1) return
   const [{ route, field }] = candidates
-  const allCriteria = coverageCriteria(charter)
-  const assignedCriteria = allCriteria.filter(c => requirements.some(r => r.id === c.requirementId))
   const actions = searchActions(assignedCriteria, route)
   if (!actions) return
   const criteria = actions

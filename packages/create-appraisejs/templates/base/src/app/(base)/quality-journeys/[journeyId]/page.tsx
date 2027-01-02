@@ -18,6 +18,9 @@ import {
   managedJourneyProviderEnabled,
 } from '@/services/coordinator/app-managed-provider-sender'
 import { JourneyProviderReadinessRefresh } from './journey-provider-readiness-refresh'
+import { InvestigatorPanel } from './investigator-panel'
+import { readSelectedRegressions } from '@/services/coordinator/regression-designer'
+import { RegressionProposals } from './regression-proposals'
 import { ClosurePanel } from './closure-panel'
 import { ManagedJourneyOwnershipControl } from './managed-journey-ownership-control'
 import { ManagedJourneyProgression } from './managed-journey-progression'
@@ -79,6 +82,7 @@ import { RequestRetryControl } from './request-retry-control'
 import { AnalysisRecoveryControl } from './analysis-recovery-control'
 import { getQualityJourneyStatusSnapshot } from '@/services/coordinator/quality-journey-query-service'
 import { JourneyStatusObservationProvider } from './journey-status-observation'
+import { readReviewPlacement } from '@/services/coordinator/reviewed-placement'
 import { ScenarioPortfolioReview } from './scenario-portfolio-review'
 import { DiscoveryBrowserPanel } from './discovery-browser-panel'
 import { JourneyBrowserPreview } from './journey-browser-preview'
@@ -117,12 +121,12 @@ import { JourneyFinalReport } from './journey-final-report'
 import { JourneyResultsReport } from './journey-results-report'
 import { openJourneyConversationAction } from './journey-conversation-action'
 import { allowsPreparedExport, preparedExportEnvironments } from '@/services/coordinator/prepared-native-export'
-import { PreparedScenarioFlow } from './prepared-scenario-flow'
+import { PreparedScenarioFlow, PreparedScenarioLinks } from './prepared-scenario-flow'
 import { readPreparedScenarioData } from './prepared-scenario-data'
 
 type PageProps = {
   params: Promise<{ journeyId: string }>
-  searchParams?: Promise<{ project?: string; before?: string; view?: string }>
+  searchParams?: Promise<{ project?: string; before?: string; view?: string; investigationScenario?: string }>
 }
 
 function LinkedFollowUpAction({
@@ -247,6 +251,7 @@ async function loadJourneyDetail(
     targets,
     attempts,
     requirement,
+    selectedRegressions,
     { discoverySetup, preparationRecovery, designCorrection },
     { triageRecovery, discoveryCaptureStatus, managedScoutEvidenceReview, manualPreparation, operatorTriageAvailable },
   ] = await Promise.all([
@@ -276,11 +281,23 @@ async function loadJourneyDetail(
       orderBy: { revision: 'asc' },
       select: { contentJson: true },
     }),
+    ['ANALYSIS', 'ANALYSIS_REVIEW', 'DISCOVERY', 'SCENARIO_DESIGN', 'SCENARIO_REVIEW'].includes(journey.journey.stage)
+      ? readSelectedRegressions(prisma, journeyId, projectId)
+      : [],
     loadDesignStageContext(journeyId, projectId, journey.journey.stage),
     loadRunStageContext(journeyId, projectId, journey.journey.stage, journey.journey.stateHash, Boolean(designer)),
   ])
   return {
+    placement: await readReviewPlacement(
+      prisma,
+      scenarios?.portfolio,
+      projectId,
+      journeyId,
+      journey.journey.stage,
+      journey.journey.hostingMode,
+    ),
     designer,
+    selectedRegressions,
     activeAnalysis,
     previousAnalyses: analysis.revisions
       .filter(item => revision && item.revision < revision.revision)
@@ -656,7 +673,21 @@ function JourneyCurrentWork({
               role="TEST_SCENARIO_DESIGNER"
             />
           ) : null}
+          {stage === 'SCENARIO_REVIEW' &&
+            detail.designer &&
+            workerEnabled &&
+            journey.journey.status === 'ACTIVE' &&
+            !execution.cycles.length &&
+            detail.scenarios?.portfolio?.scenarios.every(s => !s.decisions.length) && (
+              <RegressionProposals
+                key={stateHash}
+                projectId={projectId}
+                journeyId={journeyId}
+                expectedStateHash={stateHash}
+              />
+            )}
           <ScenarioPortfolioReview
+            placement={detail.placement}
             coverageScope={
               activeAnalysis?.decision?.decision === 'APPROVED'
                 ? {
@@ -832,8 +863,10 @@ function currentAnalysisReview(detail: Detail) {
 function currentScenarioReview(detail: Detail) {
   const { journeyId, stage, stateHash } = detail.journey.journey
   const portfolio = detail.scenarios?.portfolio
-  if (stage !== 'SCENARIO_REVIEW' || !portfolio) return undefined
+  if (stage !== 'SCENARIO_REVIEW' || !portfolio || detail.placement === null || detail.placement?.conflict)
+    return undefined
   return chatScenarioReviewSchema.safeParse({
+    placementHash: detail.placement?.hash,
     journeyId,
     portfolioId: portfolio.artifactId,
     portfolioRevisionId: portfolio.artifactRevisionId,
@@ -1033,10 +1066,24 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
     { journeyId, projectId: project.id },
     detail.automation?.materializations.filter(item => capsuleIds.has(item.preparedCapsule?.id ?? '')) ?? [],
   )
+  const nativeReview = process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1'
+  const nativeEngine: 'playwright' | 'selenium' | undefined =
+    project.automationFramework === 'PLAYWRIGHT'
+      ? 'playwright'
+      : project.automationFramework === 'SELENIUM'
+        ? 'selenium'
+        : undefined
   const exportScope =
     allowsPreparedExport(detail.journey.journey) &&
-    prepared.some(item => item.sourceExport?.eligible && item.capsuleHash)
-      ? { journeyId, projectId: project.id, environments: await preparedExportEnvironments(project.id) }
+    prepared.some(item => (nativeReview || item.sourceExport?.eligible) && item.capsuleHash)
+      ? {
+          journeyId,
+          projectId: project.id,
+          environments: await preparedExportEnvironments(project.id),
+          nativeReview,
+          nativeEngine,
+          localProject: project.kind === 'LOCAL_WORKSPACE',
+        }
       : undefined
   const stageMessages = thread?.stageMessages ?? []
   const groupedMessageIds = new Set(stageMessages.map(message => message.id))
@@ -1193,16 +1240,19 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       <JourneyRunCockpit projectId={project.id} runs={latestCycle.testRuns} />
     )
   const preparedPanel = prepared.length > 0 && (
-    <details className="space-y-3">
-      <summary className="app-focus w-fit cursor-pointer rounded-md text-xs text-muted-foreground">
-        Inspect prepared actions
-      </summary>
-      <PreparedScenarioFlow
-        key={JSON.stringify(prepared.map(scenario => scenario.capsuleId))}
-        scenarios={prepared}
-        exportScope={exportScope}
-      />
-    </details>
+    <>
+      <PreparedScenarioLinks scenarios={prepared} />
+      <details className="space-y-3">
+        <summary className="app-focus w-fit cursor-pointer rounded-md text-xs text-muted-foreground">
+          Inspect prepared actions
+        </summary>
+        <PreparedScenarioFlow
+          key={JSON.stringify(prepared.map(scenario => scenario.capsuleId))}
+          scenarios={prepared}
+          exportScope={exportScope}
+        />
+      </details>
+    </>
   )
   // Keep a single revision-bound set of controls, immediately after discussion.
   const reviewInDiscussion = Boolean(
@@ -1298,6 +1348,17 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           />
         </div>
       )}
+      {activeReport &&
+        journey.journey.hostingMode === 'APP_SERVER_LOCAL_V1' &&
+        ['REPORT_REVIEW', 'CLOSED'].includes(stage) && (
+          <InvestigatorPanel
+            key={activeReport.reportRevisionId + '-' + (parameters?.investigationScenario ?? '')}
+            initialScenarioId={parameters?.investigationScenario}
+            journeyId={journeyId}
+            reportId={activeReport.reportRevisionId}
+            active={stage === 'REPORT_REVIEW' && managedActive}
+          />
+        )}
       {stage === 'AUTOMATION' && (
         <PinnedStage scope={{ targetProjectId: project.id, journeyId }} point="BEFORE_EXECUTION" />
       )}
@@ -1306,6 +1367,27 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           scope={{ targetProjectId: project.id, journeyId, executionCycleId: latestCycle.id }}
           point="AFTER_RESULTS"
         />
+      )}
+      {!!detail.selectedRegressions.length && (
+        <details id="selected-regressions" className="my-3 rounded-xl border p-3 text-sm">
+          <summary className="cursor-pointer font-medium">
+            Selected regressions · {detail.selectedRegressions.length}
+          </summary>
+          {detail.selectedRegressions.map((item, index) => (
+            <div className="mt-3 space-y-1 border-t pt-3" key={index}>
+              <h3 className="font-medium">{item.title}</h3>
+              <p>{item.action}</p>
+              <p>
+                <span className="text-muted-foreground">Expected </span>
+                {item.expected}
+              </p>
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer">{item.feature || 'Source'}</summary>
+                {item.source}
+              </details>
+            </div>
+          ))}
+        </details>
       )}
       {designerFirst ? designerPanel : null}
       {!paused && !legacy && !detail.designer?.permission ? (

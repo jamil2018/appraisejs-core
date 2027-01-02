@@ -89,7 +89,7 @@ const plans = examples.map(probe => ({
   }),
 }))
 const resources = [...new Set(plans.flatMap(plan => plan.resources))]
-function designer() {
+function designer(issued = plans) {
   return appManagedPreparationProjection('TEST_SCENARIO_DESIGNER', {
     cycleId: 'cycle',
     portfolioId: 'portfolio',
@@ -121,9 +121,23 @@ function designer() {
       stale: [],
     },
     targetObservation: { observations: examples.map(probe => ({ observationId: 'obs-' + probe.id })) },
-    designPlans: plans,
+    designPlans: issued,
   })
 }
+it('binds generated coverage for submitted dynamic searches as well as live typing', () => {
+  const submitted = structuredClone(plans.filter(p => p.check.probe.kind === 'empty'))
+  submitted[0].check.probe.criterionIndices = [0]
+  submitted[0].check.probe.dataRule = {
+    source: 'public',
+    variant: 'NO_MATCH',
+    role: 'heading',
+    articlesOnly: true,
+    first: true,
+  }
+  const view = designer(submitted)
+  expect(view.verifiedSelections?.[0].behavioralIntent.coverageChecks).toMatchObject([{ criterionIndex: 0 }])
+  expect(designer().verifiedSelections).toBeUndefined()
+})
 function propose() {
   const view = designer()
   if (!('designScenarios' in view.choices)) throw new Error('Missing design scenarios')
@@ -166,8 +180,8 @@ function portfolio() {
 }
 
 describe('verified design gates', () => {
-  it('separates the second title search from seven approved search examples and pins both actions', () => {
-    const title = 'A short guide to apricots'
+  it('separates the second title search from approved search examples and pins both actions', () => {
+    const title = 'A short guide to apricot-tarts'
     const outcome = '“' + title + '” appears in the search results.'
     const requirementId = 'posts'
     const charter = {
@@ -226,17 +240,20 @@ describe('verified design gates', () => {
       }
     })
     const designPlans = includeFollowUpSearch(charter, issued)
-    expect(designPlans).toHaveLength(8)
+    expect(designPlans).toHaveLength(searchCases.length + 1)
     const alternate = structuredClone(charter)
-    alternate.obligations[7].statement =
+    alternate.obligations[searchCases.length].statement =
       'After the initial search, enter “' + title + '” in “Search posts” in the header and press Enter.'
-    expect(includeFollowUpSearch(alternate, issued)).toHaveLength(8)
-    alternate.obligations[7].statement = alternate.obligations[7].statement.replace(title, 'A different title')
-    expect(includeFollowUpSearch(alternate, issued)).toHaveLength(7)
-    expect(includeFollowUpSearch(charter, issued.slice(1))).toHaveLength(6)
+    expect(includeFollowUpSearch(alternate, issued)).toHaveLength(searchCases.length + 1)
+    alternate.obligations[searchCases.length].statement = alternate.obligations[searchCases.length].statement.replace(
+      title,
+      'A different title',
+    )
+    expect(includeFollowUpSearch(alternate, issued)).toHaveLength(searchCases.length)
+    expect(includeFollowUpSearch(charter, issued.slice(1))).toHaveLength(searchCases.length - 1)
     const absent = structuredClone(issued)
-    absent[1].check.reusableSearchField = false
-    expect(includeFollowUpSearch(charter, absent)).toHaveLength(7)
+    absent[searchCases.indexOf('NO_MATCH')].check.reusableSearchField = false
+    expect(includeFollowUpSearch(charter, absent)).toHaveLength(searchCases.length)
     const view = appManagedPreparationProjection('TEST_SCENARIO_DESIGNER', {
       cycleId: 'cycle',
       portfolioId: 'portfolio',
@@ -290,7 +307,7 @@ describe('verified design gates', () => {
     const repeat = compiled.scenarios.find(s => designProof(s)?.searchSetup)!
     expect(repeat.enrichment.observationIds).toEqual(['obs-MATCH', 'obs-NO_MATCH'])
     expect(repeat.behavioralIntent.coverageChecks).toMatchObject([
-      { criterionIndex: 7, actionStepIndex: 3, assertionStepIndex: 4 },
+      { criterionIndex: searchCases.length, actionStepIndex: 3, assertionStepIndex: 4 },
     ])
     const operations = designMapping(pinnedPlan(repeat, designPlans, 0), repeat).steps
     expect(operations.filter(s => s.operation.id === 'browser.navigation.goto')).toHaveLength(1)
@@ -300,9 +317,9 @@ describe('verified design gates', () => {
       evidenceHash: issued[0].check.evidenceHash,
     })
     const changed = structuredClone(designPlans)
-    changed[7].searchSetup!.check.evidenceHash = hashCanonical('replaced')
+    changed[searchCases.length].searchSetup!.check.evidenceHash = hashCanonical('replaced')
     expect(() => pinnedPlan(repeat, changed, 0)).toThrow(/enrichment/)
-    const last = input.arguments.portfolio.scenarios[7]
+    const last = input.arguments.portfolio.scenarios[searchCases.length]
     const original = input.arguments.portfolio.scenarios[0].behavioralIntent.coverageChecks![0]
     original.assertionStepIndex = 1
     expect(() => view.compile(input, 'fixed')).toThrow(/coverageChecks/)

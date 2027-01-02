@@ -148,6 +148,7 @@ export class RuntimeCapsuleTestRunService {
             status: true,
             preparedCapsulesJson: true,
             preparedCapsulesHash: true,
+            predecessorExecutionCycleId: true,
             journey: { select: { id: true, status: true, version: true } },
           },
         },
@@ -472,6 +473,12 @@ export class RuntimeCapsuleTestRunService {
   }
 
   async startIndependentAuthored(input: { testRunDbId: string }) {
+    if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1')
+      throw new ServiceError(
+        'Prepare and launch the retained native source. Legacy runner fallback is disabled.',
+        'CONFLICT',
+        409,
+      )
     return this.startSelectedCapsule(input, false)
   }
 

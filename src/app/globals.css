@@ -281,17 +281,12 @@
     border-radius: 1.5rem;
     background-color: var(--card);
     box-shadow: 0 4px 20px rgb(0 0 0 / 0.08);
-    transition: background-color 150ms ease-out;
   }
 
   @container (max-width: 42rem) {
     .journey-template-label {
       display: none;
     }
-  }
-
-  .journey-composer:has(textarea:focus) {
-    background: color-mix(in srgb, var(--card), var(--foreground) 8%);
   }
 
   .journey-composer-field {
@@ -311,7 +306,7 @@
     scrollbar-width: thin;
   }
 
-  .journey-composer:has(textarea:focus-visible) {
+  .journey-composer:has(.journey-composer-field:focus-visible:not([data-pointer-focus])) {
     border-color: color-mix(in srgb, var(--border), var(--input) 55%);
   }
 

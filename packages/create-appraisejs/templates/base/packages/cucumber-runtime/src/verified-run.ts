@@ -144,6 +144,7 @@ export async function guardVerifiedRun(
     routes,
     loadResources: policy.loadResources,
     allowSearch: policy.kind !== 'inspect',
+    publicExamples: !!policy.dataRule || policy.kind === 'search' || policy.kind === 'empty',
     ...(mayChange && {
       ask: (request: PermissionRequest) => {
         const control = reviewed.fieldName!

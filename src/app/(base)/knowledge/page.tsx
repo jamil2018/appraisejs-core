@@ -1,5 +1,7 @@
-import { workspaceHistoryHref } from '@/lib/conversation/workspace-history'
-import { ArrowRight, BookOpen } from 'lucide-react'
+import { evidenceHref } from './memory-map'
+import { evidenceLabels, evidenceState, newestEvidence } from '@/lib/quality-journey/understanding-evidence'
+import { MemoryGraph } from './memory-graph'
+import { BookOpen, ArrowUpRight, List, Network } from 'lucide-react'
 import Link from 'next/link'
 
 import { CollectionEmpty } from '@/components/data-state/collection-layout'
@@ -7,66 +9,33 @@ import { EntityCount, EntityHeader, EntitySearch, entityToolbarClass } from '@/c
 import { entityQuery } from '@/lib/entity-search'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { requireActiveProject } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
-import { listProjectKnowledgeRequirements } from '@/services/coordinator/project-knowledge-service'
+import { listProjectKnowledge } from '@/services/coordinator/project-knowledge-service'
 
-export const metadata = { title: 'Project knowledge' }
+export const metadata = { title: 'Understandings' }
 
-type KnowledgeResult = Awaited<ReturnType<typeof listProjectKnowledgeRequirements>>
-type KnowledgeEntry = KnowledgeResult['entries'][number]
-
-function requirementSummary(entry: KnowledgeEntry) {
-  if (!entry.available) return 'Structure unavailable'
-  return entry.requirementCount === 1 ? '1 requirement' : `${entry.requirementCount} requirements`
-}
-
-function RequirementRevision({
-  entry,
+type KnowledgeResult = Awaited<ReturnType<typeof listProjectKnowledge>>
+function KnowledgePages({
+  result,
   projectId,
   q,
-  page,
+  list,
 }: {
-  entry: KnowledgeEntry
+  result: KnowledgeResult
   projectId: string
   q: string
-  page: number
+  list: boolean
 }) {
-  const params = new URLSearchParams()
-  if (q) params.set('q', q)
-  if (page > 1) params.set('page', String(page))
-  return (
-    <li>
-      <Link
-        href={withProjectScope(`/knowledge/requirements/${encodeURIComponent(entry.id)}?${params}`, projectId)}
-        className="app-focus flex min-w-0 items-start gap-3 px-3 py-2.5 transition-colors hover:bg-accent"
-      >
-        <span className="min-w-0 flex-1 space-y-1">
-          <span className="block break-words font-medium">{entry.journeyTitle}</span>
-          <span className="block text-sm text-muted-foreground">{entry.objective}</span>
-          <span className="block text-xs text-muted-foreground">
-            Revision {entry.revision} · {requirementSummary(entry)}
-            {' · '}
-            {entry.createdAt.toLocaleString()}
-          </span>
-        </span>
-        <Badge variant="outline">{entry.status}</Badge>
-        <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      </Link>
-    </li>
-  )
-}
-
-function KnowledgePages({ result, projectId, q }: { result: KnowledgeResult; projectId: string; q: string }) {
   function href(page: number) {
     const params = new URLSearchParams({ page: String(page) })
     if (q) params.set('q', q)
+    if (list) params.set('display', 'list')
     return withProjectScope('/knowledge?' + params, projectId)
   }
   if (result.pages <= 1) return null
   return (
-    <nav aria-label="Knowledge pages" className="flex items-center justify-between gap-3 text-sm">
+    <nav aria-label="Understandings pages" className="flex items-center justify-between gap-3 text-sm">
       {result.page > 1 ? (
         <Link
           className="app-focus rounded-lg border border-border bg-card px-3 py-2 hover:bg-accent"
@@ -97,7 +66,7 @@ function KnowledgePages({ result, projectId, q }: { result: KnowledgeResult; pro
 export default async function ProjectKnowledgePage({
   searchParams,
 }: {
-  searchParams?: Promise<{ project?: string; page?: string; q?: string }>
+  searchParams?: Promise<{ project?: string; page?: string; q?: string; display?: string }>
 }) {
   const params = (await searchParams) ?? {}
   const project = await requireActiveProject(params.project)
@@ -107,66 +76,228 @@ export default async function ProjectKnowledgePage({
       ? requestedPage
       : 1
   const q = entityQuery(params.q)
-  const result = await listProjectKnowledgeRequirements({ targetProjectId: project.id, page, q }).catch(() => null)
-  const journeys = workspaceHistoryHref(project.id, { filter: 'journeys', query: '', page: 1 })
+  const list = params.display === 'list'
+  const result = await listProjectKnowledge({ targetProjectId: project.id, page, q }).catch(() => null)
+  const filters = new URLSearchParams()
+  if (list) filters.set('display', 'list')
+  if (q) filters.set('q', q)
+  const reset = new URLSearchParams(filters)
+  if (!result?.total) reset.delete('q')
+  if (page > 1) filters.set('page', String(page))
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <EntityHeader
-        title="Project knowledge"
-        context={project.displayName}
-        description="Search the brief and primary analysis objectives of saved Journey revisions."
-      >
-        <Button nativeButton={false} render={<Link href={journeys} />}>
-          Search Journeys
-        </Button>
+      <EntityHeader title="Understandings">
+        <nav aria-label="View" className="flex gap-1 rounded-xl border border-border bg-card p-1">
+          {(['Graph', 'List'] as const).map(label => {
+            const Icon = label === 'Graph' ? Network : List
+            const selected = (label === 'List') === list
+            const query = new URLSearchParams(filters)
+            if (label === 'List') query.set('display', 'list')
+            else query.delete('display')
+            return (
+              <Link
+                key={label}
+                aria-current={selected ? 'page' : undefined}
+                href={withProjectScope('/knowledge?' + query, project.id)}
+                className="app-focus flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground aria-[current=page]:bg-accent aria-[current=page]:text-foreground"
+              >
+                <Icon className="size-4" />
+                {label}
+              </Link>
+            )
+          })}
+        </nav>
       </EntityHeader>
       <div className={entityToolbarClass}>
-        <EntitySearch action="/knowledge" params={{ project: project.id }} query={q} label="Search objectives" />
-        {result && <EntityCount count={result.total} singular="revision" />}
+        <EntitySearch
+          action="/knowledge"
+          params={{ project: project.id, display: list ? 'list' : undefined }}
+          query={q}
+          label="Search facts and behaviors"
+        />
+        {result && <EntityCount count={result.total} singular="item" />}
       </div>
       {!result ? (
         <Alert variant="destructive">
-          <AlertTitle>Couldn’t load project knowledge</AlertTitle>
+          <AlertTitle>Couldn’t load understandings</AlertTitle>
           <AlertDescription>Try refreshing this page.</AlertDescription>
         </Alert>
-      ) : result.entries.length === 0 && result.total > 0 ? (
-        <CollectionEmpty title="No more requirement revisions" icon={<BookOpen />}>
-          <Button
-            variant="outline"
-            nativeButton={false}
-            render={
-              <Link
-                href={withProjectScope(q ? '/knowledge?' + new URLSearchParams({ q }) : '/knowledge', project.id)}
-              />
-            }
-          >
-            Back to first page
-          </Button>
-        </CollectionEmpty>
-      ) : result.entries.length === 0 ? (
+      ) : !result.entries.length ? (
         <CollectionEmpty
-          title={q ? 'No matching requirements' : page > 1 ? 'No more requirement revisions' : 'No requirements yet'}
-          description={q ? 'Try a phrase from a brief or its first analysis objective.' : undefined}
+          title={result.total ? 'No more items' : q ? 'No matching understandings' : 'No understandings yet'}
+          description={
+            !q && !result.total ? 'Approved behaviors and browser observations will appear here.' : undefined
+          }
           icon={<BookOpen />}
         >
-          <Button
-            variant="outline"
-            nativeButton={false}
-            render={<Link href={q || page > 1 ? withProjectScope('/knowledge', project.id) : journeys} />}
-          >
-            {q ? 'Clear filters' : page > 1 ? 'Back to newest' : 'Search Journeys'}
-          </Button>
+          {(q || result.total > 0) && (
+            <Button
+              variant="outline"
+              nativeButton={false}
+              render={<Link href={withProjectScope('/knowledge?' + reset, project.id)} />}
+            >
+              {result.total ? 'Back to first page' : 'Clear search'}
+            </Button>
+          )}
         </CollectionEmpty>
+      ) : !list ? (
+        <MemoryGraph
+          key={JSON.stringify([project.id, q, page])}
+          projectId={project.id}
+          projectName={project.displayName}
+          entries={result.entries}
+          filters={filters.toString()}
+        />
       ) : (
-        <section aria-label="Requirements">
-          <ul className="divide-y divide-border rounded-xl border border-border bg-card/40">
-            {result.entries.map(entry => (
-              <RequirementRevision key={entry.id} entry={entry} projectId={project.id} q={q} page={page} />
-            ))}
-          </ul>
-        </section>
+        (
+          [
+            'defect',
+            'validation',
+            'environment',
+            'data',
+            'intermittent',
+            'regression',
+            'inconclusive',
+            'blocked',
+            'unconfirmed',
+            'verified',
+            'behavior',
+            'fact',
+          ] as const
+        ).map(kind => {
+          const items = result.entries.filter(item => evidenceState(item) === kind)
+          if (!items.length) return null
+          return (
+            <section key={kind} aria-labelledby={kind} className="space-y-2">
+              <h2 id={kind} className="font-semibold">
+                {evidenceLabels[kind]}
+              </h2>
+              <ul className="divide-y divide-border rounded-xl border border-border bg-card/40">
+                {items.map(({ statement, route, sources, runs, needsReview }) => (
+                  <li
+                    key={JSON.stringify([route, statement, sources.map(source => [source.id, source.anchor])])}
+                    className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-baseline sm:gap-5"
+                  >
+                    <p className="wrap-anywhere min-w-0 flex-1 text-sm leading-6">
+                      {[
+                        ...new Set(
+                          sources.flatMap(source => source.features?.map(feature => feature.path.join(' / ')) ?? []),
+                        ),
+                      ].map(path => (
+                        <span key={path} className="block text-xs text-muted-foreground">
+                          {path}
+                        </span>
+                      ))}
+                      {route && <code className="mr-2 rounded bg-muted px-1.5 py-0.5 text-xs">{route}</code>}
+                      {needsReview && <span className="mr-2 text-amber-600 dark:text-amber-400">Needs review</span>}
+                      {statement}
+                      {newestEvidence(runs)[0]?.investigation ? (
+                        <span className="block text-xs text-muted-foreground">
+                          {newestEvidence(runs)[0].investigation?.summary}
+                        </span>
+                      ) : (
+                        newestEvidence(runs)[0]?.designWarning && (
+                          <span className="block text-xs text-muted-foreground">
+                            Discovery couldn’t find the expected result.
+                          </span>
+                        )
+                      )}
+                    </p>
+                    <div className="flex flex-wrap gap-2 sm:max-w-48 sm:justify-end">
+                      {newestEvidence(runs).map(
+                        run =>
+                          run.investigation && (
+                            <Link
+                              key={JSON.stringify([run.investigation.reportId, run.scenarioIds])}
+                              className="app-focus inline-flex items-center gap-1 rounded text-xs text-muted-foreground hover:underline"
+                              href={
+                                withProjectScope(
+                                  '/quality-journeys/' +
+                                    encodeURIComponent(run.investigation.journeyId) +
+                                    (run.investigation.scenarioId
+                                      ? '?investigationScenario=' + encodeURIComponent(run.investigation.scenarioId)
+                                      : ''),
+                                  project.id,
+                                ) + '#investigation'
+                              }
+                            >
+                              Investigation
+                              <ArrowUpRight aria-hidden className="size-3" />
+                            </Link>
+                          ),
+                      )}
+                      {newestEvidence(runs).map(run => (
+                        <Link
+                          key={evidenceHref(run, project.id)}
+                          href={evidenceHref(run, project.id)}
+                          className="app-focus inline-flex items-center gap-1 rounded text-xs text-muted-foreground hover:underline"
+                        >
+                          {evidenceLabels[run.state ?? 'verified']} ·{' '}
+                          {run.completedAt.toLocaleDateString('en-US', {
+                            month: 'short',
+                            day: 'numeric',
+                            year: 'numeric',
+                          })}
+                          <ArrowUpRight aria-hidden className="size-3" />
+                        </Link>
+                      ))}
+                      {sources.map(({ id, revision, anchor, originalStatement, investigation, journeyId }, index) => {
+                        const source = investigation ? 'Investigation' : kind === 'fact' ? 'Discovery' : 'Requirement'
+                        const citation = investigation?.citations
+                          .map(number => (number === 0 ? 'run' : String(number)))
+                          .join(', ')
+                        return (
+                          <Link
+                            key={id + anchor}
+                            title={originalStatement}
+                            className="app-focus inline-flex items-center gap-1 rounded text-xs text-muted-foreground hover:text-foreground hover:underline"
+                            aria-label={
+                              investigation
+                                ? source +
+                                  ' · Checks ' +
+                                  citation +
+                                  ' · ' +
+                                  investigation.confidence +
+                                  ' confidence · ' +
+                                  statement
+                                : source + ' · Revision ' + revision + ' · ' + (originalStatement ?? statement)
+                            }
+                            href={
+                              investigation
+                                ? withProjectScope(
+                                    '/quality-journeys/' +
+                                      encodeURIComponent(journeyId) +
+                                      '?investigationScenario=' +
+                                      encodeURIComponent(investigation.scenarioId),
+                                    project.id,
+                                  ) +
+                                  (investigation.citations.find(number => number > 0)
+                                    ? '#investigation-check-' + investigation.citations.find(number => number > 0)
+                                    : '#investigation')
+                                : withProjectScope(
+                                    '/knowledge/requirements/' + encodeURIComponent(id) + '?' + filters,
+                                    project.id,
+                                  ) +
+                                  '#' +
+                                  encodeURIComponent(anchor)
+                            }
+                          >
+                            {source}
+                            {investigation && ' · ' + investigation.confidence.toLowerCase() + ' · checks ' + citation}
+                            {sources.length > 1 ? ' ' + (index + 1) : ''}
+                            <ArrowUpRight aria-hidden className="size-3" />
+                          </Link>
+                        )
+                      })}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )
+        })
       )}
-      {result && <KnowledgePages result={result} projectId={project.id} q={q} />}
+      {result && <KnowledgePages list={list} result={result} projectId={project.id} q={q} />}
     </div>
   )
 }

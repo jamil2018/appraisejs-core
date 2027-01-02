@@ -2,7 +2,6 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { retireChatGptSessions } from './chatgpt-session'
 import { chatTurnPolicy } from '../conversation/chat-turn-policy'
 import { bindChatGptPlainReply } from '../conversation/chatgpt-reply-provider'
-import { bindChatGptJourneySender } from '../coordinator/chatgpt-journey-sender'
 
 const fixture = vi.hoisted(() => ({
   token: 'test-token',
@@ -128,31 +127,9 @@ it('never repeats a written prompt over HTTP after a disconnect', async () => {
   expect(fixture.sent).toHaveLength(2)
   expect(transport.mock.calls.some(([url]) => String(url).endsWith('/responses'))).toBe(false)
 })
-it('names the rejected setting when OpenAI refuses a Chat or Journey request over the socket', async () => {
+it('names the rejected setting when OpenAI refuses a Chat request over the socket', async () => {
   fixture.mode = 'refused'
   await expect(chat('a')).rejects.toMatchObject({ refused: true, message: expect.stringContaining('stream_id') })
-  vi.stubGlobal('fetch', transport)
-  const sender = await bindChatGptJourneySender('fixture', model, { targetProjectId: 'p', journeyId: 'j', model })
-  await expect(
-    sender.run('assignment', undefined, signal, undefined, { key: 'analysis', turn: 'one' }),
-  ).rejects.toMatchObject({ refused: true, message: expect.stringContaining('stream_id') })
-})
-it('continues a Journey role with its complete current assignment and isolates other roles and Chat', async () => {
-  vi.stubGlobal('fetch', transport)
-  async function run(key: string, turn: string, previousTurn?: string) {
-    const bound = await bindChatGptJourneySender('fixture', model, { targetProjectId: 'p', journeyId: 'j', model })
-    return bound.run('assignment ' + turn, undefined, signal, undefined, { key, turn, previousTurn })
-  }
-  await chat('first', undefined, 'analysis')
-  await run('analysis', 'one', 'first')
-  await run('analysis', 'two', 'one')
-  await run('designer', 'three', 'two')
-  expect(fixture.sent[1]).not.toHaveProperty('previous_response_id')
-  expect(fixture.sent[2]).toMatchObject({
-    previous_response_id: 'resp_2',
-    input: [{ role: 'user', content: 'assignment two' }],
-  })
-  expect(fixture.sent[3]).not.toHaveProperty('previous_response_id')
 })
 
 it('rechecks the live account after opening a socket and before writing', async () => {

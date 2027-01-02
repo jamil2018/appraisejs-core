@@ -1,10 +1,9 @@
+import { connection } from '@/services/automation-repository/store'
+import { DestinationPanel } from './destination-panel'
 import type { Metadata } from 'next'
-import Link from 'next/link'
 
 import PageHeader from '@/components/typography/page-header'
-import { Button } from '@/components/ui/button'
 import { requireActiveProject } from '@/lib/active-project'
-import { withProjectScope } from '@/lib/project-scope'
 import { inspectLocalCheckout } from '@/services/github-setup/github-setup'
 import { readCollaborationBinding } from '@/services/repository-collaboration/query-service'
 import type { ActiveProjectContext } from '@/services/target-project/target-project-service'
@@ -94,26 +93,6 @@ function RepositorySetup({
   status: Binding
   checkout: Checkout
 }) {
-  if (project.kind !== 'LOCAL_WORKSPACE' || !project.canonicalPath) {
-    return (
-      <section className="app-surface space-y-3 rounded-xl p-4" aria-labelledby="local-checkout-required">
-        <h2 id="local-checkout-required" className="font-semibold">
-          Local checkout required
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Select a project with a local checkout to connect a collaboration agent or verify GitHub access.
-        </p>
-        <Button
-          variant="outline"
-          nativeButton={false}
-          render={<Link href={withProjectScope('/projects', project.id)} />}
-        >
-          Manage projects
-        </Button>
-      </section>
-    )
-  }
-
   return (
     <>
       <GithubConnection
@@ -138,21 +117,43 @@ function RepositorySetup({
   )
 }
 
-export default async function RepositoryPage({ searchParams }: { searchParams: Promise<{ project?: string }> }) {
+export default async function RepositoryPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ project?: string; github?: string }>
+}) {
   const query = await searchParams
   const project = await requireActiveProject(typeof query.project === 'string' ? query.project : undefined)
-  const [status, checkout] = await Promise.all([
+  const [status, checkout, saved] = await Promise.all([
     readCollaborationBinding(project.id),
     project.kind === 'LOCAL_WORKSPACE' && project.canonicalPath
       ? inspectLocalCheckout(project.canonicalPath)
       : { ok: false as const, message: 'Select a project with a local checkout, then recheck.' },
+    connection(project),
   ])
 
   return (
     <div className="min-w-0 max-w-3xl space-y-4">
       <PageHeader>Repository</PageHeader>
-      <p className="break-words text-sm text-muted-foreground">{project.displayName}</p>
-      <RepositorySetup project={project} status={status} checkout={checkout} />
+      <DestinationPanel
+        key={project.id + saved.revision + (query.github ?? '')}
+        projectId={project.id}
+        projectName={project.displayName}
+        connection={saved}
+        githubResult={query.github}
+      />
+      {project.kind === 'LOCAL_WORKSPACE' && project.canonicalPath && (
+        <details className="space-y-4" open={Boolean(status?.remoteAuthRepairRequired)}>
+          <summary className="app-focus cursor-pointer rounded text-sm text-muted-foreground">
+            Source checkout and team sync
+          </summary>
+          <p className="text-sm text-muted-foreground">
+            These settings apply to your application checkout and shared editing. They are independent of the automation
+            repository.
+          </p>
+          <RepositorySetup project={project} status={status} checkout={checkout} />
+        </details>
+      )}
     </div>
   )
 }

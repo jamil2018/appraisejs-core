@@ -374,7 +374,14 @@ describe('app-managed Discovery dispatch', () => {
   it('accepts both exact assignments through canonical gateways while preserving human gates', async () => {
     const f = await discoveryReady()
     const captured = await capture(f)
-    sender.run.mockImplementation(async (prompt: string) => discoveryOutput(prompt))
+    sender.run.mockImplementation(async (prompt: string) => {
+      const output = JSON.parse(discoveryOutput(prompt))
+      if (output.factIndexes)
+        output.featureMap = [
+          { path: ['Library', 'Browse'], factIndexes: [0], requirementIndexes: [0], relationships: [] },
+        ]
+      return JSON.stringify(output)
+    })
     await expect(startAppManagedDiscovery({ ...f.input, role: 'RESOURCE_EXPLORER' }, f.client)).resolves.toMatchObject({
       role: 'RESOURCE_EXPLORER',
       accepted: true,
@@ -385,6 +392,8 @@ describe('app-managed Discovery dispatch', () => {
     })
     expect(sender.run).toHaveBeenCalledTimes(2)
     const prompts = sender.run.mock.calls.map(call => call[0] as string)
+    expect(prompts[0]).toContain('Project Understandings')
+    expect(prompts[1]).toMatch(/"priorKnowledge":\[\{/)
     expect(prompts[0]).toContain('module:discovery-module')
     expect(prompts[1]).toContain(captured.receipt.snapshotId)
     for (const prompt of prompts) {
@@ -394,6 +403,24 @@ describe('app-managed Discovery dispatch', () => {
     }
     const revision = await f.client.qualityJourneyDiscoveryRevision.findUniqueOrThrow({ where: { id: f.discovery.id } })
     expect(revision.status).toBe('COMPLETED')
+    const bundle = JSON.parse(revision.targetObservationJson!)
+    expect(
+      await f.client.understandingSource.count({
+        where: {
+          targetProjectId: f.scope.targetProjectId,
+          discoveryId: revision.id,
+          anchor: { startsWith: 'requirement-' },
+        },
+      }),
+    ).toBeGreaterThan(0)
+    expect(bundle.featureMap).toEqual([
+      {
+        path: ['Library', 'Browse'],
+        observationIds: [bundle.observations[0].observationId],
+        requirementIds: [expect.any(String)],
+        relationships: [],
+      },
+    ])
     expect(
       await f.client.qualityJourneyScenarioDecision.count({
         where: { portfolioRevision: { journeyId: f.scope.journeyId } },

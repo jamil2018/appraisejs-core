@@ -175,13 +175,7 @@ export async function bindManagedJourneySender(
       assertReady: sender.assertCurrentAccount,
       run: (prompt: string, outputSchema?: object, custody?: DispatchCustody) => {
         if (!custody?.signal) throw new ServiceError('Journey dispatch requires its controlled deadline.', 'CONFLICT')
-        return sender.run(
-          prompt,
-          outputSchema,
-          custody.signal,
-          custody.reportProgress,
-          continuity(managedDispatchIdentityJson, custody),
-        )
+        return sender.run(prompt, outputSchema, custody.signal, custody.reportProgress)
       },
       // Every ServiceError here is worded by Appraise. Other errors can hold provider text, so they stay private.
       failureDetail: (error: unknown) =>

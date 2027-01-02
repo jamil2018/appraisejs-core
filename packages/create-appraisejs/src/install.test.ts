@@ -19,7 +19,7 @@ describe('patchPackageJsonScripts', () => {
     try {
       await fs.copyFile(template, manifest)
       await patchPackageJsonScripts(dir, manager)
-      const { scripts } = await fs.readJson(manifest)
+      const { scripts, appraiseNativeReviewOnly } = await fs.readJson(manifest)
       const run = `${manager} run`
       const setup = `${run} install-dependencies && ${run} setup:db && ${run} build:local && ${run} protect-seeded-files`
       expect(scripts).toMatchObject({
@@ -28,7 +28,9 @@ describe('patchPackageJsonScripts', () => {
         'setup:full': setup,
         'appraisejs:setup': `${run} setup`,
         'appraisejs:sync': `${run} sync-step-definitions`,
-        'build:local': `${run} generate-db-client && ${run} build:cucumber-runtime && ${run} build:locator-picker-companion && next build`,
+        'build:local': appraiseNativeReviewOnly
+          ? `node scripts/check-native-review-readiness.mjs && ${run} generate-db-client && ${run} build:locator-picker-companion && next build`
+          : `${run} generate-db-client && ${run} build:cucumber-runtime && ${run} build:locator-picker-companion && next build`,
         'protect-seeded-files': `${exec} tsx scripts/protect-seeded-files.ts`,
         'setup-env': `${exec} tsx scripts/setup-env.ts`,
         'generate-db-client': `${exec} prisma generate --schema prisma/schema.prisma`,

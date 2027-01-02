@@ -89,7 +89,7 @@ const records: Record<ConversationRecordKind, { label: string; plural: string; r
   MODULE: { label: 'Module', plural: 'modules', route: '/modules/modify' },
   SCENARIO_DRAFT: { label: 'Scenario draft', plural: 'scenario drafts', route: '/authoring/drafts' },
   TAG: { label: 'Tag', plural: 'tags', route: '/tags/modify' },
-  PROJECT: { label: 'Project', plural: 'projects', route: '/projects' },
+  PROJECT: { label: 'Project', plural: 'projects', route: '/projects?configure=1' },
   ENVIRONMENT: { label: 'Environment', plural: 'environments', route: '/environments/modify' },
   LOCATOR: { label: 'Locator', plural: 'locators', route: '/locators/modify' },
   LOCATOR_GROUP: { label: 'Locator group', plural: 'locator groups', route: '/locator-groups/modify' },

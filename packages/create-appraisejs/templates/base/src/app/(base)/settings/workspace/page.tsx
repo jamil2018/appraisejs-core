@@ -18,8 +18,10 @@ export default async function WorkspaceLinksPage({ searchParams }: SettingsPageP
     <div className="min-w-0 space-y-4">
       <SettingsHeader title="Workspace links" params={params} />
       <div className="app-surface max-w-4xl divide-y divide-border rounded-xl">
-        <SettingsLink href={scoped('/projects')} title="Manage projects" />
-        <SettingsLink href={scoped('/collaboration/ai-providers')} title="Provider connections" />
+        <SettingsLink
+          href={scoped('/projects?configure=1')}
+          title={project ? 'Project settings' : 'Set up a project'}
+        />
         <SettingsLink href={scoped('/collaboration/repository')} title="Git repository and base branch" />
         <SettingsLink href={scoped('/collaboration/setup-ci')} title="CI destinations" />
       </div>

@@ -134,6 +134,7 @@ const scenarioReviewSchema = z
   .strict()
 const scenarioDecisionSchema = scenarioReviewSchema
   .extend({
+    placementHash: hash.optional(),
     approvedScenarioRevisionIds: z.array(id).max(512),
     rejectedScenarioRevisionIds: z.array(id).max(512),
     feedback: z.string().trim().min(1).max(8_000).optional(),
@@ -449,6 +450,7 @@ export async function decideQualityJourneyScenariosAction(input: unknown): Promi
     const project = await requireActiveProjectForMutation()
     const result = await decideQualityJourneyScenarios(
       {
+        placementHash: value.placementHash ?? null,
         expectedReviewHash: value.expectedReviewHash,
         approvedScenarioRevisionIds: value.approvedScenarioRevisionIds,
         rejectedScenarioRevisionIds: value.rejectedScenarioRevisionIds,

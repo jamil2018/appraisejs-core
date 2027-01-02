@@ -1,3 +1,4 @@
+import { hasNativeScenarioBindings } from '@/lib/engine-native/native-scenario-bindings'
 import { readPersonalDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
 import { BackLink } from '@/components/navigation/back-link'
 import prisma from '@/config/db-config'
@@ -12,7 +13,7 @@ import PageHeader from '@/components/typography/page-header'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { journeyRecordBriefHref } from '@/lib/quality-journey/record-context'
-import { authoringReturnTo } from '@/lib/authoring-location'
+import { authoringReturnTo, withAuthoringReturn } from '@/lib/authoring-location'
 import { withProjectScope } from '@/lib/project-scope'
 import { createTagAction } from '@/actions/tags/tag-actions'
 import { createTestSuiteAction } from '@/actions/test-suite/test-suite-actions'
@@ -97,20 +98,27 @@ const ModifyTestCase = async ({
   }
 
   const back = authoringReturnTo(query?.back, testCase.targetProjectId)
-  if (!(await hasTestCaseEditCoverage(prisma, testCase.targetProjectId, testCase.id))) {
+  if (
+    hasNativeScenarioBindings(testCase) ||
+    !(await hasTestCaseEditCoverage(prisma, testCase.targetProjectId, testCase.id))
+  ) {
+    const detail = withProjectScope('/test-cases/' + encodeURIComponent(id), testCase.targetProjectId)
+    const href = back ? withAuthoringReturn(detail, back) : detail
     return (
       <div className="space-y-4">
         <PageHeader>Modify Test Scenario</PageHeader>
         <Alert>
           <AlertTitle>{testCase.title}</AlertTitle>
           <AlertDescription>
-            Editing is unavailable because the required coverage and association checks could not be verified for this
-            scenario.
+            {hasNativeScenarioBindings(testCase)
+              ? 'Open the scenario to review its native flow, sessions or API clients before changing the saved steps.'
+              : 'Editing is unavailable because the required coverage and association checks could not be verified for this scenario.'}
           </AlertDescription>
         </Alert>
-        <BackLink href={withProjectScope(`/test-cases/${encodeURIComponent(id)}`, testCase.targetProjectId)}>
-          Back to test scenario
-        </BackLink>
+        <BackLink href={href}>Open scenario</BackLink>
+        <Button nativeButton={false} variant="outline" render={<Link href={href + '&view=flow'} />}>
+          View flow
+        </Button>
       </div>
     )
   }
@@ -144,6 +152,9 @@ const ModifyTestCase = async ({
       {back && <BackLink href={back}>Back to Authoring</BackLink>}
       <TestCaseEditorHeader testCase={testCase} />
       <TestCaseForm
+        nativeFixtureProjectId={
+          process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1' ? testCase.targetProjectId : undefined
+        }
         initialAuthoringView={(await readPersonalDefaults()).scenarioEditor}
         onSubmitAction={updateTestCaseAction}
         id={id}

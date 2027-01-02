@@ -8,6 +8,13 @@ export function requireCompatibleProjectAutomation(
   nativeTarget?: string,
 ) {
   if (framework == null) return
+  if (
+    process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1' &&
+    nativeTarget &&
+    (framework === 'PLAYWRIGHT' || framework === 'SELENIUM') &&
+    framework.toLowerCase() === nativeTarget
+  )
+    return
   if (framework !== 'PLAYWRIGHT') {
     throw new ServiceError('This project’s automation framework is unsupported by this installation.', 'CONFLICT', 409)
   }

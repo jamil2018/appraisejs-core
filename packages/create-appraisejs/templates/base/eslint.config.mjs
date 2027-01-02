@@ -15,6 +15,19 @@ const eslintConfig = [
     ],
   },
   {
+    // Immutable retained native execution qualification artifacts and CommonJS verifier.
+    // Keep all other rules enabled; these files must execute in their original format.
+    files: [
+      'tasks/internal/qualification/native-engine-artifacts/playwright/actions.cjs',
+      'tasks/internal/qualification/native-engine-artifacts/playwright/checkout.spec.cjs',
+      'tasks/internal/qualification/native-engine-artifacts/playwright/playwright.config.cjs',
+      'tasks/internal/qualification/native-engine-artifacts/selenium/actions.cjs',
+      'tasks/internal/qualification/native-engine-artifacts/selenium/checkout.test.cjs',
+      'tasks/internal/qualification/native-engine-artifacts/verify.cjs',
+    ],
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  {
     files: ['automation/steps/**/*.step.ts'],
     rules: {
       'no-duplicate-imports': 'error',

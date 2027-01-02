@@ -1,5 +1,6 @@
 import { nativeCiIdentityCandidate } from '@/lib/engine-native/native-ci-identity-review'
 import { nativeCiScopes, nativeCiExecutionChoice } from '@/lib/engine-native/ci-eligibility'
+import { connection } from '@/services/automation-repository/store'
 import { Download, GitBranch } from 'lucide-react'
 import prisma from '@/config/db-config'
 import Link from 'next/link'
@@ -126,7 +127,7 @@ export default async function PlaywrightExportPage({ searchParams }: { searchPar
       </div>
     )
   }
-  const [preview, preference] = await Promise.all([
+  const [preview, preference, saved] = await Promise.all([
     previewPlaywrightProject(project.id).catch((error: unknown) => {
       if (!(error instanceof ServiceError)) throw error
       if (!Array.isArray(error.details?.issues)) {
@@ -139,6 +140,7 @@ export default async function PlaywrightExportPage({ searchParams }: { searchPar
       }
     }),
     readGithubSetupPreference(project).catch(() => null),
+    connection(project),
   ])
   const scoped = (path: string) => withProjectScope(path, project.id)
   const source = ({ journeyId, testCaseId }: { journeyId?: string; testCaseId?: string }) =>
@@ -227,46 +229,68 @@ export default async function PlaywrightExportPage({ searchParams }: { searchPar
           <GitBranch className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           GitHub Actions
         </h2>
-        {preference ? (
-          <p className="wrap-anywhere text-sm text-muted-foreground">
-            Saved destination {preference.repository} · {preference.branch}.
-          </p>
-        ) : null}
-        <p className="wrap-anywhere text-sm text-muted-foreground">
-          Review adding{' '}
-          <code className="rounded bg-muted px-1 py-0.5 text-xs text-foreground">{playwrightWorkflowPath}</code> and{' '}
-          <code className="rounded bg-muted px-1 py-0.5 text-xs text-foreground">{playwrightExportDirectory}/</code> to
-          the checkout before creating a setup pull request.
-        </p>
-        <div className="flex flex-wrap items-center gap-3">
-          {!fingerprint ? (
-            <p
-              role="status"
-              className="basis-full rounded-lg border border-warning-border bg-warning-surface px-3 py-2 text-sm text-foreground"
-            >
-              Resolve the test export requirements above before setting up GitHub Actions.
+        {saved.destination || !project.canonicalPath ? (
+          <>
+            <p className="wrap-anywhere text-sm text-muted-foreground">
+              {saved.destination
+                ? 'Manage the GitHub Actions workflow for ' + saved.destination.repository + ' in Project defaults.'
+                : 'Connect an automation repository to publish tests and an optional GitHub Actions workflow.'}
             </p>
-          ) : (preference || project.normalizedRemoteOrigin) && project.canonicalPath ? (
             <Button
-              variant="outline"
               nativeButton={false}
-              render={<Link prefetch={false} href={playwrightSetupReviewHref(project.id, fingerprint)} />}
+              render={<Link href={scoped(saved.destination ? '/settings/project' : '/collaboration/repository')} />}
             >
-              Set up GitHub Actions
+              {saved.destination ? 'Project defaults' : 'Open Repository'}
             </Button>
-          ) : !preference ? (
-            <Button variant="outline" nativeButton={false} render={<Link href={scoped('/collaboration/repository')} />}>
-              Open Repository
-            </Button>
-          ) : (
-            <p role="status" className="text-sm text-muted-foreground">
-              Setup requires a registered local checkout.
+          </>
+        ) : (
+          <>
+            {preference ? (
+              <p className="wrap-anywhere text-sm text-muted-foreground">
+                Saved destination {preference.repository} · {preference.branch}.
+              </p>
+            ) : null}
+            <p className="wrap-anywhere text-sm text-muted-foreground">
+              Review adding{' '}
+              <code className="rounded bg-muted px-1 py-0.5 text-xs text-foreground">{playwrightWorkflowPath}</code> and{' '}
+              <code className="rounded bg-muted px-1 py-0.5 text-xs text-foreground">{playwrightExportDirectory}/</code>{' '}
+              to the checkout before creating a setup pull request.
             </p>
-          )}
-          <Link className={link} prefetch={false} href={scoped('/test-runs/ci')}>
-            GitHub Actions status in Test Runs
-          </Link>
-        </div>
+            <div className="flex flex-wrap items-center gap-3">
+              {!fingerprint ? (
+                <p
+                  role="status"
+                  className="basis-full rounded-lg border border-warning-border bg-warning-surface px-3 py-2 text-sm text-foreground"
+                >
+                  Resolve the test export requirements above before setting up GitHub Actions.
+                </p>
+              ) : (preference || project.normalizedRemoteOrigin) && project.canonicalPath ? (
+                <Button
+                  variant="outline"
+                  nativeButton={false}
+                  render={<Link prefetch={false} href={playwrightSetupReviewHref(project.id, fingerprint)} />}
+                >
+                  Set up GitHub Actions
+                </Button>
+              ) : !preference ? (
+                <Button
+                  variant="outline"
+                  nativeButton={false}
+                  render={<Link href={scoped('/collaboration/repository')} />}
+                >
+                  Open Repository
+                </Button>
+              ) : (
+                <p role="status" className="text-sm text-muted-foreground">
+                  Setup requires a registered local checkout.
+                </p>
+              )}
+              <Link className={link} prefetch={false} href={scoped('/test-runs/ci')}>
+                GitHub Actions status in Test Runs
+              </Link>
+            </div>
+          </>
+        )}
       </section>
     </div>
   )

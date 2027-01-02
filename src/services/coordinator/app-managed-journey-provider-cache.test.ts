@@ -23,7 +23,7 @@ it('shares startup warming across scopes and publishes each provider as it finis
   await flush()
   const first = cache.read(scope)
   expect(first.availableModels).toEqual({ CHATGPT: models, CODEX: models })
-  expect(first.readiness.CHATGPT?.settingsHref).toContain('/collaboration/ai-providers?provider=chatgpt')
+  expect(first.readiness.CHATGPT?.settingsHref).toContain('/settings/ai-providers?provider=chatgpt')
   expect(first.readiness.CURSOR?.ready).toBe(true)
   expect(first.refreshing).toBe(true)
   expect(fetchModels).toHaveBeenCalledTimes(3)

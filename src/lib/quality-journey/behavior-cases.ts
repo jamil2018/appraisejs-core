@@ -1,6 +1,10 @@
 export const behaviorTypes = ['CORE', 'ALTERNATE', 'NEGATIVE', 'BOUNDARY', 'STATE', 'RECOVERY'] as const
 export const searchCases = [
   'MATCH',
+  'WORD',
+  'WORD_PAIR',
+  'WORD_SPACE',
+  'DEHYPHENATED',
   'NO_MATCH',
   'CASE_VARIANT',
   'PREFIX',

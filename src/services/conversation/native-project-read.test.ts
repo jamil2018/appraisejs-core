@@ -96,15 +96,24 @@ it('provides previous exchanges for a continuation without turning them into a t
     { role: 'assistant' as const, content: 'Check a known title' },
   ]
   await chatTurnPolicy.run(
-    { project: 'p', conversation: 'c', selection: { provider: 'CURSOR', model: 'default[]' }, history },
+    {
+      project: 'p',
+      conversation: 'c',
+      selection: { provider: 'CURSOR', model: 'default[]' },
+      history,
+      memory: 'Search supports title matching',
+    },
     async () => {
       const { read, execute } = setup()
       expect(read.prompt).toContain(JSON.stringify(history))
+      expect(read.prompt).toContain('Search supports title matching')
+      expect(read.continuationPrompt).toContain('Search supports title matching')
       expect(read.continuationPrompt).not.toContain(JSON.stringify(history))
       expect(read.continuationPrompt).toContain('User message:')
       expect(read.prompt).toContain('concrete checks and expected outcomes')
       await read.resolveWithDiscovery('APPRAISE_DISCOVER:reports', signal, async prompt => {
         expect(prompt).toContain(JSON.stringify(history))
+        expect(prompt).toContain('Search supports title matching')
         return 'A plain reply.'
       })
       expect(execute).not.toHaveBeenCalled()

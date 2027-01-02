@@ -71,3 +71,8 @@ it.each([
 ])('knows whether %s means the request is over', async (_, failure, ended) => {
   expect(await failure()).toMatchObject({ ended })
 })
+
+it.each([408, 500, 502, 503, 504])('retains uncertain cleanup for HTTP %i with a gateway error body', async status => {
+  for (const error of [{}, { code: 'gateway_timeout' }, { message: 'Upstream unavailable' }])
+    await expect(refusal(status, { error })).resolves.toMatchObject({ refused: false, ended: false })
+})

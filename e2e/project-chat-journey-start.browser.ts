@@ -58,7 +58,7 @@ test('a saved project chat offers an editable Journey, starts once and resumes w
   test.setTimeout(120_000)
   const project = await openProject(context, baseURL!)
   await page.goto(`/quality-journeys/new?project=${project}`)
-  await page.getByRole('link', { name: 'New chat in Disposable checkout project', exact: true }).click()
+  await page.getByRole('link', { name: 'New chat', exact: true }).click()
 
   const composer = page.getByRole('textbox', { name: 'Message the assistant', exact: true })
   const start = page.getByRole('button', { name: 'Start journey', exact: true })
@@ -144,10 +144,10 @@ test('a first-message brief reopens from the saved chats list before Start', asy
   const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
   await expect(brief).toHaveValue('Test guest checkout')
   const savedUrl = page.url()
-  await page.getByRole('navigation', { name: 'App sections' }).getByRole('link', { name: 'Chats', exact: true }).click()
+  await page.getByRole('link', { name: 'New chat', exact: true }).click()
   await expect(page).toHaveURL(`/conversations/new?project=${project}`)
   const savedChat = page
-    .getByRole('navigation', { name: 'Recent chats and Journeys by project' })
+    .getByRole('navigation', { name: 'Recent chats and Journeys' })
     .getByRole('link', { name: 'ChatGPT Guest checkout tests · Chat', exact: true })
   await expect(savedChat).toHaveAttribute('href', new URL(savedUrl).pathname + new URL(savedUrl).search)
   await savedChat.click()

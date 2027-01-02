@@ -14,6 +14,7 @@ type CreateFromTemplateFormProps = {
   selectedTemplateTestCase: TemplateTestCaseWithSteps | null
   convertedTemplateData: ReturnType<typeof getConvertedTemplateTestCaseData>['convertedData'] | null
   returnPath: string
+  nativeFixtureProjectId?: string
 }
 
 export function CreateFromTemplateForm({
@@ -23,6 +24,7 @@ export function CreateFromTemplateForm({
   selectedTemplateTestCase,
   convertedTemplateData,
   returnPath,
+  nativeFixtureProjectId,
 }: CreateFromTemplateFormProps) {
   return (
     <TestCaseForm
@@ -32,6 +34,7 @@ export function CreateFromTemplateForm({
       {...resources}
       onSubmitAction={createTestCaseAction}
       returnPath={returnPath}
+      nativeFixtureProjectId={nativeFixtureProjectId}
       onCreateTestSuiteAction={createTestSuiteAction}
       onCreateTagAction={createTagAction}
       templateTestCases={templateTestCases}

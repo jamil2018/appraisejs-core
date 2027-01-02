@@ -467,11 +467,12 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
     await expand.click()
     await expect(leftResize).toHaveAttribute('aria-valuenow', String(initialLeftWidth + 16))
     await page.getByRole('navigation', { name: 'App sections' }).getByRole('link', { name: 'Workspace' }).click()
-    await page.getByRole('link', { name: 'Project knowledge', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Project knowledge', exact: true })).toBeVisible()
-    await expect(
-      page.getByRole('region', { name: 'Requirements' }).getByRole('link', { name: /Revision 1/ }),
-    ).toHaveCount(1)
+    await page.getByRole('link', { name: 'Understandings', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Understandings', exact: true })).toBeVisible()
+    // The saved brief remains accessible above, but this fixture has no approved analysis.
+    expect(await client.qualityJourneyAnalysisDecision.count({ where: { journeyId, decision: 'APPROVED' } })).toBe(0)
+    await expect(page.getByRole('heading', { name: 'No understandings yet' })).toBeVisible()
+    await expect(page.getByText('A shopper submits an order.')).toHaveCount(0)
   } finally {
     releaseCheckout()
     if (target.listening) await new Promise<void>(resolve => target.close(() => resolve()))

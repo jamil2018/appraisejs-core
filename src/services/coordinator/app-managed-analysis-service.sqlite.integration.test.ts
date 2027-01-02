@@ -1385,6 +1385,28 @@ describe('local managed Analysis dispatch', () => {
     })
   })
 
+  it('prefills the single checked page before falling back to the environment root', async () => {
+    const f = await ready(undefined, 'real-ui-analysis', 'Check header search')
+    const origin = 'http://127.0.0.1:44112'
+    const environment = await f.client.environment.create({
+      data: { targetProjectId: f.scope.targetProjectId, name: 'Local', baseUrl: origin },
+    })
+    vi.spyOn(await import('./analysis-browser-grant'), 'currentBrowserPreview').mockResolvedValue({
+      pages: [],
+      origin,
+      recheck: true,
+      environmentId: environment.id,
+    })
+    vi.spyOn(await import('./journey-design-preflight'), 'readCriteriaCheck').mockResolvedValue({
+      pages: [origin + '/explore'],
+      unsupported: [],
+    })
+    expect(await getQualityJourneyAnalysisDiscoverySetup(f.scope, f.client)).toMatchObject({
+      ready: true,
+      suggestedTargetUrl: origin + '/explore',
+    })
+  })
+
   it('prefills the page supplied in the answer without asking for the same URL at approval', async () => {
     const f = await ready(undefined, 'real-ui-analysis', 'Check search')
     await f.client.environment.create({

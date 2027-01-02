@@ -166,7 +166,15 @@ function ModelFields({ mode, choice }: ChoiceProps) {
   )
 }
 
-export function AiDefaults({ value, project }: { value: PersonalDefaults; project: boolean }) {
+export function AiDefaults({
+  value,
+  project,
+  nativeReview,
+}: {
+  value: PersonalDefaults
+  project: boolean
+  nativeReview?: boolean
+}) {
   const fallback = project ? 'Inherit personal default' : 'Use existing default'
   return (
     <>
@@ -181,17 +189,25 @@ export function AiDefaults({ value, project }: { value: PersonalDefaults; projec
         and delegation start off. Secondary requests may use provider quota.
       </p>
       <ProviderFields mode="Journey" initial={value.journey} fallback={fallback} />
-      <label className="grid min-w-0 gap-1 text-sm font-medium">
-        Journey autonomy
-        <NativeSelect name="autonomy" defaultValue={value.autonomy ?? ''}>
-          <option value="">{project ? fallback : 'Ask at each step (default)'}</option>
-          <option value="ASK">{journeyAutonomyOptions.ASK.label}</option>
-          <option value="BALANCED">{journeyAutonomyOptions.BALANCED.label}</option>
-        </NativeSelect>
-      </label>
-      <p className="text-xs text-muted-foreground sm:col-span-2">
-        Ask before changes runs tests automatically. Choose Full autonomy explicitly for an individual Journey.
-      </p>
+      {nativeReview ? (
+        <p className="text-xs text-muted-foreground sm:col-span-2">
+          Native Journeys ask at each step. Review scenarios and grant run permission separately.
+        </p>
+      ) : (
+        <>
+          <label className="grid min-w-0 gap-1 text-sm font-medium">
+            Journey autonomy
+            <NativeSelect name="autonomy" defaultValue={value.autonomy ?? ''}>
+              <option value="">{project ? fallback : 'Ask at each step (default)'}</option>
+              <option value="ASK">{journeyAutonomyOptions.ASK.label}</option>
+              <option value="BALANCED">{journeyAutonomyOptions.BALANCED.label}</option>
+            </NativeSelect>
+          </label>
+          <p className="text-xs text-muted-foreground sm:col-span-2">
+            Ask before changes runs tests automatically. Choose Full autonomy explicitly for an individual Journey.
+          </p>
+        </>
+      )}
     </>
   )
 }

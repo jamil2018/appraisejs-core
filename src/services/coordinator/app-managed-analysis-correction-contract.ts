@@ -18,6 +18,7 @@ export const appManagedAnalysisCorrectionIssuanceSchema = z
     failureHash: digest,
     reuseProposalHash: digest.optional(),
     browserRetry: z.literal(true).optional(),
+    interruptedNativeSend: z.literal(true).optional(),
     successorAttempt: z.number().int().positive(),
     issuedWorkItemVersion: z.number().int().nonnegative(),
     coordinatorSessionId: z.string(),

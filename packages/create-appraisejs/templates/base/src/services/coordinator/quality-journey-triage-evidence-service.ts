@@ -36,6 +36,8 @@ type SealedEvidence = {
   runtimeCapsuleId: string | null
   runtimeCapsuleHash: string | null
   manifestHash: string | null
+  nativeArtifactHash?: string
+  nativeReceiptHash?: string | null
   artifacts: SealedArtifact[]
 }
 type EvidenceReadInput = ReturnType<typeof qualityJourneyTriageEvidenceReadSchema.parse>
@@ -399,10 +401,26 @@ export async function readQualityJourneyTriageEvidence(
   if (frozenRun.receiptHash !== receipt.receiptHash) conflict('Sealed evidence differs from the frozen assignment.')
   const evidence = parseSealedEvidence(receipt)
   assertEvidenceScope(input, receipt, evidence)
-  const run = findEvidenceRun(receipt)
-  assertRuntimeIdentity(input, evidence, run)
   const artifact = sealedArtifact(evidence, input)
-  const read = await readVerifiedArtifact(input, evidence, artifact, client)
+  let read: Awaited<ReturnType<typeof readVerifiedArtifact>>
+  if (evidence.nativeArtifactHash) {
+    const { readNativeJourneyEvidence } = await import('@/services/engine-native/native-journey-evidence')
+    const native = await readNativeJourneyEvidence(client, receipt.testRunId, receipt.executionCycleId)
+    if (
+      native.receipt.receiptHash !== receipt.receiptHash ||
+      native.evidence.nativeReceiptHash !== evidence.nativeReceiptHash ||
+      native.evidence.nativeArtifactHash !== evidence.nativeArtifactHash
+    )
+      conflict('Native Journey evidence differs from its sealed receipt.')
+    const bytes = native.bytesByKind.get(input.artifactKind)
+    if (!bytes || bytes.length !== artifact.size || hashRuntimeCapsuleBytes(bytes) !== artifact.contentHash)
+      conflict('Native artifact differs from the sealed Journey receipt.')
+    read = { bytes, contentType: 'application/json' } as Awaited<ReturnType<typeof readVerifiedArtifact>>
+  } else {
+    const run = findEvidenceRun(receipt)
+    assertRuntimeIdentity(input, evidence, run)
+    read = await readVerifiedArtifact(input, evidence, artifact, client)
+  }
   // Revocation, replacement, and lease expiry can occur while artifact I/O is in progress.
   await assertTriageEvidenceLease(input, client, coordinatorSession)
   return pageArtifact(input, receipt, artifact, read)

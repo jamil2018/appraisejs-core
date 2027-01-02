@@ -1,6 +1,7 @@
 import { readVerifiedAttemptPreflight } from '@/lib/runtime-capsule/command-receipt-contract'
 import type { Environment, TestRun, Prisma } from '@prisma/client'
 import { restoreJourneyExecutionEnvironment } from '@/lib/quality-journey/execution-environment'
+import { hasNativeFixtureRunOwnership } from '@/services/engine-native/native-test-run-stop'
 import { processManager } from '@/lib/test-run/process-manager'
 import { wasRefusedAtStart } from './test-run-helpers'
 import { verifiedStopObservation } from './runtime-capsule-stop-service'
@@ -21,6 +22,21 @@ export const runAttemptSelection = {
   },
 } as const
 
+export const nativeRunReceiptSelection = {
+  select: {
+    id: true,
+    engine: true,
+    artifactHash: true,
+    fixtureOrigin: true,
+    status: true,
+    startedAt: true,
+    completedAt: true,
+    ownedProcessGroupId: true,
+    cancellationRequestedAt: true,
+    cancelledAt: true,
+  },
+} as const
+
 export const journeyRunBindingSelection = {
   select: { status: true, executionCycle: { select: { status: true } } },
 } as const
@@ -38,7 +54,8 @@ export function hasUnknownJourneyExecutionOwnership(
   return (
     bindingStatus === 'OWNERSHIP_LOST' ||
     (active &&
-      (run.runtimeCapsuleExecutionAttempt?.failure === unverifiedTermination || !processManager.get(run.runId)))
+      (run.runtimeCapsuleExecutionAttempt?.failure === unverifiedTermination ||
+        (!processManager.get(run.runId) && !hasNativeFixtureRunOwnership(run.runId))))
   )
 }
 
@@ -47,10 +64,13 @@ type SummarySource = TestRun & {
     typeof journeyRunBindingSelection
   > | null
   environment: Environment
+  engineNativeQualification?: Prisma.EngineNativeQualificationReceiptGetPayload<typeof nativeRunReceiptSelection> | null
   runtimeCapsuleExecutionAttempt: Prisma.RuntimeCapsuleExecutionAttemptGetPayload<typeof runAttemptSelection> | null
 }
 
 function historicalTarget(run: SummarySource) {
+  if (run.engineNativeQualification)
+    return 'Native ' + run.engineNativeQualification.engine + ' · ' + run.engineNativeQualification.fixtureOrigin
   if (!run.environmentSnapshotJson && run.intent !== 'QUALITY_JOURNEY') {
     return run.environment?.name ? `Environment record · ${run.environment.name}` : 'Historical target unavailable'
   }
@@ -63,18 +83,36 @@ function historicalTarget(run: SummarySource) {
 }
 
 export function withRunSummary<T extends SummarySource>(run: T) {
-  const { runtimeCapsuleExecutionAttempt: attempt, qualityJourneyExecutionBinding: binding, ...record } = run
+  const {
+    runtimeCapsuleExecutionAttempt: attempt,
+    qualityJourneyExecutionBinding: binding,
+    engineNativeQualification: native,
+    ...record
+  } = run
   return {
     ...record,
     runSummary: {
       target: historicalTarget(run),
+      ...(native ? { nativeSource: { engine: native.engine, artifactHash: native.artifactHash } } : {}),
       ...(run.intent === 'QUALITY_JOURNEY' &&
         binding &&
         hasUnknownJourneyExecutionOwnership(binding.executionCycle.status, binding.status, run) && {
           ownershipUnconfirmed: true as const,
         }),
-      attempt: attempt ? { id: attempt.id, state: attempt.state } : null,
+      attempt: native
+        ? {
+            id: native.id,
+            state: native.cancelledAt
+              ? 'CANCELLED'
+              : native.cancellationRequestedAt && native.status === 'RUNNING'
+                ? 'CANCELLING'
+                : native.status,
+          }
+        : attempt
+          ? { id: attempt.id, state: attempt.state }
+          : null,
       neverStarted:
+        (!!native?.cancelledAt && native.ownedProcessGroupId === null) ||
         wasRefusedAtStart(run) ||
         (attempt?.state === 'CANCELLED' && verifiedStopObservation(attempt, run.id, run.runId) === 'never_started') ||
         (attempt?.state === 'FAILED' &&

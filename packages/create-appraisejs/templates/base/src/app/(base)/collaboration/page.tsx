@@ -1,32 +1,31 @@
+import { connection } from '@/services/automation-repository/store'
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { ChevronRight, Cpu } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { redirect } from 'next/navigation'
 
 import PageHeader from '@/components/typography/page-header'
 import { Button } from '@/components/ui/button'
 import { gitCiNavigationItems } from '@/components/navigation/nav-command-helpers'
 import { readActiveProjectCookie } from '@/lib/active-project'
-import { AI_PROVIDERS_PATH, withProjectScope } from '@/lib/project-scope'
+import { withProjectScope } from '@/lib/project-scope'
 import { resolveActiveProject, type ActiveProjectContext } from '@/services/target-project/target-project-service'
 
 import { readCollaborationBinding } from '@/services/repository-collaboration/query-service'
 import { readGithubSetupPreference } from '@/services/github-setup/preferences'
 
-import { resolveSavedWorkReturn } from '../settings/saved-work-return'
-
 import { LegacyHistoryLink } from './legacy-history-link'
 
 export const metadata: Metadata = {
   title: 'Integrations',
-  description: 'Manage project repository connections and AI providers on this host.',
+  description: 'Manage project repository connections and CI.',
 }
 
 type Search = Record<string, string | string[] | undefined>
 
 const descriptions = [
-  'Connect a local checkout, remote, and tracked branch.',
-  'Prepare changes and review repository operations.',
+  'Choose GitHub or local Git for your tests and project definitions.',
+  'Review generated files and commit changes.',
   'Download tests or set up GitHub Actions.',
 ]
 
@@ -34,22 +33,27 @@ const rows = 'app-surface divide-y divide-border rounded-xl'
 const row = 'app-focus flex min-h-14 items-center gap-3 px-4 py-3 first:rounded-t-xl last:rounded-b-xl hover:bg-muted'
 
 async function GitCiDirectory({ project }: { project: ActiveProjectContext | null }) {
-  const [binding, ci] = project
+  const [binding, ci, saved] = project
     ? await Promise.all([
         readCollaborationBinding(project.id).catch(() => undefined),
         readGithubSetupPreference(project).catch(() => undefined),
+        connection(project).catch(() => undefined),
       ])
-    : [null, null]
-  const repositoryStatus =
-    binding === undefined
+    : [null, null, null]
+  const repositoryStatus = saved?.destination
+    ? saved.destination.repository + ' · ' + saved.destination.branch
+    : !saved
       ? 'Repository status unavailable'
-      : !binding
-        ? 'Repository not configured'
-        : binding.remoteAuthRepairRequired
-          ? 'Repository needs attention'
-          : `Repository configured · ${binding.trackedBranch}`
-  const ciStatus =
-    ci === undefined
+      : binding === undefined
+        ? 'Repository status unavailable'
+        : !binding
+          ? 'Repository not configured'
+          : binding.remoteAuthRepairRequired
+            ? 'Repository needs attention'
+            : `Repository configured · ${binding.trackedBranch}`
+  const ciStatus = saved?.destination
+    ? 'Review workflow changes in Changes'
+    : ci === undefined
       ? 'CI setup status unavailable'
       : ci
         ? `Saved CI destination · ${ci.repository} / ${ci.branch}`
@@ -72,7 +76,7 @@ async function GitCiDirectory({ project }: { project: ActiveProjectContext | nul
                 <span className="block text-sm font-medium">{label}</span>
                 <span className="block text-sm text-muted-foreground">{descriptions[index]}</span>
                 {statusByRow[index] && (
-                  <span className="block break-words text-xs text-foreground">{statusByRow[index]}</span>
+                  <span className="block break-all text-xs text-foreground">{statusByRow[index]}</span>
                 )}
               </span>
               <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
@@ -90,27 +94,6 @@ async function GitCiDirectory({ project }: { project: ActiveProjectContext | nul
           </Button>
         </div>
       )}
-    </section>
-  )
-}
-
-function HostDirectory({ projectId, returnTo }: { projectId?: string; returnTo?: string }) {
-  const providers = returnTo ? AI_PROVIDERS_PATH + '?' + new URLSearchParams({ returnTo }) : AI_PROVIDERS_PATH
-  return (
-    <section aria-labelledby="host-integrations" className="space-y-2">
-      <h2 id="host-integrations" className="text-sm font-semibold">
-        This host
-      </h2>
-      <div className={rows}>
-        <Link className={row} prefetch={false} href={projectId ? withProjectScope(providers, projectId) : providers}>
-          <Cpu aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-medium">AI providers</span>
-            <span className="block text-sm text-muted-foreground">Manage provider accounts on this host.</span>
-          </span>
-          <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        </Link>
-      </div>
     </section>
   )
 }
@@ -134,13 +117,12 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
     urlProjectId: typeof query.project === 'string' ? query.project : undefined,
     cookieProjectId: await readActiveProjectCookie(),
   })
-  const savedWork = await resolveSavedWorkReturn(query.returnTo, project?.id)
+
   return (
     <div className="min-w-0 max-w-5xl space-y-6">
       <PageHeader>Integrations</PageHeader>
       <LegacyOperationLink query={query} projectId={project?.id} />
       <GitCiDirectory project={project} />
-      <HostDirectory projectId={project?.id} returnTo={savedWork?.href} />
     </div>
   )
 }

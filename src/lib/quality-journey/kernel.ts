@@ -72,13 +72,19 @@ export function createQualityJourneyKernelState(
   })
 }
 
-type JourneyRepair = 'VERIFIED_BINDING_REVIEW' | 'APPROVED_CRITERIA_CHANGE'
+type JourneyRepair = 'VERIFIED_BINDING_REVIEW' | 'APPROVED_CRITERIA_CHANGE' | 'REVIEWED_CRITERIA_CHANGE'
 
 function repairTransition(stage: QualityJourneyStage, command: JourneyCommand, repair?: JourneyRepair) {
   if (command.actor !== 'USER') return
   if (repair === 'VERIFIED_BINDING_REVIEW' && stage === 'AUTOMATION' && command.command === 'REQUEST_SCENARIO_REVISION')
     return { to: 'SCENARIO_DESIGN' as const }
   if (repair === 'APPROVED_CRITERIA_CHANGE' && stage === 'DISCOVERY' && command.command === 'REQUEST_ANALYSIS_REVISION')
+    return { to: 'ANALYSIS' as const }
+  if (
+    repair === 'REVIEWED_CRITERIA_CHANGE' &&
+    stage === 'SCENARIO_REVIEW' &&
+    command.command === 'REQUEST_ANALYSIS_REVISION'
+  )
     return { to: 'ANALYSIS' as const }
 }
 
@@ -118,7 +124,7 @@ export function submitQualityJourneyCommand(
   if (blockerId && !current.blockerIds.includes(blockerId)) return conflict(current, command, 'PRECONDITION_FAILED')
 
   const predecessorStateHash = current.stateHash
-  const projected = applyProjection(current, command, transition.to)
+  const projected = applyProjection(current, command, transition.to, repair)
   const sequence = persistedEventSequence ?? current.events.length + 1
   const eventId = deterministicEventId(current.journeyId, sequence, command.commandId, requestHash)
   const parsedResult = journeyCommandResultSchema.parse({
@@ -160,8 +166,11 @@ function applyProjection(
   current: QualityJourneyKernelState,
   command: JourneyCommand,
   stage: QualityJourneyStage,
+  repair?: JourneyRepair,
 ): QualityJourneyKernelState {
   const activeRevisionIds = { ...current.activeRevisionIds }
+  if (repair === 'REVIEWED_CRITERIA_CHANGE' && command.command === 'REQUEST_ANALYSIS_REVISION')
+    delete activeRevisionIds.scenarioPortfolio
   if (command.command === 'SUBMIT_REQUIREMENT') activeRevisionIds.journey = command.payload.journeyRevisionId
   if (command.command === 'PUBLISH_ANALYSIS') activeRevisionIds.analysis = command.payload.artifactRevisionId
   if (command.command === 'PUBLISH_SCENARIO_PORTFOLIO')

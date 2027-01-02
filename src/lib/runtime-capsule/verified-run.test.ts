@@ -1,3 +1,4 @@
+import { parseCucumberReportText } from '@/lib/test-run/report-parser'
 import { absentTerm } from '../../../packages/cucumber-runtime/src/public-examples'
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
@@ -227,27 +228,48 @@ it.concurrent.each([
   110000,
 )
 
-it.concurrent.each(['MATCH', 'NO_MATCH', 'PREFIX', 'CASE_VARIANT', 'LIVE_TYPO'] as const)(
+it.concurrent.each([
+  'MATCH',
+  'NO_MATCH',
+  'PREFIX',
+  'CASE_VARIANT',
+  'LIVE_TYPO',
+  'WORD',
+  'WORD_PAIR',
+  'WORD_SPACE',
+  'DEHYPHENATED',
+] as const)(
   'reuses one prepared %s search when the visible article changes and fails closed on absent or wrong results',
   async variant => {
     const live = variant === 'LIVE_TYPO'
     const negative = variant === 'NO_MATCH'
+    const custom = {
+      WORD: ['Apricot-Jam', 'Plum-Tart'],
+      WORD_PAIR: ['Apricot-Jam today', 'Plum-Tart tomorrow'],
+      WORD_SPACE: ['Apricot-Jam ', 'Plum-Tart '],
+      DEHYPHENATED: ['Apricot Jam today only', 'Plum Tart tomorrow only'],
+    }
+    const extended = variant in custom
+    const firstTitle = extended ? 'Apricot-Jam today only' : 'Apricot Jam'
+    const nextTitle = extended ? 'Plum-Tart tomorrow only' : 'Plum Tart'
     const queryFor = (name: string) =>
-      negative
-        ? absentTerm([
-            { role: 'heading', title: name },
-            { role: 'heading', title: 'Other post' },
-          ])!
-        : variant === 'CASE_VARIANT'
-          ? name === 'Apricot Jam'
-            ? 'aPRICOT jAM'
-            : 'pLUM tART'
-          : variant === 'PREFIX'
-            ? name.slice(0, Math.ceil(name.length / 2)).trim()
-            : name
+      extended
+        ? custom[variant as keyof typeof custom][name === firstTitle ? 0 : 1]
+        : negative
+          ? absentTerm([
+              { role: 'heading', title: name },
+              { role: 'heading', title: 'Other post' },
+            ])!
+          : variant === 'CASE_VARIANT'
+            ? name === 'Apricot Jam'
+              ? 'aPRICOT jAM'
+              : 'pLUM tART'
+            : variant === 'PREFIX'
+              ? name.slice(0, Math.ceil(name.length / 2)).trim()
+              : name
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'appraise-dynamic-'))
     const requests: string[] = []
-    let title: string | undefined = 'Apricot Jam'
+    let title: string | undefined = firstTitle
     let wrongResult = false
     const server = createServer((request, response) => {
       requests.push(request.method + ' ' + request.url)
@@ -280,6 +302,7 @@ it.concurrent.each(['MATCH', 'NO_MATCH', 'PREFIX', 'CASE_VARIANT', 'LIVE_TYPO'] 
       }
       response.end(
         `<main><form method="GET"><input type="search" name="q" aria-label="Search posts"><button>Search</button></form>` +
+          '<script>document.body.setAttribute("aria-busy","true");setTimeout(()=>document.body.removeAttribute("aria-busy"),700)</script>' +
           (title ? `<article><h2>${title}</h2></article><article><h2>Other post</h2></article>` : '<h2>No posts</h2>') +
           '</main>',
       )
@@ -296,8 +319,8 @@ it.concurrent.each(['MATCH', 'NO_MATCH', 'PREFIX', 'CASE_VARIANT', 'LIVE_TYPO'] 
         region: live ? ('header' as const) : ('main' as const),
         ...(live && { live: true as const, initialQuery: 'Apricot Jamx' }),
         fieldName: 'Search posts',
-        query: queryFor('Apricot Jam'),
-        expected: negative ? 'No matching posts' : 'Apricot Jam',
+        query: queryFor(firstTitle),
+        expected: negative ? 'No matching posts' : firstTitle,
         dataRule: {
           source: 'public' as const,
           articlesOnly: true as const,
@@ -391,7 +414,7 @@ it.concurrent.each(['MATCH', 'NO_MATCH', 'PREFIX', 'CASE_VARIANT', 'LIVE_TYPO'] 
           '\n',
       )
       for (const situation of ['initial', 'changed', 'missing', 'wrong-result'] as const) {
-        title = situation === 'missing' ? undefined : situation === 'initial' ? 'Apricot Jam' : 'Plum Tart'
+        title = situation === 'missing' ? undefined : situation === 'initial' ? firstTitle : nextTitle
         wrongResult = situation === 'wrong-result'
         requests.length = 0
         const result = await promisify(execFile)(
@@ -403,6 +426,8 @@ it.concurrent.each(['MATCH', 'NO_MATCH', 'PREFIX', 'CASE_VARIANT', 'LIVE_TYPO'] 
             'actions.mjs',
             '--import',
             'hooks.mjs',
+            '--format',
+            'json:report.json',
           ],
           {
             cwd: root,
@@ -419,14 +444,25 @@ it.concurrent.each(['MATCH', 'NO_MATCH', 'PREFIX', 'CASE_VARIANT', 'LIVE_TYPO'] 
         )
           .then(data => ({ ok: true, ...data }))
           .catch(error => ({ ok: false, stdout: String(error.stdout), stderr: String(error.stderr) }))
-        expect(result.stdout + result.stderr).not.toContain('Apricot Jam')
-        expect(result.stdout + result.stderr).not.toContain('Plum Tart')
+        expect(result.stdout + result.stderr).not.toContain(firstTitle)
+        expect(result.stdout + result.stderr).not.toContain(nextTitle)
         expect(result.ok, result.stdout.slice(-1000) + result.stderr.slice(-500)).toBe(
           situation === 'initial' || situation === 'changed',
         )
         const outcome = result.stdout.match(/\{"event":"scenario::end".*?\}\}/g)
         expect(outcome, situation).toHaveLength(1)
         expect(JSON.parse(outcome![0]).data.status).toBe(result.ok ? 'passed' : 'failed')
+        const report = await fs.readFile(path.join(root, 'report.json'), 'utf8')
+        const stored = parseCucumberReportText(report).features[0].scenarios[0].steps
+        expect(stored.some(step => 'publicComparison' in step)).toBe(false)
+        const comparisons = parseCucumberReportText(report, 'sealed report', true)
+          .features[0].scenarios[0].steps.map(step => step.publicComparison)
+          .filter(Boolean)
+        if (live && result.ok)
+          expect(comparisons).toContainEqual(
+            expect.objectContaining({ check: 'suggestion', query: title, actual: title, expected: title }),
+          )
+        else expect(comparisons).not.toContainEqual(expect.objectContaining({ check: 'suggestion' }))
         expect(requests[0]).toBe('GET /explore')
         if (live || situation === 'missing') expect(requests).toEqual(['GET /explore'])
         else expect(requests).toContain('GET /explore?' + new URLSearchParams({ q: queryFor(title!) }))

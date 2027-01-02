@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { parseSeleniumNativeLocator } from '@/lib/engine-native/selenium-selector'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { qualityJourneyContractVersion, qualityJourneyIdentifierSchema, workerResultEnvelopeSchema } from './contracts'
 
@@ -32,7 +33,24 @@ export const automationTargetBindingSchema = z
     schemaVersion: z.literal(qualityJourneyContractVersion),
     targetProjectId: id,
     moduleId: id,
-    suite: z.object({ id, name: z.string(), description: z.string().nullable() }).strict(),
+    suite: z
+      .object({
+        id,
+        name: z.string(),
+        description: z.string().nullable(),
+        membership: z
+          .object({
+            version: z.literal('REVIEWED_REQUIREMENT_GROUP_V1'),
+            caseIds: z
+              .array(id)
+              .min(2)
+              .max(512)
+              .refine(ids => ids.every((value, index) => index === 0 || ids[index - 1]! < value)),
+          })
+          .strict()
+          .optional(),
+      })
+      .strict(),
     testCase: z
       .object({
         id,
@@ -56,6 +74,19 @@ export const automationTargetBindingSchema = z
       .strict(),
   })
   .strict()
+  .refine(
+    packet => !packet.suite.membership || packet.suite.membership.caseIds.includes(packet.testCase.id),
+    'Grouped suite membership must contain the exact bound test case.',
+  )
+
+export type AutomationTargetBinding = z.infer<typeof automationTargetBindingSchema>
+/** Legacy packet semantics remain its original single-case membership. */
+export function exactGroupedSuiteMembership(packet: AutomationTargetBinding, liveCaseIds: readonly string[]) {
+  const expected = packet.suite.membership?.caseIds ?? [packet.testCase.id]
+  return (
+    liveCaseIds.length === expected.length && [...liveCaseIds].sort().every((value, index) => value === expected[index])
+  )
+}
 
 const operationMappingSchema = z
   .object({
@@ -82,7 +113,10 @@ const locatorRequirementSchema = z
           .string()
           .min(5)
           .max(2000)
-          .regex(/^css=/)
+          .regex(/^(?:css=|selenium-text=)/)
+          .refine(
+            value => !value.startsWith('selenium-text=') || parseSeleniumNativeLocator(value)?.kind === 'rendered-text',
+          )
           .refine(value => !value.includes('>>') && !/[\r\n]/.test(value)),
         reason: z.string().min(1).max(2000),
         evidenceHash: digest.optional(),
@@ -203,7 +237,11 @@ export function targetSemanticHash(binding: z.infer<typeof automationTargetBindi
     schemaVersion: binding.schemaVersion,
     targetProjectId: binding.targetProjectId,
     moduleId: binding.moduleId,
-    suite: { name: binding.suite.name, description: binding.suite.description },
+    suite: {
+      name: binding.suite.name,
+      description: binding.suite.description,
+      ...(binding.suite.membership && { membership: binding.suite.membership }),
+    },
     testCase: {
       title: binding.testCase.title,
       description: binding.testCase.description,

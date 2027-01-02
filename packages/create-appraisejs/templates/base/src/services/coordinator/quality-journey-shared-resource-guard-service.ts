@@ -282,6 +282,19 @@ async function startsOutsideJourneys(
   }))
 }
 
+/** Qualification preview is independent only before any Journey exists, or for a live resource explicitly outside Journeys. No new coverage or Journey authority. */
+export async function isIndependentNativePreview(
+  db: Prisma.TransactionClient,
+  targetProjectId: string,
+  caseId: string,
+) {
+  return (
+    (await hasTestCaseEditCoverage(db, targetProjectId, caseId)) &&
+    ((await isBeforeFirstJourney(db, targetProjectId)) ||
+      (await isOutsideJourneys(db, targetProjectId, { kind: 'TEST_CASE', resourceId: caseId })))
+  )
+}
+
 /** Observational check for a case editor. The writer still rechecks under transaction contention. */
 export async function hasTestCaseEditCoverage(
   db: Prisma.TransactionClient,

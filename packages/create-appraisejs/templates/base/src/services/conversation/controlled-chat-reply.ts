@@ -1,3 +1,4 @@
+import { agentMemory } from '../coordinator/agent-memory'
 import { historyScope, lookupHistoryScope, recentChatContext } from './chat-history'
 import { projectChatDeadlineMs } from './chatgpt-project-continuation'
 import { chatTurnPolicy, replyPrefix } from './chat-turn-policy'
@@ -130,6 +131,20 @@ export async function controlledChatReply(
       if (policy && !prompt.trimStart().startsWith('/')) {
         const context = await recentChatContext(prisma, owner, selection.provider, scope, journeyId)
         policy.history = context.history
+        if (policy.project === owner.project && policy.conversation === owner.conversation) {
+          policy.memory = await agentMemory(
+            prisma,
+            owner.project,
+            [
+              ...context.history
+                .slice(-2)
+                .filter(t => t.role === 'user')
+                .map(t => t.content),
+              prompt,
+            ].join(' '),
+            'CHAT',
+          )
+        }
         // This is an opaque identity for one project conversation and verified provider.
         // A fresh provider session reconstructs its bounded context from saved turns.
         if (!selection.routing?.primaryOnly) {
@@ -163,7 +178,7 @@ export async function controlledChatReply(
           grounded = result.status === 'grounded'
           local = grounded && !result.analysis
         } else if (result.status === 'connect') {
-          failure = name + ' disconnected. Reconnect in Integrations → AI providers and send a new message.'
+          failure = name + ' disconnected. Reconnect in Settings → AI providers and send a new message.'
         } else if (result.status !== 'unconfirmed') failure = rejectedReplies[result.status]
       }
       return oneShot(ask, receive, error => {

@@ -31,7 +31,7 @@ type DraftRow = Awaited<ReturnType<Prisma.TransactionClient['qualityJourneyDraft
 const json = (value: unknown) => canonicalContractJson(value)
 const hash = (value: unknown) => `sha256:${createHash('sha256').update(json(value)).digest('hex')}`
 
-export function guidedCopyRequestHash(input: { journeyId: string; provider: QualityJourneyManagedWorkerProvider }) {
+function guidedCopyRequestHash(input: { journeyId: string; provider: QualityJourneyManagedWorkerProvider }) {
   return hash({ kind: 'GUIDED_COPY', sourceJourneyId: input.journeyId, provider: input.provider })
 }
 

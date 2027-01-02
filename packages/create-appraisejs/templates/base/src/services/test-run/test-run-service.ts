@@ -1,8 +1,15 @@
+import { hasNativeScenarioBindings } from '@/lib/engine-native/native-scenario-bindings'
+import {
+  readSessionManifest,
+  sessionIdentityApproval,
+  type NativeSessionIdentityGrant,
+} from '@/lib/engine-native/native-session-artifact-support'
 import { requireCompatibleProjectAutomation } from '@/lib/quality-journey/project-automation-framework'
 import { entityQuery } from '@/lib/entity-search'
 import { moduleRunWhere } from '@/services/module/module-execution-scope'
 import {
   journeyRunBindingSelection,
+  nativeRunReceiptSelection,
   runAttemptSelection,
   unverifiedTermination,
   withRunSummary,
@@ -139,6 +146,7 @@ async function getTestRunPageItems(input: {
       tags: { select: { id: true, name: true, type: true } },
       environment: true,
       runtimeCapsuleExecutionAttempt: runAttemptSelection,
+      engineNativeQualification: nativeRunReceiptSelection,
       qualityJourneyExecutionBinding: journeyRunBindingSelection,
     },
     orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
@@ -178,7 +186,9 @@ export async function getTestRunByIdOrThrow(id: string, targetProjectId: string)
       },
       tags: true,
       environment: true,
+      runtimeCapsule: { select: { id: true } },
       runtimeCapsuleExecutionAttempt: runAttemptSelection,
+      engineNativeQualification: nativeRunReceiptSelection,
       qualityJourneyExecutionBinding: journeyRunBindingSelection,
       reports: true,
     },
@@ -188,8 +198,10 @@ export async function getTestRunByIdOrThrow(id: string, targetProjectId: string)
     throw new ServiceError('Test run not found', 'NOT_FOUND', 404)
   }
 
+  const { runtimeCapsule, ...details } = testRun
   return withRunSummary({
-    ...testRun,
+    ...details,
+    hasRuntimeCapsule: runtimeCapsule !== null,
     testCases: testRun.testCases.map(({ reportTestCases, ...item }) => ({
       ...item,
       recordedTitle: reportTestCases[0]?.reportScenario?.name ?? null,
@@ -913,6 +925,228 @@ export async function createTestRunFromValidatedValue(
   })
 }
 
+/** Resolve the same suite/tag selection as ordinary TestRun authoring, but never
+ * materialize a legacy runtime capsule. Used by the native source review lane. */
+async function resolveNativeFixtureSelection(value: TestRunFormValue, targetProjectId: string, moduleId?: string) {
+  if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW !== '1')
+    throw new ServiceError('Native source review is not enabled.', 'CONFLICT', 409)
+  if (value.browserEngine !== 'CHROMIUM' || (value.testWorkersCount ?? 1) !== 1)
+    throw new ServiceError('The native fixture preview requires Chromium and one worker.', 'VALIDATION', 400)
+  if (moduleId && (value.tags.length || !value.testSuites.length))
+    throw new ServiceError('Choose suites from this module.', 'VALIDATION', 400)
+  const { tags, testRunTestCases } = await resolveTestRunFilters(value, targetProjectId)
+  const membership = [...new Map(testRunTestCases.map(m => [m.testCaseId + '@' + m.testSuiteId, m])).values()].sort(
+    (a, b) => a.testCaseId.localeCompare(b.testCaseId),
+  )
+  if (
+    !membership.length ||
+    membership.length > 50 ||
+    new Set(membership.map(m => m.testCaseId)).size !== membership.length
+  )
+    throw new ServiceError('Choose 1–50 distinct scenarios, each from only one suite.', 'VALIDATION', 400)
+  if (moduleId) {
+    const suites = [...new Set(membership.map(m => m.testSuiteId).filter((s): s is string => !!s))]
+    if (
+      (await prisma.testSuite.count({
+        where: {
+          id: { in: suites },
+          targetProjectId,
+          moduleId,
+          archivedAt: null,
+          module: { is: { targetProjectId, archivedAt: null } },
+        },
+      })) !== suites.length
+    )
+      throw new ServiceError('Choose suites from this module.', 'VALIDATION', 400)
+  }
+  const cases = await prisma.testCase.findMany({
+    where: { id: { in: membership.map(m => m.testCaseId) }, targetProjectId, archivedAt: null },
+    select: { id: true, updatedAt: true },
+  })
+  if (cases.length !== membership.length)
+    throw new ServiceError('Native TestRun scenario selection changed.', 'CONFLICT', 409)
+  return {
+    cases: membership.map(m => ({
+      caseId: m.testCaseId,
+      expectedUpdatedAt: cases.find(c => c.id === m.testCaseId)!.updatedAt,
+    })),
+    membership,
+    tagIds: tags.map(t => t.id),
+  }
+}
+export async function prepareNativeFixtureRunSource(
+  value: TestRunFormValue,
+  targetProjectId: string,
+  moduleId?: string,
+  independentTarget?: boolean,
+) {
+  const selection = await resolveNativeFixtureSelection(value, targetProjectId, moduleId)
+  const { prepareSavedNativeSelectionInTransaction } = await import('@/services/engine-native/saved-scenario-source')
+  const prepared = await prisma.$transaction(
+    tx => prepareSavedNativeSelectionInTransaction(tx, { projectId: targetProjectId, cases: selection.cases }),
+    { timeout: 30000 },
+  )
+  let targetReview: { hash: string; baseUrl: string; changesData: boolean } | undefined
+  const { readNativeApiClientManifest, apiClientIdentityApproval, exactNativeApiClientTarget } =
+    await import('@/lib/engine-native/native-api-client-contract')
+  const apiClients = readNativeApiClientManifest(prepared.artifact.files)
+  if (
+    apiClients &&
+    (!independentTarget ||
+      process.platform === 'win32' ||
+      prepared.artifact.files.some(f => f.path === 'native-session-manifest.json'))
+  )
+    throw new ServiceError(
+      'Credential-bound API clients require an exact independent owned loopback target.',
+      'CONFLICT',
+      409,
+    )
+  let apiClientReview:
+    | {
+        hash: string
+        baseUrl: string
+        refs: Array<{ ref: string; kind: 'bearer' | 'basic' }>
+        cases: NonNullable<typeof apiClients>['cases']
+      }
+    | undefined
+  let credentialReview: { hash: string; baseUrl: string; scopeVersion: number } | undefined
+  const needsCredential = prepared.artifact.stepMappings.some(
+    m => m.action.id === 'browser.forms.fill.configured.credential',
+  )
+  if (needsCredential && apiClients)
+    throw new ServiceError('API-client identities cannot be combined with browser credentials.', 'CONFLICT', 409)
+  if (needsCredential) {
+    if (process.env.APPRAISE_ENGINE_NATIVE_CREDENTIAL_QUALIFICATION !== '1')
+      throw new ServiceError('Managed native credentials are not enabled.', 'CONFLICT', 409)
+    const env = await prisma.environment.findFirst({
+      where: {
+        id: value.environmentId,
+        targetProjectId,
+        archivedAt: null,
+        credentialState: 'REFERENCE_CONFIGURED',
+        passwordEnvironmentVariable: { not: null },
+        discoveryAuthTransitPolicyJson: null,
+      },
+      select: { id: true, baseUrl: true, scopeVersion: true },
+    })
+    if (!env)
+      throw new ServiceError('Select an owned environment with a private credential reference.', 'CONFLICT', 409)
+    const { credentialTargetReview } = await import('@/lib/engine-native/credential-target-review')
+    credentialReview = credentialTargetReview({
+      projectId: targetProjectId,
+      environmentId: env.id,
+      scopeVersion: env.scopeVersion,
+      baseUrl: env.baseUrl,
+      engine: prepared.artifact.engine,
+      artifactHash: prepared.artifactHash,
+    })
+  } else if (independentTarget) {
+    if (process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS !== '1')
+      throw new ServiceError('Independent native target review is not enabled.', 'CONFLICT', 409)
+    const env = await prisma.environment.findFirst({
+      where: {
+        id: value.environmentId,
+        targetProjectId,
+        archivedAt: null,
+        credentialState: 'NONE',
+        username: null,
+        passwordEnvironmentVariable: null,
+      },
+      select: { id: true, baseUrl: true, scopeVersion: true },
+    })
+    if (!env) throw new ServiceError('Select a registered anonymous environment.', 'CONFLICT', 409)
+    const { independentNativeTargetUrl, makeIndependentNativeTargetReview } =
+      await import('@/lib/engine-native/independent-target')
+    const baseUrl = independentNativeTargetUrl(env.baseUrl, true)
+    const sealed = makeIndependentNativeTargetReview({
+      version: 1,
+      projectId: targetProjectId,
+      environmentId: env.id,
+      scopeVersion: env.scopeVersion,
+      baseUrl,
+      engine: prepared.artifact.engine,
+      artifactHash: prepared.artifactHash,
+      ...(prepared.changesData ? { allowDataChanges: true as const } : {}),
+    })
+    targetReview = { hash: sealed.hash, baseUrl, changesData: prepared.changesData }
+    if (apiClients) {
+      exactNativeApiClientTarget(baseUrl)
+      apiClientReview = {
+        hash: apiClientIdentityApproval(
+          { projectId: targetProjectId, artifactHash: prepared.artifactHash, baseUrl },
+          apiClients,
+        ).hash,
+        baseUrl,
+        refs: apiClients.identityRefs,
+        cases: apiClients.cases,
+      }
+    }
+  }
+  const sessionManifest = readSessionManifest(prepared.artifact.files)
+  if (sessionManifest && (!targetReview || !targetReview.changesData))
+    throw Error('Native identity resources require ordinary independent reviewed fixture execution.')
+  const sessionReview =
+    sessionManifest && targetReview
+      ? {
+          hash: sessionIdentityApproval(
+            { projectId: targetProjectId, artifactHash: prepared.artifactHash, baseUrl: targetReview.baseUrl },
+            sessionManifest,
+          ).hash,
+          refs: sessionManifest.identityRefs,
+          baseUrl: targetReview.baseUrl,
+        }
+      : undefined
+  return {
+    artifactHash: prepared.artifactHash,
+    engine: prepared.artifact.engine,
+    executableHash: prepared.artifact.executableHash,
+    files: prepared.artifact.files.map(({ path, source }) => ({ path, source })),
+    caseCount: prepared.artifact.cases.length,
+    targetReview,
+    credentialReview,
+    sessionReview,
+    apiClientReview,
+  }
+}
+export async function startNativeFixtureRunFromValue(
+  value: TestRunFormValue,
+  targetProjectId: string,
+  artifactHash: string,
+  requestId: string,
+  moduleId?: string,
+  independentTargetHash?: string,
+  approveDataChanges?: boolean,
+  credentialTargetHash?: string,
+  sessionIdentities?: NativeSessionIdentityGrant,
+  apiClientIdentities?: import('@/lib/engine-native/native-api-client-contract').NativeApiClientGrant,
+) {
+  const selection = await resolveNativeFixtureSelection(value, targetProjectId, moduleId)
+  const { startSavedNativeQualification, defaultNativeQualificationRoot } =
+    await import('@/services/engine-native/run-qualification')
+  return startSavedNativeQualification({
+    client: prisma,
+    projectId: targetProjectId,
+    ...selection.cases[0],
+    additionalCases: selection.cases.slice(1),
+    artifactHash,
+    requestId,
+    independentTargetHash,
+    approveDataChanges,
+    credentialTargetHash,
+    apiClientIdentities,
+    requireCredentialTargetReview: true,
+    sessionIdentities,
+    managedRoot: defaultNativeQualificationRoot(),
+    createQualificationTestRun: true,
+    runSelection: {
+      name: value.name,
+      environmentId: value.environmentId,
+      membership: selection.membership,
+      tagIds: selection.tagIds,
+    },
+  })
+}
+
 export type IndependentAuthoredSelectionInput = {
   /** Chat saves the run's id before the run exists, so one reply can start only one run. */
   id?: string
@@ -928,6 +1162,12 @@ export type IndependentAuthoredSelectionInput = {
 
 /** Validates canonical authored authority before a TestRun or capsule exists. */
 export async function createIndependentAuthoredCapsuleTestRun(input: IndependentAuthoredSelectionInput) {
+  if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1')
+    throw new ServiceError(
+      'Review retained native source before execution. The legacy runner is disabled for this review build.',
+      'CONFLICT',
+      409,
+    )
   const selections = [
     ...new Map(input.selections.map(item => [`${item.testSuiteId}:${item.testCaseId}`, item])).values(),
   ]
@@ -974,6 +1214,8 @@ export async function createIndependentAuthoredCapsuleTestRun(input: Independent
         'VALIDATION',
         400,
       )
+    if (hasNativeScenarioBindings(testCase))
+      throw new ServiceError('Review the native source to run a scenario with flow or resources.', 'CONFLICT', 409)
     if (testCase.steps.length === 0)
       throw new ServiceError(
         `Authored test scenario ${testCase.id} has no executable Step Invocations.`,
@@ -1001,10 +1243,12 @@ export async function createIndependentAuthoredCapsuleTestRun(input: Independent
     },
   })
   const hashByReference = new Map(
-    definitions.map(row => [
-      `${row.id}@${row.version}`,
-      computeStepReferenceHash(stepDefinitionSchema.parse(JSON.parse(row.definitionJson))),
-    ]),
+    definitions.map(row => {
+      const definition = stepDefinitionSchema.parse(JSON.parse(row.definitionJson))
+      if (definition.execution.kind === 'native-operation')
+        throw new ServiceError('Review the native source to run this Action.', 'CONFLICT', 409)
+      return [`${row.id}@${row.version}`, computeStepReferenceHash(definition)] as const
+    }),
   )
   for (const { step, title, stepNumber } of invocations) {
     if (hashByReference.get(`${step.id}@${step.version}`) !== step.definitionHash)
@@ -1193,6 +1437,36 @@ export async function deleteTestRunsByIds(ids: string[], targetProjectId: string
   await updateDashboardMetrics(targetProjectId)
 }
 
+function nativeQualificationLogs(receipt: {
+  engine: string
+  artifactHash: string
+  startedAt: Date
+  completedAt: Date | null
+  status: string
+  cancellationRequestedAt: Date | null
+  cancelledAt: Date | null
+}): LogEntry[] {
+  const logs: LogEntry[] = [
+    {
+      type: 'status',
+      timestamp: receipt.startedAt,
+      message: 'Native ' + receipt.engine + ' run reserved for retained source ' + receipt.artifactHash,
+    },
+  ]
+  if (receipt.cancellationRequestedAt)
+    logs.push({ type: 'status', timestamp: receipt.cancellationRequestedAt, message: 'Native cancellation requested.' })
+  if (receipt.completedAt)
+    logs.push({
+      type: 'status',
+      timestamp: receipt.completedAt,
+      message: receipt.cancelledAt
+        ? 'Native run cancelled with verified ownership.'
+        : receipt.status === 'COMPLETED'
+          ? 'Native runner completed; verify the retained report.'
+          : 'Native runner did not produce verified completed evidence.',
+    })
+  return logs
+}
 export async function getTestRunLogsService(
   testRunId: string,
   expectedTargetProjectId?: string,
@@ -1201,8 +1475,27 @@ export async function getTestRunLogsService(
 ): Promise<LogEntry[]> {
   const capsule = await client.testRun.findUnique({
     where: { runId: testRunId },
-    select: { runtimeCapsule: { select: { id: true } } },
+    select: {
+      targetProjectId: true,
+      runtimeCapsule: { select: { id: true } },
+      engineNativeQualification: {
+        select: {
+          engine: true,
+          artifactHash: true,
+          startedAt: true,
+          completedAt: true,
+          status: true,
+          cancellationRequestedAt: true,
+          cancelledAt: true,
+        },
+      },
+    },
   })
+  if (capsule?.engineNativeQualification) {
+    if (expectedTargetProjectId && capsule.targetProjectId !== expectedTargetProjectId)
+      throw new ServiceError('Test run not found.', 'NOT_FOUND', 404)
+    return nativeQualificationLogs(capsule.engineNativeQualification)
+  }
   if (!capsule?.runtimeCapsule) throw new ServiceError('TestRun has no immutable runtime capsule.', 'CONFLICT', 409)
   const text = await readTestRunArtifactText(
     createTestRunArtifactAccess(createTestRunArtifactContext(appraiseRoot), client),
@@ -1220,8 +1513,38 @@ export async function getTestRunLogTailService(
 ) {
   const capsule = await client.testRun.findUnique({
     where: { runId: testRunId },
-    select: { runtimeCapsule: { select: { id: true } } },
+    select: {
+      targetProjectId: true,
+      runtimeCapsule: { select: { id: true } },
+      engineNativeQualification: {
+        select: {
+          engine: true,
+          artifactHash: true,
+          startedAt: true,
+          completedAt: true,
+          status: true,
+          cancellationRequestedAt: true,
+          cancelledAt: true,
+        },
+      },
+    },
   })
+  if (capsule?.engineNativeQualification) {
+    if (capsule.targetProjectId !== expectedTargetProjectId)
+      throw new ServiceError('Test run not found.', 'NOT_FOUND', 404)
+    const text = formatLogsForStorage(nativeQualificationLogs(capsule.engineNativeQualification))
+    const bytes = Buffer.from(text, 'utf8')
+    const start = Math.max(0, bytes.length - Math.max(0, Math.min(maxBytes, 1048576)))
+    const selected = bytes.subarray(start).toString('utf8')
+    return {
+      text: selected,
+      truncated: start > 0,
+      startOffset: start,
+      endOffset: bytes.length,
+      partialStart: start > 0,
+      logs: parseStoredLogs(selected),
+    }
+  }
   if (!capsule?.runtimeCapsule) throw new ServiceError('TestRun has no immutable runtime capsule.', 'CONFLICT', 409)
   const access = createTestRunArtifactAccess(createTestRunArtifactContext(appraiseRoot), client)
   const artifact = await access.resolve({ runId: testRunId, kind: 'log', expectedTargetProjectId })
@@ -1242,7 +1565,11 @@ export type CancelTestRunOutcome =
 export async function cancelTestRunService(testRunId: string): Promise<CancelTestRunOutcome> {
   const testRun = await prisma.testRun.findUnique({
     where: { runId: testRunId },
-    include: { qualityJourneyExecutionBinding: true, runtimeCapsule: { select: { id: true } } },
+    include: {
+      qualityJourneyExecutionBinding: true,
+      runtimeCapsule: { select: { id: true } },
+      engineNativeQualification: { select: { id: true } },
+    },
   })
   if (!testRun) {
     return { kind: 'not_found' }
@@ -1260,6 +1587,14 @@ export async function cancelTestRunService(testRunId: string): Promise<CancelTes
       kind: 'invalid_state',
       message: 'Test run is not running, queued, or already being cancelled',
     }
+  }
+
+  if (testRun.engineNativeQualification) {
+    const { requestNativeFixtureRunCancellation } = await import('@/services/engine-native/native-test-run-stop')
+    const requested = await requestNativeFixtureRunCancellation(prisma, testRun.id)
+    return requested
+      ? { kind: 'already_cancelling' }
+      : { kind: 'invalid_state', message: 'Native run is no longer cancellable.' }
   }
 
   if (testRun.runtimeCapsule) {

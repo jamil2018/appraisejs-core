@@ -3,6 +3,7 @@ import {
   chatTurnPolicy,
   currentChatSession,
   priorChatContext,
+  memoryLines,
   delegateMarker,
   delegationFor,
   nativeDelegationArgs,
@@ -47,7 +48,7 @@ export async function bindNativeChatReply(
 ) {
   const name = chatReplyProviderNames[provider]
   const unavailable = () =>
-    new ServiceError(`Check ${name} in Integrations → AI providers, then return and send your draft.`, 'CONFLICT')
+    new ServiceError(`Check ${name} in Settings → AI providers, then return and send your draft.`, 'CONFLICT')
   if (!managedJourneyProviderEnabled(provider))
     throw new ServiceError(
       `${name} replies require a supported runtime on this computer. Your draft is still here.`,
@@ -88,7 +89,9 @@ export async function bindNativeChatReply(
       })
       const evidence =
         targetProjectId && !discussion ? await prepareCommandEvidence(content, targetProjectId, signal) : undefined
-      const message = discussion ? [...priorChatContext(), content].join('\n') : (evidence?.prompt ?? content)
+      const message = discussion
+        ? [...priorChatContext(), ...memoryLines(), content].join('\n')
+        : (evidence?.prompt ?? content)
       const delegate = evidence || discussion ? undefined : delegationFor(content)
       const read =
         targetProjectId && !discussion && !evidence
@@ -103,7 +106,7 @@ export async function bindNativeChatReply(
       const session = currentChatSession()
       const chatSession =
         discussion && session
-          ? { ...session, continuationPrompt: content }
+          ? { ...session, continuationPrompt: [...memoryLines(), content].join('\n') }
           : !evidence && !delegate && read && session
             ? { ...session, continuationPrompt: read.continuationPrompt }
             : undefined

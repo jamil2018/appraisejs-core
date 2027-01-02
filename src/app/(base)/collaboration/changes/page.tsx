@@ -1,4 +1,6 @@
 import { readPersonalDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
+import { connection } from '@/services/automation-repository/store'
+import { AutomationPublication } from './automation-publication'
 import { GitBranch, GitMerge } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
@@ -277,6 +279,9 @@ export default async function ChangesPage({ searchParams }: { searchParams: Prom
   const query = await searchParams
   const project = await requireActiveProject(typeof query.project === 'string' ? query.project : undefined)
   const back = changesBackLink(query)
+  const primary =
+    !back && !query.history && !query.view && !query.snapshot && !query.scenario && !query.group && !query.source
+  const saved = primary ? await connection(project) : null
   return (
     <div className="min-w-0 max-w-5xl space-y-4 lg:has-[[data-scenario-conversation=true]]:max-w-6xl">
       {back && (
@@ -286,12 +291,27 @@ export default async function ChangesPage({ searchParams }: { searchParams: Prom
       )}
       <header className="space-y-1">
         <PageHeader>Changes</PageHeader>
-        <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
-          {project.displayName}
-          {project.kind !== 'LOCAL_WORKSPACE' && ' · No local checkout'}
-        </p>
+        <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{project.displayName}</p>
       </header>
-      <ChangesContent project={project} query={query} />
+      {saved?.destination ? (
+        <AutomationPublication key={project.id + saved.revision} projectId={project.id} connection={saved} />
+      ) : (
+        primary && (
+          <Link className={link} href={withProjectScope(repositoryPath, project.id)}>
+            Connect an automation repository
+          </Link>
+        )
+      )}
+      {!primary || project.canonicalPath || project.kind === 'LOCAL_WORKSPACE' ? (
+        saved?.destination ? (
+          <details className="space-y-4">
+            <summary className="app-focus cursor-pointer rounded text-sm">Source checkout and team sync</summary>
+            <ChangesContent project={project} query={query} />
+          </details>
+        ) : (
+          <ChangesContent project={project} query={query} />
+        )
+      ) : null}
     </div>
   )
 }

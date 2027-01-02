@@ -32,6 +32,8 @@ type ExportedCase = {
   planHash: string
   sourceHash: string
   source: string
+  runtimeStepIds?: string[]
+  runtimeCollection?: { kind: string; reference: string; route: string }
   changesData?: boolean
 }
 
@@ -54,7 +56,7 @@ module.exports = defineConfig({
 const changesSkip = `    test.skip(report.status === 'SKIPPED' && !!report.reason, report.reason)
 `
 
-const runner = (changesData: boolean) => `const { execFile } = require('node:child_process')
+const runner = (changesData: boolean, live: boolean) => `const { execFile } = require('node:child_process')
 const { existsSync } = require('node:fs')
 const { join } = require('node:path')
 const { test, expect } = require('@playwright/test')
@@ -91,7 +93,12 @@ ${changesData ? changesSkip : ''}    const failed = report.steps.find(step => st
       : 'The scenario runner must pass'
     expect(result.code, reason).toBe(0)
     expect(report.status).toBe('PASSED')
-    expect(report.steps.map(step => step.status)).toEqual(scenario.approvedStepIds.map(() => 'PASSED'))
+${
+  live
+    ? `    if (scenario.runtimeStepIds) expect(report.steps.map(step => step.stepId)).toEqual(scenario.runtimeStepIds)
+`
+    : ''
+}    expect(report.steps.map(step => step.status)).toEqual(${live ? 'scenario.steps' : 'scenario.approvedStepIds'}.map(() => 'PASSED'))
   })
 }
 `
@@ -192,6 +199,8 @@ export function playwrightProjectFiles(projectId: string, cases: ExportedCase[])
       title: oneLine(item.title),
       tags: exportTags(item),
       steps: exportSteps(item),
+      runtimeCollection: item.runtimeCollection,
+      runtimeStepIds: item.runtimeStepIds,
       approvedStepIds,
       planHash,
       sourceHash,
@@ -214,7 +223,13 @@ export function playwrightProjectFiles(projectId: string, cases: ExportedCase[])
   add('package-lock.json', json(dependencyLock))
   add('playwright.config.cjs', config)
   add('cucumber-reporter.cjs', cucumberReporter)
-  add('tests/project.spec.cjs', runner(changesData))
+  add(
+    'tests/project.spec.cjs',
+    runner(
+      changesData,
+      cases.some(item => item.runtimeCollection),
+    ),
+  )
   add('.gitignore', 'node_modules/\ntest-results/\nplaywright-report/\n')
   add(
     'README.md',
@@ -242,8 +257,7 @@ Review the destination paths before copying the package and workflow into a repo
 review the conflict before replacing any files.
 
 The tests act as a visitor would. A test that submits a form or places an order sends that request to the site you
-chose, so point it at a test deployment. Tests use the values saved in AppraiseJS. If the site's data changes, update
-the test there and export it again.
+chose, so point it at a test deployment. ${cases.some(item => item.runtimeCollection) ? 'Tests marked runtimeCollection in appraise-project.json read public links and titles from the configured reference path at each run. The inventory check compares all identities, titles and order. Title search uses a unique current example. Other checks keep their saved values.' : "Tests use the values saved in AppraiseJS. If the site's data changes, update\nthe test there and export it again."}
 ${
   changesData
     ? `

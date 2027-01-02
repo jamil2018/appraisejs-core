@@ -14,7 +14,6 @@ import {
   workspaceHistoryLabel,
   workspaceHistoryQueryLimit,
   type HistorySearch,
-  type HistoryFilter,
 } from '@/lib/conversation/workspace-history'
 import { withProjectScope } from '@/lib/project-scope'
 
@@ -135,22 +134,18 @@ export function WorkspaceHistorySearch({
   projectId,
   className,
   children,
-  label = workspaceHistoryLabel,
   onNavigate,
   bookmark,
-  defaultFilter = 'all',
 }: {
   projectId: string
-  className: string
+  className?: string
   children?: ReactNode
-  label?: string
   onNavigate?: () => void
   bookmark?: HistorySearch
-  defaultFilter?: HistoryFilter
 }) {
   const trigger = useRef<HTMLButtonElement>(null)
   const input = useRef<HTMLInputElement>(null)
-  const empty = { filter: defaultFilter, query: '', page: 1 }
+  const empty: HistorySearch = { filter: 'all', query: '', page: 1 }
   const [search, setSearch] = useState<HistorySearch>(bookmark ?? empty)
   const [open, setOpen] = useState(Boolean(bookmark))
   function toggle(next: boolean) {
@@ -166,12 +161,19 @@ export function WorkspaceHistorySearch({
   }
   return (
     <Dialog open={open} onOpenChange={toggle}>
-      <DialogTrigger ref={trigger} aria-label={label} title={label} className={className}>
-        {children ?? <Search className="size-4" aria-hidden />}
-      </DialogTrigger>
+      {!bookmark && (
+        <DialogTrigger
+          ref={trigger}
+          aria-label={workspaceHistoryLabel}
+          title={workspaceHistoryLabel}
+          className={className}
+        >
+          {children ?? <Search className="size-4" aria-hidden />}
+        </DialogTrigger>
+      )}
       <DialogContent
         initialFocus={input}
-        finalFocus={trigger}
+        finalFocus={bookmark ? undefined : trigger}
         className="flex h-[min(36rem,calc(100dvh-2rem))] max-w-xl flex-col gap-3 overflow-hidden p-3 sm:p-4"
       >
         <DialogTitle className="shrink-0 px-1 pr-9 text-base">{workspaceHistoryLabel}</DialogTitle>

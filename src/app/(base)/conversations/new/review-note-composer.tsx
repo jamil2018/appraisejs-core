@@ -1,5 +1,7 @@
 'use client'
 
+import { ComposerTextarea } from '@/components/ui/composer-textarea'
+
 import { useActionState, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -27,9 +29,9 @@ export function ReviewNoteComposer({
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
       <label className="grid gap-1.5 text-sm">
         <span>Message</span>
-        <textarea
+        <ComposerTextarea
           name="content"
-          className="app-focus block w-full rounded-md border bg-background p-3"
+          className="app-focus block w-full rounded-md border bg-background p-3 data-[pointer-focus]:outline-none"
           rows={4}
           required
           maxLength={8000}

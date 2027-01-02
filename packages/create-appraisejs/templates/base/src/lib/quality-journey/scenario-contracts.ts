@@ -1,3 +1,4 @@
+import { repositoryTestDataSchema } from './repository-test-data'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 
@@ -25,6 +26,7 @@ export const coverageCheckSchema = z
   .strict()
 const behavioralIntentSchema = z
   .object({
+    repositoryTestData: repositoryTestDataSchema.optional(),
     title: text,
     narrative: text,
     requirementIds: sortedIds.optional(),

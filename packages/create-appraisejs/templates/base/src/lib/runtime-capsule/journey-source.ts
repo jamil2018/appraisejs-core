@@ -1,3 +1,4 @@
+import { nativeJourneyPolicyScopeSchema } from '@/lib/engine-native/managed-policy-scope'
 import { completedRerunContext } from '@/services/coordinator/journey-rerun-discovery'
 import type { VerifiedRun } from '../../../packages/cucumber-runtime/src/verified-run'
 import { hasVerifiedPreparedIntent, preparedIntentRelations } from '@/services/coordinator/prepared-approved-intent'
@@ -31,7 +32,7 @@ const legacyResourceHash = resourceHash.extend({
 const resourceHashes = z.array(z.union([resourceHash, legacyResourceHash]))
 const runtimeResourceHashes = (entries: z.infer<typeof resourceHashes>) =>
   entries.map(({ id, contentHash }) => ({ id, contentHash }))
-function executableJourneyStep(text: string, keyword: 'Given' | 'When' | 'Then' | 'And' | undefined) {
+export function executableJourneyStep(text: string, keyword: 'Given' | 'When' | 'Then' | 'And' | undefined) {
   if (!text || text !== text.trim() || /[\r\n\u2028\u2029]/.test(text))
     throw new Error('Journey step text must be a single Gherkin line.')
   if (/^(?:Given|When|Then|And|But) \S/.test(text)) return text
@@ -43,6 +44,20 @@ const sourceSchema = z
   .object({
     nativeTarget: z.enum(['playwright', 'selenium']).optional(),
     nativePreflight: z.literal('typed-v1').optional(),
+    retainedNativeSource: z
+      .object({
+        bindingId: z.string().min(1),
+        artifactHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+        environmentHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+        approvalHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+        policyScope: nativeJourneyPolicyScopeSchema.optional(),
+        tlsTrustHash: z
+          .string()
+          .regex(/^sha256:[a-f0-9]{64}$/)
+          .optional(),
+      })
+      .strict()
+      .optional(),
     preparedCapsuleId: z.string(),
     members: z.never().optional(),
     preparedCapsuleIds: z.never().optional(),
@@ -95,9 +110,19 @@ async function verifyTypedExecutionConsent(
     scope.environmentSnapshotHash !== cycle.environmentSnapshotHash ||
     scope.checkpoint !== `START_EXECUTION:${cycle.environmentId}:${cycle.browserEngine}` ||
     scope.preparedRuntimeCapsuleIds.length !== sources.length ||
+    (source.retainedNativeSource &&
+      (!scope.nativeSourceHashes ||
+        scope.nativeSourceHashes[source.preparedCapsuleId] !== source.retainedNativeSource.artifactHash ||
+        scope.nativePolicyScopes?.[source.preparedCapsuleId] !== source.retainedNativeSource.policyScope ||
+        scope.nativeTlsTrustHashes?.[source.preparedCapsuleId] !== source.retainedNativeSource.tlsTrustHash)) ||
     sources.some(
       item =>
         item.nativePreflight !== source.nativePreflight ||
+        (!!source.retainedNativeSource &&
+          (!item.retainedNativeSource ||
+            scope.nativeSourceHashes?.[item.preparedCapsuleId] !== item.retainedNativeSource.artifactHash ||
+            scope.nativePolicyScopes?.[item.preparedCapsuleId] !== item.retainedNativeSource.policyScope ||
+            scope.nativeTlsTrustHashes?.[item.preparedCapsuleId] !== item.retainedNativeSource.tlsTrustHash)) ||
         item.nativeTarget !== source.nativeTarget ||
         !scope.preparedRuntimeCapsuleIds.includes(item.preparedCapsuleId) ||
         scope.resourceHashes[item.preparedCapsuleId] !== hashRuntimeCapsuleValue(item.resourceHashes),
@@ -166,7 +191,7 @@ async function verifyPreparedSource(
     !hasVerifiedPreparedIntent(row) ||
     designer.environmentId !== cycle.environmentId ||
     cycle.browserEngine !== 'CHROMIUM' ||
-    source.nativeTarget ||
+    (source.nativeTarget && !source.retainedNativeSource) ||
     row.scenarioRevision.contentHash !== source.scenarioContentHash ||
     row.journeyId !== cycle.journeyId ||
     row.targetProjectId !== cycle.targetProjectId ||
@@ -193,7 +218,10 @@ async function verifyPreparedSource(
   if (
     !setup &&
     designPin(
-      { ...designPlan(design.origin, check), discoveryObservationId: scenario.enrichment.observationIds[0] },
+      {
+        ...designPlan(design.origin, check, source.retainedNativeSource ? source.nativeTarget : undefined),
+        discoveryObservationId: scenario.enrichment.observationIds[0],
+      },
       scenario,
     ) !== scenario.enrichment.feasibilityNotes[0]
   )
@@ -349,7 +377,8 @@ export async function loadJourneyCapsuleSourceInTransaction(client: Prisma.Trans
     requireCompatibleProjectAutomation(cycle.targetProjectId, project?.automationFramework, source.nativeTarget)
     const policy = await verifyPreparedSource(client, source, cycle, designs)
     if (policy) policies.push(policy)
-    if (source.nativePreflight) await verifyTypedExecutionConsent(client, source, cycle, sources)
+    if (source.nativePreflight || source.retainedNativeSource)
+      await verifyTypedExecutionConsent(client, source, cycle, sources)
     selection.push(...reviewedJourneySelection(await readBinding(client, cycle, source)))
   }
   if (policies.length && policies.length !== members.length)
@@ -497,6 +526,7 @@ export function verifyJourneyResourceBytes(
   source: Pick<JourneyCapsuleSource, 'resourceHashes'>,
   definitions: SealedRuntimeStepDefinition[],
   locators: Array<{ id: string; value: string; updatedAt: Date; targetProjectId: string }>,
+  operations = defaultOperationDefinitions,
 ) {
   const frozen = new Map(source.resourceHashes.map(item => [item.id, item.contentHash]))
   for (const definition of definitions) {
@@ -517,7 +547,7 @@ export function verifyJourneyResourceBytes(
   }
   for (const [id, contentHash] of frozen) {
     if (!id.startsWith('operation:')) continue
-    const operation = defaultOperationDefinitions.find(item => `operation:${item.id}:${item.version}` === id)
+    const operation = operations.find(item => `operation:${item.id}:${item.version}` === id)
     if (!operation || hashRuntimeCapsuleValue(operation) !== contentHash)
       throw new Error('Journey operation handler differs from its approved resource hash.')
   }

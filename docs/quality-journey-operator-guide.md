@@ -158,6 +158,11 @@ for evaluation.
    it enters both values in the same field and checks the final result. The run selects current records
    again, including a distinct second record when needed. A blocked, ambiguous or unsupported result
    may need clarification.
+   Before the first execution, an undecided managed scenario review offers **Suggest regressions**.
+   Inspect the source and expected result for each suggestion. **Revise criteria** sends the selected
+   comparisons back to the Analyzer. The original portfolio remains in history. Review the revised scope,
+   source of public examples and expected outcomes before allowing fresh discovery. The new design must
+   cite the new observations. A shared control on a different page cannot satisfy a named starting page.
    When the local runtime changes before either discovery worker starts, **Refresh and continue**
    can recheck a verified public search plan under the same approval and page permissions.
    After three unsuccessful reads, check the selected environment and use **Retry discovery**.
@@ -300,7 +305,7 @@ stages stay in the database. Developers can turn Studio on in `src/lib/journey-s
 ## Start a local server with managed workers
 
 Select **ChatGPT**, **Claude Code**, or **Grok Build** in the Journey brief. ChatGPT uses the same connection as
-ordinary Chat. Connect it through **Integrations → AI providers**. Appraise binds a new ChatGPT Journey to the
+ordinary Chat. Connect it through **Settings → AI providers**. Appraise binds a new ChatGPT Journey to the
 account used at Start. If that connection expires or changes, reconnect the original account to continue. ChatGPT
 and Claude Code offer **Default**, **Low**, **Medium** and **High** under **Effort**. Grok Build includes
 effort in its model variants. The project chat’s workspace lookup provider is selected separately.
@@ -335,8 +340,12 @@ or [Windows](product/chat.md#connect-a-provider) and choose
 ChatGPT, Claude Code and Grok Build can reuse verified resources for up to three idle minutes in the same
 Journey, project, account and model configuration. ChatGPT reuses model availability, Claude Code reuses
 the verified executable and Grok Build can keep its agent process running. Each assignment carries a complete current
-prompt. Confirmed follow-ups may continue the same role’s conversation. A change of account, configuration or runtime requires fresh setup. Activity shows
+prompt. ChatGPT sends each assignment over a fresh HTTP stream. A change of account, configuration or runtime requires fresh setup. Activity shows
 the current step, including request delivery, waiting for a reply and checking the result.
+
+If ChatGPT disconnects during analysis, wait for the worker lease to expire and refresh the Journey.
+Use **Start new analysis request** if offered. The previous outcome remains unknown and both
+requests may count toward usage. Recover a saved reply first whenever available.
 
 When a rejected design missed a required search result, **Create corrected design assignment** lets you
 request one more attempt after the normal retries. Appraise keeps the approved criteria and search examples.

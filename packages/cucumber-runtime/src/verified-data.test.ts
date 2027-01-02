@@ -11,6 +11,8 @@ it('keeps the independent result for derived terms and honors the approved sourc
     ['CASE_VARIANT', 'oAK tABLE'],
     ['PREFIX', 'Oak T'],
     ['FIRST_CHARACTER', 'O'],
+    ['WORD', 'Table'],
+    ['WORD_SPACE', 'Table '],
     ['BODY_WORD', 'handcrafted'],
   ] as const)
     expect(selectPublicData({ ...rule, variant }, examples)).toMatchObject({ query, expected: 'Oak Table' })
@@ -20,6 +22,17 @@ it('keeps the independent result for derived terms and honors the approved sourc
   expect(selectPublicData({ ...rule, variant: 'PUNCTUATION' }, examples, 'zzunused')?.query).toBe(absent.query + '?!')
   expect(selectPublicData({ ...rule, variant: 'LONG_TERM' }, examples, 'zzunused')?.query).toHaveLength(80)
   expect(selectPublicData(rule, [])).toBeUndefined()
+  expect(
+    selectPublicData({ ...rule, variant: 'WORD_PAIR' }, [{ role: 'heading', title: 'Oak Table Finish' }]),
+  ).toMatchObject({ query: 'Table Finish', expected: 'Oak Table Finish' })
+  expect(selectPublicData({ ...rule, variant: 'WORD_PAIR' }, [{ role: 'heading', title: 'Solo' }])).toBeUndefined()
+  expect(selectPublicData({ ...rule, variant: 'DEHYPHENATED' }, examples)).toBeUndefined()
+  expect(
+    selectPublicData({ ...rule, variant: 'DEHYPHENATED' }, [{ role: 'heading', title: 'Type-safe actions' }]),
+  ).toMatchObject({ query: 'Type safe actions', expected: 'Type-safe actions' })
+  expect(
+    selectPublicData({ ...rule, variant: 'WORD_SPACE' }, [{ role: 'heading', title: 'A'.repeat(80) }]),
+  ).toBeUndefined()
   const mixed = [{ role: 'link' as const, title: 'Unrelated' }, ...examples]
   expect(selectPublicData(rule, mixed)).toBeUndefined()
   expect(selectPublicData({ ...rule, first: false }, mixed)?.query).toBe('Oak Table')

@@ -2,7 +2,7 @@ import { grantAnalysisBrowser } from './analysis-browser-grant'
 import type { AnalysisBrowserGrant } from '@/lib/quality-journey/analysis-browser'
 import { appManagedAnalysisCorrectionIssuanceSchema } from './app-managed-analysis-correction-contract'
 import { canRetryInterruptedDesign } from './app-managed-design-interruption'
-import { isDesignerPreSubmissionRejection } from './managed-scenario-coverage'
+import { rejectedCoverageCheck, isDesignerPreSubmissionRejection } from './managed-scenario-coverage'
 import { readAssignedLeaseExpiry } from './ended-request-lease'
 import { recordSubmissionPayloadIdentity } from './quality-journey-submission-payload-observation'
 import { contendSharedResourceDomainsForJourneyCreation } from './quality-journey-shared-resource-guard-service'
@@ -38,6 +38,8 @@ import {
   invalidateUnsentProviderIntents,
   assertProviderReplacementSafe,
   assertHistoricalHubQuiescent,
+  assertManagedJourneyProviderQuiescent,
+  assertNoManagedWorkerReservation,
 } from './quality-journey-provider-recovery'
 import type { AppManagedWorkerReservation } from './app-managed-worker-pool'
 import { assertQualityJourneyMutable, assertQualityJourneyRecoverable } from './quality-journey-terminal'
@@ -59,6 +61,7 @@ import type {
   PrismaClient,
   QualityJourney,
   QualityJourneyCommand,
+  QualityJourneyDiscoveryRevision,
   QualityJourneyWorkAttempt,
   QualityJourneyWorkItem,
   QualityJourneyWorkAuthorization,
@@ -1626,6 +1629,63 @@ async function reissueCompletedScenarioDesignerWorkItem(
   beforeWrite: BeforeJourneyBusinessWrite,
 ) {
   if (!isCompletedActiveWorkItem(item, 'TEST_SCENARIO_DESIGNER', 'SCENARIO_DESIGN', row, activeWorkItemIds)) return item
+  const criteriaChange = !row.activeScenarioPortfolioRevisionId
+    ? await db.qualityJourneyScenarioPortfolioRevision.findFirst({
+        where: {
+          journeyId: row.id,
+          targetProjectId: row.targetProjectId,
+          cycleId: row.activeCycleId,
+          submittedWorkItemId: item.id,
+          status: 'REVISION_REQUIRED',
+        },
+        orderBy: { revision: 'desc' },
+      })
+    : null
+  if (criteriaChange) {
+    const command = await db.qualityJourneyCommand.findUnique({
+      where: { id: 'review-criteria-change:' + criteriaChange.id },
+    })
+    const discovery = row.activeDiscoveryRevisionId
+      ? await db.qualityJourneyDiscoveryRevision.findUnique({ where: { id: row.activeDiscoveryRevisionId } })
+      : null
+    if (
+      !command ||
+      !discovery ||
+      discovery.status !== 'COMPLETED' ||
+      discovery.id === criteriaChange.discoveryRevisionId ||
+      discovery.analysisRevisionId ===
+        (
+          await db.qualityJourneyDiscoveryRevision.findUniqueOrThrow({
+            where: { id: criteriaChange.discoveryRevisionId },
+          })
+        ).analysisRevisionId
+    )
+      throw new ServiceError('The reviewed criteria change has no distinct approved Discovery.', 'CONFLICT')
+    const [inputArtifacts, authorization, advisoryInputRefs] = await Promise.all([
+      completedDiscoveryScenarioInputs(row, db),
+      currentWorkAuthorization(item.id, db),
+      advisoryInputRefsForJourneyRole(row, item.role as QualityJourneyRole, db),
+    ])
+    if (!authorization) throw new ServiceError('The prior Scenario Designer authorization is unavailable.', 'CONFLICT')
+    await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(db, {
+      journeyId: row.id,
+      targetProjectId: row.targetProjectId,
+    })
+    await beforeWrite(db, { journeyId: row.id, targetProjectId: row.targetProjectId })
+    const reissued = await db.qualityJourneyWorkItem.update({
+      where: { id: item.id },
+      data: {
+        status: 'ELIGIBLE',
+        inputHash: workInputHash(row.stateHash, advisoryInputRefs),
+        inputArtifactRefsJson: json(inputArtifacts),
+        advisoryInputRefsJson: json(advisoryInputRefs),
+        roleContractDigest,
+        version: { increment: 1 },
+      },
+    })
+    await createWorkAuthorization(row, reissued, db, 3, authorization.id)
+    return reissued
+  }
   const [inputArtifacts, authorization, advisoryInputRefs] = await Promise.all([
     predecessorScenarioPortfolioInputArtifacts(row, db),
     currentWorkAuthorization(item.id, db),
@@ -2055,7 +2115,7 @@ export async function createQualityJourneyInTransaction(
       hostingMode,
       managedWorkerProvider,
       managedChatGptAccountKey: input.managedChatGptAccountKey,
-      autonomy: input.autonomy,
+      autonomy: input.autonomy && readJourneyAutonomy(input.autonomy),
       ...preferences,
       hostingProvenance: hostingMode === 'APP_SERVER_LOCAL_V1' ? 'EXPLICIT_INTERNAL_V1' : 'CREATED_COMPATIBILITY_V1',
       activeCycleId: cycleId,
@@ -2812,11 +2872,27 @@ async function resumeRefusedFactoryWork(row: QualityJourney, now: Date, tx: Pris
   return resumedAttemptIds
 }
 
+// Invert the design/discovery dependency at the application composition edge.
+// The kernel owns the transaction, exact authorization, and decision to refresh;
+// the design service supplies the already-reviewed recovery operation.
+type DesignerRecoveryOperations = {
+  discoveryRegistryState(
+    revision: QualityJourneyDiscoveryRevision,
+    tx: Prisma.TransactionClient,
+  ): Promise<'CURRENT' | 'RUNTIME_CHANGED' | 'REGISTRY_CHANGED'>
+  refreshRejectedSearchDesign(
+    scope: { journeyId: string; targetProjectId: string },
+    binding: CoordinatorSessionBinding,
+    tx: Prisma.TransactionClient,
+  ): Promise<string>
+}
+
 // Automatic replacement spends only the existing authorization. The operator can
 // explicitly request a new assignment for a completed, rejected coverage check.
-export async function requestQualityJourneyRejectedDesignerReplacement(
+export async function requestQualityJourneyRejectedDesignerReplacementWithRecovery(
   input: CoordinatorSessionBinding & { attemptId: string; expectedStateHash: string; expectedFailureHash: string },
-  client: PrismaClient = prisma,
+  client: PrismaClient,
+  recovery: DesignerRecoveryOperations,
   requestedBy: 'AUTOMATIC_VALIDATION' | 'LOCAL_UI' = 'AUTOMATIC_VALIDATION',
 ) {
   return client.$transaction(tx =>
@@ -2890,14 +2966,12 @@ export async function requestQualityJourneyRejectedDesignerReplacement(
         !interrupted &&
         failure.state === 'REJECTED' &&
         failure.rejection.kind === 'SCHEMA' &&
-        failure.rejection.issues.length === 1 &&
-        failure.rejection.issues[0]?.path === 'behavioralIntent.coverageChecks' &&
-        failure.rejection.issues[0]?.code === 'custom'
+        rejectedCoverageCheck(failure.rejection.issues)
       if (exhausted && !coverageRetry && failure.rejection.kind !== 'COVERAGE')
         throw new ServiceError('Quality Journey work has exhausted its maximum attempt budget.', 'CONFLICT')
       const readiness = getInternalScenarioAutomationReadiness('TEST_SCENARIO_DESIGNER')
       if (!readiness) throw new ServiceError('Designer readiness is unavailable.', 'CONFLICT')
-      const refresh = coverageRetry && (await needsRejectedDesignRefresh(journey, tx))
+      const refresh = coverageRetry && (await needsRejectedDesignRefresh(journey, tx, recovery))
       if (!refresh) await readiness(journey, attempt.workItem, tx)
       await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, input)
       await beforeWrite(tx, input)
@@ -2934,8 +3008,7 @@ export async function requestQualityJourneyRejectedDesignerReplacement(
             version: { increment: 1 },
           },
         })
-        const { refreshRejectedSearchDesign } = await import('./journey-design-service')
-        successorStateHash = await refreshRejectedSearchDesign(scope, input, tx)
+        successorStateHash = await recovery.refreshRejectedSearchDesign(scope, input, tx)
       } else if (exhausted) {
         await createWorkAuthorization(journey, attempt.workItem, tx, 1, authorization.id)
       }
@@ -2986,7 +3059,11 @@ export async function requestQualityJourneyRejectedDesignerReplacement(
   )
 }
 
-async function needsRejectedDesignRefresh(journey: QualityJourney, tx: Prisma.TransactionClient) {
+async function needsRejectedDesignRefresh(
+  journey: QualityJourney,
+  tx: Prisma.TransactionClient,
+  recovery: DesignerRecoveryOperations,
+) {
   const revision =
     journey.activeDiscoveryRevisionId &&
     (await tx.qualityJourneyDiscoveryRevision.findUnique({ where: { id: journey.activeDiscoveryRevisionId } }))
@@ -3000,8 +3077,7 @@ async function needsRejectedDesignRefresh(journey: QualityJourney, tx: Prisma.Tr
     parseArray(journey.activeWorkItemIdsJson).length !== 1
   )
     throw new ServiceError('The active design scope changed. Reload before retrying.', 'CONFLICT')
-  const { discoveryRegistryState } = await import('./quality-journey-discovery-service')
-  return (await discoveryRegistryState(revision, tx)) === 'RUNTIME_CHANGED'
+  return (await recovery.discoveryRegistryState(revision, tx)) === 'RUNTIME_CHANGED'
 }
 
 async function blockDesignerCoverageExhausted(
@@ -5329,6 +5405,126 @@ export async function requestApprovedCriteriaChange(
       throw new ServiceError('This Journey changed. Reload it before changing the criteria.', 'CONFLICT')
     const { stateHash } = await readJourney(scope.journeyId, scope.targetProjectId, tx)
     return stateHash
+  })
+}
+
+/** Return an unapproved scenario review to Analysis when its immutable criteria need expansion. */
+export async function requestReviewedCriteriaChange(
+  tx: Prisma.TransactionClient,
+  scope: { journeyId: string; targetProjectId: string },
+  expectedStateHash: string,
+  version: number,
+  feedback: string,
+) {
+  const row = await readJourney(scope.journeyId, scope.targetProjectId, tx)
+  const portfolio = row.activeScenarioPortfolioRevisionId
+    ? await tx.qualityJourneyScenarioPortfolioRevision.findFirst({
+        where: { ...scope, id: row.activeScenarioPortfolioRevisionId, cycleId: row.activeCycleId, status: 'IN_REVIEW' },
+        include: { decisions: true, qualityJourneyScenarioDecisionReceipts: true },
+      })
+    : null
+  const discovery = row.activeDiscoveryRevisionId
+    ? await tx.qualityJourneyDiscoveryRevision.findFirst({
+        where: { ...scope, id: row.activeDiscoveryRevisionId, cycleId: row.activeCycleId, status: 'COMPLETED' },
+        include: { analysisRevision: true },
+      })
+    : null
+  const design = await tx.journeyDesign.findFirst({ where: scope })
+  if (
+    row.status !== 'ACTIVE' ||
+    row.hostingMode !== 'APP_SERVER_LOCAL_V1' ||
+    row.stage !== 'SCENARIO_REVIEW' ||
+    row.stateHash !== expectedStateHash ||
+    parseArray(row.blockerIdsJson).length ||
+    parseArray(row.unresolvedQuestionIdsJson).length ||
+    parseArray(row.activeWorkItemIdsJson).length ||
+    !portfolio ||
+    portfolio.decisions.length ||
+    portfolio.qualityJourneyScenarioDecisionReceipts.length ||
+    !discovery ||
+    portfolio.discoveryRevisionId !== discovery.id ||
+    parseRecord(row.activeRevisionIdsJson).scenarioPortfolio !== portfolio.artifactRevisionId ||
+    !design ||
+    design.version !== version ||
+    design.status !== 'READY' ||
+    design.discoveryRevisionId !== discovery.id ||
+    design.pendingOperation
+  )
+    throw new ServiceError('This scenario review changed. Reload it before changing the criteria.', 'CONFLICT')
+  const [activeAttempts, materializations, executionCycles] = await Promise.all([
+    tx.qualityJourneyWorkAttempt.count({
+      where: {
+        workItem: scope,
+        status: { notIn: ['COMPLETED', 'CANCELLED', 'REFUSED', 'FAILED', 'EXPIRED'] },
+      },
+    }),
+    tx.qualityJourneyAutomationMaterialization.count({ where: { ...scope, portfolioRevisionId: portfolio.id } }),
+    tx.qualityJourneyExecutionCycle.count({ where: scope }),
+  ])
+  if (activeAttempts || materializations || executionCycles)
+    throw new ServiceError('This scenario review has work or execution authority that must finish first.', 'CONFLICT')
+  await assertNoManagedWorkerReservation(scope, tx)
+  await assertManagedJourneyProviderQuiescent(scope, tx)
+  return withHumanJourneyRepair(tx, scope, async beforeWrite => {
+    const retiredAt = new Date()
+    const reset = await tx.journeyDesign.updateMany({
+      where: { ...scope, version, status: 'READY', discoveryRevisionId: discovery.id, pendingOperation: null },
+      data: {
+        status: 'WAITING',
+        planJson: null,
+        runId: null,
+        discoveryRevisionId: null,
+        scopeHash: null,
+        environmentId: null,
+        version: { increment: 1 },
+      },
+    })
+    if (reset.count !== 1)
+      throw new ServiceError('This scenario review changed. Reload it before changing the criteria.', 'CONFLICT')
+    await tx.qualityJourney.update({
+      where: { id: row.id },
+      data: { activeDiscoveryRevisionId: null, activeScenarioPortfolioRevisionId: null },
+    })
+    await tx.qualityJourneyScenarioPortfolioRevision.update({
+      where: { id: portfolio.id },
+      data: { status: 'REVISION_REQUIRED', supersededAt: retiredAt },
+    })
+    await tx.qualityJourneyDiscoveryRevision.update({
+      where: { id: discovery.id },
+      data: { status: 'SUPERSEDED', supersededAt: retiredAt, rowVersion: { increment: 1 } },
+    })
+    await tx.qualityJourneyWorkAuthorization.updateMany({
+      where: {
+        workItemId: { in: [discovery.scoutWorkItemId, discovery.resourceWorkItemId, portfolio.submittedWorkItemId] },
+        revokedAt: null,
+      },
+      data: {
+        revokedAt: retiredAt,
+        revokedBy: 'RUNNER',
+        revocationReason: 'The reviewed scenario criteria are being changed.',
+      },
+    })
+    const { artifactId, artifactRevisionId, contentHash } = discovery.analysisRevision
+    const key = 'review-criteria-change:' + portfolio.id
+    const command = journeyCommandSchema.parse({
+      schemaVersion: 'appraise.quality-journey/v1',
+      ...scope,
+      actor: 'USER',
+      command: 'REQUEST_ANALYSIS_REVISION',
+      commandId: key,
+      idempotencyKey: key,
+      expectedStateHash,
+      inputArtifactRefs: [
+        { kind: 'ANALYSIS_CHARTER_REVISION', artifactId, revisionId: artifactRevisionId, contentHash },
+      ],
+      payload: { reviewedRevisionId: artifactRevisionId, reviewedHash: contentHash, feedback },
+    })
+    const { state, eventCount } = await loadKernelState(row, tx)
+    const applied = submitQualityJourneyCommand(state, command, eventCount + 1, 'REVIEWED_CRITERIA_CHANGE')
+    const result = await commitAppliedCommand(command, row, applied, eventCount, tx, beforeWrite)
+    if (result.outcome !== 'COMMITTED')
+      throw new ServiceError('This scenario review changed. Reload it before changing the criteria.', 'CONFLICT')
+    return (await readJourney(scope.journeyId, scope.targetProjectId, tx)).stateHash
   })
 }
 

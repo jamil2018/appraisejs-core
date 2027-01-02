@@ -80,6 +80,18 @@ it.each([{ items: [] }, { items: [{ id: 'private', name: 'Protected' }] }])(
 )
 
 describe('QualityJourneyCreateForm', () => {
+  it('only describes the brief when a relative path needs clarification', () => {
+    render(<QualityJourneyCreateForm projectId="project-1" projectName="Example project" />)
+    const field = screen.getByLabelText('What do you want to validate?')
+    expect(field).not.toHaveAttribute('aria-describedby')
+    expect(screen.queryByText('History')).toBeNull()
+    expect(screen.queryByText('Example project')).toBeNull()
+    fireEvent.change(field, { target: { value: 'Check /checkout' } })
+    expect(field).toHaveAccessibleDescription(/include its full URL/)
+    fireEvent.change(field, { target: { value: 'Check https://example.com/checkout' } })
+    expect(field).not.toHaveAttribute('aria-describedby')
+  })
+
   it('starts the editable chat offer with one click and replaces Chat with the Journey view', async () => {
     const prepareAction = vi.fn().mockResolvedValue({ success: true, draftId: 'draft-1' })
     render(
@@ -378,7 +390,7 @@ describe('QualityJourneyCreateForm', () => {
     const grok = await screen.findByRole('option', { name: 'Grok Build' })
     expect(grok).toHaveAttribute('aria-disabled', 'true')
     await user.hover(grok.parentElement!)
-    expect(await screen.findByText('Set up Grok Build in Integrations → AI providers to use it.')).toBeVisible()
+    expect(await screen.findByText('Set up Grok Build in Settings → AI providers to use it.')).toBeVisible()
     await user.keyboard('{Escape}{Escape}')
     expect(screen.getByText('Claude Code needs your sign-in.')).toBeVisible()
     expect(screen.getByRole('link', { name: 'Sign in to Claude Code' })).toHaveAttribute('target', '_blank')

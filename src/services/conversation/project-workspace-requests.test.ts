@@ -98,6 +98,6 @@ describe('project workspace requests', () => {
     const result = await answerProjectWorkspaceRequest({ targetProjectId: 'project-a', content })
 
     expect(result?.records).toEqual([{ kind: 'SETTINGS', id: 'project-a', title: 'Provider settings' }])
-    expect(result?.content).toContain('Open AI providers in Integrations')
+    expect(result?.content).toContain('Open AI providers in Settings')
   })
 })

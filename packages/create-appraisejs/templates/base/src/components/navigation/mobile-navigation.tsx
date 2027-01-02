@@ -1,5 +1,7 @@
 'use client'
 
+import { useParkComposerDraft } from './composer-draft'
+
 import Link from 'next/link'
 import { Menu, Route, Search, SquarePen } from 'lucide-react'
 import { useRef, useState, useEffect } from 'react'
@@ -16,7 +18,8 @@ import ActionsNavigation from './actions-navigation'
 import SettingsNavigation from './settings-navigation'
 import WorkspaceNavigation from './workspace-navigation'
 import NavCommand from './nav-command'
-import { aiProvidersNavigationItem, integrationNavigationItems } from './nav-command-helpers'
+import { integrationNavigationItems } from './nav-command-helpers'
+import { useSectionHref } from './project-resume'
 import ProjectSelector from './project-selector'
 import {
   currentNavigationArea,
@@ -45,6 +48,12 @@ export default function MobileNavigation({
   const [open, setOpen] = useState(false)
   const menuTrigger = useRef<HTMLButtonElement>(null)
   const area = currentNavigationArea(pathname)
+  const park = useParkComposerDraft()
+  const sectionLinks = {
+    chats: useSectionHref(projectId, '/conversations/new'),
+    workspace: useSectionHref(projectId, '/dashboard'),
+    actions: useSectionHref(projectId, '/actions'),
+  }
   const close = () => setOpen(false)
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 64rem)')
@@ -54,6 +63,8 @@ export default function MobileNavigation({
     desktop.addEventListener('change', closeOnDesktop)
     return () => desktop.removeEventListener('change', closeOnDesktop)
   }, [])
+
+  if (!projects.length && pathname === '/projects') return null
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -108,8 +119,13 @@ export default function MobileNavigation({
             {navigationAreas.map(({ id, label, href, Icon }) => (
               <Link
                 key={id}
-                href={projectScopedHref(href, projectId)}
+                href={
+                  id === 'chats' || id === 'workspace' || id === 'actions'
+                    ? sectionLinks[id]
+                    : projectScopedHref(href, projectId)
+                }
                 className={mobileLinkClass + ' aria-[current=true]:bg-accent'}
+                onNavigate={id === 'chats' ? undefined : park}
                 aria-current={area === id ? 'true' : undefined}
                 onClick={close}
               >
@@ -185,26 +201,24 @@ export default function MobileNavigation({
           )}
           {area === 'integrations' && (
             <>
-              {(projectId ? integrationNavigationItems : [aiProvidersNavigationItem]).map(
-                ({ href, label, icon: Icon }) => (
-                  <Link
-                    key={href}
-                    href={projectScopedHref(href, projectId)}
-                    prefetch={false}
-                    aria-current={
-                      pathname === href ||
-                      pathname.startsWith(href + '/') ||
-                      (href === '/collaboration/repository' && pathname === '/collaboration/github')
-                        ? 'page'
-                        : undefined
-                    }
-                    className={mobileLinkClass}
-                    onClick={close}
-                  >
-                    <Icon className="size-4 shrink-0" aria-hidden="true" /> {label}
-                  </Link>
-                ),
-              )}
+              {(projectId ? integrationNavigationItems : []).map(({ href, label, icon: Icon }) => (
+                <Link
+                  key={href}
+                  href={projectScopedHref(href, projectId)}
+                  prefetch={false}
+                  aria-current={
+                    pathname === href ||
+                    pathname.startsWith(href + '/') ||
+                    (href === '/collaboration/repository' && pathname === '/collaboration/github')
+                      ? 'page'
+                      : undefined
+                  }
+                  className={mobileLinkClass}
+                  onClick={close}
+                >
+                  <Icon className="size-4 shrink-0" aria-hidden="true" /> {label}
+                </Link>
+              ))}
             </>
           )}
           {area === 'settings' && <SettingsNavigation pathname={pathname} projectId={projectId} onNavigate={close} />}

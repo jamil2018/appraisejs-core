@@ -655,9 +655,18 @@ export function appManagedPreparationProjection(
   }
   return {
     choices,
+    memoryObjective:
+      role === 'TEST_SCENARIO_DESIGNER'
+        ? designer.analysisCharter.requirements.map((r: { statement: string }) => r.statement).join(' ')
+        : sourceScenarios
+            .flatMap(({ scenario }) => [
+              scenario.behavioralIntent.title,
+              ...scenario.behavioralIntent.steps.flatMap(step => [step.action, step.expected]),
+            ])
+            .join(' '),
     verifiedSelections:
       designScenarios?.length &&
-      designer.designPlans?.some(p => p.check.probe.live) &&
+      designer.designPlans?.some(p => p.check.probe.live || p.check.probe.dataRule) &&
       designScenarios.every(s => s.behavioralIntent.coverageChecks?.length)
         ? designScenarios
         : undefined,

@@ -99,6 +99,49 @@ describe('Quality Journey Phase 1 kernel', () => {
     expect(initial.events).toHaveLength(0)
   })
 
+  it('returns an unapproved scenario review to analysis only through the scoped repair', () => {
+    const review = createQualityJourneyKernelState({
+      journeyId: 'journey-1',
+      targetProjectId: 'target-1',
+      activeCycleId: 'cycle-1',
+      stage: 'SCENARIO_REVIEW',
+      activeRevisionIds: {
+        journey: 'journey-revision-1',
+        analysis: 'analysis-revision-1',
+        scenarioPortfolio: 'portfolio-revision-1',
+      },
+    })
+    const revision = command(review.stateHash, {
+      commandId: 'review-criteria-change-1',
+      idempotencyKey: 'review-criteria-change-1',
+      command: 'REQUEST_ANALYSIS_REVISION',
+      inputArtifactRefs: [
+        {
+          kind: 'ANALYSIS_CHARTER_REVISION',
+          artifactId: 'analysis-1',
+          revisionId: 'analysis-revision-1',
+          contentHash: digest('b'),
+        },
+      ],
+      payload: {
+        reviewedRevisionId: 'analysis-revision-1',
+        reviewedHash: digest('b'),
+        feedback: 'Add search boundary comparisons.',
+      },
+    })
+    expect(submitQualityJourneyCommand(review, revision).result).toMatchObject({
+      outcome: 'REJECTED',
+      code: 'TRANSITION_NOT_ALLOWED',
+    })
+    const resumed = submitQualityJourneyCommand(review, revision, 1, 'REVIEWED_CRITERIA_CHANGE')
+    expect(resumed.result).toMatchObject({ outcome: 'COMMITTED', successorStage: 'ANALYSIS' })
+    expect(resumed.state.activeRevisionIds).toEqual({
+      journey: 'journey-revision-1',
+      analysis: 'analysis-revision-1',
+    })
+    expect(resumed.state.activeCycleId).toBe('cycle-1')
+  })
+
   it('allows only the first command derived from a shared predecessor hash to advance', () => {
     const initial = createQualityJourneyKernelState({
       journeyId: 'journey-1',

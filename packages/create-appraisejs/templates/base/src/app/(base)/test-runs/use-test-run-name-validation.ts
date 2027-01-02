@@ -11,6 +11,7 @@ type NameValidationResult = {
 
 export function useTestRunNameValidation(id?: string) {
   const debounceTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pendingValidation = useRef<((value: NameValidationResult) => void) | null>(null)
 
   const checkNameUniqueness = useCallback(
     async (name: string): Promise<NameValidationResult> => {
@@ -51,6 +52,8 @@ export function useTestRunNameValidation(id?: string) {
       if (debounceTimeoutRef.current) {
         clearTimeout(debounceTimeoutRef.current)
       }
+      pendingValidation.current?.({ isValid: true })
+      pendingValidation.current = null
     }
   }, [])
 
@@ -61,7 +64,12 @@ export function useTestRunNameValidation(id?: string) {
           clearTimeout(debounceTimeoutRef.current)
         }
 
+        // A superseded validator must settle; otherwise the form can remain validating forever.
+        pendingValidation.current?.({ isValid: true })
+        pendingValidation.current = resolve
         debounceTimeoutRef.current = setTimeout(async () => {
+          debounceTimeoutRef.current = null
+          pendingValidation.current = null
           resolve(await checkNameUniqueness(name))
         }, 500)
       }),

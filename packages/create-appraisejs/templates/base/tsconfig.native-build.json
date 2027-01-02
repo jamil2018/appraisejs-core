@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.build.json",
+  "exclude": [
+    "node_modules",
+    "packages/create-appraisejs",
+    "packages/appraisejs",
+    "**/*.test.*",
+    "**/*.spec.*",
+    "**/__tests__/**",
+    "**/__mocks__/**",
+    "automation/steps",
+    "packages/cucumber-runtime/src/index.ts",
+    "packages/cucumber-runtime/src/hooks.ts",
+    "packages/cucumber-runtime/src/parameter-types.ts",
+    "packages/cucumber-runtime/src/cli.ts",
+    "packages/cucumber-runtime/src/world.ts"
+  ]
+}

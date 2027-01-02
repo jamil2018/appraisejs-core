@@ -29,6 +29,7 @@ export async function approveConversationScenarios(
   await recordQualityJourneyScenarioDecisionInTransaction(
     {
       expectedReviewHash: input.reviewHash,
+      placementHash: input.placementHash,
       approvedScenarioRevisionIds,
       rejectedScenarioRevisionIds: [],
       command: {

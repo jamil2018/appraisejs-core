@@ -35,7 +35,8 @@ test.describe('Chat-first project setup scope', () => {
 
     const otherTab = await context.newPage()
     await otherTab.goto('/projects')
-    await otherTab.getByRole('button', { name: 'Select Other project' }).click()
+    await otherTab.getByRole('button', { name: /^Active project:/ }).click()
+    await otherTab.getByRole('option', { name: 'Other project', exact: true }).click()
     await expect
       .poll(async () => {
         const cookie = (await context.cookies()).find(item => item.name === 'appraise-active-project')
@@ -79,7 +80,8 @@ test.describe('Chat-first project setup scope', () => {
     await page.goto(`/test-runs?project=${north}`)
     const otherTab = await context.newPage()
     await otherTab.goto('/projects')
-    await otherTab.getByRole('button', { name: 'Select Other project' }).click()
+    await otherTab.getByRole('button', { name: /^Active project:/ }).click()
+    await otherTab.getByRole('option', { name: 'Other project', exact: true }).click()
     await expect
       .poll(async () => {
         return (await context.cookies()).find(item => item.name === 'appraise-active-project')?.value
@@ -94,25 +96,31 @@ test.describe('Chat-first project setup scope', () => {
     await otherTab.close()
   })
 
-  test('the first-launch Projects page explains selection and restores focus after registration is dismissed', async ({
-    baseURL,
-    browser,
-  }) => {
-    const page = await browser.newPage({ baseURL })
-    try {
-      await page.goto('/')
-      await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
-      await expect(page.getByText(/Select a project to continue/)).toBeVisible()
-      await expect(page.getByRole('dialog')).toHaveCount(0)
-      const register = page.getByRole('button', { name: 'Register project', exact: true })
-      await register.press('Enter')
-      await expect(page.getByRole('dialog', { name: 'Register project', exact: true })).toBeVisible()
-      await page.keyboard.press('Escape')
-      await expect(page.getByRole('dialog')).toHaveCount(0)
-      await expect(register).toBeFocused()
-    } finally {
-      await page.close()
+  test('the selector carries a project across sections and reopens it on launch', async ({ page }) => {
+    await page.goto('/conversations/new?project=' + seededIds.targetProject)
+    const selector = page.getByRole('button', { name: /^Active project:/ })
+    await selector.click()
+    await page.getByRole('combobox', { name: 'Search projects' }).fill('Other')
+    await page.getByRole('option', { name: 'Other project', exact: true }).click()
+    const areas = page.getByRole('navigation', { name: 'App sections' })
+    for (const [name, path] of [
+      ['Workspace', '/dashboard'],
+      ['Actions', '/actions'],
+      ['Chats', '/conversations/new'],
+    ]) {
+      await expect(selector).toHaveAccessibleName('Active project: Other project')
+      await areas.getByRole('link', { name, exact: true }).click()
+      await expect(page).toHaveURL(path + '?project=' + otherProjectId)
     }
+    await page.goto('/')
+    await expect(page).toHaveURL('/quality-journeys/new?project=' + otherProjectId)
+    await selector.click()
+    await page.getByRole('button', { name: 'New project', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Register project', exact: true })
+    await expect(dialog).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(selector).toBeFocused()
   })
 
   test('provider setup stays in protected Settings and returns to the original saved chat', async ({
@@ -131,12 +139,13 @@ test.describe('Chat-first project setup scope', () => {
     })
     await expect(setupLink).toHaveAttribute(
       'href',
-      `/collaboration/ai-providers?project=${originalProjectId}&returnTo=${encodeURIComponent(chatPath)}`,
+      `/settings/ai-providers?project=${originalProjectId}&returnTo=${encodeURIComponent(chatPath)}`,
     )
 
     const otherTab = await context.newPage()
     await otherTab.goto('/projects')
-    await otherTab.getByRole('button', { name: 'Select Other project' }).click()
+    await otherTab.getByRole('button', { name: /^Active project:/ }).click()
+    await otherTab.getByRole('option', { name: 'Other project', exact: true }).click()
     await expect
       .poll(async () => {
         const cookie = (await context.cookies()).find(item => item.name === 'appraise-active-project')
@@ -147,7 +156,7 @@ test.describe('Chat-first project setup scope', () => {
     await setupLink.click()
     await expect(page.getByRole('heading', { name: 'AI providers' })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Return to chat' })).toHaveAttribute('href', chatPath)
-    await expect(page).toHaveURL(/\/collaboration\/ai-providers\?/)
+    await expect(page).toHaveURL(/\/settings\/ai-providers\?/)
     await page.getByRole('link', { name: 'Grok Build', exact: true }).click()
     await expect(page.getByRole('region', { name: 'Grok Build', exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Return to chat' })).toHaveAttribute('href', chatPath)

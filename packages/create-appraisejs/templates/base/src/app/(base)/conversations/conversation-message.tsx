@@ -18,6 +18,7 @@ import type { ConversationMessage } from '@/services/conversation/conversation-s
 
 import { ChatReplyMarkdown } from './chat-reply-markdown'
 import { ChatHistoricalRerunCard } from './chat-historical-rerun-card'
+import { ChatDraftedTests } from './chat-drafted-tests'
 import { ChatTestPreview } from './chat-test-preview'
 import { ChatSavedRunCard } from './chat-saved-run-card'
 import { ChatExportDownload } from './chat-export-download'
@@ -28,25 +29,40 @@ import { CaseDeletionReviewCard } from './case-deletion-review-card'
 import { ProviderLabel, UserMessage } from './chat-message-labels'
 import { assistantMessageClass } from './conversation-message-styles'
 
-function MessageRecord({
-  projectId,
-  conversationId,
-  conversationPath,
-  messageId,
-  record,
-  autonomy,
-}: {
+type MessageRecordProps = {
   projectId: string
   conversationId: string
   conversationPath: string
   messageId: string
   record: ConversationRecord
   autonomy?: JourneyAutonomy
-}) {
-  if (record.kind === 'TEST_SUITE' && record.destination === 'create' && record.suitePrefill) {
+}
+
+function chatRecordHref({ projectId, conversationId, messageId, record, conversationPath }: MessageRecordProps) {
+  const recordHref = workspaceRecordHref(projectId, record, { conversationId, messageId })
+  const href =
+    record.kind === 'SETTINGS'
+      ? `${recordHref}&${new URLSearchParams({ returnTo: withProjectScope(conversationPath, projectId) })}`
+      : record.kind === 'LOCATOR' && record.destination === 'create'
+        ? `${recordHref}&${new URLSearchParams({ fromChat: conversationId })}`
+        : recordHref
+  return href
+}
+
+function creationOffer({ record, projectId, conversationId, messageId, autonomy }: MessageRecordProps) {
+  if (record.testDraft && record.kind === 'TEST_CASE' && record.id === projectId)
+    return (
+      <ChatDraftedTests
+        draft={record.testDraft}
+        projectId={projectId}
+        conversationId={conversationId}
+        messageId={messageId}
+      />
+    )
+  if (record.kind === 'TEST_SUITE' && record.suitePrefill) {
     return <ChatSuiteOffer scope={{ targetProjectId: projectId, conversationId, messageId }} />
   }
-  if (record.kind === 'QUALITY_JOURNEY' && record.destination === 'create' && record.journeyDraftId) {
+  if (record.kind === 'QUALITY_JOURNEY' && record.journeyDraftId) {
     return (
       <JourneyBriefOffer
         projectId={projectId}
@@ -56,19 +72,28 @@ function MessageRecord({
       />
     )
   }
+  return null
+}
+
+function MessageRecord(props: MessageRecordProps) {
+  if (props.record.destination === 'create') {
+    const offer = creationOffer(props)
+    if (offer) return offer
+  }
+  return <RecordLink {...props} />
+}
+
+function chatAttachment(record: ConversationRecord) {
+  if (record.destination) return
+  if (record.kind === 'TEST_CASE' || record.kind === 'TEST_RUN' || record.kind === 'REPORT')
+    return journeyReferenceFromChat({ kind: record.kind, id: record.id })
+}
+
+function RecordLink({ projectId, conversationId, conversationPath, messageId, record }: MessageRecordProps) {
   // Replies saved while Studio was available can still point at it.
   if (!journeyStudioEnabled && isStudioRecord(record.kind)) return null
-  const attachment =
-    !record.destination && (record.kind === 'TEST_CASE' || record.kind === 'TEST_RUN' || record.kind === 'REPORT')
-      ? journeyReferenceFromChat({ kind: record.kind, id: record.id })
-      : undefined
-  const recordHref = workspaceRecordHref(projectId, record, { conversationId, messageId })
-  const href =
-    record.kind === 'SETTINGS'
-      ? `${recordHref}&${new URLSearchParams({ returnTo: withProjectScope(conversationPath, projectId) })}`
-      : record.kind === 'LOCATOR' && record.destination === 'create'
-        ? `${recordHref}&${new URLSearchParams({ fromChat: conversationId })}`
-        : recordHref
+  const attachment = chatAttachment(record)
+  const href = chatRecordHref({ projectId, record, conversationId, messageId, conversationPath })
   return (
     <div className="flex min-w-0 gap-1">
       <Link
@@ -205,9 +230,11 @@ export function ConversationMessageItem({
             )}
           </ChatNextStep>
         )}
-        {!fromUser && record?.destination === 'create' && !record.journeyDraftId && !record.suitePrefill && (
-          <p className="text-sm font-medium">{creationQuestion(record.kind)}</p>
-        )}
+        {!fromUser &&
+          record?.destination === 'create' &&
+          !record.journeyDraftId &&
+          !record.suitePrefill &&
+          !record.testDraft && <p className="text-sm font-medium">{creationQuestion(record.kind)}</p>}
         {message.file && (
           <details className="rounded-xl border border-border bg-card text-sm">
             <summary className="app-focus flex cursor-pointer list-none items-center gap-2 rounded-xl px-3 py-2 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">

@@ -202,6 +202,31 @@ it('binds only the complete ordered set of verified designs and retains other fi
       issued.map(({ scenarioKey, behavioralIntent, enrichment }) => ({ scenarioKey, behavioralIntent, enrichment })),
     ),
   )
+  const proposed = (key: string) => ({
+    arguments: {
+      portfolio: {
+        scenarios: ['first', 'next'],
+        repositoryChecks: [
+          { scenarioKey: key, data: { mode: 'live', referencePath: '/library' } },
+          { scenarioKey: 'next', data: { mode: 'fixed' } },
+        ],
+      },
+    },
+  })
+  expect(normalize(proposed('first'))).toMatchObject({
+    arguments: {
+      portfolio: {
+        scenarios: [
+          {
+            scenarioKey: 'first',
+            behavioralIntent: { title: 'Search', repositoryTestData: { mode: 'live', referencePath: '/library' } },
+          },
+          { scenarioKey: 'next', behavioralIntent: { title: 'Search', repositoryTestData: { mode: 'fixed' } } },
+        ],
+      },
+    },
+  })
+  expect(() => normalize(proposed('next'))).toThrow('exact submission contract')
   for (const invalid of [['first'], ['first', 'first'], ['next', 'first'], ['first', 'unknown'], issued, null])
     expect(() => normalize(call(invalid))).toThrow('exact submission contract')
 })

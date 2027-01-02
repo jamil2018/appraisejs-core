@@ -12,7 +12,7 @@ export function queryDescription(probe: DesignProbe) {
   if (!rule) return '“' + probe.query + '”'
   return dataQueryDescription(rule)
 }
-function dataQueryDescription(
+export function dataQueryDescription(
   rule: Pick<NonNullable<DesignProbe['dataRule']>, 'variant' | 'first' | 'articlesOnly' | 'different'>,
 ) {
   const record =
@@ -20,6 +20,10 @@ function dataQueryDescription(
     (rule.articlesOnly ? 'article title' : 'record name')
   return {
     MATCH: record,
+    WORD: 'the longest word in ' + record,
+    WORD_PAIR: 'the longest word and its adjacent word in ' + record,
+    WORD_SPACE: 'the longest word in ' + record + ' followed by a space',
+    DEHYPHENATED: record + ' with hyphens replaced by spaces',
     CASE_VARIANT: record + ' with changed case',
     PREFIX: 'the first half of ' + record,
     FIRST_CHARACTER: 'the first character of ' + record,

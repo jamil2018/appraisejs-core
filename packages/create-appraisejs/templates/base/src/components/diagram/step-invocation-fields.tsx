@@ -14,6 +14,7 @@ import { Crosshair } from 'lucide-react'
 import { useState } from 'react'
 
 import type { StepInvocationResources } from './step-invocation-resources'
+import { NativeFixtureField } from './native-fixture-field'
 
 type StepInvocationFieldsProps = {
   definition: StepDefinitionOption
@@ -337,23 +338,55 @@ function StepInvocationFieldControl(props: FieldControlProps) {
   )
 }
 
+const nativeContractNotes: Record<string, string> = {
+  'browser.downloads.save.download.to.path':
+    'Target path: use artifact:<file-name>. It retains a new file in the run evidence, never overwrites a machine path.',
+  'browser.data.diagnostics.log.stored.variable':
+    'Log a typed runtime variable. Synthetic generated data can be shown; unknown browser text, passwords, and opaque file/page references are redacted.',
+  'browser.random.data.generate.random.password.and.save.in.variable':
+    'Generate a private runtime password. Use a stored-value fill on a password input; raw secret values are never written into source or report.',
+  'browser.synchronization.wait.for.popup':
+    'Wait for and store a typed popup reference in the case; only explicitly tracked windows can be switched to.',
+  'browser.pointer.force.click.element':
+    'Force-click semantics are specific to the selected engine. Review the generated native function before running.',
+  'browser.structured.operations.run.structured.locator.operation':
+    'Name a qualified native locator method and supply its typed JSON arguments/options; reviewed fixture references are required for setInputFiles.',
+  'browser.structured.operations.run.structured.page.operation':
+    'Name a qualified native page method and its typed JSON arguments/options. The source is prepared into a direct function, not interpreted at runtime.',
+}
+
 export function StepInvocationFields({ definition, values, errors, onChange, resources }: StepInvocationFieldsProps) {
   return (
     <div className="space-y-3">
+      {resources?.nativeFixtureProjectId && nativeContractNotes[definition.reference.id] && (
+        <p className="text-xs text-muted-foreground">{nativeContractNotes[definition.reference.id]}</p>
+      )}
       {definition.inputs.map(input => {
         const id = `invocation-${input.name}`
         const error = errors[input.name]
         return (
           <div key={input.name} className="space-y-1">
             {input.type === 'locator' || input.type === 'boolean' ? null : <Label htmlFor={id}>{input.name}</Label>}
-            <StepInvocationFieldControl
-              input={input}
-              id={id}
-              value={values[input.name]}
-              error={error}
-              onChange={value => onChange(input.name, value)}
-              resources={resources}
-            />
+            {((definition.reference.id === 'browser.forms.upload.file' && input.name === 'filePath') ||
+              (definition.reference.id === 'browser.visual.compare.baseline' && input.name === 'baselineRef')) &&
+            resources?.nativeFixtureProjectId ? (
+              <NativeFixtureField
+                projectId={resources.nativeFixtureProjectId}
+                id={id}
+                value={values[input.name]}
+                error={error}
+                onChange={value => onChange(input.name, value)}
+              />
+            ) : (
+              <StepInvocationFieldControl
+                input={input}
+                id={id}
+                value={values[input.name]}
+                error={error}
+                onChange={value => onChange(input.name, value)}
+                resources={resources}
+              />
+            )}
             {input.type === 'boolean' ? (
               <p id={`${id}-boolean-help`} className="text-sm text-muted-foreground">
                 Expect active when selected; expect inactive when clear.

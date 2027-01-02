@@ -184,6 +184,10 @@ async function invoke(
         release()
       }
     }
+    if (definition.execution.kind === 'native-operation')
+      throw new Error(
+        `Step ${definition.identity.id} requires its reviewed native-engine artifact; legacy dispatch is unavailable.`,
+      )
     if (definition.execution.kind === 'unbound') throw new Error(`Step ${definition.identity.id} is not executable.`)
 
     const outputs = new Map<string, unknown>()

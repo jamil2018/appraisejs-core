@@ -85,8 +85,8 @@ export default async function HelpPage({ searchParams }: { searchParams?: Promis
           </CardHeader>
           <CardContent className="space-y-3 p-4 pt-0 text-sm text-muted-foreground">
             <p>
-              Manage assistant connections under Integrations → AI providers. Open the Journey for recovery controls if
-              work is interrupted.
+              Manage assistant connections under Settings → AI providers. Open the Journey for recovery controls if work
+              is interrupted.
             </p>
             <Button size="sm" variant="outline" render={<Link href={scoped(AI_PROVIDERS_PATH)} />} nativeButton={false}>
               Open AI providers

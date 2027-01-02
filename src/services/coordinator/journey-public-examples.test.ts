@@ -162,3 +162,47 @@ it('rejects collisions beyond the sampled titles and stops when all candidates o
     await browser.close()
   }
 }, 25000)
+
+it('hydrates the public first page only from a known listing reference and rejects extra filters and unrelated actions', async () => {
+  const id = 'a'.repeat(42)
+  const seen: string[] = []
+  const server = createServer((req, res) => {
+    if (req.method === 'POST') {
+      seen.push(String(req.headers['next-action']))
+      res.writeHead(200, { 'content-type': 'text/x-component' }).end('1:{"data":[],"page":1}\n')
+    } else if (req.url === '/main.js') {
+      res.writeHead(200, { 'content-type': 'application/javascript' }).end(`
+ const c={createServerReference(id){return id}}
+ const id=c.createServerReference("${id}",c.callServer,void 0,c.findSourceMapURL,"getPaginatedArticles")
+ async function run(){
+ for(const [key,params] of [['unknown',{page:1,limit:10}],[id,{page:1,limit:10,extra:true}],[id,{page:1,limit:10}],[id,{page:1,limit:10}]]){
+ try{const r=await fetch('/',{method:'POST',headers:{'next-action':key},body:JSON.stringify([params])})
+ if(r.ok)document.querySelector('main').innerHTML='<article><h2>New title</h2></article>'}catch{}
+ }}
+ run()`)
+    } else res.writeHead(200, { 'content-type': 'text/html' }).end('<main></main><script src="/main.js"></script>')
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+    const read = await readPublicExamples(
+      {
+        journeyId: 'j',
+        targetProjectId: 'p',
+        environmentId: 'e',
+        scopeHash: 's',
+        origin,
+        routes: ['/'],
+        allowSearch: false,
+        loadResources: true,
+      },
+      '/',
+      false,
+      true,
+    )
+    expect(seen).toEqual([id])
+    expect(read?.examples[0]?.title).toBe('New title')
+  } finally {
+    server.close()
+  }
+}, 20000)

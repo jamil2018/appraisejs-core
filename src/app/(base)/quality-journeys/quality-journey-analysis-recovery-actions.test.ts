@@ -2,6 +2,8 @@ import { beforeEach, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   project: vi.fn(),
   saved: vi.fn(),
+  interrupted: vi.fn(),
+  restart: vi.fn(),
   correction: vi.fn(),
   recover: vi.fn(),
   issue: vi.fn(),
@@ -9,6 +11,10 @@ const mocks = vi.hoisted(() => ({
   revalidate: vi.fn(),
 }))
 vi.mock('@/lib/active-project', () => ({ requireActiveProjectForMutation: mocks.project }))
+vi.mock('@/services/coordinator/app-managed-analysis-interruption', () => ({
+  getAppManagedAnalysisInterruption: mocks.interrupted,
+  issueAppManagedAnalysisInterruption: mocks.restart,
+}))
 vi.mock('@/services/coordinator/app-managed-analysis-correction', () => ({
   getAppManagedAnalysisCorrection: mocks.correction,
   issueAppManagedAnalysisCorrection: mocks.issue,
@@ -27,6 +33,19 @@ const scope = { journeyId: 'journey', expectedStateHash: hash }
 beforeEach(() => {
   vi.resetAllMocks()
   mocks.project.mockResolvedValue({ id: 'project' })
+})
+it('starts a distinct analysis request only after explicit recovery', async () => {
+  const proof = { attemptId: 'old', failureHash: hash }
+  const expectedStateHash = 'sha256:' + '2'.repeat(64)
+  mocks.interrupted.mockResolvedValue(proof)
+  mocks.restart.mockResolvedValue({ expectedStateHash })
+  const recovery = await readJourneyAnalysisRecovery(scope)
+  expect(recovery).toEqual({ kind: 'interrupted', ...proof })
+  expect(mocks.restart).not.toHaveBeenCalled()
+  await expect(resumeJourneyAnalysis({ ...scope, recovery })).resolves.toMatchObject({ success: true })
+  expect(mocks.restart).toHaveBeenCalledWith({ ...scope, targetProjectId: 'project', ...proof })
+  expect(mocks.issue).not.toHaveBeenCalled()
+  expect(mocks.schedule).toHaveBeenCalledWith({ ...scope, targetProjectId: 'project', expectedStateHash })
 })
 it('recovers an existing proposal first and schedules no new worker', async () => {
   const retained = { attemptId: 'attempt', candidateHash: hash }

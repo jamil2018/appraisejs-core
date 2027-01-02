@@ -237,6 +237,10 @@ function ReportReviewControls({
     <section className="space-y-3" aria-label="Full report review controls">
       {item.report.remediation ? (
         <RemediationScope remediation={item.report.remediation}>
+          <p>
+            Each selected test gets a separately numbered correction in its own suite in the original module. The
+            original tests and evidence stay unchanged.
+          </p>
           <Button disabled={isPending} onClick={() => submit('approve')} size="sm">
             Approve test correction
           </Button>

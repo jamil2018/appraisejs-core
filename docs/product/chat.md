@@ -2,9 +2,9 @@
 
 ## Start locally
 
-Select your project in **Chats**. On a blank start page, choose **Chat** or **Journey** at the top to
+Select your project at the top of the sidebar. On a blank start page, choose **Chat** or **Journey** at the top to
 switch composers in the same project. The switch carries your text, autonomy and explicit model choices in the current tab.
-If you leave the model settings untouched, each mode uses its own [defaults](settings.md). Attachments stay specific to each mode. Reloading or switching projects clears the unsent draft and its choices.
+If you leave the model settings untouched, each mode uses its own [defaults](settings.md). Attachments stay specific to each mode. Switching projects keeps separate drafts in this tab. Reloading clears them.
 
 Codex is available only for Journeys. Chat shows its own provider when you switch from Codex. Return to
 Journey to resume with Codex, or pick a different provider or model in Chat to carry it back instead.
@@ -28,6 +28,14 @@ In Chat, expand **Model routing** and pick a secondary model to see the automati
 options. Both start off. Switching to Journey pauses Chat routing. Returning to Chat restores the
 secondary model, routing options, worker limit and any one-message override. Changing providers or
 making the secondary model primary clears incompatible routing. Effort applies to the primary model. [See which commands can use a secondary model](../chat-project-tools.md#optional-model-routing).
+
+## Project memory
+
+Ordinary Chat messages and Journey discussions can include up to eight relevant summaries from the selected
+project’s [Understandings](journey.md#understandings). These can include behavior descriptions, observed facts,
+feature paths and relationships. Delegated analysts can receive the same summaries. Run logs, source links and
+test outcomes are excluded from memory. Chat still uses project tools to check current results.
+Local slash commands and their optional summary requests do not include this memory.
 
 ## Find an older conversation
 
@@ -69,7 +77,7 @@ Open the failed step to see the full evidence, including the approval and report
 Use authorized test data only.
 Ordinary provider messages can include recent eligible turns and [project data](#ask-about-your-project). Keep secrets out of chat.
 
-Open **Integrations → AI providers** before writing a Journey brief. Choose a connection and finish sign-in
+Open **Settings → AI providers** before writing a Journey brief. Choose a connection and finish sign-in
 in the provider window. Return to Appraise and wait for the connection and model list.
 While Appraise checks a connection, you can switch providers or return to your work. If a check fails,
 choose **Try again** on the provider card.

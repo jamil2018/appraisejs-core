@@ -100,5 +100,24 @@ export async function recoverOrphanedCapsuleRuns(client: PrismaClient = prisma):
     }
   }
   if (recovered) console.log(`[OrphanedRunRecovery] Marked ${recovered} interrupted test run(s) as stopped.`)
+  if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1') {
+    const { recoverInterruptedNativeFixtureRun } = await import('@/services/engine-native/native-test-run-stop')
+    const native = await client.engineNativeQualificationReceipt.findMany({
+      where: {
+        testRunId: { not: null },
+        status: 'RUNNING',
+        startedAt: { lt: processStartedAt },
+        ownedProcessGroupId: { not: null },
+      },
+      select: { testRunId: true },
+    })
+    for (const candidate of native) {
+      if (
+        candidate.testRunId &&
+        (await recoverInterruptedNativeFixtureRun(client, candidate.testRunId, processStartedAt))
+      )
+        recovered++
+    }
+  }
   return recovered
 }

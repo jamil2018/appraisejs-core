@@ -36,7 +36,7 @@ export async function answerProjectWorkspaceRequest(input: {
   ) {
     return {
       content:
-        'Open AI providers in Integrations to complete provider setup. Check the account status there before continuing.',
+        'Open AI providers in Settings to complete provider setup. Check the account status there before continuing.',
       records: [{ kind: 'SETTINGS', id: input.targetProjectId, title: 'Provider settings' }],
     }
   }
@@ -54,11 +54,11 @@ export async function answerProjectWorkspaceRequest(input: {
     const projects = (await listTargetProjects()).filter(project => matches(project.displayName, query))
     if (projects.length === 0)
       return {
-        content: 'No project matches that name. Open Projects to inspect registered targets.',
-        records: [{ kind: 'PROJECT', id: input.targetProjectId, title: 'Manage projects' }],
+        content: 'No project matches that name. Search for a project in the sidebar.',
+        records: [{ kind: 'PROJECT', id: input.targetProjectId, title: 'Project settings' }],
       }
     return {
-      content: `${projects.length} project${projects.length === 1 ? '' : 's'} match. Open Projects and select the exact target. This saved conversation remains in its original project.`,
+      content: `${projects.length} project${projects.length === 1 ? '' : 's'} match. Choose the project in the sidebar. This saved conversation remains in its original project.`,
       records: projects
         .slice(0, queryLimit)
         .map(project => ({ kind: 'PROJECT', id: project.id, title: project.displayName })),

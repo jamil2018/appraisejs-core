@@ -1,3 +1,4 @@
+import { featurePathSchema, featureRelationSchema } from '@/lib/quality-journey/discovery-contracts'
 import { z } from 'zod'
 import {
   qualityJourneyContractVersion,
@@ -73,7 +74,27 @@ export class ResourceSelectionError extends Error {
 
 const index = z.number().int().nonnegative()
 const rationale = z.string().trim().min(1).max(8000)
-const scoutSelection = z.object({ factIndexes: z.array(index).min(1).max(512) }).strict()
+const scoutSelection = z
+  .object({
+    equivalentBehaviors: z
+      .array(z.strictObject({ requirementIndex: index, knowledgeIndex: index }))
+      .max(24)
+      .optional(),
+    reviewIndexes: z.array(index).max(24).optional(),
+    featureMap: z
+      .array(
+        z.strictObject({
+          path: featurePathSchema,
+          factIndexes: z.array(index).min(1).max(64),
+          requirementIndexes: z.array(index).max(64),
+          relationships: z.array(z.strictObject({ kind: featureRelationSchema, target: index })).max(12),
+        }),
+      )
+      .max(48)
+      .optional(),
+    factIndexes: z.array(index).min(1).max(512),
+  })
+  .strict()
 const resourceSelection = z
   .object({
     destinationResourceIndex: index,
@@ -105,6 +126,30 @@ export function resourceChoiceSummary(value: unknown) {
   }
 }
 
+export function projectFeatureMap(
+  features: NonNullable<z.infer<typeof scoutSelection>['featureMap']>,
+  selected: number[],
+  observations: { observationId: string }[],
+  requirements: { requirementId: string }[],
+) {
+  const ids = requirements.map(r => r.requirementId).sort()
+  function resolve(indexes: number[], lookup: (index: number) => string | undefined) {
+    return [...new Set(indexes)]
+      .map(index => {
+        const value = lookup(index)
+        if (!value) throw new Error('Feature reference outside selected evidence or approved requirements.')
+        return value
+      })
+      .sort()
+  }
+  return features.map(({ path, relationships, factIndexes, requirementIndexes }) => ({
+    path,
+    relationships,
+    observationIds: resolve(factIndexes, i => observations[selected.indexOf(i)]?.observationId),
+    requirementIds: resolve(requirementIndexes, i => ids[i]),
+  }))
+}
+
 /** Simple closed JSON schema for native structured output: no references or principal fields. */
 export function managedDiscoveryNativeOutputSchema(role: ManagedDiscoveryRole) {
   const integer = { type: 'integer' }
@@ -116,7 +161,23 @@ export function managedDiscoveryNativeOutputSchema(role: ManagedDiscoveryRole) {
     additionalProperties: false,
   })
   return role === 'SCOUT'
-    ? object({ factIndexes: { type: 'array', items: integer } })
+    ? object({
+        factIndexes: { type: 'array', items: integer },
+        equivalentBehaviors: { type: 'array', items: object({ requirementIndex: integer, knowledgeIndex: integer }) },
+        reviewIndexes: { type: 'array', items: integer },
+        featureMap: {
+          type: 'array',
+          items: object({
+            path: { type: 'array', items: string },
+            factIndexes: { type: 'array', items: integer },
+            requirementIndexes: { type: 'array', items: integer },
+            relationships: {
+              type: 'array',
+              items: object({ kind: { type: 'string', enum: featureRelationSchema.options }, target: integer }),
+            },
+          }),
+        },
+      })
     : object({
         destinationResourceIndex: integer,
         classifications: {
@@ -153,26 +214,25 @@ export function projectAppManagedDiscoverySelection(task: DiscoveryTask, value: 
     const targetSnapshot = reviewedScoutSnapshot(pages.map(({ page }) => page))
     if (new Set(selection.factIndexes).size !== selection.factIndexes.length)
       throw new Error('Duplicate captured fact selection.')
-    const observations = [...selection.factIndexes]
-      .sort((a, b) => a - b)
-      .map((factIndex, ordinal) => {
-        const captured = facts[factIndex]
-        if (!captured) throw new Error('Captured fact index is outside the selected snapshot.')
-        const { page, fact } = captured
-        return {
-          observationId: `app-scout-${ordinal.toString().padStart(4, '0')}`,
-          snapshotId: page.snapshotId,
-          routeId: page.routeId,
-          environmentId: page.environmentId,
-          fact,
-          evidenceReceiptIds: [page.artifactId],
-          confidence: 'HIGH',
-          confidenceRationale: 'Exact fact captured by the scoped Appraise Discovery browser.',
-          stability: 'CONDITIONAL',
-          stabilityRationale: 'This fact describes the captured target snapshot and may change with the target.',
-          revalidationPolicy: { triggers: ['target_changed'] },
-        }
-      })
+    const selected = [...selection.factIndexes].sort((a, b) => a - b)
+    const observations = selected.map((factIndex, ordinal) => {
+      const captured = facts[factIndex]
+      if (!captured) throw new Error('Captured fact index is outside the selected snapshot.')
+      const { page, fact } = captured
+      return {
+        observationId: `app-scout-${ordinal.toString().padStart(4, '0')}`,
+        snapshotId: page.snapshotId,
+        routeId: page.routeId,
+        environmentId: page.environmentId,
+        fact,
+        evidenceReceiptIds: [page.artifactId],
+        confidence: 'HIGH',
+        confidenceRationale: 'Exact fact captured by the scoped Appraise Discovery browser.',
+        stability: 'CONDITIONAL',
+        stabilityRationale: 'This fact describes the captured target snapshot and may change with the target.',
+        revalidationPolicy: { triggers: ['target_changed'] },
+      }
+    })
     if (new Set(observations.flatMap(observation => observation.evidenceReceiptIds)).size !== pages.length)
       throw new Error('Select at least one captured fact from every reviewed page.')
     bundle = {
@@ -182,6 +242,33 @@ export function projectAppManagedDiscoverySelection(task: DiscoveryTask, value: 
       targetSnapshot,
       evidenceReceipts: pages.map(({ page: { artifactId, contentHash } }) => ({ artifactId, contentHash })),
       observations,
+      ...(selection.equivalentBehaviors?.length && {
+        equivalentBehaviors: selection.equivalentBehaviors.map(({ requirementIndex, knowledgeIndex }) => {
+          const requirementId = (data.analysisCharter.requirements as { requirementId: string }[])
+            .map(r => r.requirementId)
+            .sort()[requirementIndex]
+          const knowledgeId = task.knowledgeIds[knowledgeIndex]
+          if (!requirementId || !knowledgeId) throw new Error('Unknown behavior reference.')
+          return { requirementId, knowledgeId }
+        }),
+      }),
+      ...(selection.reviewIndexes?.length && {
+        reviewKnowledgeIds: [...new Set(selection.reviewIndexes)]
+          .map(i => {
+            const id = task.knowledgeIds[i]
+            if (!id) throw new Error('Unknown project knowledge reference.')
+            return id
+          })
+          .sort(),
+      }),
+      ...(selection.featureMap?.length && {
+        featureMap: projectFeatureMap(
+          selection.featureMap,
+          selected,
+          observations,
+          data.analysisCharter.requirements as { requirementId: string }[],
+        ),
+      }),
     }
   } else {
     const parsed = resourceSelection.safeParse(value)

@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { settingsNavigationItems } from './nav-command-helpers'
+import { AI_PROVIDERS_PATH, withProjectScope } from '@/lib/project-scope'
 import { projectScopedHref } from './project-navigation-helpers'
 
 type SettingsNavigationProps = {
@@ -16,7 +17,10 @@ export default function SettingsNavigation({ pathname, projectId, onNavigate }: 
     <section className="space-y-px">
       <h2 className="mb-1 px-2.5 text-[13px] font-medium text-muted-foreground">Preferences</h2>
       {settingsNavigationItems.map(({ href, label, icon: Icon }) => {
-        const link = projectScopedHref(href, projectId)
+        const link =
+          returnTo && href === AI_PROVIDERS_PATH && projectId
+            ? withProjectScope(href, projectId)
+            : projectScopedHref(href, projectId)
         return (
           <Link
             key={href}

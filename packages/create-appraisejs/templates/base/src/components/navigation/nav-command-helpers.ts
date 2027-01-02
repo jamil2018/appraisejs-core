@@ -14,7 +14,6 @@ import {
   LibraryBig,
   MessagesSquare,
   ListChecks,
-  FolderKanban,
   GitPullRequestArrow,
   Puzzle,
   Tags,
@@ -71,7 +70,7 @@ export const aiProvidersNavigationItem: NavigationCommandItem = {
   keywords: ['chatgpt', 'claude', 'cursor', 'accounts'],
 }
 
-export const integrationNavigationItems = [...gitCiNavigationItems, aiProvidersNavigationItem]
+export const integrationNavigationItems = gitCiNavigationItems
 
 export type NavigationCommandGroup = {
   heading: string
@@ -138,9 +137,9 @@ function getLibrarySection(): NavigationSection {
     items: [
       {
         href: '/knowledge',
-        label: 'Project knowledge',
+        label: 'Understandings',
         icon: LibraryBig,
-        keywords: ['requirements', 'documentation', 'intelligence'],
+        keywords: ['knowledge', 'facts', 'behaviors', 'requirements', 'documentation', 'intelligence'],
       },
       { href: '/environments', label: 'Environments', icon: Server },
       { href: '/locators', label: 'Locators', icon: Code },
@@ -156,6 +155,7 @@ export const settingsNavigationItems: NavigationCommandItem[] = [
     icon: Settings2,
     keywords: ['settings', 'preferences', 'execution', 'agents'],
   },
+  aiProvidersNavigationItem,
   { href: '/settings/appearance', label: 'Appearance', icon: Palette, keywords: ['theme', 'dark', 'light'] },
   {
     href: '/settings/project',
@@ -170,7 +170,7 @@ export const settingsNavigationItems: NavigationCommandItem[] = [
 function getSystemSection(): NavigationSection {
   return {
     label: 'System',
-    items: [{ href: '/projects', label: 'Projects', icon: FolderKanban }, ...settingsNavigationItems],
+    items: settingsNavigationItems,
   }
 }
 

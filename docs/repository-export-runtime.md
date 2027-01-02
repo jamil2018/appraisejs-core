@@ -1,12 +1,51 @@
 # Repository Export Runtime
 
-Repository export distributes reviewed Validation AST publications. It is never an input to Appraise-managed baseline
-or implementation execution; those continue to use immutable runtime capsules.
+## Standalone Playwright compatibility
 
-## Current contract
+The portable compiler can read the frozen Cucumber catalog from `2dd91e762` for navigation, visibility,
+ordered text, fill, click and element-state waits. It reconstructs the catalog with its original source digest
+and checks the complete catalog fingerprint. This includes dependencies outside the emitted steps.
+Unrecognized handlers, mixed catalogs, changed resource hashes and changed saved steps block export.
+The original approvals, manifests and runtime data stay intact. Managed runs and native exports require
+current handlers. Repository publication reports analysis drafts and superseded preparations of the same
+scenario revision as exclusions. The full project export retains its existing completeness checks.
 
-Repository export is a design, not an available feature. The repository contains no export helpers, no
-`RepositoryExportJob`/`RepositoryExportReceipt` service and no coordinator HTTP endpoints. The safety and output rules
+## Runtime collection checks
+
+Repository publication always generates the Playwright package. The approved scenario’s behavioral intent
+selects fixed expectations or a live same-origin reference path. An unsupported live choice blocks publication.
+Older approvals keep fixed values unless the last verified publication recorded a live check for that exact
+scenario revision and test case. The portable compiler recognizes complete
+read-only Journey patterns for linked article headings and title search, after validating the original plan.
+It derives the target container, heading level and link prefix from the selectors. The reference must contain
+matching linked headings under `main`. Pagination uses `Page N of M` and `?page=N` (up to 20 pages,
+200 cards per page and 500 distinct links). The manifest keeps the original approved step IDs alongside
+the generated runtime step IDs. Reports use the generated steps. A shared upstream omission or a change
+between reads cannot be distinguished from the two public views alone.
+
+## Automation repositories
+
+The [GitHub authorization Worker](../workers/github-auth/README.md) owns the shared app secret.
+The local callback checks the browser cookie and consumes project-scoped state once. The local server
+exchanges a short-lived ticket using PKCE and verifies installation membership directly with GitHub.
+Only the local application talks to repository APIs.
+
+The [product guide](product/collaboration.md#save-automation-in-a-repository) describes the active GitHub and
+local Git flow. Server actions scope the request to the selected project. The service in
+`src/services/automation-repository/` projects stable definition records and the optional Playwright package
+in one read transaction. A selected subdirectory contains the whole package except an explicitly requested
+root GitHub Actions workflow. Compilation and managed execution still use immutable runtime capsules.
+
+The review fingerprint covers the project, connection revision, branch head, output choices and reviewed changes.
+Private receipts in `.appraise/automation-destinations/` track the last published blob IDs per destination.
+Only previously published files may be replaced or removed. Disconnect preserves receipts. A missing receipt
+requires a fresh output location. GitHub publication creates a tree and commit followed by a non-force branch
+update. Local publication uses a private Git index, a clean checkout and a checked branch update.
+Neither the generated package nor `appraise/definitions/` is an input to authoring or managed execution.
+
+## Separate proposed Validation AST export
+
+The following design for Validation AST publications remains unimplemented. It has no `RepositoryExportJob`/`RepositoryExportReceipt` service and no coordinator HTTP endpoints. The safety and output rules
 below apply to any future implementation of the `automation/appraise/` distribution layout.
 
 Repository collaboration is a separate reviewed exchange under `appraise/collaboration/`; see

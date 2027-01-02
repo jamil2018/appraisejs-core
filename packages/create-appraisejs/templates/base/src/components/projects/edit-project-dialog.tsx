@@ -1,11 +1,15 @@
 'use client'
 
+import DeleteProjectDialog from './delete-project-dialog'
 import { Pencil, Server } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useId, useRef, useState, useTransition, type ReactElement } from 'react'
 
-import { renameTargetProjectAction } from '@/actions/target-project/target-project-actions'
+import {
+  renameProjectMetadataFromSelectorAction,
+  renameTargetProjectAction,
+} from '@/actions/target-project/target-project-actions'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -29,6 +33,9 @@ export default function EditProjectDialog({
   title = initiallyOpen ? 'Project settings' : 'Rename project',
   trigger,
   popover = false,
+  selector = false,
+  active,
+  onSaved,
 }: {
   project: {
     id: string
@@ -40,6 +47,9 @@ export default function EditProjectDialog({
   title?: string
   trigger?: ReactElement
   popover?: boolean
+  selector?: boolean
+  active?: boolean
+  onSaved?: () => void
 }) {
   const fieldsId = useId()
   const nameInput = useRef<HTMLInputElement>(null)
@@ -61,13 +71,15 @@ export default function EditProjectDialog({
 
   function save() {
     startTransition(async () => {
-      const response = await renameTargetProjectAction({ targetProjectId: project.id, displayName: name, description })
+      const rename = selector ? renameProjectMetadataFromSelectorAction : renameTargetProjectAction
+      const response = await rename({ targetProjectId: project.id, displayName: name, description })
       if (!response.success) {
         toast({ title: 'Project rename failed', description: response.message, variant: 'destructive' })
         return
       }
       setEditorOpen(false)
-      toast({ title: 'Project renamed' })
+      onSaved?.()
+      toast({ title: selector ? 'Project settings saved' : 'Project renamed' })
       refresh()
     })
   }
@@ -125,6 +137,11 @@ export default function EditProjectDialog({
           <Server className="size-4" aria-hidden="true" /> Environments
         </Link>
       )}
+      {selector && (
+        <div className="border-t pt-1">
+          <DeleteProjectDialog project={project} keepLocation={!active} />
+        </div>
+      )}
       <DialogFooter className={popover ? 'flex-row justify-end' : undefined}>
         <Button type="button" variant="outline" disabled={isPending} onClick={() => setEditorOpen(false)}>
           Cancel
@@ -145,7 +162,9 @@ export default function EditProjectDialog({
           align="start"
           initialFocus={nameInput}
           aria-label={title}
-          className="grid w-80 max-w-[calc(100vw-2rem)] gap-3 p-3"
+          onClick={event => event.stopPropagation()}
+          onKeyDown={event => event.stopPropagation()}
+          className="grid max-h-[calc(100dvh-2rem)] w-80 max-w-[calc(100vw-2rem)] gap-3 overflow-y-auto p-3"
         >
           <h2 className="text-sm font-semibold">{title}</h2>
           {fields}

@@ -21,7 +21,11 @@ function positionReview(scroller: HTMLElement, anchor?: string) {
 }
 
 function openThreadPosition(scroller: HTMLElement, followLatest: boolean, reviewAnchor?: string) {
-  const target = document.getElementById(window.location.hash.slice(1))
+  const anchor = window.location.hash.slice(1)
+  // Keep the transcript from following new content while the cited checks load.
+  const target =
+    document.getElementById(anchor) ??
+    (/^investigation-check-\d+$/.test(anchor) ? document.getElementById('investigation') : null)
   if (target && scroller.contains(target)) {
     target.scrollIntoView?.({ block: 'start' })
     return false

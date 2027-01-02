@@ -20,7 +20,10 @@ import {
   withJourneyBusinessWriteJoinInTransaction,
 } from './quality-journey-business-write-join'
 import { assertManagedJourneyProviderQuiescent, isProvenHistoricalNonstart } from './quality-journey-provider-recovery'
-import { releaseAppManagedWorkerAfterCleanup } from './app-managed-worker-pool'
+import {
+  releaseAppManagedWorkerAfterCleanup,
+  releaseAppManagedWorkerAfterFencedInterruption,
+} from './app-managed-worker-pool'
 import {
   readQualityJourneyAnalysisFollowupInTransaction,
   createQualityJourneyAnalysisCorrectionWorkInTransaction,
@@ -29,6 +32,22 @@ import {
 
 type Scope = { journeyId: string; targetProjectId: string }
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/)
+const interruptedNativeSend = z
+  .object({
+    stage: z.literal('NATIVE_SEND'),
+    state: z.literal('UNKNOWN'),
+    reason: z.literal('NATIVE_SEND_DID_NOT_COMPLETE'),
+    detail: z.literal('ChatGPT did not confirm a reply before the connection closed. The outcome is unknown.'),
+    senderCleanupVerified: z.literal(false),
+    nativeSendStarted: z.literal(true),
+    recoveryEligible: z.literal(false),
+    requestEnded: z.undefined().optional(),
+    candidate: z.undefined().optional(),
+    candidateHash: z.undefined().optional(),
+    submissionIdempotencyKey: z.undefined().optional(),
+    canonicalSubmissionStarted: z.undefined().optional(),
+  })
+  .passthrough()
 import { appManagedAnalysisCorrectionIssuanceSchema as issuanceSchema } from './app-managed-analysis-correction-contract'
 function deny(message: string): never {
   throw new ServiceError(message, 'CONFLICT')
@@ -203,7 +222,7 @@ async function localOwner(scope: Scope, tx: Prisma.TransactionClient) {
   return { journey, owner }
 }
 
-async function correctionCandidate(scope: Scope, tx: Prisma.TransactionClient) {
+async function correctionCandidate(scope: Scope, tx: Prisma.TransactionClient, interruption = false) {
   const { journey, owner } = await localOwner(scope, tx)
   const activeIds = JSON.parse(journey.activeWorkItemIdsJson) as string[]
   const items = await tx.qualityJourneyWorkItem.findMany({
@@ -243,6 +262,32 @@ async function correctionCandidate(scope: Scope, tx: Prisma.TransactionClient) {
     deny('The current Analysis attempt is not a stranded local post-return assignment.')
   await assertCoordinatorAttemptSession({ ...owner, attemptId: attempt.id }, tx)
   const original = JSON.parse(attempt.failureJson)
+  const interrupted = interruptedNativeSend.safeParse(original).success
+  if (interruption !== interrupted) deny('This Analysis failure requires its own exact recovery path.')
+  if (interrupted) {
+    const identity = z
+      .object({
+        provider: z.literal('CHATGPT'),
+        protocol: z.literal('chatgpt-plan-responses/v1'),
+        accountFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+        model: z.string().min(1),
+      })
+      .safeParse(JSON.parse(attempt.managedDispatchIdentityJson ?? '{}'))
+    if (
+      journey.managedWorkerProvider !== 'CHATGPT' ||
+      !identity.success ||
+      identity.data.accountFingerprint !== journey.managedChatGptAccountKey ||
+      !attempt.managedWorkerPoolDispatch ||
+      attempt.leaseExpiresAt > new Date() ||
+      attempt.completedAt ||
+      attempt.spawnRequestHash ||
+      attempt.spawnReceiptHash ||
+      !(await tx.qualityJourneyManagedWorkerSlot.count({
+        where: { journeyId: scope.journeyId, targetProjectId: scope.targetProjectId, attemptId: attempt.id },
+      }))
+    )
+      deny('The interrupted ChatGPT Analysis request is not ready for explicit replacement.')
+  }
   const reuseProposalHash = await reusableProposal(
     original,
     attempt.dispatchStartedAt,
@@ -267,16 +312,18 @@ async function correctionCandidate(scope: Scope, tx: Prisma.TransactionClient) {
       JSON.parse(journey.activeRevisionIdsJson).journey,
     )
   }
-  const failure = browser.success
-    ? browser.data
-    : postReturnFailure(
-        original,
-        attempt.leaseExpiresAt <= new Date(),
-        journey.managedWorkerProvider === 'CURSOR' &&
-          attempt.managedWorkerPoolDispatch &&
-          JSON.parse(attempt.managedDispatchIdentityJson ?? '{}')?.provider === 'CURSOR',
-        reuseProposalHash,
-      )
+  const failure = interrupted
+    ? interruptedNativeSend.parse(original)
+    : browser.success
+      ? browser.data
+      : postReturnFailure(
+          original,
+          attempt.leaseExpiresAt <= new Date(),
+          journey.managedWorkerProvider === 'CURSOR' &&
+            attempt.managedWorkerPoolDispatch &&
+            JSON.parse(attempt.managedDispatchIdentityJson ?? '{}')?.provider === 'CURSOR',
+          reuseProposalHash,
+        )
   const manifest = assignmentManifestSchema.parse(JSON.parse(attempt.assignmentJson))
   if (
     hash(manifest) !== attempt.assignmentHash ||
@@ -380,6 +427,23 @@ export async function getAppManagedAnalysisCorrection(scope: Scope, client: Pris
   }
 }
 
+/** A native ChatGPT send with an unconfirmed outcome requires an explicit new assignment. */
+export async function getAppManagedAnalysisInterruption(scope: Scope, client: PrismaClient = prisma) {
+  try {
+    return await client.$transaction(async tx => {
+      const { journey, attempt } = await correctionCandidate(scope, tx, true)
+      return {
+        attemptId: attempt.id,
+        failureHash: hash(JSON.parse(attempt.failureJson!)),
+        expectedStateHash: journey.stateHash,
+      }
+    })
+  } catch (error) {
+    if ((error instanceof ServiceError && error.code === 'CONFLICT') || error instanceof z.ZodError) return null
+    throw error
+  }
+}
+
 /** Issue one distinct, input-bound successor. This never invokes or retries a native sender. */
 export async function issueAppManagedAnalysisCorrection(
   input: Scope & {
@@ -391,9 +455,30 @@ export async function issueAppManagedAnalysisCorrection(
   },
   client: PrismaClient = prisma,
 ) {
+  return issueAnalysisReplacement(input, client, false)
+}
+
+export async function issueAppManagedAnalysisInterruption(
+  input: Scope & { expectedStateHash: string; attemptId: string; failureHash: string },
+  client: PrismaClient = prisma,
+) {
+  return issueAnalysisReplacement(input, client, true)
+}
+
+async function issueAnalysisReplacement(
+  input: Scope & {
+    expectedStateHash: string
+    attemptId: string
+    failureHash: string
+    reuseProposalHash?: string
+    browserRetry?: true
+  },
+  client: PrismaClient,
+  interruption: boolean,
+) {
   return client.$transaction(tx =>
     withJourneyBusinessWriteJoinInTransaction(tx, input, undefined, async beforeWrite => {
-      const current = await correctionCandidate(input, tx)
+      const current = await correctionCandidate(input, tx, interruption)
       const { journey, owner, item, attempt, failure } = current
       if (
         current.browserRetry !== Boolean(input.browserRetry) ||
@@ -422,7 +507,8 @@ export async function issueAppManagedAnalysisCorrection(
         data: { status: 'SUPERSEDED', version: { increment: 1 } },
       })
       if (retiredItem.count !== 1) deny('Analysis correction work changed concurrently.')
-      await releaseAppManagedWorkerAfterCleanup(input, attempt.id, tx)
+      if (interruption) await releaseAppManagedWorkerAfterFencedInterruption(input, attempt.id, tx)
+      else await releaseAppManagedWorkerAfterCleanup(input, attempt.id, tx)
       await assertManagedJourneyProviderQuiescent(input, tx)
       const { work, authorization } = await createQualityJourneyAnalysisCorrectionWorkInTransaction(
         {
@@ -456,6 +542,7 @@ export async function issueAppManagedAnalysisCorrection(
         failureJson: attempt.failureJson,
         failureHash: input.failureHash,
         ...(current.browserRetry && { browserRetry: true }),
+        ...(interruption && { interruptedNativeSend: true }),
         ...(current.reuseProposalHash && { reuseProposalHash: current.reuseProposalHash }),
         successorAttempt: 1,
         issuedWorkItemVersion: work.version,
@@ -552,6 +639,20 @@ export async function readAppManagedAnalysisCorrectionIssuanceInTransaction(
         JSON.parse(journey.activeRevisionIdsJson).journey,
       )
   }
+  if (
+    correction.interruptedNativeSend &&
+    (!interruptedNativeSend.safeParse(JSON.parse(correction.failureJson)).success ||
+      !prior.managedWorkerPoolDispatch ||
+      !z
+        .object({
+          provider: z.literal('CHATGPT'),
+          protocol: z.literal('chatgpt-plan-responses/v1'),
+          accountFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+          model: z.string().min(1),
+        })
+        .safeParse(JSON.parse(prior.managedDispatchIdentityJson ?? '{}')).success)
+  )
+    deny('The interrupted native send no longer matches its original failure and dispatch identity.')
   const dispatchedAt = new Date(correction.dispatchStartedAt)
   if (
     correction.reuseProposalHash &&

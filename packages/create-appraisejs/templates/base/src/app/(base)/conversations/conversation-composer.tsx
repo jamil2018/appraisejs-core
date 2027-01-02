@@ -1,5 +1,7 @@
 'use client'
 
+import { ComposerTextarea } from '@/components/ui/composer-textarea'
+
 import { Paperclip, Plus, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent, type KeyboardEvent } from 'react'
@@ -283,6 +285,7 @@ export function ConversationComposer({
     }, 300)
     return () => window.clearTimeout(timer)
   }, [canSendPlainReply, projectId, effective.selection, usingSavedModel])
+  const modelChanged = journeyModel && journeyModel.provider !== replySelection.provider
   const command = parseChatCommand(content)
   const commandPrefix = canSendPlainReply && /^\/[^\s]*$/.test(content) ? content.toLowerCase() : ''
   const [commandsOpen, setCommandsOpen] = useState<boolean | undefined>()
@@ -712,7 +715,7 @@ export function ConversationComposer({
         <label className="sr-only" htmlFor="conversation-message">
           Message the assistant
         </label>
-        <textarea
+        <ComposerTextarea
           id="conversation-message"
           enterKeyHint={canSendPlainReply ? 'send' : undefined}
           rows={1}
@@ -879,43 +882,35 @@ export function ConversationComposer({
           {sendButton}
         </div>
       </form>
-      {canSendPlainReply && (
-        <>
-          {errorMessage}
-          {effective.missing && (
-            <p className="px-2 text-xs text-warning" role="status">
-              {missingPrimary
-                ? 'The selected provider or model is unavailable. Choose an available model for AI replies. Local commands still work.'
-                : 'The secondary model is unavailable. Routing and delegation are off for this chat.'}
-            </p>
+      {canSendPlainReply && errorMessage}
+      {canSendPlainReply && effective.missing && (
+        <p className="px-2 text-xs text-warning" role="status">
+          {missingPrimary
+            ? 'The selected provider or model is unavailable. Choose an available model for AI replies. Local commands still work.'
+            : 'The secondary model is unavailable. Routing and delegation are off for this chat.'}
+        </p>
+      )}
+      {canSendPlainReply && (modelChanged || needsSetup || showProviderSetup || command) && (
+        <p className="px-2 text-xs text-muted-foreground">
+          {modelChanged && (
+            <span role="status">
+              The Journey model is unavailable in Chat. Chat uses {chatReplyProviderNames[replySelection.provider]}
+              .{' '}
+            </span>
           )}
-          <p className="px-2 text-xs text-muted-foreground">
-            {journeyModel && journeyModel.provider !== replySelection.provider && (
-              <span role="status">
-                The Journey model is unavailable in Chat. Chat uses {chatReplyProviderNames[replySelection.provider]}
-                .{' '}
-              </span>
-            )}
-            {needsSetup && !command
-              ? 'Provider setup needed for AI replies. Local commands still work.'
-              : command
-                ? command.question
-                  ? `${chatReplyProviderNames[replySelection.provider]} receives your question and a limited summary of this lookup.`
-                  : 'Appraise runs this lookup locally. Add a question to share a limited summary with your selected agent.'
-                : `${chatReplyProviderNames[replySelection.provider]} receives this message, recent turns with it in this chat, and any project data it looks up, including test steps, errors and logs. Known passwords and sign-in tokens are removed.`}{' '}
-            Workspace changes and approvals are handled in Appraise.
-            {(showProviderSetup || needsSetup) && (
-              <a
-                className="app-focus ml-2 rounded underline"
-                href={setupHref}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Open AI providers (new tab)
-              </a>
-            )}
-          </p>
-        </>
+          {needsSetup && !command
+            ? 'Provider setup needed for AI replies. Local commands still work.'
+            : command
+              ? command.question
+                ? `${chatReplyProviderNames[replySelection.provider]} receives your question and a limited summary of this lookup.`
+                : 'Appraise runs this lookup locally. Add a question to share a limited summary with your selected agent.'
+              : null}
+          {(showProviderSetup || needsSetup) && (
+            <a className="app-focus ml-2 rounded underline" href={setupHref} target="_blank" rel="noopener noreferrer">
+              Open AI providers (new tab)
+            </a>
+          )}
+        </p>
       )}
       {pending && !(live?.turn?.status && live.turn.status !== 'interrupted') && (
         <AgentWorking kind={journey ? 'layout' : 'write'}>

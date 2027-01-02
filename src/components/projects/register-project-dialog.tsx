@@ -2,7 +2,7 @@
 
 import { Plus } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useRef, useState, useTransition, type FormEvent } from 'react'
+import { useRef, useState, useTransition, type FormEvent, type RefObject } from 'react'
 
 import { registerTargetProjectAction } from '@/actions/target-project/target-project-actions'
 import { Button } from '@/components/ui/button'
@@ -37,6 +37,7 @@ export default function RegisterProjectDialog(
     open?: boolean
     onOpenChange?: (open: boolean) => void
     hideTrigger?: boolean
+    finalFocus?: RefObject<HTMLButtonElement | null>
     onRegistered?: (targetProjectId: string) => void
     nativeReview?: boolean
   } = {},
@@ -91,7 +92,7 @@ export default function RegisterProjectDialog(
       }).catch(() => ({
         success: false as const,
         data: undefined,
-        message: 'Could not confirm registration. Check Projects before retrying.',
+        message: 'Could not confirm registration. Check the project selector before retrying.',
       }))
       submitting.current = false
       if (!response.success || !response.data) {
@@ -110,7 +111,7 @@ export default function RegisterProjectDialog(
       if (props.onRegistered) {
         props.onRegistered(response.data.targetProjectId)
       } else {
-        router.replace(withProjectScope('/projects', response.data.targetProjectId))
+        router.replace(withProjectScope('/quality-journeys/new', response.data.targetProjectId))
       }
     })
   }
@@ -133,6 +134,7 @@ export default function RegisterProjectDialog(
       <DialogContent
         className="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto [overflow-wrap:anywhere]"
         initialFocus={initialFocus}
+        finalFocus={props.finalFocus}
         closeDisabled={isPending}
       >
         <DialogHeader>

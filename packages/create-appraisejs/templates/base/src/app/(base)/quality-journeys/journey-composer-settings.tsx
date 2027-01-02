@@ -21,7 +21,7 @@ import {
 
 const providers = managedWorkerProviders.map(value => ({ value, label: managedWorkerProviderLabels[value] }))
 export function providerSetupHint(provider: ManagedWorkerProvider) {
-  return `Set up ${managedWorkerProviderLabels[provider]} in Integrations → AI providers to use it.`
+  return `Set up ${managedWorkerProviderLabels[provider]} in Settings → AI providers to use it.`
 }
 
 const effortLabels = { low: 'Low', medium: 'Medium', high: 'High' }

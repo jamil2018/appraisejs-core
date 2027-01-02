@@ -4,12 +4,10 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
-import {
-  builtInStepDefinitions,
-  computeStepReferenceHash,
-} from '../packages/cucumber-runtime/src/step-definitions/index.ts'
+import { openProjectRegistration } from './helpers/project-registration'
+import { saveTest } from './helpers/save-test'
 import prisma from '../src/config/db-config'
 import { proposeTests } from './helpers/chat-test-proposal'
 import { deleteTargetProject } from '../src/services/target-project/target-project-service'
@@ -64,33 +62,6 @@ function runOutside(file: string, args: string[], cwd: string, env: Record<strin
   )
 }
 
-type StepInputs = Record<string, unknown>
-
-async function saveTest(targetProjectId: string, title: string, suiteId: string, steps: [string, StepInputs][]) {
-  await prisma.testCase.create({
-    data: {
-      title,
-      description: '',
-      targetProjectId,
-      TestSuite: { connect: { id: suiteId } },
-      steps: {
-        create: steps.map(([id, inputs], index) => {
-          const definition = builtInStepDefinitions.find(item => item.identity.id === id)!
-          const step = { id, version: '1', definitionHash: computeStepReferenceHash(definition) }
-          const label = `${definition.intent.title} ${Object.values(inputs).at(-1)}`
-          return {
-            order: index + 1,
-            label,
-            gherkinStep: `${index ? 'Then' : 'Given'} ${label}`,
-            icon: 'MOUSE' as const,
-            invocationJson: JSON.stringify({ step, inputs }),
-          }
-        }),
-      },
-    },
-  })
-}
-
 /** Saves a test with a step that has no exported equivalent. */
 async function saveHoverTest(targetProjectId: string) {
   const suite = await prisma.testSuite.findFirstOrThrow({ where: { targetProjectId } })
@@ -101,13 +72,23 @@ async function saveHoverTest(targetProjectId: string) {
   ])
 }
 
+async function registerProject(page: Page, displayName: string, host: string) {
+  const register = await openProjectRegistration(page)
+  await register.getByLabel('Project name', { exact: true }).fill(displayName)
+  await register.getByLabel('Local app URL (optional)').fill(`http://${host}`)
+  await register.getByRole('button', { name: 'Register project', exact: true }).click()
+  await expect(register).toBeHidden()
+  return prisma.targetProject.findFirstOrThrow({ where: { displayName } })
+}
+
 test('a first visit leads to connecting a provider and then to a new Journey', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Start your first Journey' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Set up your first project' })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Web address' })).toBeHidden()
-  await page.getByRole('link', { name: 'Connect a provider' }).click()
-  await expect(page.getByRole('button', { name: 'Connect ChatGPT' })).toBeVisible()
-  await page.getByRole('link', { name: 'Return to Projects' }).click()
+  await expect(page.getByRole('navigation', { name: 'App sections' })).toBeHidden()
+  await page.getByRole('link', { name: /Connect a provider|Manage providers/ }).click()
+  await expect(page.getByRole('heading', { name: 'AI providers' })).toBeVisible()
+  await page.getByRole('link', { name: 'Return to project setup' }).click()
 
   await page.getByRole('button', { name: 'Register project', exact: true }).click()
   const register = page.getByRole('dialog', { name: 'Register project' })
@@ -147,14 +128,7 @@ test('a registered project gets its first test from the dashboard, after a slow 
 }) => {
   test.setTimeout(120_000)
   const host = await serveSite()
-  await page.goto('/projects')
-  await page.getByRole('button', { name: 'Register project', exact: true }).click()
-  const register = page.getByRole('dialog', { name: 'Register project' })
-  await register.getByLabel('Project name', { exact: true }).fill('Orders app')
-  await register.getByLabel('Local app URL (optional)').fill(`http://${host}`)
-  await register.getByRole('button', { name: 'Register project', exact: true }).click()
-  await expect(register).toBeHidden()
-  const project = await prisma.targetProject.findFirstOrThrow({ where: { displayName: 'Orders app' } })
+  const project = await registerProject(page, 'Orders app', host)
 
   await page.goto(`/dashboard?project=${project.id}`)
   const address = page.getByRole('textbox', { name: 'Web address' })
@@ -207,14 +181,7 @@ test('Chat runs and exports tests that are already saved, without a provider', a
   // Saved text assertions read once. Navigate on submit so the server must acknowledge
   // the order before the receipt is read. Drafted tests below still exercise async updates.
   const host = await serveSite('<h1>Shop</h1><form method="post" action="/orders"><button>Order</button></form>')
-  await page.goto('/projects')
-  await page.getByRole('button', { name: 'Register project', exact: true }).click()
-  const register = page.getByRole('dialog', { name: 'Register project' })
-  await register.getByLabel('Project name', { exact: true }).fill('Shop')
-  await register.getByLabel('Local app URL (optional)').fill(`http://${host}`)
-  await register.getByRole('button', { name: 'Register project', exact: true }).click()
-  await expect(register).toBeHidden()
-  const project = await prisma.targetProject.findFirstOrThrow({ where: { displayName: 'Shop' } })
+  const project = await registerProject(page, 'Shop', host)
   await prisma.environment.updateMany({ where: { targetProjectId: project.id }, data: { name: 'Staging' } })
   const targetProjectId = project.id
   const owner = await prisma.module.create({ data: { name: 'Shop', targetProjectId } })
@@ -293,14 +260,7 @@ test('Chat runs and exports tests that are already saved, without a provider', a
 test('tests that Chat drafts find their controls and wait for the page', async ({ page }) => {
   test.setTimeout(90_000)
   const host = await serveSite()
-  await page.goto('/projects')
-  await page.getByRole('button', { name: 'Register project', exact: true }).click()
-  const register = page.getByRole('dialog', { name: 'Register project' })
-  await register.getByLabel('Project name', { exact: true }).fill('Drafts')
-  await register.getByLabel('Local app URL (optional)').fill(`http://${host}`)
-  await register.getByRole('button', { name: 'Register project', exact: true }).click()
-  await expect(register).toBeHidden()
-  const { id } = await prisma.targetProject.findFirstOrThrow({ where: { displayName: 'Drafts' } })
+  const { id } = await registerProject(page, 'Drafts', host)
   const none = { element: 'none', name: '', value: '' } as const
   await proposeTests(page, id, [
     {

@@ -110,7 +110,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   const tree = page.getByRole('region', { name: 'Authoring', exact: true })
   const workspace = page.getByRole('navigation', { name: 'Section navigation' })
   await expect(workspace.getByRole('link', { name: 'Dashboard', exact: true })).toBeVisible()
-  await expect(workspace.getByRole('link', { name: 'Project knowledge', exact: true })).toBeVisible()
+  await expect(workspace.getByRole('link', { name: 'Understandings', exact: true })).toBeVisible()
   await expect(tree.getByRole('button', { name: 'Checkout', exact: true })).toHaveAttribute('aria-expanded', 'true')
   await expect(tree.getByRole('button', { name: 'Orders', exact: true })).toHaveAttribute('aria-expanded', 'false')
   const checkoutTree = tree.getByRole('list', { name: 'Checkout', exact: true })
@@ -294,25 +294,31 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   const reboundStep = await prisma.testCaseStep.findFirstOrThrow({ where: { testCaseId: caseId } })
   expect(JSON.parse(reboundStep.invocationJson).inputs[field]).toBe(seededIds.locator)
 
-  await page.getByRole('link', { name: 'Project settings' }).click()
-  await expect(page.getByRole('dialog', { name: 'Project settings' }).getByLabel('Display name')).toHaveValue(
-    'E2E AppraiseJS',
-  )
+  await page.getByRole('button', { name: /^Active project:/ }).click()
+  await page
+    .locator('[role=option][aria-current=true]')
+    .getByRole('button', { name: 'Project settings for E2E AppraiseJS' })
+    .click()
+  await expect(
+    page.getByRole('dialog', { name: 'Settings for E2E AppraiseJS' }).getByLabel('Display name'),
+  ).toHaveValue('E2E AppraiseJS')
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   await page.getByRole('link', { name: 'Workspace', exact: true }).click()
   await page.getByRole('link', { name: 'All scenarios', exact: true }).click()
+  const selector = page.getByRole('button', { name: /^Active project:/ })
+  await selector.click()
   const registerProject = page.getByRole('button', { name: 'New project', exact: true })
   await registerProject.press('Enter')
   await expect(page.getByRole('dialog', { name: 'Register project' })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: 'Register project' })).toBeHidden()
-  await expect(registerProject).toBeFocused()
+  await expect(selector).toBeFocused()
   await page.getByRole('button', { name: /^Active project: .+/ }).click()
-  await expect(page.getByRole('menuitem', { name: 'Other authoring project' })).toContainText(
+  await expect(page.getByRole('option', { name: 'Other authoring project' })).toContainText(
     'A separate disposable target.',
   )
-  await expect(page.getByRole('menuitem', { name: 'Project settings', exact: true })).toHaveCount(0)
-  await page.getByRole('menuitem', { name: 'New project', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Project settings for Other authoring project' })).toBeVisible()
+  await page.getByRole('button', { name: 'New project', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Register project' })).toBeVisible()
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
 
@@ -322,7 +328,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
     .getByRole('link', { name: /^Test scenarios/ })
     .click()
   await page.getByRole('button', { name: /^Active project: .+/ }).press('Enter')
-  await page.getByRole('menuitem', { name: 'Other authoring project' }).press('Enter')
+  await page.getByRole('option', { name: 'Other authoring project' }).click()
   await expect(page).toHaveURL('/authoring?project=' + otherId)
   await expect(main.getByRole('heading', { name: 'All scenarios' })).toBeVisible()
   await expect(main.getByText(title)).toHaveCount(0)
@@ -341,13 +347,14 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   await page.goto('/reports/' + seededIds.report + '?project=' + projectId)
   await expect(main.getByRole('heading', { name: /Test Run Report/ })).toBeVisible()
   await page.getByRole('button', { name: /^Active project: .+/ }).press('Enter')
-  await page.getByRole('menuitem', { name: 'Other authoring project' }).press('Enter')
-  await expect(page).toHaveURL('/reports?project=' + otherId)
-  await expect(main.getByRole('heading', { name: 'No completed-run reports yet' })).toBeVisible()
-  await page.getByRole('link', { name: 'Project settings' }).press('Enter')
-  await expect(page.getByRole('dialog', { name: 'Project settings' }).getByLabel('Display name')).toHaveValue(
-    'Other authoring project',
-  )
+  await page.getByRole('option', { name: 'Other authoring project' }).click()
+  await expect(page).toHaveURL('/authoring?project=' + otherId)
+  await expect(main.getByRole('heading', { name: 'All scenarios' })).toBeVisible()
+  await page.getByRole('button', { name: /^Active project:/ }).click()
+  await page.getByRole('button', { name: 'Project settings for Other authoring project' }).click()
+  await expect(
+    page.getByRole('dialog', { name: 'Settings for Other authoring project' }).getByLabel('Display name'),
+  ).toHaveValue('Other authoring project')
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
 
   await page.setViewportSize({ width: 390, height: 844 })
@@ -368,11 +375,14 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   await navigationTrigger.press('Enter')
   await expect(drawer.getByRole('link', { name: 'Reports', exact: true })).toHaveCount(1)
   await expect(drawer.getByRole('link', { name: 'New chat', exact: true })).toHaveCount(0)
-  await expect(drawer.getByRole('link', { name: 'Project settings', exact: true })).toHaveAttribute(
-    'href',
-    '/projects?configure=1&project=' + projectId,
-  )
-  await expect(drawer.getByRole('button', { name: 'New project', exact: true })).toBeVisible()
+  await drawer.getByRole('button', { name: /^Active project:/ }).click()
+  await expect(
+    page
+      .locator('[role=option][aria-current=true]')
+      .getByRole('button', { name: 'Project settings for E2E AppraiseJS' }),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'New project', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
   await expect(drawer.getByRole('link', { name: 'Test scenario library', exact: true })).toBeHidden()
   if (process.env.AUTHORING_MOBILE_SCREENSHOT) {
     await page.screenshot({ path: process.env.AUTHORING_MOBILE_SCREENSHOT, animations: 'disabled' })

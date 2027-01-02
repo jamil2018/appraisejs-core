@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from 'next/navigation'
 
 import type { AuthoringModule } from '@/services/authoring/authoring-browser'
 
+import { AI_PROVIDERS_PATH } from '@/lib/project-scope'
 import { journeyStudioEnabled } from '@/lib/journey-studio'
 
 export { currentNavigationArea } from '@/lib/navigation-area'
@@ -33,7 +34,7 @@ export type ProjectNavigationProps = {
     displayName: string
     canonicalPath: string
     description?: string | null
-    automationFramework?: 'PLAYWRIGHT' | null
+    automationFramework?: 'PLAYWRIGHT' | 'SELENIUM' | null
   }>
   cookieProjectId?: string
 }
@@ -45,6 +46,7 @@ export function isNavigationItemActive(pathname: string, href: string) {
 }
 
 export function projectScopedHref(href: string, projectId?: string) {
+  if (href === AI_PROVIDERS_PATH) return href
   return projectId ? `${href}?project=${encodeURIComponent(projectId)}` : href
 }
 

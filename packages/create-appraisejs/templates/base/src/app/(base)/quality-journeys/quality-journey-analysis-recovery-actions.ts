@@ -7,6 +7,10 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
 import {
+  getAppManagedAnalysisInterruption,
+  issueAppManagedAnalysisInterruption,
+} from '@/services/coordinator/app-managed-analysis-interruption'
+import {
   getAppManagedAnalysisRetainedRecovery,
   recoverAppManagedAnalysisRetained,
 } from '@/services/coordinator/app-managed-analysis-retained-recovery'
@@ -20,6 +24,7 @@ import { ServiceError, serviceErrorToActionResponse } from '@/services/shared/er
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/)
 const scope = z.object({ journeyId: z.string().min(1).max(200), expectedStateHash: digest }).strict()
 const choice = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('interrupted'), attemptId: z.string().min(1).max(200), failureHash: digest }).strict(),
   z.object({ kind: z.literal('saved'), attemptId: z.string().min(1).max(200), candidateHash: digest }).strict(),
   z
     .object({
@@ -50,8 +55,11 @@ export async function readJourneyAnalysisRecovery(input: unknown): Promise<Analy
       failureHash: replacement.failureHash,
       reuseProposalHash: replacement.reuseProposalHash,
     }
-  return replacement
-    ? { kind: 'replacement', attemptId: replacement.attemptId, failureHash: replacement.failureHash }
+  if (replacement)
+    return { kind: 'replacement', attemptId: replacement.attemptId, failureHash: replacement.failureHash }
+  const interrupted = await getAppManagedAnalysisInterruption(binding)
+  return interrupted
+    ? { kind: 'interrupted', attemptId: interrupted.attemptId, failureHash: interrupted.failureHash }
     : null
 }
 
@@ -67,7 +75,9 @@ export async function resumeJourneyAnalysis(input: unknown) {
         candidateHash: recovery.candidateHash,
       })
     } else {
-      const issuance = await issueAppManagedAnalysisCorrection({
+      const issue =
+        recovery.kind === 'interrupted' ? issueAppManagedAnalysisInterruption : issueAppManagedAnalysisCorrection
+      const issuance = await issue({
         ...binding,
         attemptId: recovery.attemptId,
         failureHash: recovery.failureHash,

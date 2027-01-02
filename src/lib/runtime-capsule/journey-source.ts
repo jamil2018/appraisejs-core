@@ -32,7 +32,7 @@ const legacyResourceHash = resourceHash.extend({
 const resourceHashes = z.array(z.union([resourceHash, legacyResourceHash]))
 const runtimeResourceHashes = (entries: z.infer<typeof resourceHashes>) =>
   entries.map(({ id, contentHash }) => ({ id, contentHash }))
-function executableJourneyStep(text: string, keyword: 'Given' | 'When' | 'Then' | 'And' | undefined) {
+export function executableJourneyStep(text: string, keyword: 'Given' | 'When' | 'Then' | 'And' | undefined) {
   if (!text || text !== text.trim() || /[\r\n\u2028\u2029]/.test(text))
     throw new Error('Journey step text must be a single Gherkin line.')
   if (/^(?:Given|When|Then|And|But) \S/.test(text)) return text
@@ -526,6 +526,7 @@ export function verifyJourneyResourceBytes(
   source: Pick<JourneyCapsuleSource, 'resourceHashes'>,
   definitions: SealedRuntimeStepDefinition[],
   locators: Array<{ id: string; value: string; updatedAt: Date; targetProjectId: string }>,
+  operations = defaultOperationDefinitions,
 ) {
   const frozen = new Map(source.resourceHashes.map(item => [item.id, item.contentHash]))
   for (const definition of definitions) {
@@ -546,7 +547,7 @@ export function verifyJourneyResourceBytes(
   }
   for (const [id, contentHash] of frozen) {
     if (!id.startsWith('operation:')) continue
-    const operation = defaultOperationDefinitions.find(item => `operation:${item.id}:${item.version}` === id)
+    const operation = operations.find(item => `operation:${item.id}:${item.version}` === id)
     if (!operation || hashRuntimeCapsuleValue(operation) !== contentHash)
       throw new Error('Journey operation handler differs from its approved resource hash.')
   }

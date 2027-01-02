@@ -11,7 +11,7 @@ const same = (a: string[], b: string[]) =>
   a.length === b.length && new Set(a).size === a.length && [...a].sort().every((v, i) => v === [...b].sort()[i])
 const outcomeKey = (row: { testRunId: string; scenarioRevisionId: string }) =>
   JSON.stringify([row.testRunId, row.scenarioRevisionId])
-function fullyEvidencedPass(run: TriageInput['runs'][number]) {
+export function fullyEvidencedPass(run: TriageInput['runs'][number]) {
   return (
     run.evidence.result === 'PASSED' &&
     run.evidence.status === 'COMPLETED' &&

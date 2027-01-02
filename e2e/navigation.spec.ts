@@ -194,7 +194,7 @@ test.describe('Navigation @navigation', () => {
     await page.goto('/quality-journeys/new')
     await expectPageHeading(page, 'What would you like to check?')
     const rail = page.getByRole('navigation', { name: 'App sections' })
-    const context = page.getByRole('navigation', { name: 'Recent chats and Journeys by project' })
+    const context = page.getByRole('navigation', { name: 'Recent chats and Journeys' })
     await expect(context).toBeVisible()
     await expect(rail.getByRole('button', { name: /Switch to .* theme/ })).toBeEnabled()
     const collapse = page.getByRole('button', { name: 'Collapse sidebar', exact: true })
@@ -270,7 +270,7 @@ test.describe('Navigation @navigation', () => {
       { path: '/test-suites/create', heading: 'Create Test Suite' },
       { path: '/environments/create', heading: 'Create Environment' },
       { path: `/reports/${seededIds.report}`, heading: /Test Run Report:/ },
-      { path: '/projects', heading: 'Projects' },
+      { path: '/projects?configure=1', heading: 'Project settings' },
       { path: '/settings', heading: 'Personal defaults' },
       { path: '/help', heading: 'Help' },
     ]
@@ -294,16 +294,9 @@ test.describe('Navigation @navigation', () => {
       await expect
         .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), { message: path })
         .toBe(true)
-      if (path === '/projects') {
-        const row = page
-          .getByRole('table')
-          .getByRole('row')
-          .filter({
-            has: page.getByRole('button', { name: /^Rename / }),
-          })
-          .first()
-        for (const name of [/^Rename /, /^Select /, /^Remove /]) {
-          const button = row.getByRole('button', { name })
+      if (path === '/projects?configure=1') {
+        for (const name of [/^Edit project$/, /^Remove /]) {
+          const button = page.getByRole('main').getByRole('button', { name })
           await expect(button).toBeVisible()
           const bounds = await button.boundingBox()
           expect(bounds?.x).toBeGreaterThanOrEqual(0)

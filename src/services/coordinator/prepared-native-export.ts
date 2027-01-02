@@ -1,4 +1,6 @@
 import { currentReviewedGroup } from './journey-suite-custody'
+import { portableCatalog } from '@/lib/runtime-capsule/portable-operation'
+import { preparedManifest } from '@/lib/runtime-capsule/journey-native-plan'
 import { verifyCurrentPreparedSavedLocators } from '@/lib/quality-journey/saved-locator-snapshot'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { z } from 'zod'
@@ -106,7 +108,7 @@ export async function preparationCycleId(
 export async function readApprovedPreparedNativeSource(
   tx: Prisma.TransactionClient,
   input: Pick<z.infer<typeof preparedSourceRequest>, 'targetProjectId' | 'journeyId' | 'capsuleId' | 'capsuleHash'>,
-  options: { requireLegacyCompatibility?: boolean } = {},
+  options: { requireLegacyCompatibility?: boolean; portable?: boolean } = {},
 ) {
   const journey = await tx.qualityJourney.findFirst({
     where: { id: input.journeyId, targetProjectId: input.targetProjectId, OR: preparedExportJourneyStates },
@@ -157,7 +159,7 @@ export async function readApprovedPreparedNativeSource(
   )
     throw conflict('The prepared identity does not match the active approved portfolio.')
   if (options.requireLegacyCompatibility !== false) {
-    const compatibility = assessJourneyExport(row.manifestJson)
+    const compatibility = assessJourneyExport(row.manifestJson, options.portable)
     if (!compatibility.eligible) throw conflict(compatibility.reason)
   }
   const manifest = JSON.parse(row.manifestJson)
@@ -230,7 +232,10 @@ export async function readApprovedPreparedNativeSource(
   if (locators.length !== locatorIds.length || resolved.locatorIds.size)
     throw conflict('The reviewed locator inventory is unavailable for this native export.')
   try {
-    verifyJourneyResourceBytes({ resourceHashes }, resolved.sealedDefinitions, locators)
+    const operations = options.portable
+      ? portableCatalog(preparedManifest.parse(manifest).steps, resourceHashes)
+      : undefined
+    verifyJourneyResourceBytes({ resourceHashes }, resolved.sealedDefinitions, locators, operations)
   } catch {
     throw conflict('A frozen operation, action or locator has changed since preparation.')
   }

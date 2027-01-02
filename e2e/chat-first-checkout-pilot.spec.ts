@@ -1237,7 +1237,8 @@ test('a historical checkout retains its reviewed failure and rerun evidence', as
         const otherTab = await context.newPage()
         try {
           await otherTab.goto(`/projects?project=${targetProjectId}`)
-          await otherTab.getByRole('button', { name: 'Select Other disposable project' }).click()
+          await otherTab.getByRole('button', { name: /^Active project:/ }).click()
+          await otherTab.getByRole('option', { name: 'Other disposable project', exact: true }).click()
           await expect
             .poll(async () => {
               const selected = (await context.cookies()).find(cookie => cookie.name === 'appraise-active-project')

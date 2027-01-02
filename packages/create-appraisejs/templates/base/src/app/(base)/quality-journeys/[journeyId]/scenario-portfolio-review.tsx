@@ -1,4 +1,7 @@
 'use client'
+import { repositoryTestDataSchema } from '@/lib/quality-journey/repository-test-data'
+import type { ReviewPlacementData } from '@/services/coordinator/reviewed-placement'
+import { ReviewPlacement } from './reviewed-placement'
 
 import { Check, ChevronLeft, ChevronRight, Network } from 'lucide-react'
 import type { Edge, Node } from '@xyflow/react'
@@ -254,6 +257,7 @@ function ScenarioReviewCard({
   autonomy?: JourneyAutonomy
 }) {
   const intent = read(scenario.behavioralIntentJson)
+  const policy = repositoryTestDataSchema.safeParse(intent.repositoryTestData).data
   const steps = plannedSteps(intent).map(step =>
     step.expected && unresolvedStep(step.expected) ? { ...step, expected: 'Pending review of this step' } : step,
   )
@@ -267,6 +271,18 @@ function ScenarioReviewCard({
         <DecisionBadge decision={scenario.decisions[0]?.decision} />
       </div>
       {narrative && <p className="text-sm text-foreground">{narrative}</p>}
+      {policy && (
+        <p className="text-sm text-muted-foreground">
+          Repository test ·{' '}
+          {policy.mode === 'live' ? (
+            <>
+              Live data from <code>{policy.referencePath}</code>
+            </>
+          ) : (
+            'Fixed values'
+          )}
+        </p>
+      )}
       <ScenarioSteps steps={steps} title={title} />
       <div className="text-sm [overflow-wrap:anywhere]">
         {design && !check && <p className="text-warning">This revision has no linked design evidence available.</p>}
@@ -359,6 +375,7 @@ function ScenarioDependencyList({
 }
 
 type ScenarioReviewState = {
+  placementUnavailable: boolean
   unresolved: boolean
   selected?: { scenarioRevisionId: string; unresolved: boolean }
   selectedScenarioRevisionId?: string
@@ -405,6 +422,7 @@ function ScenarioApproval({
 }: Pick<ScenarioReviewCallbacks, 'onDecide' | 'onDecidePending'> & { review: ScenarioReviewState }) {
   const pending = review.pendingScenarioRevisionIds.length
   const { selected, changingData } = review
+  const blocked = review.placementUnavailable || review.isPending
   return (
     <div className="space-y-2">
       <p className="text-sm text-muted-foreground" role="status">
@@ -415,7 +433,7 @@ function ScenarioApproval({
       {pending > 1 && <ChangingData titles={changingData} />}
       <div className="flex flex-wrap gap-2">
         <Button
-          disabled={review.isPending || !pending || review.unresolved}
+          disabled={blocked || !pending || review.unresolved}
           onClick={() => onDecidePending('APPROVED')}
           size="sm"
         >
@@ -424,7 +442,7 @@ function ScenarioApproval({
         </Button>
         {selected && (
           <Button
-            disabled={review.isPending || selected.unresolved}
+            disabled={blocked || selected.unresolved}
             onClick={() => onDecide(selected.scenarioRevisionId, 'APPROVED')}
             size="sm"
             variant="outline"
@@ -475,7 +493,7 @@ function ScenarioFeedback({
             </Button>
           )}
           <Button
-            disabled={blocked || !review.pendingScenarioRevisionIds.length}
+            disabled={review.placementUnavailable || blocked || !review.pendingScenarioRevisionIds.length}
             onClick={() => onDecidePending('REJECTED')}
             size="sm"
             variant="outline"
@@ -677,6 +695,7 @@ function PortfolioDetails({
 }
 
 function ScenarioPortfolioReviewContent({
+  placement,
   portfolio,
   coverageScope,
   design,
@@ -685,6 +704,7 @@ function ScenarioPortfolioReviewContent({
   stage,
   stateHash,
 }: {
+  placement?: ReviewPlacementData | null
   portfolio: Portfolio
   design?: DesignerView | null
   autonomy?: JourneyAutonomy
@@ -754,7 +774,10 @@ function ScenarioPortfolioReviewContent({
     const ids = nextIds(key)
     setError(null)
     startTransition(async () => {
+      const finalRejection =
+        decision === 'REJECTED' && pendingScenarioRevisionIds.length === rejectedScenarioRevisionIds.length
       const response = await decideQualityJourneyScenariosAction({
+        placementHash: finalRejection ? placement?.remaining?.hash : placement?.hash,
         journeyId,
         portfolioId: portfolio.artifactId,
         portfolioRevisionId: portfolio.artifactRevisionId,
@@ -865,6 +888,7 @@ function ScenarioPortfolioReviewContent({
   const plans = scenarioPlans(orderedScenarios)
   const changingData = pendingChanges(orderedScenarios, design)
   const review: ScenarioReviewState = {
+    placementUnavailable: placement === null || Boolean(placement?.conflict),
     unresolved,
     selected: decidableAlone(selectedScenario, pendingScenarioRevisionIds.length, coverageQuestions.length > 0),
     selectedScenarioRevisionId: selectedScenario?.scenarioRevisionId,
@@ -934,6 +958,7 @@ function ScenarioPortfolioReviewContent({
             />
           )}
         </div>
+        {placement !== undefined && <ReviewPlacement plan={placement} />}
         <ScenarioReviewControls
           error={error}
           review={canReview ? review : null}
@@ -954,6 +979,7 @@ function ScenarioPortfolioReviewContent({
 }
 
 export function ScenarioPortfolioReview({
+  placement,
   portfolio,
   coverageScope,
   design,
@@ -962,6 +988,7 @@ export function ScenarioPortfolioReview({
   stage,
   stateHash,
 }: {
+  placement?: ReviewPlacementData | null
   portfolio: Portfolio | null
   design?: DesignerView | null
   autonomy?: JourneyAutonomy
@@ -973,6 +1000,7 @@ export function ScenarioPortfolioReview({
   if (!portfolio) return null
   return (
     <ScenarioPortfolioReviewContent
+      placement={placement}
       key={portfolio.artifactRevisionId}
       design={design}
       autonomy={autonomy}

@@ -110,7 +110,8 @@ function captureState(
   let generation = 0
   let dirty = false
   async function read(ready: Read, change?: Transition) {
-    const until = Date.now() + (change ? 4000 : 1800)
+    // Client-rendered search pages may still be loading their initial listing after load.
+    const until = Date.now() + (change ? 4000 : scope.allowSearch && scope.loadResources ? 8000 : 1800)
     let sample: Sample | undefined
     let previous = ''
     let stableSince = 0
@@ -425,6 +426,17 @@ async function verify(
     if (guard.suppressed || guard.blocked || response.sample.documentId !== initial.sample.documentId)
       return end('LIVE_RESPONSE_UNCONFIRMED')
     const signals = liveSignals(response.sample)
+    if (!signals.length && kind === 'search' && !guard.held) {
+      const emptyNames = new Set(
+        response.sample.tree
+          .map(node => node.name)
+          .filter(name => publicLiteral(name) && publicEmptyPattern.test(name)),
+      )
+      const empty = [...emptyNames].flatMap(name =>
+        liveSearchSignals(initial.sample, response.sample, name, region, true),
+      )
+      if (empty.length === 1) return end('SIGNAL_NOT_FOUND', 'UNRESOLVED', 'Live search showed an empty result state.')
+    }
     if (signals.length !== 1) return end(signals.length ? 'AMBIGUOUS_SIGNAL' : 'SIGNAL_NOT_FOUND')
     const signal = signals[0]
     if (!signal.enabled || !signal.locator) return end('SIGNAL_NOT_ACTIONABLE')
@@ -637,7 +649,7 @@ export async function observeJourney(
   let resourceFailure = false
   const guard = await guardObserverPage(
     page,
-    scope,
+    { ...scope, publicExamples: scope.allowSearch && probes.some(p => p.kind === 'search' || p.kind === 'empty') },
     passive
       ? reason => {
           // A missing decorative asset cannot negate a stable, enabled control. Scripts,
@@ -656,7 +668,16 @@ export async function observeJourney(
     probes[0].kind === 'empty' &&
     probes[0].expected === undefined &&
     !!probes[0].fieldName
-  const reader = await observerDocument(cdp, approved, scope.routes, false, discoverEmpty)
+  // Investigator can recognize a bounded empty notice while checking a live suggestion.
+  // Keep the original assertion and never treat that notice as the expected result.
+  const observeLiveEmpty =
+    hooks.discoverEmpty === true &&
+    probes.length === 1 &&
+    probes[0].kind === 'search' &&
+    probes[0].live === true &&
+    !!probes[0].expected &&
+    !!probes[0].fieldName
+  const reader = await observerDocument(cdp, approved, scope.routes, false, discoverEmpty || observeLiveEmpty)
   const doc: DocumentReader = {
     ...reader,
     perform(sample, command) {

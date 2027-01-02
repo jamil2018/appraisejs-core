@@ -1,3 +1,5 @@
+import { hasNativeScenarioBindings } from '@/lib/engine-native/native-scenario-bindings'
+import { createHash } from 'node:crypto'
 import type { CollaborationEntityKind, Prisma } from '@prisma/client'
 
 import {
@@ -36,6 +38,7 @@ const portablePrefixByKind: Record<CollaborationRecord['kind'], string> = {
 
 type Transaction = Prisma.TransactionClient
 type Portable = (kind: CollaborationRecord['kind'], localId: string) => string
+type StepPortable = (table: string, id: string, existing: string | null, prefix: string) => Promise<string>
 type ScenarioStepPayload = Extract<CollaborationRecord, { kind: 'test-case' }>['payload']['steps'][number]
 type ScenarioParameterPayload = ScenarioStepPayload['parameters'][number]
 
@@ -196,18 +199,21 @@ async function projectScenarioContent(
     parameterValue: (parameter: ProjectableParameter) => ScenarioParameterPayload['value']
     parameterLocatorId: (parameter: ProjectableParameter) => string | null
     locatorIds: ReadonlyMap<string, string>
+    stepPortable?: StepPortable
   },
 ) {
   const steps: ScenarioStepPayload[] = []
   const flowPortableByLocal = new Map<string, string>()
   for (const step of stepsInput) {
-    const portableId = await ensureStepPortableId(
-      transaction,
-      config.stepTable,
-      step.id,
-      step.collaborationPortableId,
-      config.stepPrefix,
-    )
+    const portableId = config.stepPortable
+      ? await config.stepPortable(config.stepTable, step.id, step.collaborationPortableId, config.stepPrefix)
+      : await ensureStepPortableId(
+          transaction,
+          config.stepTable,
+          step.id,
+          step.collaborationPortableId,
+          config.stepPrefix,
+        )
     if (step.flowNodeId) flowPortableByLocal.set(step.flowNodeId, portableId)
     const projected: ScenarioStepPayload = {
       portableId,
@@ -232,13 +238,15 @@ async function projectScenarioContent(
   }
   const blockPortableIds = new Map<string, string>()
   for (const block of blocksInput) {
-    const portableId = await ensureStepPortableId(
-      transaction,
-      config.blockTable,
-      block.id,
-      block.collaborationPortableId,
-      config.blockPrefix,
-    )
+    const portableId = config.stepPortable
+      ? await config.stepPortable(config.blockTable, block.id, block.collaborationPortableId, config.blockPrefix)
+      : await ensureStepPortableId(
+          transaction,
+          config.blockTable,
+          block.id,
+          block.collaborationPortableId,
+          config.blockPrefix,
+        )
     blockPortableIds.set(block.id, portableId)
     if (block.collaborationPortableId) flowPortableByLocal.set(block.collaborationPortableId, portableId)
     flowPortableByLocal.set(block.id, portableId)
@@ -267,9 +275,14 @@ async function projectTestCases(
   entities: Awaited<ReturnType<typeof loadProjectionEntities>>,
   portableProjectId: string,
   portable: Portable,
+  stepPortable?: StepPortable,
 ) {
   const records: CollaborationRecord[] = []
   for (const item of entities.testCases) {
+    if (hasNativeScenarioBindings(item))
+      throw Error(
+        'Scenario Git exchange cannot preserve native flows, sessions or API clients. Export reviewed native source instead.',
+      )
     const content = await projectScenarioContent(transaction, item.steps, item.flowBlocks, portable, {
       stepTable: 'testCaseStep',
       blockTable: 'testCaseFlowBlock',
@@ -278,6 +291,7 @@ async function projectTestCases(
       parameterValue: parameter => parameter.value!,
       parameterLocatorId: parameter => parameter.locatorId!,
       locatorIds: portableLocatorIds(entities, portable),
+      stepPortable,
     })
     records.push({
       ...commonRecord(portableProjectId, portable('test-case', item.id), item.archivedAt),
@@ -298,6 +312,7 @@ async function projectTemplates(
   entities: Awaited<ReturnType<typeof loadProjectionEntities>>,
   portableProjectId: string,
   portable: Portable,
+  stepPortable?: StepPortable,
 ) {
   const records: CollaborationRecord[] = []
   for (const item of entities.templates) {
@@ -309,6 +324,7 @@ async function projectTemplates(
       parameterValue: parameter => parameter.defaultValue!,
       parameterLocatorId: parameter => parameter.defaultLocatorId ?? parameter.locatorId ?? null,
       locatorIds: portableLocatorIds(entities, portable),
+      stepPortable,
     })
     records.push({
       ...commonRecord(portableProjectId, portable('template', item.id), item.archivedAt),
@@ -440,4 +456,29 @@ export async function projectSnapshotInTransaction(
   records.push(...(await projectTestCases(transaction, entities, binding.portableProjectId, portable)))
   records.push(...(await projectTemplates(transaction, entities, binding.portableProjectId, portable)))
   return buildCollaborationSnapshotFiles(records, binding.portableProjectId)
+}
+
+export function stablePortableId(projectId: string, kind: string, localId: string): string {
+  const digest = createHash('sha256')
+    .update(JSON.stringify(['appraise.automation-definitions/v1', projectId, kind, localId]))
+    .digest('hex')
+  return `${kind.replaceAll(/[^a-z0-9-]/gi, '-')}-${digest.slice(0, 32)}`
+}
+
+/** A read-only projection for automation export. It does not allocate collaboration identities in SQLite. */
+export async function projectPortableDefinitionsInTransaction(
+  transaction: Transaction,
+  projectId: string,
+): Promise<CollaborationSnapshotFiles> {
+  const target = await transaction.targetProject.findUnique({ where: { id: projectId }, select: { id: true } })
+  if (!target) throw new ServiceError('Project was not found.', 'NOT_FOUND', 404)
+  const portableProjectId = stablePortableId(projectId, 'project', projectId)
+  const entities = await loadProjectionEntities(transaction, projectId)
+  const portable: Portable = (kind, localId) => stablePortableId(projectId, kind, localId)
+  const stepPortable: StepPortable = async (table, id, _existing, prefix) =>
+    stablePortableId(projectId, prefix, `${table}:${id}`)
+  const records = projectReferenceRecords(entities, portableProjectId, portable, new Map())
+  records.push(...(await projectTestCases(transaction, entities, portableProjectId, portable, stepPortable)))
+  records.push(...(await projectTemplates(transaction, entities, portableProjectId, portable, stepPortable)))
+  return buildCollaborationSnapshotFiles(records, portableProjectId)
 }

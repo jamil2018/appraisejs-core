@@ -2,6 +2,7 @@
 
 import { Radio } from '@base-ui/react/radio'
 import { useId } from 'react'
+import { useRegistrationEngine } from '@/components/projects/registration-engine'
 import { Check, Gauge, ShieldAlert } from 'lucide-react'
 
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -22,6 +23,8 @@ export function AutonomyDial({
   scope?: string
 }) {
   const id = useId()
+  const { nativeReview } = useRegistrationEngine()
+  if (nativeReview) return <span className="text-xs text-muted-foreground">Ask at each step</span>
   const full = value === 'FULL'
   const Icon = full ? ShieldAlert : Gauge
   const { label } = journeyAutonomyOptions[value]

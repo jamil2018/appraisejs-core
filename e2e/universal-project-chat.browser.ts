@@ -296,7 +296,7 @@ test('project chat opens scoped entity collections, disambiguates locators and h
     ['step definitions', '/actions'],
     ['test runs', '/test-runs'],
     ['reports', '/reports'],
-    ['projects', '/projects'],
+    ['projects', '/projects?configure=1'],
     ['dashboard', '/dashboard'],
     ['help', '/help'],
     ['knowledge', '/knowledge'],

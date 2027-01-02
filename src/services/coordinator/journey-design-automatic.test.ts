@@ -500,6 +500,105 @@ it('reuses a shared header on the starting page when additional navigation pages
   expect(plan?.request.page).toBe(origin + '/')
 })
 
+it('binds a shared header search to its approved page and rejects a probe on the other page', () => {
+  const explore = { ...page, path: '/explore' }
+  const site = { ...preview, pages: [page, explore] }
+  const charter = {
+    requirements: [
+      { requirementId: 'match', statement: 'Find a published article by its full title in the header on /explore.' },
+      { requirementId: 'empty', statement: 'Show no results for an absent term in the header on /explore.' },
+    ],
+    obligations: [
+      {
+        requirementId: 'match',
+        caseType: 'CORE',
+        searchCase: 'MATCH' as const,
+        statement: 'On /explore, search in “Search posts” in the header for the first visible public article title.',
+        acceptanceSignals: ['The selected article appears in the search results.'],
+      },
+      {
+        requirementId: 'empty',
+        caseType: 'NEGATIVE',
+        searchCase: 'NO_MATCH' as const,
+        statement:
+          'On /explore as a signed-out visitor, type a term absent from the public sample into “Search posts” in the header without pressing Enter.',
+        acceptanceSignals: ['“No results found” appears while typing the generated term.'],
+      },
+    ],
+  }
+  const design = searchDesign(site, ['/', '/explore'], env, charter)!
+  expect(design.request.page).toBe(origin + '/explore')
+  expect(design.source?.route).toBe('/explore')
+  const plan = design.authorize({
+    type: 'searchExamples',
+    match: { query: 'Cedar Desk', expected: 'Cedar Desk' },
+    empty: { query: 'zzfixture', expected: 'No results found' },
+  })!
+  expect(plan.probes.map(probe => probe.route)).toEqual(['/explore', '/explore'])
+  expect(missingDesignCoverage(charter, plan.probes)).toBe(false)
+  expect(
+    missingDesignCoverage(
+      charter,
+      plan.probes.map(probe => ({ ...probe, route: '/' })),
+    ),
+  ).toBe(true)
+  expect(searchDesign(site, ['/'], env, charter)).toBeUndefined()
+})
+
+it('uses the page named only in the requirement for a Type search obligation', () => {
+  const site = { ...preview, pages: [page, { ...page, path: '/explore' }] }
+  const charter = {
+    requirements: [{ requirementId: 'a', statement: 'Search for a published article on /explore.' }],
+    obligations: [
+      {
+        requirementId: 'a',
+        caseType: 'CORE',
+        searchCase: 'MATCH' as const,
+        statement:
+          'Type the first visible public article title into “Search posts” in the header without pressing Enter.',
+        acceptanceSignals: ['The matching article appears in the header suggestions.'],
+      },
+    ],
+  }
+  const design = searchDesign(site, ['/', '/explore'], env, charter)!
+  expect(design.request.page).toBe(origin + '/explore')
+  expect(design.source?.route).toBe('/explore')
+})
+
+it('binds distinct public title variants as dynamic checks on the approved search page', () => {
+  const site = { ...preview, pages: [page, { ...page, path: '/explore' }] }
+  const variants = ['MATCH', 'WORD', 'WORD_PAIR', 'WORD_SPACE', 'DEHYPHENATED', 'NO_MATCH'] as const
+  const charter = {
+    requirements: [{ requirementId: 'a', statement: 'Find published articles using header search on /explore.' }],
+    obligations: variants.map(searchCase => ({
+      requirementId: 'a',
+      obligationId: searchCase,
+      caseType: 'CORE',
+      searchCase,
+      statement:
+        searchCase === 'NO_MATCH'
+          ? 'On /explore as a signed-out visitor, type a term absent from the public sample into “Search posts” in the header without pressing Enter.'
+          : 'On /explore as a signed-out visitor, type the first visible public article title into “Search posts” in the header without pressing Enter.',
+      acceptanceSignals:
+        searchCase === 'NO_MATCH'
+          ? ['“No results found” appears while typing the generated term.']
+          : ['The selected article appears in the search results.'],
+    })),
+  }
+  const design = searchDesign(site, ['/', '/explore'], env, charter)!
+  const plan = design.fromContentExamples(
+    [{ role: 'link', title: 'Type-safe server actions without the ceremony' }],
+    undefined,
+    undefined,
+    'zzfixture',
+  )!
+  expect(plan.probes).toHaveLength(variants.length)
+  expect(plan.probes.map(probe => probe.dataRule?.variant)).toEqual(variants)
+  expect(plan.probes.every(probe => probe.route === '/explore' && probe.dataRule?.source === 'public')).toBe(true)
+  expect(new Set(plan.probes.map(probe => probe.query)).size).toBe(variants.length)
+  expect(missingDesignCoverage(charter, plan.probes)).toBe(false)
+})
+
 it('uses catalog data outside search and requires real evidence for actions', () => {
   const examples = [{ title: 'Cedar Desk', role: 'heading' as const }]
   const catalog = { ...preview, pages: [{ ...page, controls: [], examples }] }

@@ -1,4 +1,4 @@
-import { personalDefaultsSchema } from '@/lib/workspace-defaults/defaults'
+import { personalDefaultsSchema, nativePersonalDefaultsSchema } from '@/lib/workspace-defaults/defaults'
 import { planDecisionCleanup } from '@/services/reconciliation/decision-retention'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
@@ -227,7 +227,9 @@ export async function initializeTargetGitRepository(
 async function preferredNewProjectEngine(tx: Prisma.TransactionClient) {
   const saved = await tx.workspaceDefaults.findUnique({ where: { id: 'personal' } })
   try {
-    return saved ? personalDefaultsSchema.parse(JSON.parse(saved.payload)).newProjectEngine : undefined
+    const schema =
+      process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1' ? nativePersonalDefaultsSchema : personalDefaultsSchema
+    return saved ? schema.parse(JSON.parse(saved.payload)).newProjectEngine : undefined
   } catch {
     return undefined
   }

@@ -93,8 +93,7 @@ export async function proposeStageAction(value: unknown) {
     const { projectId, insertionPoint, purpose } = proposalFields.parse(value)
     await activeScope(projectId)
     const profile = await readChatGptJourneyConnection()
-    if (!profile)
-      throw new ServiceError('Connect ChatGPT in Integrations → AI providers to suggest a draft.', 'CONFLICT')
+    if (!profile) throw new ServiceError('Connect ChatGPT in Settings → AI providers to suggest a draft.', 'CONFLICT')
     const sender = await bindChatGptJourneySender(profile.key)
     const signal = AbortSignal.timeout(30_000)
     const response = await dispatchAgentTurn(

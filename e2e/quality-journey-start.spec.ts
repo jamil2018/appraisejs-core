@@ -136,7 +136,7 @@ test('Journey-only Codex survives a visit to Chat without enabling it for replie
   await expect(page.getByRole('combobox', { name: 'Effort' })).toHaveText('Medium')
 })
 
-test('Journey discards unsent edits when switching projects @smoke', async ({ page }) => {
+test('Journey keeps unsent edits separate when switching projects @smoke', async ({ page }) => {
   const source = await projectFixture('Source brief project')
   const destination = await projectFixture('Destination brief project')
   await page.goto(`/quality-journeys/new?project=${source}`)
@@ -146,12 +146,15 @@ test('Journey discards unsent edits when switching projects @smoke', async ({ pa
   await expect(page.getByText('Unsaved changes', { exact: true })).toHaveCount(0)
   expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId: source } })).toBe(0)
 
-  await page.getByRole('button', { name: 'Switch project: Source brief project', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Destination brief project', exact: true }).click()
+  await page.getByRole('button', { name: 'Active project: Source brief project', exact: true }).click()
+  await page.getByRole('option', { name: 'Destination brief project', exact: true }).click()
   await expect(page).toHaveURL(`/quality-journeys/new?project=${destination}`)
   await expect(brief).toHaveValue('')
   expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId: source } })).toBe(0)
   expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId: destination } })).toBe(0)
+  await page.getByRole('button', { name: 'Active project: Destination brief project' }).click()
+  await page.getByRole('option', { name: 'Source brief project', exact: true }).click()
+  await expect(brief).toHaveValue('Verify the final checkout title.')
 })
 
 test('Journey drops an unsent brief on reload @smoke', async ({ page }) => {
@@ -418,12 +421,9 @@ test('Journey returns without saving from guided setup by keyboard at a narrow v
   expect(await prisma.projectConversation.count({ where: { targetProjectId } })).toBe(1)
   const journeyPath = `/quality-journeys/${journey.id}?project=${targetProjectId}`
   await reopened.setViewportSize({ width: 1440, height: 900 })
-  const navigation = reopened.getByRole('navigation', { name: 'Recent chats and Journeys by project' })
+  const navigation = reopened.getByRole('navigation', { name: 'Recent chats and Journeys' })
   await expect(navigation.getByRole('link').and(reopened.locator(`a[href="${journeyPath}"]`))).toHaveCount(1)
-  await reopened
-    .getByRole('navigation', { name: 'App sections' })
-    .getByRole('link', { name: 'Chats', exact: true })
-    .click()
+  await reopened.getByRole('link', { name: 'New chat', exact: true }).click()
   await expect(reopened).toHaveURL(`/conversations/new?project=${targetProjectId}`)
   const savedChat = navigation.getByRole('link').and(reopened.locator(`a[href="${journeyPath}"]`))
   await expect(savedChat).toHaveAttribute('href', journeyPath)

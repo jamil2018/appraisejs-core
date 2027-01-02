@@ -1,3 +1,5 @@
+import { readNativeAdvancedMetric } from '@/lib/engine-native/advanced-artifact-bundle'
+import { readNativeVariableDiagnostic } from '@/lib/engine-native/native-variable-diagnostic'
 import { readPersonalDefaults } from '@/services/workspace-defaults/workspace-defaults-service'
 import { BackLink } from '@/components/navigation/back-link'
 import { TemplateProvenance } from '@/components/quality-journey/template-provenance'
@@ -117,21 +119,42 @@ const ViewReport = async ({
 
   const report: ReportDetailWithRelations = reportResponse.data
   const testRun = report.testRun
+  const nativeReport =
+    !!testRun.engineNativeQualification || report.features.some(feature => feature.uri?.startsWith('native:'))
   const currentEvidence =
-    testRun.runtimeCapsule &&
-    testRun.evidenceHealth === 'valid' &&
-    (testRun.status === 'COMPLETED' || testRun.status === 'CANCELLED')
+    nativeReport ||
+    (testRun.runtimeCapsule &&
+      testRun.evidenceHealth === 'valid' &&
+      (testRun.status === 'COMPLETED' || testRun.status === 'CANCELLED'))
       ? await summarizeRunEvidence(testRun.runId, undefined, undefined, {
           id: testRun.id,
           targetProjectId: testRun.targetProjectId,
         })
       : null
+  if (
+    nativeReport &&
+    (testRun.engineNativeQualification?.status !== 'COMPLETED' ||
+      !currentEvidence ||
+      currentEvidence.evidenceHealth.startsWith('invalid_'))
+  ) {
+    return (
+      <AuthoringLoadError
+        subject="Report"
+        title="Couldn’t verify native report"
+        listHref={moduleExecutionHref('/reports', activeProject.id, selectedModule?.id)}
+        listLabel={selectedModule ? 'Back to module reports' : 'Back to project reports'}
+        message="The run receipt, source or report no longer matches its recorded evidence."
+      />
+    )
+  }
   const selectedCase =
     typeof selectedStepId === 'string'
       ? report.testCases.find(testCase => testCase.reportScenario?.steps.some(step => step.id === selectedStepId))
       : undefined
   const selectedStep = selectedCase?.reportScenario?.steps.find(step => step.id === selectedStepId)
   if (selectedStepId !== undefined && !selectedStep) notFound()
+  const advancedMetric = readNativeAdvancedMetric(selectedStep?.nativeAdvancedMetricJson)
+  const diagnostic = readNativeVariableDiagnostic(selectedStep?.nativeDiagnosticJson)
   const authoringBack = artifactView ? undefined : authoringReturnTo(returnTo, testRun.targetProjectId)
   const back = selectedModule
     ? moduleExecutionHref('/reports', testRun.targetProjectId, selectedModule.id, { q: entityQuery(q) })
@@ -343,6 +366,47 @@ const ViewReport = async ({
           ) : (
             <p className="text-sm text-muted-foreground">This step has no recorded screenshot.</p>
           )}
+          {diagnostic && (
+            <div className="rounded-lg border bg-muted/30 p-3 text-sm" aria-label="Native variable diagnostic">
+              <p className="font-medium">Stored variable ({diagnostic.type})</p>
+              <p className="break-all text-muted-foreground">{diagnostic.value}</p>
+            </div>
+          )}
+          {selectedStep.nativeFlowSkipReason && (
+            <p className="rounded-lg border bg-muted/30 p-3 text-sm" aria-label="Native flow skip reason">
+              {selectedStep.nativeFlowSkipReason === 'branch'
+                ? 'Not selected by the observed branch.'
+                : selectedStep.nativeFlowSkipReason === 'blocked'
+                  ? 'Blocked by a preceding native flow failure.'
+                  : 'No completed Action evidence was returned.'}
+            </p>
+          )}
+          {advancedMetric?.kind === 'visual' && (
+            <div className="rounded-lg border bg-muted/30 p-3 text-sm" aria-label="Native visual comparison metric">
+              <p className="font-medium">Reviewed PNG comparison</p>
+              <p>
+                {advancedMetric.metrics.width} × {advancedMetric.metrics.height} pixels
+              </p>
+              <p>
+                {advancedMetric.metrics.changed} of {advancedMetric.metrics.pixels} pixels changed (
+                {((100 * advancedMetric.metrics.changed) / advancedMetric.metrics.pixels).toFixed(2)}%)
+              </p>
+            </div>
+          )}
+          {advancedMetric?.kind === 'accessibility' && (
+            <div className="rounded-lg border bg-muted/30 p-3 text-sm" aria-label="Native accessibility scan metric">
+              <p className="font-medium">Automated accessibility rules (not a conformance verdict)</p>
+              <p>
+                {advancedMetric.metrics.violationCount} violating nodes, {advancedMetric.metrics.incompleteCount} needs
+                review, {advancedMetric.metrics.passRules} passed rules
+              </p>
+              {[...advancedMetric.metrics.violations, ...advancedMetric.metrics.incomplete].map((rule, i) => (
+                <p key={i}>
+                  {rule.id}: {rule.count}
+                </p>
+              ))}
+            </div>
+          )}
           {selectedStep.errorMessage && (
             <pre
               className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-muted/30 p-3 text-xs"
@@ -453,7 +517,7 @@ const ViewReport = async ({
         <p className="mt-1 text-sm text-muted-foreground">
           Recorded evidence status: {testRun.evidenceHealth.replaceAll('_', ' ')}
         </p>
-        {currentEvidence && (
+        {!nativeReport && currentEvidence && (
           <p className="text-sm text-muted-foreground">
             {currentEvidence.reportByteVerification &&
             (currentEvidence.reportByteVerification === 'mismatch' || currentEvidence.evidenceHealth === 'valid')

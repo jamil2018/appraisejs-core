@@ -2,21 +2,35 @@
 
 ## Your first Journey
 
-Complete [installation](installation.md) and open AppraiseJS. While it has no projects, the Projects page leads you
-to a first Journey.
+Complete [installation](installation.md) and open AppraiseJS. When there are no registered projects, the welcome screen guides you through setup.
 
 1. Choose **Connect a provider** and [sign in](chat.md#connect-a-provider) to ChatGPT, Claude Code or Grok Build. Then
-   choose **Return to Projects**. The first step shows which provider is connected.
+   choose **Return to project setup**. The first step shows which provider is connected.
 2. Choose **Register project**. Give your app a name and the web address where it runs.
 3. A new Journey opens. Describe what should work, then [review each step](journey.md#review-the-work).
 
 You can register the project first and connect a provider later, from the new Journey.
 
+## Switch projects
+
+Open the project name at the top of the sidebar, or the folder icon when the sidebar is collapsed.
+On a phone, open the navigation menu first. Search by name, description or target, then choose a project.
+Chats, Workspace and Actions keep that selection. The Actions library is shared across projects.
+Recent chats, Journeys and the archive show only the selected project's history.
+
+Use **New project** to register another app. Open the project selector and choose the settings icon on any project to edit its name and description without leaving your current page.
+Removing a project permanently deletes its associated data.
+
+Within a tab, each project remembers the last page you visited in each of the three sections.
+Use **New chat** or **New journey** to start fresh. Opening AppraiseJS again in the same browser opens
+the last project's Journey composer. A direct link opens its own project. If the browser has no saved
+selection, AppraiseJS opens the most recently detected project.
+
 ## A first test without AI
 
 You don't need an AI provider for this one.
 
-1. While AppraiseJS has no projects, open **Or test one page without AI** on the Projects page.
+1. While AppraiseJS has no projects, open **Or test one page without AI** on the welcome screen.
 2. Paste the address of a page you own or are authorized to test, such as `https://example.com` or `localhost:3000`,
    and choose **Create and run test**.
 3. AppraiseJS opens the page twice as a signed-out visitor and picks a heading that stayed the same. If there is

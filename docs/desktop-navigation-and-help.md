@@ -55,7 +55,7 @@ Download approved tests from **Export & CI** independently of GitHub. In **Test 
 choose the run and attempt for the configured branch and resolved GitHub revision. Use **Recheck this attempt**
 to check the selected attempt again, or **Check current revision** to find runs for the current branch tip.
 These are results from the exported workflow, whether a push, the daily timer or a person started it.
-**Integrations → AI providers** manages accounts on the host and is available without a selected
+**Settings → AI providers** manages accounts on the host and is available without a selected
 project. Journey briefs keep their contextual setup and readiness checks. Settings also contains project management,
 environment links, and appearance. The [agent setup documentation](agent-mcp-setup.md) covers external MCP tools and the dedicated
 in-app setup flow.

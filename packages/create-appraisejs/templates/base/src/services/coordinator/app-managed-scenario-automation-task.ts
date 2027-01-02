@@ -1,3 +1,4 @@
+import { agentMemory } from './agent-memory'
 import type { AppManagedWorkerReservation } from './app-managed-worker-pool'
 import type { Prisma, PrismaClient, QualityJourney, QualityJourneyWorkItem } from '@prisma/client'
 import { checkScenarioPages } from './scenario-page-check'
@@ -78,8 +79,63 @@ export async function readAppManagedDesignerSuccessor(
     conflict('Designer successor requires the exact reconciled local predecessor.')
   if (item.status === 'ELIGIBLE') {
     const context = assignment.revisionContext
-    if (!context || prior.status !== 'COMPLETED' || prior.failureJson)
+    if (prior.status !== 'COMPLETED' || prior.failureJson || !prior.completedAt)
       conflict('Designer revision requires a completed exact reviewed predecessor.')
+    if (!context && !journey.activeScenarioPortfolioRevisionId) {
+      const portfolios = await tx.qualityJourneyScenarioPortfolioRevision.findMany({
+        where: {
+          journeyId: journey.id,
+          targetProjectId: journey.targetProjectId,
+          cycleId: journey.activeCycleId,
+          submittedWorkItemId: item.id,
+          submittedAttemptId: prior.id,
+          status: 'REVISION_REQUIRED',
+        },
+      })
+      const old = portfolios.length === 1 ? portfolios[0] : null
+      const command = old
+        ? await tx.qualityJourneyCommand.findUnique({ where: { id: 'review-criteria-change:' + old.id } })
+        : null
+      const request = command ? JSON.parse(command.requestJson) : null
+      const result = command ? JSON.parse(command.resultJson) : null
+      const discovery = old
+        ? await tx.qualityJourneyDiscoveryRevision.findUnique({ where: { id: old.discoveryRevisionId } })
+        : null
+      const fresh = journey.activeDiscoveryRevisionId
+        ? await tx.qualityJourneyDiscoveryRevision.findUnique({ where: { id: journey.activeDiscoveryRevisionId } })
+        : null
+      const reviewedAnalysis = discovery
+        ? await tx.qualityJourneyAnalysisRevision.findUnique({ where: { id: discovery.analysisRevisionId } })
+        : null
+      if (
+        !old ||
+        !command ||
+        command.journeyId !== journey.id ||
+        command.targetProjectId !== journey.targetProjectId ||
+        hashCanonical(request) !== command.requestHash ||
+        result?.outcome !== 'COMMITTED' ||
+        request.command !== 'REQUEST_ANALYSIS_REVISION' ||
+        request.actor !== 'USER' ||
+        !discovery ||
+        discovery.status !== 'SUPERSEDED' ||
+        !fresh ||
+        fresh.status !== 'COMPLETED' ||
+        fresh.id === discovery.id ||
+        fresh.analysisRevisionId === discovery.analysisRevisionId ||
+        !reviewedAnalysis ||
+        request.payload.reviewedRevisionId !== reviewedAnalysis.artifactRevisionId ||
+        request.payload.reviewedHash !== reviewedAnalysis.contentHash
+      )
+        conflict('Designer criteria change does not bind the exact reviewed predecessor and fresh Discovery.')
+      return {
+        kind: 'CRITERIA_CHANGE' as const,
+        predecessorAttemptId: prior.id,
+        commandId: command.id,
+        requestHash: command.requestHash,
+        feedback: null,
+      }
+    }
+    if (!context) conflict('Designer revision requires a completed exact reviewed predecessor.')
     const portfolio = await tx.qualityJourneyScenarioPortfolioRevision.findUnique({
       where: { id: journey.activeScenarioPortfolioRevisionId! },
     })
@@ -323,17 +379,26 @@ export async function prepareAppManagedScenarioAutomationTask(
       : 'designScenarios' in projection.choices
         ? 'Use every permissibleChoices.designScenarios entry exactly once. Preserve scenarioKey, enrichment, requirementIds, expectedSignals, steps and ordering. Keep the exact title and narrative tied to the observed behavior. Never invent additional effects, outcomes, or evidence. A recorded action proves only that the step ran. Keep the approved assertions even if a result was missing or could not be confirmed. Report potential regressions separately from blocked evidence. These are design observations, never test results.'
         : 'designMappings' in projection.choices
-          ? 'Confirm permissibleChoices.designMappings exactly. Return each issued scenarioKey and its steps in order. Preserve each bindingId and numeric sourceStepIndex. Keep parameters, locatorRequirements and testData empty. Appraise binds all inputs to the verified, approved revision. Do not execute tests.'
+          ? 'Confirm permissibleChoices.designMappings exactly. Return each issued scenarioKey and its steps in order. Preserve each bindingId and numeric sourceStepIndex. Keep parameters, locatorRequirements and testData empty. Appraise binds inputs to the verified revision and implements its approved data rules in the browser runtime, including selection, query derivation and expected results. Empty parameters and inspection examples do not imply fixed inputs or missing support. Repository export choices do not control this run. Report only mapping discrepancies you can substantiate. Do not execute tests.'
           : null
     const pageCheck =
       request.role === 'TEST_SCENARIO_DESIGNER' && !designInstructions
         ? await checkScenarioPages(client, request)
         : undefined
+    const memory = await agentMemory(client, request.targetProjectId, projection.memoryObjective, request.role)
     const prompt = [
       designInstructions ??
         (request.role === 'TEST_SCENARIO_DESIGNER'
           ? 'Author only scenarios supported by accepted Analysis and captured Discovery. Every scenario must cite at least one actual permissibleChoices.observationIds entry. Do not include unsupported or unobserved scenarios with empty observationIds; explain those coverage limitations in coverageRationale or feasibilityNotes without inventing evidence. If a scenario checks an application element or heading, put its approved page-opening setup in that scenario’s ordered behavioralIntent.steps before the check; a sharedSetup note or resource assumption alone does not establish a fresh browser page. Use only an observed approved route and explain infeasibility when no such setup is supported. Use unique scenarioKey values and refer to those keys in graph edges/shared setup. Appraise injects portfolio lineage, all artifact/step IDs, sorted reference arrays and layout. Choose requirementIds, observationIds and resourceAssumptionIds only from permissibleChoices. Use approved browser forms exactly. For checks, write Assert URL route equals, Assert URL contains, Assert full URL, or Assert page title and put only the literal to verify in expected. For setup, use Navigate to environment base URL with Environment is open, or Reload the page with Page reloaded. For a frozen locator ID use Assert element equals text for locator ID with the exact expected text, Assert visible locator ID with Element is visible, or Click locator ID with Click performed. Use pageCheck as supplemental read-only browser context, never as proof that an interaction ran or as a new binding. Use review feedback to resolve prior questions. Write concrete expected outcomes in everyday words. Never put Needs clarification, missing IDs or tooling limits in the expected outcome. Lack of a locator alone is a preparation limit to explain in feasibilityNotes. When the checks and user feedback still leave a real choice about behavior, ask the reviewer before approval. Choose a selection mode for each question. Begin a feasibilityNotes entry with “Question — ” for mutually exclusive answers or “Question (multiple) — ” when several options can apply together. Write one short question, then separate entries starting “Option — ” for likely answers. Honor all selected options when revising. Do not ask for technical details, guess, or repeat answered questions. Produce scenarios for human review; do not approve them.'
           : `Map every approved scenario in permissibleChoices.scenarios exactly once using its scenarioKey. Copy the numeric sourceStepIndex from the exact approved step onto every operation, including one-to-one mappings. Use all approved indices in order except steps tagged appOwned. Omit those entirely; Appraise owns their exact frozen binding and inputs. When a compound step needs several consecutive operations, repeat that same sourceStepIndex for each of its operations. Use at most 128 operations ${claudeAutomator ? 'per scenario' : 'total'}. For each operation choose bindingId from permissibleChoices.bindings and fill parameters using exactly its input names/types/constraints. Appraise injects source step IDs, definition hashes and canonical operations. Use each step’s approvedBinding as the exact operation contract. For ACTION_SEQUENCE, emit every listed operation in order with the same sourceStepIndex and no inputs. For ACTION or ASSERTION, use the stated operation, exact typed inputs and exact locator reference. Match operation IDs to permissibleChoices.bindings. If approvedBinding is null or a required operation or locator is unavailable, do not substitute another mapping. Use empty testData and locatorRequirements unless the selected input actually requires them. Prepare tests only; do not execute tests or modify product code.`),
+      ...(request.role === 'TEST_SCENARIO_DESIGNER'
+        ? [
+            verified
+              ? 'For portfolio.repositoryChecks, return one {scenarioKey,data} per issued key in order.'
+              : 'Propose behavioralIntent.repositoryTestData for each scenario.',
+            'Follow the user’s choice for repository tests. Use {mode:"fixed"} for literal expectations. For read-only inventory or exact-title search only, propose {mode:"live",referencePath:"/catalog"} when evidence confirms a separate complete public listing on the same site. Use its verified relative path, never guess. Revise on user feedback. This choice does not replace managed runtime selection steps.',
+          ]
+        : []),
       ...(request.role === 'TEST_SCENARIO_DESIGNER' && !verified
         ? [
             'Before asking anything, check the approved criteria, examples and earlier answers. Ask only when two plausible interpretations would lead to different tests. Name the page or feature, the exact action and the alternative outcomes in plain language. For example, “When a shopper changes the sort order on page 3, should the catalog stay on page 3 or return to page 1?” Never ask the user to diagnose a failed check, classify a regression, provide a locator or confirm an already approved result. Report unavailable evidence under Not covered. Flag observed differences as potential regressions with expected and actual behavior. Keep the approved expectation unchanged.',
@@ -348,7 +413,7 @@ export async function prepareAppManagedScenarioAutomationTask(
             'For every mutable record used as test data, design an executable selection step that discovers a qualifying current value during the run, or identify a controlled fixture with an approved setup and cleanup. Reuse the captured value in later actions and expected results. A title, name, identifier or sample observed during earlier inspection is an example, not a fixed input or expected value. Keep deliberate interface labels, explicit limits and product messages literal. If the available approved browser steps cannot capture and reuse a value, disclose the data and automation gap in feasibilityNotes and coverageRationale; never replace the rule with an old literal or count the case as executable coverage. If a qualifying record is absent at runtime, classify the case as blocked by test data rather than a product defect.',
           ]
         : []),
-      ...(request.role === 'AUTOMATOR'
+      ...(request.role === 'AUTOMATOR' && !designInstructions
         ? [
             'Preserve each approved mutable-data selection rule and its data lineage in the operation mapping. Use only supplied bindings that can actually discover and reuse the selected current value or an approved controlled fixture. Do not encode an inspection-time sample as a fixed parameter or expected value. If the frozen steps or bindings cannot implement the rule, report the mapping as infeasible for review instead of silently substituting a literal. An unavailable qualifying record is a blocked precondition, not evidence of product failure.',
           ]
@@ -365,6 +430,7 @@ export async function prepareAppManagedScenarioAutomationTask(
       'Return exactly one JSON object with keys toolName and arguments, with no Markdown or surrounding commentary. Do not invoke tools. The application validates the complete output and forwards it through the scoped canonical gateway.',
       'Match outputSchema exactly. Optional content fields use null when absent. Parameter values can be strings, numbers, booleans, null, exact environment/stored references, or {"json":"encoded JSON"} for object/array data. Required inputs must have actual supported values; never invent a credential.',
       'Use the exact submissionIdempotencyKey as arguments.idempotencyKey. Include every required field in the content schema. Do not emit immutable metadata, hashes or canonical code IDs. Do not invent observations, resources, approvals or execution results. Describe unexecutable or credential-dependent coverage honestly as feasibility limitations; do not invent credentials. If an approved step cannot be mapped to supplied bindings, do not fabricate a successful submission.',
+      ...(memory ? [memory] : []),
       canonicalContractJson({
         role: request.role,
         submissionIdempotencyKey: prepared.keys.submit,
