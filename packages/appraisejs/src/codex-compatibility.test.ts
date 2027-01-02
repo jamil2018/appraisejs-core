@@ -320,15 +320,39 @@ describe('Codex plugin actions', () => {
     ])
   })
 
-  it('leaves an unobserved Codex version unqualified while reporting capability diagnostics', () => {
+  it.each([
+    ['codex-cli 0.180.0\n', 'warning', true],
+    ['something else\n', 'unknown', false],
+  ])('reports Codex version output %j as %s', (stdout, status, ready) => {
     const result = inspectCodexCompatibility(args => {
-      if (args === CODEX_VERSION_ARGS) return { status: 0, stdout: 'codex-cli 0.160.0\n', stderr: '' }
+      if (args === CODEX_VERSION_ARGS) return { status: 0, stdout, stderr: '' }
+      if (args === CODEX_PLUGIN_LIST_ARGS)
+        return ok({
+          installed: [
+            {
+              name: APPRAISE_PLUGIN_NAME,
+              marketplaceName: APPRAISE_MARKETPLACE_NAME,
+              version: APPRAISE_PLUGIN_VERSION,
+              enabled: true,
+            },
+          ],
+        })
+      if (args === CODEX_MARKETPLACE_LIST_ARGS)
+        return ok({ marketplaces: [{ name: APPRAISE_MARKETPLACE_NAME, root: appraisePluginMarketplaceRoot() }] })
+      return ok({ enabled: true, transport: { type: 'stdio', command: 'appraisejs' } })
+    })
+    expect(result.readyForFreshTask).toBe(ready)
+    expect(result.checks).toContainEqual(expect.objectContaining({ id: 'codex_version', status }))
+  })
+
+  it('is not ready when an untested Codex version lacks the plugin', () => {
+    const result = inspectCodexCompatibility(args => {
+      if (args === CODEX_VERSION_ARGS) return { status: 0, stdout: 'codex-cli 0.180.0\n', stderr: '' }
       if (args === CODEX_PLUGIN_LIST_ARGS) return ok({ installed: [] })
       if (args === CODEX_MARKETPLACE_LIST_ARGS) return ok({ marketplaces: [] })
       return ok({ enabled: true, transport: { type: 'stdio', command: 'appraisejs' } })
     })
     expect(result.readyForFreshTask).toBe(false)
-    expect(result.checks).toContainEqual(expect.objectContaining({ id: 'codex_version', status: 'unknown' }))
-    expect(result.checks).toContainEqual(expect.objectContaining({ id: 'mcp_registration', status: 'ok' }))
+    expect(result.checks).toContainEqual(expect.objectContaining({ id: 'plugin', status: 'error' }))
   })
 })

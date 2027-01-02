@@ -145,9 +145,10 @@ export function inspectCodexCompatibility(command: HostCommand = runCodex) {
         }
       : {
           id: 'codex_version',
-          status: 'unknown',
+          // A version we haven't tried isn't a failure. The checks below decide whether it can do the work.
+          status: observedVersion ? 'warning' : 'unknown',
           message: observedVersion
-            ? `Codex ${observedVersion} has not been qualified for this AppraiseJS integration.`
+            ? `Codex ${observedVersion} has not been tested with this AppraiseJS version.`
             : 'Codex version could not be established.',
           recovery:
             'Inspect the reported plugin, marketplace, and MCP capability checks. Use manual registered-MCP setup if needed; do not downgrade Codex automatically.',
