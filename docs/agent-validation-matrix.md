@@ -4,6 +4,8 @@ Linux CI starts Xvfb and sets `DISPLAY` before the root unit suite because disco
 
 On GitHub Actions the root Vitest suite is split across three `unit-tests` shards, and each shard runs at most two files concurrently to leave capacity for browser and supervisor processes. Local runs retain Vitest's default worker count. Keep source files stable during native qualification because each role verifies the captured input hashes.
 
+The `native-*`, `engine-native-*` and `selenium-*` workflows qualify the native Playwright and Selenium engines. They run when a merge into `appraise-1.0` changes native engine code, its browser tests or the Cucumber runtime. They don't run on pull requests, so check the merge's runs after a native change. Once the files are on the default branch, they can also be started by hand from the Actions tab.
+
 The Playwright suite runs in full on every pull request, split across three `browser-tests` machines. See the [E2E guide](../e2e/README.md#ci-and-parallelism) for the groups.
 
 Use the narrowest check that can catch likely regressions, then broaden when the touched surface is shared, packaged,
