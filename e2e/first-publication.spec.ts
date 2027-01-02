@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
+import { openProjectRegistration } from './helpers/project-registration'
 import prisma from '../src/config/db-config'
 
 test.afterAll(() => prisma.$disconnect())
@@ -17,9 +18,7 @@ test('fresh project saves a suite draft and refuses publication without qualifie
   await context.route('**/*', route =>
     new URL(route.request().url()).origin === origin.origin ? route.continue() : route.abort(),
   )
-  await page.goto('/projects')
-  const register = page.getByRole('dialog', { name: 'Register project' })
-  await page.getByRole('button', { name: 'Register project', exact: true }).click()
+  const register = await openProjectRegistration(page)
   await register.getByLabel('Project name', { exact: true }).fill(name)
   await register.getByRole('button', { name: 'Register project', exact: true }).press('Enter')
   await expect(register).toBeHidden()

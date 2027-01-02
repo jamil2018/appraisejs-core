@@ -295,7 +295,10 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   expect(JSON.parse(reboundStep.invocationJson).inputs[field]).toBe(seededIds.locator)
 
   await page.getByRole('button', { name: /^Active project:/ }).click()
-  await page.getByRole('button', { name: 'Project settings for E2E AppraiseJS' }).click()
+  await page
+    .locator('[role=option][aria-current=true]')
+    .getByRole('button', { name: 'Project settings for E2E AppraiseJS' })
+    .click()
   await expect(
     page.getByRole('dialog', { name: 'Settings for E2E AppraiseJS' }).getByLabel('Display name'),
   ).toHaveValue('E2E AppraiseJS')
@@ -373,7 +376,11 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   await expect(drawer.getByRole('link', { name: 'Reports', exact: true })).toHaveCount(1)
   await expect(drawer.getByRole('link', { name: 'New chat', exact: true })).toHaveCount(0)
   await drawer.getByRole('button', { name: /^Active project:/ }).click()
-  await expect(page.getByRole('button', { name: 'Project settings for E2E AppraiseJS' })).toBeVisible()
+  await expect(
+    page
+      .locator('[role=option][aria-current=true]')
+      .getByRole('button', { name: 'Project settings for E2E AppraiseJS' }),
+  ).toBeVisible()
   await expect(page.getByRole('button', { name: 'New project', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(drawer.getByRole('link', { name: 'Test scenario library', exact: true })).toBeHidden()

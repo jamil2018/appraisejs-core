@@ -148,7 +148,7 @@ for (const width of [1280, 375]) {
       await page.goto(scoped('/settings/project'))
       if (width < 768) await page.getByRole('button', { name: 'Open navigation menu' }).click()
       await page.getByRole('button', { name: /^Active project:/ }).click()
-      await page.getByRole('menuitem', { name: otherName, exact: true }).click()
+      await page.getByRole('option', { name: otherName, exact: true }).click()
       const other = page.getByRole('form', { name: 'Defaults for ' + otherName })
       await openGroup(other, 'Project environments')
       const otherEnv = other.getByLabel('Default environment')

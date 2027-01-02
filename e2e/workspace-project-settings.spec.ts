@@ -97,7 +97,7 @@ test('opens scoped environments and changes to the Dashboard for the selected pr
   const bulkDelete = page.getByRole('button', { name: 'Delete selected environments' })
   await expect(bulkDelete).toBeVisible()
   await page.getByRole('button', { name: /^Active project:/ }).click()
-  await page.getByRole('menuitem', { name: 'Other settings project', exact: true }).click()
+  await page.getByRole('option', { name: 'Other settings project', exact: true }).click()
   await expect(page).toHaveURL('/environments?project=' + projectB)
   await expect(page.getByText('Second project only', { exact: true })).toBeVisible()
   await expect(search).toHaveValue('')
