@@ -372,6 +372,7 @@ describe('ScenarioPortfolioReview', () => {
                 narrative: 'Narrative',
                 requirementIds: ['REQ-1'],
                 expectedSignals: ['Signal'],
+                repositoryTestData: { mode: 'live', referencePath: '/archive' },
                 steps: [{ action: 'Act' }],
               }),
               enrichmentJson: JSON.stringify({
@@ -390,6 +391,7 @@ describe('ScenarioPortfolioReview', () => {
     serverPage.innerHTML = renderToString(review)
     expect(within(serverPage).getByRole('button', { name: 'Approve pending scenarios' })).toBeDisabled()
     render(review)
+    expect(screen.getByText('/archive')).toBeVisible()
     // With one scenario left, the main button already covers it.
     expect(screen.queryByRole('button', { name: 'Approve this scenario' })).toBeNull()
     expect(screen.getByText('Blocking: Existing (open)')).toBeVisible()

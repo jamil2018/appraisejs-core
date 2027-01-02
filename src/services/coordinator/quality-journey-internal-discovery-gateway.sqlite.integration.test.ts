@@ -345,11 +345,14 @@ const discoveryReadTool = 'quality_journey_discovery_get'
 const scoutSubmitTool = 'quality_journey_target_observation_submit'
 const resourceSubmitTool = 'quality_journey_resource_resolution_submit'
 
-async function captureAnonymousM08Evidence(f: Awaited<ReturnType<typeof internalDiscoveryFixture>>) {
+async function captureAnonymousM08Evidence(f: Awaited<ReturnType<typeof internalDiscoveryFixture>>, suffix = '') {
   const session = await f.startBrowser('ANONYMOUS')
   const scope = { ...f.browserScope, sessionId: session.id }
   try {
-    return await captureQualityJourneyDiscoveryBrowserReceipt({ ...scope, snapshotId: 'm08-snapshot' }, f.client)
+    return await captureQualityJourneyDiscoveryBrowserReceipt(
+      { ...scope, snapshotId: 'm08-snapshot' + suffix },
+      f.client,
+    )
   } finally {
     await closeQualityJourneyDiscoveryBrowserSession(scope)
   }
@@ -362,11 +365,12 @@ async function completeInternalDiscovery(
     resourceKind: 'STEP_DEFINITION' | 'OPERATION' | 'MODULE'
   }> = [],
   observationIds = ['m08-observation'],
+  suffix = '',
 ) {
   await expect(f.openGateway('SCOUT')).rejects.toMatchObject({
     details: { reason: 'DISCOVERY_BROWSER_EVIDENCE_REQUIRED' },
   })
-  const captured = await captureAnonymousM08Evidence(f)
+  const captured = await captureAnonymousM08Evidence(f, suffix)
   const scout = await f.openGateway('SCOUT')
   const resource = await f.openGateway('RESOURCE_EXPLORER')
   const descriptor = { artifactId: captured.artifactId, contentHash: captured.contentHash }
@@ -398,7 +402,7 @@ async function completeInternalDiscovery(
   const { receipt } = captured
   const observation = {
     ...common,
-    bundleId: 'm08-observations',
+    bundleId: 'm08-observations' + suffix,
     inputArtifacts: JSON.parse(scout.worker.workItem.inputArtifactRefsJson),
     evidenceReceipts: [descriptor],
     observedAt: receipt.capturedAt,
@@ -421,7 +425,7 @@ async function completeInternalDiscovery(
       revalidationPolicy: { triggers: ['environment_registry_changed'] },
     })),
   }
-  const scoutArgs = { discoveryRevisionId: f.discovery.id, idempotencyKey: 'm08-observations' }
+  const scoutArgs = { discoveryRevisionId: f.discovery.id, idempotencyKey: 'm08-observations' + suffix }
   await expect(
     scout.call(scoutSubmitTool, {
       ...scoutArgs,
@@ -439,10 +443,10 @@ async function completeInternalDiscovery(
   ).resolves.toMatchObject({
     result: { status: 'COLLECTING', replayed: false },
   })
-  const resourceArgs = { discoveryRevisionId: f.discovery.id, idempotencyKey: 'm08-resolution' }
+  const resourceArgs = { discoveryRevisionId: f.discovery.id, idempotencyKey: 'm08-resolution' + suffix }
   const resolution = {
     ...common,
-    bundleId: 'm08-resolution',
+    bundleId: 'm08-resolution' + suffix,
     inputArtifacts: JSON.parse(resource.worker.workItem.inputArtifactRefsJson),
     evidenceReceipts: [{ artifactId: analysisRevision.artifactId, contentHash: analysisRevision.contentHash }],
     resolvedAt: receipt.capturedAt,
@@ -1085,6 +1089,271 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
     ])
   }, 30_000)
 
+  it('returns an unapproved scenario review to analysis for expanded criteria', async () => {
+    const { changeApprovedCriteria } = await import('./journey-criteria-change')
+    const f = await localFixture()
+    localSender.run.mockImplementation(async (prompt: string) => scenarioOutput(prompt))
+    await continueAppManagedJourney(await f.input('TEST_SCENARIO_DESIGNER'), f.client)
+    const before = (await getQualityJourney(f.scope, f.client)).journey
+    const portfolio = await f.client.qualityJourneyScenarioPortfolioRevision.findFirstOrThrow({
+      where: { journeyId: f.scope.journeyId, status: 'IN_REVIEW' },
+    })
+    await f.client.journeyDesign.create({
+      data: {
+        ...f.scope,
+        discoveryRevisionId: f.discovery.id,
+        status: 'READY',
+        version: 0,
+      },
+    })
+    const successorHash = await changeApprovedCriteria(
+      {
+        ...f.scope,
+        expectedStateHash: before.stateHash,
+        version: 0,
+        feedback: 'Add a comparison between the title and its adjacent word pair.',
+      },
+      f.client,
+    )
+    const after = (await getQualityJourney(f.scope, f.client)).journey
+    expect(after).toMatchObject({
+      stage: 'ANALYSIS',
+      stateHash: successorHash,
+      activeRevisionIds: { analysis: before.activeRevisionIds.analysis },
+    })
+    expect(after.activeRevisionIds).not.toHaveProperty('scenarioPortfolio')
+    expect(await f.client.qualityJourney.findUniqueOrThrow({ where: { id: f.scope.journeyId } })).toMatchObject({
+      activeDiscoveryRevisionId: null,
+      activeScenarioPortfolioRevisionId: null,
+    })
+    expect(
+      await f.client.qualityJourneyScenarioPortfolioRevision.findUniqueOrThrow({ where: { id: portfolio.id } }),
+    ).toMatchObject({ status: 'REVISION_REQUIRED', contentHash: portfolio.contentHash })
+    expect(
+      await f.client.qualityJourneyDiscoveryRevision.findUniqueOrThrow({ where: { id: f.discovery.id } }),
+    ).toMatchObject({ status: 'SUPERSEDED' })
+    expect(
+      await f.client.qualityJourneyWorkAuthorization.count({
+        where: {
+          workItemId: {
+            in: [f.discovery.scoutWorkItemId, f.discovery.resourceWorkItemId, portfolio.submittedWorkItemId],
+          },
+          revokedAt: null,
+        },
+      }),
+    ).toBe(0)
+    expect(
+      await f.client.qualityJourneyArtifact.count({
+        where: { journeyId: f.scope.journeyId, kind: 'ANALYSIS_REVISION_FEEDBACK' },
+      }),
+    ).toBe(1)
+    await expect(
+      changeApprovedCriteria(
+        { ...f.scope, expectedStateHash: before.stateHash, version: 0, feedback: 'Try again.' },
+        f.client,
+      ),
+    ).rejects.toThrow()
+    const { startAppManagedAnalysis } = await import('./app-managed-analysis-service')
+    localSender.run.mockImplementationOnce(async (prompt: string) => {
+      const task = JSON.parse(prompt.split('\n\n').find(part => part.startsWith('{'))!)
+      expect(prompt).toContain('adjacent word pair')
+      const prior = task.followup.predecessor.data
+      return JSON.stringify({
+        toolName: 'quality_journey_analysis_submit',
+        arguments: {
+          idempotencyKey: task.submissionIdempotencyKey,
+          predecessorAnalysisRevisionId: task.followup.predecessorAnalysisRevisionId,
+          charter: {
+            charterId: 'm08-charter-expanded',
+            analysisRevisionId: 'm08-analysis-expanded',
+            cycleId: prior.cycleId,
+            requirementRevisionId: prior.requirementRevisionId,
+            objectives: prior.objectives,
+            scope: prior.scope,
+            actors: prior.actors,
+            requirements: prior.requirements,
+            obligations: prior.obligations,
+            constraints: prior.constraints,
+            assumptions: prior.assumptions,
+            risks: prior.risks,
+            acceptanceSignals: prior.acceptanceSignals,
+            retiredRequirementIds: [],
+            questions: [],
+            resolvedQuestionAnswerIds: [],
+          },
+        },
+      })
+    })
+    await startAppManagedAnalysis({ ...f.scope, expectedStateHash: successorHash }, f.client)
+    const review = (await getQualityJourney(f.scope, f.client)).journey
+    expect(review.stage).toBe('ANALYSIS_REVIEW')
+    const expanded = await f.client.qualityJourneyAnalysisRevision.findFirstOrThrow({
+      where: { journeyId: f.scope.journeyId, artifactRevisionId: 'm08-analysis-expanded' },
+    })
+    await decideQualityJourneyAnalysis(
+      {
+        schemaVersion: 'appraise.quality-journey/v1',
+        ...f.scope,
+        actor: 'USER',
+        command: 'DECIDE_ANALYSIS',
+        commandId: 'm08-approve-expanded-analysis',
+        idempotencyKey: 'm08-approve-expanded-analysis',
+        expectedStateHash: review.stateHash,
+        inputArtifactRefs: [
+          {
+            kind: 'ANALYSIS_CHARTER_REVISION',
+            artifactId: expanded.artifactId,
+            revisionId: expanded.artifactRevisionId,
+            contentHash: expanded.contentHash,
+          },
+        ],
+        payload: {
+          revisionId: expanded.artifactRevisionId,
+          contentHash: expanded.contentHash,
+          decision: 'APPROVED',
+        },
+      },
+      f.client,
+      trustedHumanCoordinatorSession,
+    )
+    const fresh = await f.client.qualityJourneyDiscoveryRevision.findFirstOrThrow({
+      where: { journeyId: f.scope.journeyId, status: 'COLLECTING' },
+    })
+    expect(fresh.analysisRevisionId).toBe(expanded.id)
+    // The fixture has no second browser-backed design plan. Exercise the supported direct Discovery path.
+    await f.client.journeyDesign.delete({ where: { journeyId: f.scope.journeyId } })
+    await f.client.qualityJourneyCoordinatorSession.update({
+      where: { id: f.credentials.coordinatorSessionId },
+      data: { ownerPrincipalId: f.credentials.coordinatorPrincipalId },
+    })
+    const browserScope = { ...f.browserScope, discoveryRevisionId: fresh.id }
+    const second = {
+      ...f,
+      discovery: fresh,
+      browserScope,
+      startBrowser: (accessMode: 'ANONYMOUS' | 'AUTHENTICATED_INTENT') =>
+        startQualityJourneyDiscoveryBrowserSession(
+          {
+            ...browserScope,
+            workItemId: fresh.scoutWorkItemId,
+            environmentId: 'environment-analysis-1',
+            routeId: '/checkout',
+            accessMode,
+            ...(accessMode === 'AUTHENTICATED_INTENT' ? { authFlowId: 'ungranted-flow' } : {}),
+          },
+          f.client,
+          disposableDiscoveryRuntime(),
+        ),
+      openGateway: async (role: 'SCOUT' | 'RESOURCE_EXPLORER') => {
+        const assignmentSecret = `m08-disposable-secret-next-${role}-0123456789`
+        const worker = await claimExternalQualityJourneyWork(
+          {
+            ...f.credentials,
+            role,
+            principal: f.principal,
+            assignmentSecret,
+            idempotencyKey: `m08-claim-next-${role}`,
+          },
+          f.client,
+        )
+        const workerBinding = {
+          ...f.credentials,
+          role,
+          principal: f.principal,
+          workItemId: worker.workItem.id,
+          attemptId: worker.attempt.id,
+          assignmentId: worker.assignment.assignmentId,
+          assignmentGeneration: worker.assignmentGeneration,
+          assignmentSecret,
+          leaseId: worker.attempt.leaseId,
+        }
+        await admitExternalQualityJourneyWork({ ...workerBinding, idempotencyKey: `m08-admit-next-${role}` }, f.client)
+        const gateway = await createQualityJourneyInternalDiscoveryGateway(
+          workerBinding,
+          f.canonicalDefinitions,
+          f.client,
+        )
+        return {
+          worker,
+          gateway,
+          call: (toolName: string, args: Record<string, unknown> = {}) =>
+            gateway.callGateway({
+              sealedGrant: gateway.sealedGrant,
+              profileDigest: gateway.profile.contractDigest,
+              toolName,
+              arguments: args,
+            }),
+        }
+      },
+    }
+    await completeInternalDiscovery(
+      second,
+      [
+        {
+          resourceId: `step:${f.definition.identity.id}:${f.definition.identity.version}`,
+          resourceKind: 'STEP_DEFINITION',
+        },
+        { resourceId: `operation:${f.operation.id}:${f.operation.version}`, resourceKind: 'OPERATION' },
+      ],
+      ['m08-observation-next'],
+      '-next',
+    )
+    await startQualityJourneyScenarioDesign(
+      {
+        ...f.scope,
+        schemaVersion: qualityJourneyContractVersion,
+        commandId: 'm08-start-expanded-scenarios',
+        idempotencyKey: 'm08-start-expanded-scenarios',
+        actor: 'RUNNER',
+        command: 'START_SCENARIO_DESIGN',
+        expectedStateHash: (await getQualityJourney(f.scope, f.client)).journey.stateHash,
+        inputArtifactRefs: [],
+        payload: {},
+      },
+      f.client,
+      f.credentials,
+    )
+    expect((await getQualityJourney(f.scope, f.client)).journey.stage).toBe('SCENARIO_DESIGN')
+    const designer = await f.client.qualityJourneyWorkItem.findFirstOrThrow({
+      where: { journeyId: f.scope.journeyId, role: 'TEST_SCENARIO_DESIGNER' },
+    })
+    expect(designer.status).toBe('ELIGIBLE')
+    expect(JSON.parse(designer.inputArtifactRefsJson)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'ANALYSIS_CHARTER_REVISION', revisionId: expanded.artifactRevisionId }),
+        expect.objectContaining({ kind: 'TARGET_OBSERVATION_BUNDLE', artifactId: fresh.id }),
+      ]),
+    )
+    const reissued = await f.client.$transaction(async tx =>
+      readAppManagedDesignerSuccessor(
+        await tx.qualityJourney.findUniqueOrThrow({ where: { id: f.scope.journeyId } }),
+        designer,
+        tx,
+      ),
+    )
+    expect(reissued).toMatchObject({
+      kind: 'CRITERIA_CHANGE',
+      commandId: `review-criteria-change:${portfolio.id}`,
+    })
+    await f.client.qualityJourneyCoordinatorSession.update({
+      where: { id: f.credentials.coordinatorSessionId },
+      data: { ownerPrincipalId: `appraise-local:${f.scope.targetProjectId}` },
+    })
+    localSender.run.mockImplementation(async (prompt: string) => {
+      const output = JSON.parse(scenarioOutput(prompt))
+      output.arguments.portfolio.scenarios[0].enrichment.observationIds = ['m08-observation-next']
+      return JSON.stringify(output)
+    })
+    const reissueResult = await continueAppManagedJourney(await f.input('TEST_SCENARIO_DESIGNER'), f.client)
+    expect(reissueResult.completed).toContain('TEST_SCENARIO_DESIGNER')
+    expect((await getQualityJourney(f.scope, f.client)).journey.stage).toBe('SCENARIO_REVIEW')
+    const nextPortfolio = await f.client.qualityJourneyScenarioPortfolioRevision.findFirstOrThrow({
+      where: { journeyId: f.scope.journeyId, status: 'IN_REVIEW' },
+    })
+    expect(nextPortfolio.discoveryRevisionId).toBe(fresh.id)
+    expect(nextPortfolio.id).not.toBe(portfolio.id)
+  }, 30_000)
+
   it('stops incomplete scenario drafts at the existing attempt budget', async () => {
     const f = await localFixture()
     localSender.run.mockImplementation(async (prompt: string) => incompleteScenarioOutput(prompt))
@@ -1419,9 +1688,9 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
       process.env.APPRAISE_ENGINE_NATIVE_REVIEW = '1'
       expect(await readAutonomousStep({ ...journey, autonomy: 'FULL' }, f.client)).toBeNull()
       for (const step of ['APPROVE_SCENARIOS', 'START_RUN'] as const)
-        expect(
-          await takeAutonomousStep({ ...f.scope, expectedStateHash: journey.stateHash }, step, f.client),
-        ).toBe(false)
+        expect(await takeAutonomousStep({ ...f.scope, expectedStateHash: journey.stateHash }, step, f.client)).toBe(
+          false,
+        )
     } finally {
       if (native === undefined) delete process.env.APPRAISE_ENGINE_NATIVE_REVIEW
       else process.env.APPRAISE_ENGINE_NATIVE_REVIEW = native
@@ -1469,6 +1738,8 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
       }))
       localSender.claudeRun.mockImplementation(async (prompt: string, sentSchema: unknown) => {
         const context = JSON.parse(prompt.split('\n\n').find(part => part.startsWith('{'))!)
+        expect(prompt).toContain('Project Understandings')
+        expect(JSON.stringify(context.assignment)).not.toContain('Project Understandings')
         if (localSender.claudeRun.mock.calls.length === 1) {
           const output = JSON.parse(scenarioOutput(prompt, multiModule ? 3 : 2))
           if (multiModule)
@@ -2464,53 +2735,57 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
     ).toBe(0)
   }, 30_000)
 
-  it('issues one new attempt only on explicit correction of a rejected coverage check', async () => {
-    const f = await localFixture()
-    localSender.run.mockResolvedValue('[]')
-    for (let n = 1; n <= 3; n++) {
-      await expect(
-        startAppManagedScenarioAutomation(await f.input('TEST_SCENARIO_DESIGNER'), f.client),
-      ).rejects.toThrow('UNKNOWN')
-      const correction = await getAppManagedScenarioDesignCorrection(f.scope, f.client)
-      const request = {
-        ...(await f.input('TEST_SCENARIO_DESIGNER')),
-        attemptId: correction!.attemptId,
-        expectedFailureHash: correction!.failureHash,
+  it.each(['behavioralIntent.coverageChecks', 'scenarios[0].behavioralIntent.coverageChecks'])(
+    'issues one new attempt only on explicit correction of a rejected coverage check at %s',
+    async field => {
+      const f = await localFixture()
+      localSender.run.mockResolvedValue('[]')
+      for (let n = 1; n <= 3; n++) {
+        await expect(
+          startAppManagedScenarioAutomation(await f.input('TEST_SCENARIO_DESIGNER'), f.client),
+        ).rejects.toThrow('UNKNOWN')
+        const correction = await getAppManagedScenarioDesignCorrection(f.scope, f.client)
+        const request = {
+          ...(await f.input('TEST_SCENARIO_DESIGNER')),
+          attemptId: correction!.attemptId,
+          expectedFailureHash: correction!.failureHash,
+        }
+        if (n < 3) {
+          await requestAppManagedScenarioDesignCorrection(request, f.client)
+          continue
+        }
+        const attempt = await f.client.qualityJourneyWorkAttempt.findUniqueOrThrow({ where: { id: request.attemptId } })
+        const failure = {
+          ...JSON.parse(attempt.failureJson!),
+          state: 'REJECTED',
+          rejection: {
+            kind: 'SCHEMA',
+            issues: [{ code: 'custom', path: field, message: 'Missing a direct check' }],
+          },
+        }
+        await f.client.qualityJourneyWorkAttempt.update({
+          where: { id: attempt.id },
+          data: { failureJson: canonicalContractJson(failure) },
+        })
+        await expect(requestAppManagedScenarioDesignCorrection(request, f.client)).rejects.toThrow()
+        const exact = { ...request, expectedFailureHash: hashCanonical(failure) }
+        const result = await requestAppManagedScenarioDesignCorrection(exact, f.client)
+        expect(result.successorAttempt).toBe(4)
+        await expect(requestAppManagedScenarioDesignCorrection(exact, f.client)).rejects.toThrow()
+        expect(localSender.run).toHaveBeenCalledTimes(3)
+        const successor = await f.client.qualityJourneyWorkAuthorization.findFirstOrThrow({
+          where: { supersedesAuthorizationId: attempt.authorizationId },
+        })
+        expect(successor.maxAttempts).toBe(1)
+        await expect(
+          startAppManagedScenarioAutomation(await f.input('TEST_SCENARIO_DESIGNER'), f.client),
+        ).rejects.toThrow('UNKNOWN')
+        expect(localSender.run).toHaveBeenCalledTimes(4)
+        expect(await f.client.qualityJourneyWorkAttempt.count({ where: { authorizationId: successor.id } })).toBe(1)
       }
-      if (n < 3) {
-        await requestAppManagedScenarioDesignCorrection(request, f.client)
-        continue
-      }
-      const attempt = await f.client.qualityJourneyWorkAttempt.findUniqueOrThrow({ where: { id: request.attemptId } })
-      const failure = {
-        ...JSON.parse(attempt.failureJson!),
-        state: 'REJECTED',
-        rejection: {
-          kind: 'SCHEMA',
-          issues: [{ code: 'custom', path: 'behavioralIntent.coverageChecks', message: 'Missing a direct check' }],
-        },
-      }
-      await f.client.qualityJourneyWorkAttempt.update({
-        where: { id: attempt.id },
-        data: { failureJson: canonicalContractJson(failure) },
-      })
-      await expect(requestAppManagedScenarioDesignCorrection(request, f.client)).rejects.toThrow()
-      const exact = { ...request, expectedFailureHash: hashCanonical(failure) }
-      const result = await requestAppManagedScenarioDesignCorrection(exact, f.client)
-      expect(result.successorAttempt).toBe(4)
-      await expect(requestAppManagedScenarioDesignCorrection(exact, f.client)).rejects.toThrow()
-      expect(localSender.run).toHaveBeenCalledTimes(3)
-      const successor = await f.client.qualityJourneyWorkAuthorization.findFirstOrThrow({
-        where: { supersedesAuthorizationId: attempt.authorizationId },
-      })
-      expect(successor.maxAttempts).toBe(1)
-      await expect(
-        startAppManagedScenarioAutomation(await f.input('TEST_SCENARIO_DESIGNER'), f.client),
-      ).rejects.toThrow('UNKNOWN')
-      expect(localSender.run).toHaveBeenCalledTimes(4)
-      expect(await f.client.qualityJourneyWorkAttempt.count({ where: { authorizationId: successor.id } })).toBe(1)
-    }
-  }, 30000)
+    },
+    30000,
+  )
 
   it('keeps the original authorization attempt ceiling across distinct rejected design assignments', async () => {
     const f = await localFixture()

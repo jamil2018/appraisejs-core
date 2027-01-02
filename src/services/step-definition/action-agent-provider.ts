@@ -19,7 +19,7 @@ function providerError(name: string, error: unknown) {
   if (refused) return refused
   const reason = error instanceof ClaudeCodeJourneyFailure ? error.reason : null
   if (reason === 'TERMINAL_AUTHORIZATION')
-    return new ServiceError(`${name} is signed out. Reconnect it in Integrations → AI providers.`, 'CONFLICT')
+    return new ServiceError(`${name} is signed out. Reconnect it in Settings → AI providers.`, 'CONFLICT')
   if (reason === 'TERMINAL_RATE_LIMIT')
     return new ServiceError(`${name} is limiting requests right now. Wait a little, then send again.`, 'CONFLICT')
   return new ServiceError(`${name} didn’t finish its reply. Send your message again.`, 'CONFLICT')
@@ -43,7 +43,7 @@ export function bindActionAgent({ effort, model, provider }: ChatReplySelection)
     const sender = await bind().catch(error => {
       throw (
         asChatGptRequestError(error) ??
-        new ServiceError(`Check ${name} in Integrations → AI providers, then send again.`, 'CONFLICT')
+        new ServiceError(`Check ${name} in Settings → AI providers, then send again.`, 'CONFLICT')
       )
     })
     signal.throwIfAborted()

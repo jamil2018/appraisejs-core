@@ -36,9 +36,14 @@ export default async function NotFound() {
         <Button
           variant={project ? 'outline' : 'default'}
           nativeButton={false}
-          render={<Link href="/projects" prefetch={false} />}
+          render={
+            <Link
+              href={project ? withProjectScope('/projects?configure=1', project.id) : '/projects'}
+              prefetch={false}
+            />
+          }
         >
-          {project ? 'All projects' : 'Open Projects'}
+          {project ? 'Project settings' : 'Set up a project'}
         </Button>
       </div>
     </section>

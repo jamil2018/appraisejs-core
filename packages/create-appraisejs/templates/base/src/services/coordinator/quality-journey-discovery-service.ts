@@ -1,3 +1,5 @@
+import { sameBehaviorScope, understandingId } from './project-understandings'
+import { activeKnowledge, recordJourneyKnowledge } from './project-knowledge-service'
 import {
   externalQualityJourneyAssignmentFields,
   projectExternalQualityJourneySubmission,
@@ -1133,6 +1135,7 @@ async function completeIfReady(
     data: { status: 'COMPLETED', completionHash, completedAt: new Date(), rowVersion: { increment: 1 } },
   })
   if (completed.count) {
+    await recordJourneyKnowledge(tx, revision.targetProjectId, revision.journeyId)
     const sequence = await tx.qualityJourneyEvent.count({ where: { journeyId: revision.journeyId } })
     await tx.qualityJourneyEvent.create({
       data: {
@@ -1203,6 +1206,43 @@ async function submitQualityJourneyTargetObservationInTransaction(
     return { replayed: true, discoveryRevision: revision }
   }
   if (!analysis) throw new ServiceError('Discovery analysis authority is unavailable.', 'CONFLICT')
+  if (bundle.equivalentBehaviors?.length) {
+    const existing = await activeKnowledge(revision.targetProjectId, tx, { includeRuns: false })
+    for (const link of bundle.equivalentBehaviors) {
+      const earlier = existing.find(item => understandingId(revision.targetProjectId, item) === link.knowledgeId)
+      if (
+        !earlier ||
+        earlier.sources.some(source => source.journeyId === revision.journeyId) ||
+        !sameBehaviorScope(earlier, {
+          features: bundle.featureMap
+            ?.filter(f => f.requirementIds.includes(link.requirementId))
+            .map(f => ({ path: f.path, relationships: [] })),
+        })
+      )
+        throw new ServiceError(
+          'Equivalent behavior must reference an earlier active project behavior with the same feature and interaction path.',
+          'CONFLICT',
+        )
+    }
+  }
+  if (bundle.reviewKnowledgeIds?.length) {
+    const ids = new Set(
+      (await activeKnowledge(revision.targetProjectId, tx)).map(item =>
+        understandingId(revision.targetProjectId, item),
+      ),
+    )
+    if (bundle.reviewKnowledgeIds.some(id => !ids.has(id)))
+      throw new ServiceError('Review flags must reference current project knowledge.', 'CONFLICT')
+  }
+  if (bundle.featureMap?.length) {
+    const artifact = await tx.qualityJourneyArtifact.findUniqueOrThrow({ where: { id: revision.analysisArtifactId } })
+    const approved = approvedRequirementSetHash(artifact.artifactJson)
+    if (
+      approved.hash !== revision.approvedRequirementSetHash ||
+      bundle.featureMap.some(f => f.requirementIds.some(id => !approved.requirementIds.includes(id)))
+    )
+      throw new ServiceError('Feature references must belong to the approved analysis.', 'CONFLICT')
+  }
   const design = await readVerifiedDesign(
     { journeyId: revision.journeyId, targetProjectId: revision.targetProjectId, discoveryRevisionId: revision.id },
     tx,

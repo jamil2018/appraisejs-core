@@ -98,6 +98,7 @@ type TestCaseFormProps = {
   testCases: TestCasePickerRow[]
   moduleList: Module[]
   tags: Tag[]
+  nativeFixtureProjectId?: string
   draftEditing?: DraftEditing
   onSubmitAction?: (
     value: z.infer<typeof testCaseSchema>,
@@ -1264,6 +1265,7 @@ const TestCaseForm = ({
   defaultTemplateTestCaseId,
   defaultFlowBlocks = EMPTY_FLOW_BLOCKS,
   draftEditing,
+  nativeFixtureProjectId,
   onSubmitAction,
   onCreateTestSuiteAction,
   onCreateTagAction,
@@ -1362,7 +1364,13 @@ const TestCaseForm = ({
     onFlowBlocksChange: nextFlowBlocks => dispatch({ type: 'setFlowBlocks', flowBlocks: nextFlowBlocks }),
     nodeKind: 'test-case',
   })
-  const invocationResources = useStepInvocationResources({ locators, locatorGroups, environments, modules: moduleList })
+  const invocationResources = useStepInvocationResources({
+    locators,
+    locatorGroups,
+    environments,
+    modules: moduleList,
+    nativeFixtureProjectId,
+  })
   const navigateAfterSave = useCallback((path: string) => push(path), [push])
 
   const onTemplateChange = useCallback(
@@ -1512,7 +1520,7 @@ const TestCaseForm = ({
   const flowPanelProps: Omit<FlowPanelProps, 'className'> = {
     nodesOrder,
     stepDefinitions,
-    resources: invocationResources,
+    resources: { ...invocationResources, savedNodes: id ? defaultNodesOrder : undefined },
     flowBlocks,
     isFlowImmersive,
     authoringView,

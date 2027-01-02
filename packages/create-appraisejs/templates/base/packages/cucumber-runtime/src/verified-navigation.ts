@@ -52,14 +52,40 @@ export function publicReadPath(path: string): boolean {
   return readablePath(path)
 }
 
+// Initial unfiltered page only. Never relay arbitrary action arguments or a caller's filters.
+const listingName = /^(?:get|list)Paginated(?:Posts|Articles|Products|Items)$/
+function listingBody(raw: Buffer | null) {
+  if (!raw || raw.length > 512) return
+  try {
+    const [params] = JSON.parse(raw.toString())
+    if (!params || params.page !== 1 || !Number.isInteger(params.limit) || params.limit < 1 || params.limit > 50) return
+    const defaults: Record<string, unknown> = {
+      page: 1,
+      limit: params.limit,
+      q: '$undefined',
+      categories: [],
+      tag: '$undefined',
+      authors: [],
+      sort: 'newest',
+    }
+    const clean = JSON.stringify([
+      Object.fromEntries(Object.keys(params).map(k => [k, Object.hasOwn(defaults, k) ? defaults[k] : undefined])),
+    ])
+    if (raw.equals(Buffer.from(clean))) return clean
+  } catch {
+    return
+  }
+}
+
 const searchOperation = /^(?:search|find|suggest|autocomplete|lookup|query|typeahead)(?:[A-Z][a-z0-9]+|_[a-z]+)*$/
 const searchEndpoint = /\/(?:search|find|suggestions?|suggest|autocomplete|lookup|query|typeahead)\/?$/i
 
 // Next action IDs are build artifacts. Resolve literal client references only from
 // scripts delivered to this document, never from a saved check or browser headers.
-function indexSearchActions(body: Buffer, actions: Map<string, boolean>) {
+type ReadAction = false | 'search' | 'listing'
+function indexSearchActions(body: Buffer, actions: Map<string, ReadAction>) {
   if (body.length > 2_000_000 || !body.includes('createServerReference')) return
-  const references: [string, boolean][] = []
+  const references: [string, ReadAction][] = []
   try {
     traverseFast(parse(body.toString('utf8'), { sourceType: 'unambiguous' }), node => {
       if (node.type !== 'CallExpression') return
@@ -71,32 +97,36 @@ function indexSearchActions(body: Buffer, actions: Map<string, boolean>) {
       references.push([
         id.value,
         node.arguments.length === 5 &&
-          fn?.type === 'MemberExpression' &&
-          fn.object.type === 'Identifier' &&
-          call?.type === 'MemberExpression' &&
-          !call.computed &&
-          call.object.type === 'Identifier' &&
-          call.object.name === fn.object.name &&
-          call.property.type === 'Identifier' &&
-          call.property.name === 'callServer' &&
-          bound?.type === 'UnaryExpression' &&
-          bound.operator === 'void' &&
-          source?.type === 'MemberExpression' &&
-          !source.computed &&
-          source.object.type === 'Identifier' &&
-          source.object.name === fn.object.name &&
-          source.property.type === 'Identifier' &&
-          source.property.name === 'findSourceMapURL' &&
-          label?.type === 'StringLiteral' &&
-          searchOperation.test(label.value) &&
-          !/(?:And|Then|_and|_then)(?:[A-Z_]|$)/.test(label.value) &&
-          publicReadPath('/' + label.value),
+        fn?.type === 'MemberExpression' &&
+        fn.object.type === 'Identifier' &&
+        call?.type === 'MemberExpression' &&
+        !call.computed &&
+        call.object.type === 'Identifier' &&
+        call.object.name === fn.object.name &&
+        call.property.type === 'Identifier' &&
+        call.property.name === 'callServer' &&
+        bound?.type === 'UnaryExpression' &&
+        bound.operator === 'void' &&
+        source?.type === 'MemberExpression' &&
+        !source.computed &&
+        source.object.type === 'Identifier' &&
+        source.object.name === fn.object.name &&
+        source.property.type === 'Identifier' &&
+        source.property.name === 'findSourceMapURL' &&
+        label?.type === 'StringLiteral' &&
+        (searchOperation.test(label.value) || listingName.test(label.value)) &&
+        !/(?:And|Then|_and|_then)(?:[A-Z_]|$)/.test(label.value) &&
+        publicReadPath('/' + label.value)
+          ? listingName.test(label.value)
+            ? 'listing'
+            : 'search'
+          : false,
       ])
     })
   } catch {
     return
   }
-  for (const [id, read] of references) actions.set(id, read && actions.get(id) !== false)
+  for (const [id, read] of references) actions.set(id, actions.has(id) && actions.get(id) !== read ? false : read)
 }
 
 // Accept exactly one search parameter. Reconstruct the outgoing body so duplicate
@@ -461,6 +491,7 @@ export async function guardVerifiedPage(
     origin: string
     routes: string[]
     allowSearch: boolean
+    publicExamples?: boolean
     loadResources?: boolean
     /** Asks a person about one exact request. Without it, a change is recorded and never sent. */
     ask?: (request: PermissionRequest) => Promise<PermissionAnswer>
@@ -484,7 +515,9 @@ export async function guardVerifiedPage(
   let confirmedEmptyUrl: string | undefined
   let emptyListUrl: string | undefined
   let receivedSearchList = false
-  let actions = new Map<string, boolean>()
+  let actions = new Map<string, ReadAction>()
+  const listings = scope.publicExamples === true && !scope.ask
+  let listed = false
   let sentSearch = false
   let followUpUrl: string | undefined
   let blocked: string | null = null
@@ -519,6 +552,7 @@ export async function guardVerifiedPage(
     searchBody?: string,
     // While a page opens, a refusal such as “not signed in” is an ordinary answer that the page handles.
     refusals = false,
+    listing = false,
   ) {
     const request = route.request()
     const documentActions = actions
@@ -553,7 +587,12 @@ export async function guardVerifiedPage(
           !body
             .toString('utf8')
             .split('\n')
-            .some(line => /^1:\[/.test(line)))
+            .some(line => {
+              if (!listing) return /^1:\[/.test(line)
+              if (!line.startsWith('1:{')) return false
+              const result = JSON.parse(line.slice(2))
+              return Array.isArray(result.data) && result.page === 1 && result.data.length <= 50
+            }))
       )
         throw new Error('SEARCH_READ_FAILED')
       if (searchBody && !headersToSend['next-action']) {
@@ -564,7 +603,7 @@ export async function guardVerifiedPage(
           throw new Error('SEARCH_READ_FAILED')
       }
       if (
-        scope.allowSearch &&
+        (scope.allowSearch || listings) &&
         request.resourceType() === 'script' &&
         /^(?:application|text)\/(?:java|ecma)script\b/i.test(headers['content-type'] ?? '')
       )
@@ -767,6 +806,49 @@ export async function guardVerifiedPage(
       !request.redirectedFrom() &&
       remaining > 0
     ) {
+      const id = request.headers()['next-action']
+      if (
+        listings &&
+        !listed &&
+        !watching &&
+        !interaction &&
+        request.resourceType() === 'fetch' &&
+        actions.get(id) === 'listing' &&
+        request.url() === loaded &&
+        page.url() === loaded &&
+        scope.routes.some(path => publicReadPath(path) && loaded === scope.origin + path) &&
+        /^text\/plain(?:;\s*charset=utf-8)?$/i.test(request.headers()['content-type'] ?? '')
+      ) {
+        const payload = listingBody(request.postDataBuffer())
+        if (payload) {
+          listed = true
+          remaining--
+          const read = resource(
+            route,
+            {
+              'next-action': id,
+              'content-type': 'text/plain;charset=UTF-8',
+              accept: 'text/x-component',
+              origin: scope.origin,
+            },
+            undefined,
+            payload,
+            false,
+            true,
+          ).catch(async () => {
+            interrupted = held = true
+            onPartialRender?.('data')
+            await route.abort().catch(() => undefined)
+          })
+          resources.add(read)
+          try {
+            await read
+          } finally {
+            resources.delete(read)
+          }
+          return
+        }
+      }
       const body = graphqlRead({
         url: request.url(),
         contentType: request.headers()['content-type'] ?? '',
@@ -868,7 +950,7 @@ export async function guardVerifiedPage(
           !url.username &&
           !url.password &&
           (scope.routes.includes(url.pathname) || url.href === followUpUrl) &&
-          actions.get(actionId) &&
+          actions.get(actionId) === 'search' &&
           request.postDataBuffer()?.equals(Buffer.from(JSON.stringify([query])))
         ) {
           return sendSearch(
@@ -1056,6 +1138,7 @@ export async function guardVerifiedPage(
     expected = null
     // Reserve synchronously, before even opening the private HTTP client. A second denied request
     // cannot finish or overwrite this particular dispatch.
+    listed = false
     actions = new Map()
     pending = dispatch(route, fresh)
     await pending

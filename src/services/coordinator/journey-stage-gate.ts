@@ -59,7 +59,7 @@ function sealedReport(evidence: TriageInput['runs'][number]['evidence']) {
     : null
 }
 
-async function verifiedReportBytes(tx: Db, projectId: string, run: TriageInput['runs'][number]) {
+export async function verifiedReportBytes(tx: Db, projectId: string, run: TriageInput['runs'][number]) {
   const report = sealedReport(run.evidence)
   if (!report || typeof run.evidence.attemptId !== 'string') return false
   const current = await tx.testRun.findFirst({
@@ -87,7 +87,7 @@ async function verifiedReportBytes(tx: Db, projectId: string, run: TriageInput['
       expectedTestRunId: run.testRunId,
       expectedTargetProjectId: projectId,
     })
-    return bytes.length === report.size && hashRuntimeCapsuleBytes(bytes) === report.contentHash
+    return bytes.length === report.size && hashRuntimeCapsuleBytes(bytes) === report.contentHash ? bytes : false
   } catch (error) {
     if (
       error instanceof ServiceError ||

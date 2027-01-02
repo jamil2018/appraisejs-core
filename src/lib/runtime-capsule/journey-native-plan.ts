@@ -256,6 +256,7 @@ export function compileReviewedJourney(input: ReviewedCompilation) {
 }
 
 type PlanReader = {
+  operation?: (operation: PreparedStep['operation']) => (typeof defaultOperationDefinitions)[number] | undefined
   assess: (manifestJson: string) => { eligible: true } | { eligible: false; reason: string }
   read: (
     manifest: PreparedManifest,
@@ -298,9 +299,9 @@ export function normalizeReviewedJourney(input: ReviewedNativeSource, reader = m
     const ref = canonicalContractJson(row.definition)
     const definition = definitions.get(ref)
     const execution = definition?.execution
-    const catalog = defaultOperationDefinitions.find(
-      item => item.id === row.operation.id && item.version === row.operation.version,
-    )
+    const catalog = reader.operation
+      ? reader.operation(row.operation)
+      : defaultOperationDefinitions.find(item => item.id === row.operation.id && item.version === row.operation.version)
     if (
       !definition ||
       computeStepReferenceHash(definition) !== row.definition.definitionHash ||

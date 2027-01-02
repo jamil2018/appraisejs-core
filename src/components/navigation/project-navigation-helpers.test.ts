@@ -5,6 +5,9 @@ import { projectScopedHref, resolveNavigationProjectId } from './project-navigat
 const projects = [{ id: 'project-1', displayName: 'Project One', canonicalPath: '/project-one' }]
 
 describe('project navigation scope', () => {
+  it('keeps provider management global', () => {
+    expect(projectScopedHref('/settings/ai-providers', 'project-1')).toBe('/settings/ai-providers')
+  })
   it('does not propagate a stale URL or cookie project', () => {
     expect(resolveNavigationProjectId([], 'deleted-project', 'deleted-project')).toBeUndefined()
     expect(projectScopedHref('/reports', resolveNavigationProjectId([], 'deleted-project'))).toBe('/reports')

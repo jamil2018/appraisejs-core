@@ -1,3 +1,5 @@
+import { ownedNativeJourneyPolicyScope, type NativeJourneyPolicyScope } from '@/lib/engine-native/managed-policy-scope'
+import { ownedNativeTargetScope } from '@/services/engine-native/managed-https-admission'
 import { groupedRunId, preparedRunGroups, preparedRunMembers } from '@/lib/quality-journey/execution-groups'
 import { requireCompatibleProjectAutomation } from '@/lib/quality-journey/project-automation-framework'
 import { nativePilotTarget } from '@/lib/runtime-capsule/journey-native-plan'
@@ -78,6 +80,14 @@ type FrozenPreparedCapsules = Array<
   Awaited<ReturnType<typeof freezePreparedCapsules>>[number] & {
     nativeTarget?: 'playwright' | 'selenium'
     nativePreflight?: 'typed-v1'
+    retainedNativeSource?: {
+      bindingId: string
+      artifactHash: string
+      environmentHash: string
+      approvalHash: string
+      policyScope?: NativeJourneyPolicyScope
+      tlsTrustHash?: string
+    }
   }
 >
 type ExecutionReservationReplay = { replayed: true; executionCycleId: string }
@@ -252,7 +262,7 @@ function consentScope(input: {
   environmentId: string
   environmentSnapshotHash: string
   browserEngine: 'CHROMIUM' | 'FIREFOX' | 'WEBKIT'
-  automationFramework?: 'PLAYWRIGHT'
+  automationFramework?: 'PLAYWRIGHT' | 'SELENIUM'
   frozen: FrozenPreparedCapsules
   proposalId?: string
   predecessorExecutionCycleId?: string
@@ -264,6 +274,27 @@ function consentScope(input: {
     checkpoint: `START_EXECUTION:${input.environmentId}:${input.browserEngine}`,
     ...(input.automationFramework ? { automationFramework: input.automationFramework } : {}),
     ...(input.frozen[0]?.nativeTarget ? { nativeTarget: input.frozen[0].nativeTarget } : {}),
+    ...(input.frozen.every(c => c.retainedNativeSource)
+      ? {
+          nativeSourceHashes: Object.fromEntries(
+            input.frozen.map(c => [c.preparedCapsuleId, c.retainedNativeSource!.artifactHash]),
+          ),
+        }
+      : {}),
+    ...(input.frozen.every(c => c.retainedNativeSource?.policyScope)
+      ? {
+          nativePolicyScopes: Object.fromEntries(
+            input.frozen.map(c => [c.preparedCapsuleId, c.retainedNativeSource!.policyScope!]),
+          ),
+        }
+      : {}),
+    ...(input.frozen.every(c => c.retainedNativeSource?.tlsTrustHash)
+      ? {
+          nativeTlsTrustHashes: Object.fromEntries(
+            input.frozen.map(c => [c.preparedCapsuleId, c.retainedNativeSource!.tlsTrustHash!]),
+          ),
+        }
+      : {}),
     ...(input.frozen[0]?.nativePreflight ? { nativePreflight: input.frozen[0].nativePreflight } : {}),
     targetProjectId: input.targetProjectId,
     targetFingerprint: input.targetFingerprint,
@@ -292,6 +323,8 @@ function consentScope(input: {
   })
 }
 
+type FrozenRerun = { predecessorExecutionCycleId: string; frozen: FrozenPreparedCapsules }
+
 async function ensureConsent(
   input: {
     journeyId: string
@@ -300,6 +333,7 @@ async function ensureConsent(
     requestConsentOnly?: true
     approvalScopeHash?: string
     scope: ReturnType<typeof consentScope>
+    frozenRerun?: FrozenRerun
     executionCycleId: string
   },
   tx: Prisma.TransactionClient,
@@ -321,6 +355,7 @@ async function ensureConsent(
       tx,
       beforeWrite,
       json(input.scope),
+      input.frozenRerun,
     )
   if (!consent) return requestExecutionConsent(input, scopeHash, tx, beforeWrite)
   if (input.requestConsentOnly) return { required: true as const, executionConsentId: consent.id, scopeHash }
@@ -464,7 +499,11 @@ async function reserveExecution(
   if (chatOptions?.assertCurrentApproval) await chatOptions.assertCurrentApproval(tx)
   const { journey, source, requestHash, rerun } = prepared
   let { frozen } = prepared
-  await assertExecutionStageReady(input, { ids: input.preparedRuntimeCapsuleIds, frozen }, tx)
+  await assertExecutionStageReady(
+    input,
+    { ids: input.preparedRuntimeCapsuleIds, frozen, predecessorExecutionCycleId: source?.id },
+    tx,
+  )
   if (!extra.allowSubset) await assertInitialPreparedSelection(input, journey, frozen, tx)
   const [environment, target, design] = await Promise.all([
     tx.environment.findFirst({ where: { id: input.environmentId, targetProjectId: input.targetProjectId } }),
@@ -487,7 +526,8 @@ async function reserveExecution(
       environment.username ||
       environment.passwordEnvironmentVariable ||
       environment.discoveryAuthTransitPolicyJson ||
-      frozen.some(item => item.nativeTarget))
+      (frozen.some(item => item.nativeTarget) &&
+        process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_RERUN_QUALIFICATION !== '1'))
   )
     throw conflict('Verified designs require anonymous Chromium in the reviewed environment.')
   const environmentSnapshot = freezeJourneyExecutionEnvironment(environment, target.kind)
@@ -501,10 +541,156 @@ async function reserveExecution(
       source.browserEngine !== input.browserEngine)
   )
     throw conflict('The original run target changed. Review the current target in the Journey before rerunning.')
-  requireCompatibleProjectAutomation(input.targetProjectId, target.automationFramework)
+  const retainedNativeMode = process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1'
+  if (retainedNativeMode) {
+    if (
+      rerun &&
+      (process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_RERUN_QUALIFICATION !== '1' ||
+        !extra.historicalPermission ||
+        !source ||
+        frozen.some(item => !item.retainedNativeSource))
+    )
+      throw conflict('Native Journey historical rerun requires fresh exact retained source permission.')
+    if (process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_RUN_QUALIFICATION !== '1')
+      throw conflict(
+        'Native Journey execution is not qualified for this review build. Review retained source; no legacy runner will be substituted.',
+      )
+    const engine =
+      target.automationFramework === 'PLAYWRIGHT'
+        ? 'playwright'
+        : target.automationFramework === 'SELENIUM'
+          ? 'selenium'
+          : null
+    const ownedTarget = await ownedNativeTargetScope(environment.baseUrl).catch(() => null)
+    if (
+      !engine ||
+      !ownedTarget ||
+      environment.archivedAt ||
+      environment.credentialState !== 'NONE' ||
+      environment.username ||
+      environment.passwordEnvironmentVariable ||
+      environment.discoveryAuthTransitPolicyJson ||
+      input.browserEngine !== 'CHROMIUM'
+    )
+      throw conflict(
+        'Native Journey qualification requires the exact anonymous owned HTTP or explicitly approved trusted HTTPS target.',
+      )
+    const { readRetainedJourneyNativePreparation } = await import('@/services/engine-native/journey-native-source')
+    const { environmentChoice } = await import('./prepared-native-export')
+    const { hasManagedNativePolicy } = await import('@/lib/engine-native/artifact')
+    const envHash = environmentChoice(environment).hash
+    const sources: FrozenPreparedCapsules = []
+    for (const item of frozen) {
+      const retained = await readRetainedJourneyNativePreparation(tx, {
+        targetProjectId: input.targetProjectId,
+        journeyId: input.journeyId,
+        capsuleId: item.preparedCapsuleId,
+        capsuleHash: item.capsuleHash,
+        environmentId: environment.id,
+        environmentHash: envHash,
+        target: engine,
+      })
+      const perRequest = retained.plan.permissionMode === 'per-request-v1'
+      const policyScope = ownedNativeJourneyPolicyScope(
+        engine,
+        perRequest,
+        ownedTarget.https,
+        ownedTarget.direct,
+        ownedTarget.https && ownedTarget.session,
+      )
+      const tlsTrustHash = ownedTarget.https ? ownedTarget.trustHash : undefined
+      if (
+        rerun &&
+        (item.nativeTarget !== engine ||
+          item.retainedNativeSource?.bindingId !== retained.binding.id ||
+          item.retainedNativeSource.artifactHash !== retained.artifact.artifactHash ||
+          item.retainedNativeSource.environmentHash !== envHash ||
+          item.retainedNativeSource.approvalHash !== retained.binding.approvalHash ||
+          item.retainedNativeSource.policyScope !== policyScope ||
+          item.retainedNativeSource.tlsTrustHash !== tlsTrustHash ||
+          perRequest)
+      )
+        throw conflict(
+          'The original native Journey source or reviewed target changed; review again. Native mutating reruns remain gated.',
+        )
+      if (retained.artifact.artifact.extensions?.length || !hasManagedNativePolicy(retained.artifact.artifact))
+        throw conflict('Prepare policy-capable native source for this exact approved check.')
+      if (
+        ownedTarget.https &&
+        !ownedTarget.direct &&
+        !retained.artifact.artifact.files.some(
+          f =>
+            f.path === 'owned-https.cjs' ||
+            (f.path === 'managed-policy.cjs' && f.source.includes('APPRAISE_NATIVE_HTTPS_TRUST_HASH')),
+        )
+      )
+        throw conflict('Prepare explicitly HTTPS-capable native source for the exact approved check.')
+      if (
+        ownedTarget.direct &&
+        !retained.artifact.artifact.files.some(
+          f =>
+            (f.path === 'direct-https.cjs' || f.path === 'managed-policy.cjs') &&
+            f.source.includes('APPRAISE_NATIVE_DIRECT_HTTPS_TRUST_HASH'),
+        )
+      )
+        throw conflict('Prepare explicitly direct-HTTPS-capable native source for this exact approved check.')
+      if (
+        ownedTarget.https &&
+        ownedTarget.session &&
+        !retained.artifact.artifact.files.some(
+          f => f.path === 'direct-session.cjs' && f.source.includes('ephemeral-exact-origin-cookie-v1'),
+        )
+      )
+        throw conflict('Prepare separately reviewed native session-custody source.')
+      if (perRequest) {
+        if (
+          process.env.APPRAISE_ENGINE_NATIVE_JOURNEY_PERMISSION_QUALIFICATION !== '1' ||
+          frozen.length !== 1 ||
+          !retained.plan.changesData ||
+          !item.actions.includes('MATERIAL_OR_UNREVIEWED_EFFECT:browser.mouse.click@1') ||
+          item.actions.some(
+            action =>
+              ![
+                'MATERIAL_OR_UNREVIEWED_EFFECT:browser.navigation.goto@1',
+                'MATERIAL_OR_UNREVIEWED_EFFECT:browser.mouse.click@1',
+              ].includes(action),
+          ) ||
+          !retained.artifact.artifact.files.some(
+            f =>
+              f.path === 'managed-policy.cjs' &&
+              f.source.includes('per-request-v1') &&
+              f.source.includes('APPRAISE_NATIVE_PERMISSION_SOCKET'),
+          )
+        )
+          throw conflict('This native check requires a separately qualified exact per-request permission policy.')
+      } else if (
+        retained.plan.changesData ||
+        (!item.harmless &&
+          item.actions.some(action => action !== 'MATERIAL_OR_UNREVIEWED_EFFECT:browser.navigation.goto@1'))
+      )
+        throw conflict(
+          'Native Journey fixture execution is limited to reviewed read-only Actions or explicitly qualified one-click permission.',
+        )
+      sources.push({
+        ...item,
+        nativeTarget: engine,
+        retainedNativeSource: {
+          bindingId: retained.binding.id,
+          artifactHash: retained.artifact.artifactHash,
+          environmentHash: envHash,
+          approvalHash: retained.binding.approvalHash,
+          ...(policyScope ? { policyScope } : {}),
+          ...(tlsTrustHash ? { tlsTrustHash } : {}),
+        },
+      })
+    }
+    frozen = sources
+  } else requireCompatibleProjectAutomation(input.targetProjectId, target.automationFramework)
   const nativeFrameworkRequested =
-    target.automationFramework === 'PLAYWRIGHT' && process.env.APPRAISE_NATIVE_JOURNEY_PROJECT === input.targetProjectId
-  if (!design && !source && !executionScope && target.kind === 'LOCAL_WORKSPACE') {
+    !retainedNativeMode &&
+    target.automationFramework === 'PLAYWRIGHT' &&
+    process.env.APPRAISE_NATIVE_JOURNEY_PROJECT === input.targetProjectId
+  if (!retainedNativeMode && !design && !source && !executionScope && target.kind === 'LOCAL_WORKSPACE') {
     const nativePreflight =
       process.env.APPRAISE_NATIVE_TYPED_PREFLIGHT_PROJECT === input.targetProjectId ? ('typed-v1' as const) : undefined
     const candidates = frozen.map(capsule => {
@@ -543,6 +729,7 @@ async function reserveExecution(
             extra.historicalPermission?.mode === 'CONFIRM'
               ? extra.historicalPermission.scopeHash
               : chatOptions?.approvalScopeHash,
+          frozenRerun: source ? { predecessorExecutionCycleId: source.id, frozen } : undefined,
           scope: consentScope({
             journeyId: input.journeyId,
             journeyCycleId: journey.activeCycleId,
@@ -552,7 +739,11 @@ async function reserveExecution(
             environmentId: input.environmentId,
             environmentSnapshotHash: environmentSnapshot.hash,
             browserEngine: input.browserEngine,
-            automationFramework: target.automationFramework ?? undefined,
+            automationFramework:
+              target.automationFramework === 'PLAYWRIGHT' ||
+              (retainedNativeMode && target.automationFramework === 'SELENIUM')
+                ? target.automationFramework
+                : undefined,
             frozen,
             proposalId: extra.proposalId,
             predecessorExecutionCycleId: extra.predecessorExecutionCycleId,
@@ -1046,6 +1237,7 @@ async function grantExecutionConsentInTransaction(
   tx: Prisma.TransactionClient,
   beforeWrite: BeforeJourneyBusinessWrite,
   expectedScopeJson?: string,
+  frozenRerun?: FrozenRerun,
 ) {
   const consent = await mutableExecutionConsent(input, tx)
   if (
@@ -1062,7 +1254,7 @@ async function grantExecutionConsentInTransaction(
     throw conflict('Execution consent belongs to an earlier Journey state.')
   const granted = consent.status === 'GRANTED' && consent.expiresAt && consent.expiresAt > new Date()
   if (!granted && consent.status !== 'REQUESTED') throw conflict('Execution consent cannot be granted for this scope.')
-  await assertExecutionStageReady(input, { ids: scope.preparedRuntimeCapsuleIds }, tx)
+  await assertExecutionStageReady(input, { ids: scope.preparedRuntimeCapsuleIds, ...frozenRerun }, tx)
   if (granted) return consent
   await beforeWrite(tx, input)
   const changed = await tx.qualityJourneyExecutionConsent.updateMany({

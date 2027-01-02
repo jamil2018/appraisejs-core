@@ -59,6 +59,30 @@ function suiteMembership(projectId: string, moduleId?: string, suiteId?: string)
   return { ...scope, id: suiteId, moduleId, module: scope } satisfies Prisma.TestSuiteWhereInput
 }
 
+// Deep links know the scenario id, but a title search can match many other
+// descriptions and suites. Locate the row in the same scoped sort as the table.
+async function scenarioPage(
+  client: Prisma.TransactionClient,
+  selection: AuthoringLocation,
+  where: Prisma.TestCaseWhereInput,
+  filteredIds: string[] | undefined,
+  pages: number,
+) {
+  const requested = Math.max(1, Math.min(pages, selection.page ?? 1))
+  if (!selection.preview || pages === 1) return requested
+  let index = filteredIds?.indexOf(selection.preview)
+  if (index === undefined) {
+    const preview = await client.testCase.findFirst({
+      where: { ...where, id: selection.preview },
+      select: { id: true, title: true },
+    })
+    if (!preview) return requested
+    const before = [{ title: { lt: preview.title } }, { title: preview.title, id: { lt: preview.id } }]
+    index = await client.testCase.count({ where: { AND: [where, { OR: before }] } })
+  }
+  return index < 0 ? requested : Math.floor(index / scenarioPageSize) + 1
+}
+
 export async function listAuthoringScenarios(
   projectId: string,
   selection: AuthoringLocation,
@@ -136,7 +160,7 @@ export async function listAuthoringScenarios(
   }
   const total = filteredIds?.length ?? (await client.testCase.count({ where }))
   const pages = Math.max(1, Math.ceil(total / scenarioPageSize))
-  const page = Math.max(1, Math.min(pages, selection.page ?? 1))
+  const page = await scenarioPage(client, selection, where, filteredIds, pages)
   const offset = (page - 1) * scenarioPageSize
   const outside = await readResourcesOutsideJourneys(client, projectId, 'TEST_CASE')
   const rows = await client.testCase.findMany({

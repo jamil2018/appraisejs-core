@@ -6,10 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 
-import {
-  builtInStepDefinitions,
-  computeStepReferenceHash,
-} from '../packages/cucumber-runtime/src/step-definitions/index.ts'
+import { saveTest } from './helpers/save-test'
 import prisma from '../src/config/db-config'
 import { proposeTests } from './helpers/chat-test-proposal'
 import { deleteTargetProject } from '../src/services/target-project/target-project-service'
@@ -64,33 +61,6 @@ function runOutside(file: string, args: string[], cwd: string, env: Record<strin
   )
 }
 
-type StepInputs = Record<string, unknown>
-
-async function saveTest(targetProjectId: string, title: string, suiteId: string, steps: [string, StepInputs][]) {
-  await prisma.testCase.create({
-    data: {
-      title,
-      description: '',
-      targetProjectId,
-      TestSuite: { connect: { id: suiteId } },
-      steps: {
-        create: steps.map(([id, inputs], index) => {
-          const definition = builtInStepDefinitions.find(item => item.identity.id === id)!
-          const step = { id, version: '1', definitionHash: computeStepReferenceHash(definition) }
-          const label = `${definition.intent.title} ${Object.values(inputs).at(-1)}`
-          return {
-            order: index + 1,
-            label,
-            gherkinStep: `${index ? 'Then' : 'Given'} ${label}`,
-            icon: 'MOUSE' as const,
-            invocationJson: JSON.stringify({ step, inputs }),
-          }
-        }),
-      },
-    },
-  })
-}
-
 /** Saves a test with a step that has no exported equivalent. */
 async function saveHoverTest(targetProjectId: string) {
   const suite = await prisma.testSuite.findFirstOrThrow({ where: { targetProjectId } })
@@ -103,11 +73,12 @@ async function saveHoverTest(targetProjectId: string) {
 
 test('a first visit leads to connecting a provider and then to a new Journey', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Start your first Journey' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Set up your first project' })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Web address' })).toBeHidden()
-  await page.getByRole('link', { name: 'Connect a provider' }).click()
-  await expect(page.getByRole('button', { name: 'Connect ChatGPT' })).toBeVisible()
-  await page.getByRole('link', { name: 'Return to Projects' }).click()
+  await expect(page.getByRole('navigation', { name: 'App sections' })).toBeHidden()
+  await page.getByRole('link', { name: /Connect a provider|Manage providers/ }).click()
+  await expect(page.getByRole('heading', { name: 'AI providers' })).toBeVisible()
+  await page.getByRole('link', { name: 'Return to project setup' }).click()
 
   await page.getByRole('button', { name: 'Register project', exact: true }).click()
   const register = page.getByRole('dialog', { name: 'Register project' })

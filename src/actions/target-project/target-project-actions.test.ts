@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   cookies: vi.fn(),
   deriveCoordinatorProjectIdentity: vi.fn(),
   registerTargetProject: vi.fn(),
+  renameTargetProject: vi.fn(),
   revalidatePath: vi.fn(),
   writeTargetProjectMarker: vi.fn(),
 }))
@@ -15,10 +16,11 @@ vi.mock('@/lib/coordinator-api/project-identity', () => ({
 }))
 vi.mock('@/services/target-project/target-project-service', () => ({
   registerTargetProject: mocks.registerTargetProject,
+  renameTargetProject: mocks.renameTargetProject,
   writeTargetProjectMarker: mocks.writeTargetProjectMarker,
 }))
 
-import { registerTargetProjectAction } from './target-project-actions'
+import { registerTargetProjectAction, renameProjectMetadataFromSelectorAction } from './target-project-actions'
 
 const cookieStore = { set: vi.fn() }
 
@@ -38,9 +40,31 @@ beforeEach(() => {
     status: 'written',
     path: '/target-project/.appraisejs/project.json',
   })
+  mocks.renameTargetProject.mockResolvedValue({
+    id: '00000000-0000-4000-8000-000000000002',
+    displayName: 'Renamed',
+    kind: 'LOCAL_WORKSPACE',
+    canonicalPath: '/some-other-checkout',
+  })
 })
 
 describe('target-project actions', () => {
+  it('edits an inactive project from the selector without switching projects or touching its checkout', async () => {
+    const input = {
+      targetProjectId: '00000000-0000-4000-8000-000000000002',
+      displayName: 'Renamed',
+      description: 'A different project',
+    }
+    await expect(renameProjectMetadataFromSelectorAction(input)).resolves.toMatchObject({
+      status: 200,
+      success: true,
+      data: { targetProject: { displayName: 'Renamed' } },
+    })
+    expect(mocks.renameTargetProject).toHaveBeenCalledWith(input)
+    expect(mocks.cookies).not.toHaveBeenCalled()
+    expect(mocks.writeTargetProjectMarker).not.toHaveBeenCalled()
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/', 'layout')
+  })
   it('explains read-only storage when registering a project', async () => {
     mocks.registerTargetProject.mockRejectedValueOnce(new Error('SqliteError: attempt to write a readonly database'))
     await expect(registerTargetProjectAction({ url: 'http://127.0.0.1:44545' })).resolves.toEqual({

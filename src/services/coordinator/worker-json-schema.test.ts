@@ -9,11 +9,8 @@ import {
 import { appManagedTriageDefinitions, appManagedTriageOutputSchema } from './app-managed-triage-contract'
 import { zodToJsonSchema } from './worker-json-schema'
 
-// Compare serialized draft-07 contracts to the pre-migration release. The one
-// intentional native Journey contract change is the reviewedSelector pattern:
-// canonical Selenium rendered text is now permitted alongside CSS. Prove the
-// remainder of each contract (including reference paths) did not change.
-it('preserves worker fingerprints except the reviewed native selector extension', () => {
+// Remove only the two reviewed extensions before comparing pre-migration fingerprints.
+it('pins worker fingerprints including Scout feature mapping and review flags and checks legacy selector and repository extensions', () => {
   const contracts = {
     analysis: appManagedAnalysisDefinitions,
     discovery: appManagedDiscoveryDefinitions,
@@ -23,7 +20,26 @@ it('preserves worker fingerprints except the reviewed native selector extension'
     triage: appManagedTriageDefinitions,
     output: zodToJsonSchema(appManagedTriageOutputSchema),
   }
-  const serialized = Object.fromEntries(Object.entries(contracts).map(([name, value]) => [name, JSON.stringify(value)]))
+  const serialized = Object.fromEntries(
+    Object.entries(contracts).map(([name, value]) => {
+      const dataFields: unknown[] = []
+      const baseline = JSON.stringify(value, (key, item) => {
+        if (key !== 'repositoryTestData') return item
+        dataFields.push(item)
+        return undefined
+      })
+      if (name === 'designer' || name === 'scenarioAutomation') {
+        expect(dataFields).toHaveLength(1)
+        expect(dataFields[0]).toMatchObject({
+          anyOf: [
+            { properties: { mode: { const: 'fixed' } } },
+            { properties: { mode: { const: 'live' }, referencePath: { type: 'string' } } },
+          ],
+        })
+      } else expect(dataFields).toHaveLength(0)
+      return [name, baseline]
+    }),
+  )
   const nativePattern = '"pattern":"^(?:css=|selenium-text=)"'
   const legacyPattern = '"pattern":"^css="'
   for (const [name, value] of Object.entries(serialized)) {
@@ -42,7 +58,7 @@ it('preserves worker fingerprints except the reviewed native selector extension'
   ])
   expect(Object.fromEntries(hashes)).toEqual({
     analysis: 'bede48cdddf826739682d98058ced86c5203ddcc503a1c0c02a9209cdb074660',
-    discovery: '91b3b534ed089d7434fe7698c26725edacb67a61ec2ae8045d379ba943fbf615',
+    discovery: '1517c99700d8cdee8641abcd70ad01a515cb860745318687b88a607b77b2c8d8',
     scenarioAutomation: '0fb364a6fbe932ba6d5436fdc77d1e919b6e4d3bc8d7ab20f14247c8127fa475',
     designer: '5ee9b69b4d81e477189cb5e3af285a5e19a26ed3dff05183804850a7f1715e8b',
     automator: '273d1e0058b19e4b4d7b9c7c9e478eca983def5c8d4a0ecb1d3a5c95e98b636b',

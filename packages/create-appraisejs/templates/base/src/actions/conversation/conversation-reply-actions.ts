@@ -27,7 +27,7 @@ import { ServiceError } from '@/services/shared/errors'
 import { bindProjectChatTools } from '@/services/conversation/project-chat-tools'
 import { bindNativeChatReply } from '@/services/conversation/native-chat-reply-provider'
 
-const connect = 'Connect ChatGPT in Integrations → AI providers, then return and send your draft.'
+const connect = 'Connect ChatGPT in Settings → AI providers, then return and send your draft.'
 /** Called only after the ordinary Send action has checked the project and handled local intents. */
 export async function replyToPlainConversationMessage(
   input: Pick<AppendConversationTurnInput, 'targetProjectId' | 'conversationId' | 'content' | 'idempotencyKey'>,

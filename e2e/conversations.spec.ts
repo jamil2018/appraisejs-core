@@ -31,13 +31,9 @@ test.describe('Project conversations', () => {
   test.afterAll(disconnectPrisma)
 
   test('new chat saves a bounded workspace lookup and resumes from the project sidebar', async ({ page }) => {
-    const { displayName } = await prisma.targetProject.findUniqueOrThrow({
-      where: { id: seededIds.targetProject },
-      select: { displayName: true },
-    })
     await page.goto(`/quality-journeys/new?project=${seededIds.targetProject}`)
     await page
-      .getByRole('link', { name: `New chat in ${displayName}`, exact: true })
+      .getByRole('link', { name: 'New chat', exact: true })
       .and(page.locator(`a[href="/conversations/new?project=${seededIds.targetProject}"]`))
       .press('Enter')
     await expect(page.getByRole('heading', { name: 'What are we testing?' })).toBeVisible()
@@ -54,11 +50,11 @@ test.describe('Project conversations', () => {
     await page.reload()
     await expect(result).toBeVisible()
     await page
-      .getByRole('link', { name: `New journey in ${displayName}`, exact: true })
+      .getByRole('link', { name: 'New journey', exact: true })
       .and(page.locator(`a[href="/quality-journeys/new?project=${seededIds.targetProject}"]`))
       .press('Enter')
     await expect(page.getByRole('heading', { name: 'What would you like to check?' })).toBeVisible()
-    const recent = page.getByRole('navigation', { name: 'Recent chats and Journeys by project' })
+    const recent = page.getByRole('navigation', { name: 'Recent chats and Journeys' })
     await recent.getByRole('link', { name: new RegExp(request) }).click()
     await expect(result).toBeVisible()
   })

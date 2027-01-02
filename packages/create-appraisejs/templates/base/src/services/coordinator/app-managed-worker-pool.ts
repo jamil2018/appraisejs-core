@@ -1,3 +1,4 @@
+import { investigationLimits } from './investigation-tools'
 import { logManagedJourney } from './app-managed-journey-log'
 import { reserveAgentTurn } from '@/services/provider-connection/agent-control-bus'
 import { randomUUID } from 'node:crypto'
@@ -14,7 +15,12 @@ import {
 } from './quality-journey-provider-recovery'
 
 type Scope = { journeyId: string; targetProjectId: string }
-type Start = Scope & { role?: string; expectedStateHash: string; reconcilingRejectedAttemptId?: string }
+type Start = Scope & {
+  investigationId?: string
+  role?: string
+  expectedStateHash: string
+  reconcilingRejectedAttemptId?: string
+}
 type PoolState = 'READY' | 'CAPACITY' | 'ACTIVE' | 'RECONCILIATION'
 export const appManagedWorkerCapacity = 3
 const setupLeaseMs = 300_000
@@ -77,7 +83,8 @@ export async function withAppManagedWorker<T>(
   operation: (reservation: AppManagedWorkerReservation) => Promise<T>,
 ): Promise<T> {
   const started = Date.now()
-  const reservationId = randomUUID()
+  const investigationId = scope.role === 'INVESTIGATOR' ? scope.investigationId : undefined
+  const reservationId = investigationId ? `investigation:${investigationId}:${randomUUID()}` : randomUUID()
   const provider = await serializeWorkerPoolWrite(() =>
     client.$transaction(async tx => {
       // SQLite serializes writers. Take the write lock before reading or allocating any slot.
@@ -112,7 +119,9 @@ export async function withAppManagedWorker<T>(
           reservationId,
           journeyId: scope.journeyId,
           targetProjectId: scope.targetProjectId,
-          setupExpiresAt: new Date(now.getTime() + setupLeaseMs),
+          setupExpiresAt: new Date(
+            now.getTime() + (scope.role === 'INVESTIGATOR' ? investigationLimits.leaseMs : setupLeaseMs),
+          ),
         },
       })
       if (allocated.count !== 1) throw new AppManagedWorkerCapacityError()
@@ -158,9 +167,14 @@ export async function withAppManagedWorker<T>(
       },
       async arm(tx, attemptId) {
         await assertManagedJourneyProviderQuiescent(scope, tx)
+        if (investigationId && investigationId !== attemptId) conflict('The investigation reservation changed.')
         const updated = await tx.qualityJourneyManagedWorkerSlot.updateMany({
           where: setup(),
-          data: { attemptId, setupExpiresAt: null },
+          // The slot FK is for QualityJourneyWorkAttempt only. An investigation
+          // owns its namespaced reservation until explicit provider cleanup.
+          data: investigationId
+            ? { setupExpiresAt: new Date('9999-12-31T00:00:00Z') }
+            : { attemptId, setupExpiresAt: null },
         })
         if (updated.count !== 1) conflict('The managed worker setup reservation is no longer current.')
         admission = reserveAgentTurn({
@@ -177,7 +191,12 @@ export async function withAppManagedWorker<T>(
         const permit = admission
         dispatched = true
         const attemptScope = { ...scope, attemptId: armedAttemptId }
-        const dispatchDeadlineMs = provider === 'CURSOR' ? grokJourneyDeadlineMs(scope.role) + 30_000 : 210_000
+        const dispatchDeadlineMs =
+          scope.role === 'INVESTIGATOR'
+            ? investigationLimits.leaseMs - 30_000
+            : provider === 'CURSOR'
+              ? grokJourneyDeadlineMs(scope.role) + 30_000
+              : 210_000
         const sentAt = Date.now()
         let lastStage = 'NATIVE_SEND'
         const dispatchContext = () => ({ ...attemptScope, provider, stage: lastStage, elapsedMs: Date.now() - sentAt })
@@ -274,4 +293,23 @@ export async function releaseAppManagedWorkerAfterCleanup(
     where: { journeyId: scope.journeyId, targetProjectId: scope.targetProjectId, attemptId },
     data: clearSlot,
   })
+}
+
+/** Release only the exact slot of an already fenced, terminal interrupted attempt. */
+export async function releaseAppManagedWorkerAfterFencedInterruption(
+  scope: Scope,
+  attemptId: string,
+  tx: Prisma.TransactionClient,
+) {
+  const attempt = await tx.qualityJourneyWorkAttempt.findUnique({
+    where: { id: attemptId },
+    select: { status: true, dispatchReservedAt: true, dispatchStartedAt: true },
+  })
+  if (attempt?.status !== 'FAILED' || attempt.dispatchReservedAt || attempt.dispatchStartedAt)
+    conflict('The interrupted attempt was not fenced before its worker was released.')
+  const released = await tx.qualityJourneyManagedWorkerSlot.updateMany({
+    where: { journeyId: scope.journeyId, targetProjectId: scope.targetProjectId, attemptId },
+    data: clearSlot,
+  })
+  if (released.count !== 1) conflict('The interrupted attempt no longer owns its worker slot.')
 }

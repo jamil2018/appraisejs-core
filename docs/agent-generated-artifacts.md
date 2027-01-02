@@ -10,10 +10,11 @@ Generated and runtime artifacts are derived from canonical source, immutable qua
 
 | Surface                                                                                           | Status                             | Agent rule                                                                    |
 | ------------------------------------------------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------- |
-| `automation/*` outside `automation/appraise/*`                                                    | legacy target-local files          | Never import, regenerate, or execute them as Appraise authority.              |
+| Selected Git folder including `appraise/definitions/`                                             | Reviewed automation distribution   | Use the automation repository service and private receipts.                   |
+| Legacy `automation/*` outside `automation/appraise/*`                                             | legacy target-local files          | Never import, regenerate, or execute them as Appraise authority.              |
 | `automation/reports/*`                                                                            | legacy target-local output         | Do not commit or use it as Appraise runtime evidence.                         |
 | `.appraise/projects/<project-id>/runtime/*`                                                       | managed runtime capsule projection | Never hand-edit; manifests and execution artifacts are receipt-owned.         |
-| `automation/appraise/*`                                                                           | reserved for a future export       | No export code exists. Never import or execute these files.                   |
+| `automation/appraise/*`                                                                           | reviewed distribution output       | Publish through Changes. Never import definitions as runtime authority.       |
 | `appraise/collaboration/*`                                                                        | reviewed collaboration exchange    | Read/write only through the bounded collaboration service and operation.      |
 | `graphify-out/*` in any directory                                                                 | local source graphs                | Rebuild with the prescribed Graphify command. Do not commit.                  |
 | `packages/create-appraisejs/templates/base`                                                       | prepared scaffold template         | Change canonical root/base source, then prepare the template.                 |

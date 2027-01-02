@@ -1,4 +1,4 @@
-export const AI_PROVIDERS_PATH = '/collaboration/ai-providers'
+export const AI_PROVIDERS_PATH = '/settings/ai-providers'
 
 export const ACTIVE_PROJECT_COOKIE = 'appraise-active-project'
 export const APPRAISE_PATHNAME_HEADER = 'x-appraise-pathname'
@@ -27,7 +27,7 @@ const PROJECT_SCOPED_ROUTE_SEGMENTS = new Set([
 ])
 
 export function isProjectScopedPath(pathname: string) {
-  if (pathname === AI_PROVIDERS_PATH) return false
+  if (pathname === AI_PROVIDERS_PATH || pathname === '/collaboration/ai-providers') return false
   if (pathname === '/') return true
   if (['/settings/agent-setup', '/settings/environments', '/settings/project'].includes(pathname)) return true
   const [segment] = pathname.split('/').filter(Boolean)

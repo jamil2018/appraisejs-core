@@ -54,7 +54,11 @@ function CharterDetails({ charter }: { charter: Charter }) {
         </h2>
         <ol className="space-y-3">
           {charter.requirements.map(requirement => (
-            <li key={requirement.requirementId} className="space-y-3 rounded-xl border border-border bg-card p-4">
+            <li
+              id={'requirement-' + requirement.requirementId}
+              key={requirement.requirementId}
+              className="space-y-3 rounded-xl border border-border bg-card p-4"
+            >
               <div className="flex flex-wrap items-baseline gap-2">
                 <span className="font-mono text-xs text-selection">{requirement.requirementId}</span>
                 <h3 className="break-words text-sm font-medium leading-6">{requirement.statement}</h3>
@@ -99,16 +103,19 @@ function RequirementsView({
   revision,
   projectId,
   inArtifactView,
+  list,
   q,
   page,
 }: {
   revision: KnowledgeRevision
   projectId: string
+  list: boolean
   inArtifactView: boolean
   q: string
   page?: string
 }) {
   const params = new URLSearchParams()
+  if (list) params.set('display', 'list')
   if (q) params.set('q', q)
   if (page && /^\d{1,12}$/.test(page)) params.set('page', page)
   return (
@@ -120,7 +127,7 @@ function RequirementsView({
         back={
           inArtifactView
             ? undefined
-            : { href: withProjectScope('/knowledge?' + params, projectId), label: 'Project knowledge' }
+            : { href: withProjectScope('/knowledge?' + params, projectId), label: 'Understandings' }
         }
       >
         <Badge variant="outline">{revision.status}</Badge>
@@ -137,6 +144,17 @@ function RequirementsView({
         )}
       </EntityHeader>
       <RequirementsContent charter={revision.charter} />
+      {!inArtifactView && revision.observations.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="font-semibold">Browser observations</h2>
+          {revision.observations.map(fact => (
+            <p key={fact.observationId} id={'observation-' + fact.observationId} className="text-sm">
+              <code>{fact.route}</code> · {fact.statement}{' '}
+              <span className="text-xs text-muted-foreground">{new Date(fact.observedAt).toLocaleDateString()}</span>
+            </p>
+          ))}
+        </section>
+      )}
     </div>
   )
 }
@@ -146,7 +164,7 @@ export default async function RequirementsDetailPage({
   searchParams,
 }: {
   params: Promise<{ revisionId: string }>
-  searchParams?: Promise<{ project?: string; view?: string; q?: string; page?: string }>
+  searchParams?: Promise<{ project?: string; view?: string; display?: string; q?: string; page?: string }>
 }) {
   const [{ revisionId }, query] = await Promise.all([params, searchParams])
   const project = await requireActiveProject(query?.project)
@@ -158,6 +176,7 @@ export default async function RequirementsDetailPage({
     <RequirementsView
       revision={revision}
       projectId={project.id}
+      list={query?.display === 'list'}
       q={entityQuery(query?.q)}
       page={query?.page}
       inArtifactView={query?.view === journeyArtifactView}

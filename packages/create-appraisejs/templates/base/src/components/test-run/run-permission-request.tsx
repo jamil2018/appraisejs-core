@@ -84,7 +84,9 @@ export function RunPermissionRequestCard({
         </dd>
         <dt className="text-muted-foreground">Data</dt>
         <dd>
-          {request.body ? (
+          {request.protectedCredential ? (
+            'Configured credential (not displayed)'
+          ) : request.body ? (
             <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-5">
               {readableBody(request.body)}
             </pre>
@@ -94,7 +96,9 @@ export function RunPermissionRequestCard({
         </dd>
       </dl>
       <p className="text-xs text-muted-foreground">
-        “Allow once” sends only this request, as a signed-out visitor. If you don’t answer by{' '}
+        {request.protectedCredential
+          ? '“Allow once” submits the configured credential only to this reviewed fixture login request. Redirects and repeated writes are refused. If you don’t answer by '
+          : '“Allow once” sends only this request, as a signed-out visitor. If you don’t answer by '}
         {new Date(request.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, the change is not
         sent and the test stops.
       </p>

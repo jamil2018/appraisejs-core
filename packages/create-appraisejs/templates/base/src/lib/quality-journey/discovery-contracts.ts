@@ -191,17 +191,89 @@ function addProvenanceIssues(bundle: DiscoveryBundleBase, context: z.RefinementC
 
 /** Immutable, provenance-bound Scout output. It intentionally contains no
  * target mutation capability or catalog resource writes. */
+export const featurePathSchema = z
+  .array(
+    z
+      .string()
+      .min(1)
+      .max(48)
+      .regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} &’'()-]*$/u),
+  )
+  .min(1)
+  .max(5)
+export const featureRelationSchema = z.enum(['opens', 'uses', 'requires'])
+export const featureMapSchema = z
+  .array(
+    z.strictObject({
+      path: featurePathSchema,
+      observationIds: z.array(id).min(1).max(64),
+      requirementIds: z.array(id).max(64),
+      relationships: z
+        .array(z.strictObject({ kind: featureRelationSchema, target: z.number().int().nonnegative() }))
+        .max(12),
+    }),
+  )
+  .max(48)
+  .superRefine((features, ctx) => {
+    const paths = new Set<string>()
+    for (const [i, feature] of features.entries()) {
+      const key = feature.path.join('/').toLowerCase()
+      if (
+        paths.has(key) ||
+        feature.path.some(p => p !== p.trim()) ||
+        new Set(feature.path.map(p => p.toLowerCase())).size !== feature.path.length
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: [i, 'path'],
+          message: 'Use unique feature paths without repeated ancestors.',
+        })
+      paths.add(key)
+      if (
+        feature.relationships.some(r => r.target === i || !features[r.target]) ||
+        new Set(feature.relationships.map(r => r.target)).size !== feature.relationships.length
+      )
+        ctx.addIssue({ code: 'custom', path: [i, 'relationships'], message: 'Link each other feature at most once.' })
+    }
+  })
+export type FeatureMap = z.infer<typeof featureMapSchema>
+
 export const targetObservationBundleSchema = discoveryBundleBaseSchema
   .extend({
     bundleId: id,
     observedAt: timestamp,
     targetSnapshot: targetSnapshotSchema,
+    equivalentBehaviors: z
+      .array(z.strictObject({ requirementId: id, knowledgeId: z.string().regex(/^[a-f0-9]{64}$/) }))
+      .max(24)
+      .optional(),
+    reviewKnowledgeIds: z
+      .array(z.string().regex(/^[a-f0-9]{64}$/))
+      .max(24)
+      .optional(),
+    featureMap: featureMapSchema.optional(),
     observations: z.array(targetObservationSchema).min(1).max(512),
   })
   .strict()
   .superRefine((bundle, context) => {
     const evidenceReceiptIds = addProvenanceIssues(bundle, context)
+    const links = bundle.equivalentBehaviors ?? []
+    if (
+      new Set(links.map(l => l.requirementId)).size !== links.length ||
+      links.some(
+        l =>
+          bundle.reviewKnowledgeIds?.includes(l.knowledgeId) ||
+          !bundle.featureMap?.some(f => f.requirementIds.includes(l.requirementId)),
+      )
+    )
+      context.addIssue({ code: 'custom', message: 'Expected one unflagged feature mapping per equivalent behavior.' })
     const observationIds = bundle.observations.map(observation => observation.observationId)
+    if (bundle.featureMap?.some(feature => feature.observationIds.some(ref => !observationIds.includes(ref))))
+      context.addIssue({
+        code: 'custom',
+        path: ['featureMap'],
+        message: 'Feature evidence must reference captured observations.',
+      })
     if (new Set(observationIds).size !== observationIds.length)
       context.addIssue({ code: 'custom', path: ['observations'], message: 'Observation IDs must be unique.' })
     if (!isStrictlyLexicographicallySorted(observationIds))

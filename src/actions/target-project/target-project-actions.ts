@@ -143,6 +143,18 @@ export async function renameTargetProjectAction(input: unknown): Promise<ActionR
   }
 }
 
+/** Edits only project metadata from the global selector, including a project that is not active. */
+export async function renameProjectMetadataFromSelectorAction(input: unknown): Promise<ActionResponse> {
+  try {
+    const value = renameSchema.parse(input)
+    const targetProject = await renameTargetProject(value)
+    revalidatePath('/', 'layout')
+    return { status: 200, success: true, data: { targetProject } }
+  } catch (error) {
+    return errorResponse(error, 'Project rename failed')
+  }
+}
+
 export async function selectTargetProjectAction(input: unknown): Promise<ActionResponse> {
   try {
     const value = selectionSchema.parse(input)

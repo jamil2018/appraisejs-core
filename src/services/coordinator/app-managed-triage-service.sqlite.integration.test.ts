@@ -319,6 +319,8 @@ describe('local managed Triager on migrated SQLite', () => {
     await expect(startAppManagedTriage(f.input, f.client)).resolves.toMatchObject({ accepted: true })
     expect(sender.run).toHaveBeenCalledTimes(1)
     const prompt = String(sender.run.mock.calls[0]![0])
+    expect(prompt).toContain('Project Understandings')
+    expect(prompt).toContain('exclusively on the frozen assignment and sealed evidence')
     expect(prompt).toContain(f.execution.receipt.receiptHash)
     expect(prompt).toContain('"missingArtifacts":["report","log"]')
     expect(prompt).toContain('"sealedTextEvidence":[]')

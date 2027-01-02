@@ -1,3 +1,4 @@
+import { repositoryTestDataSchema } from '@/lib/quality-journey/repository-test-data'
 import {
   appManagedScenarioAutomationPromptTool,
   type AppManagedScenarioAutomationRole,
@@ -190,10 +191,26 @@ export function bindVerifiedScenarioChoices(
 ) {
   const schema = structuredClone(native.schema)
   const properties = (node: Schema) => node.properties as Record<string, Schema>
-  const portfolio = properties(properties(properties(schema).arguments).portfolio)
+  const portfolioSchema = properties(properties(schema).arguments).portfolio
+  const portfolio = properties(portfolioSchema)
+  const intent = properties(portfolio.scenarios.items as Schema).behavioralIntent
+  const dataChoice = properties(intent).repositoryTestData
   const keys = issued.map(row => row.scenarioKey)
   if (!keys.length || new Set(keys).size !== keys.length)
     throw new ManagedPreparationOutputError('VERIFIED_SCENARIO_SELECTION_MISMATCH')
+  // Keep the issued steps immutable. Pair each data proposal with its exact key.
+  portfolio.repositoryChecks = {
+    type: 'array',
+    minItems: keys.length,
+    maxItems: keys.length,
+    items: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['scenarioKey', 'data'],
+      properties: { scenarioKey: { type: 'string', enum: keys }, data: dataChoice },
+    },
+  }
+  portfolioSchema.required = [...(portfolioSchema.required as string[]), 'repositoryChecks']
   portfolio.scenarios = {
     type: 'array',
     items: { type: 'string', enum: keys },
@@ -201,18 +218,30 @@ export function bindVerifiedScenarioChoices(
     maxItems: keys.length,
   }
   function normalize(value: unknown) {
-    const call = value as { arguments?: { portfolio?: { scenarios?: unknown } } }
+    const call = value as { arguments?: { portfolio?: { scenarios?: unknown; repositoryChecks?: unknown } } }
     const selection = call?.arguments?.portfolio?.scenarios
     if (!Array.isArray(selection) || selection.length !== keys.length || keys.some((key, i) => selection[i] !== key))
       throw new ManagedPreparationOutputError('VERIFIED_SCENARIO_SELECTION_MISMATCH')
-    const scenarios = issued.map(({ scenarioKey, behavioralIntent, enrichment }) => ({
-      scenarioKey,
-      behavioralIntent,
-      enrichment,
-    }))
+    const { repositoryChecks, ...rest } = call.arguments?.portfolio ?? {}
+    if (repositoryChecks !== undefined && (!Array.isArray(repositoryChecks) || repositoryChecks.length !== keys.length))
+      throw new ManagedPreparationOutputError('VERIFIED_SCENARIO_SELECTION_MISMATCH')
+    const scenarios = issued.map(({ scenarioKey, behavioralIntent, enrichment }, index) => {
+      const check = repositoryChecks?.[index]
+      if (
+        repositoryChecks &&
+        (check?.scenarioKey !== scenarioKey || !Object.hasOwn(check, 'data') || Object.keys(check).length !== 2)
+      )
+        throw new ManagedPreparationOutputError('VERIFIED_SCENARIO_SELECTION_MISMATCH')
+      const data = repositoryTestDataSchema.nullish().parse(check?.data)
+      return {
+        scenarioKey,
+        behavioralIntent: data ? { ...(behavioralIntent as object), repositoryTestData: data } : behavioralIntent,
+        enrichment,
+      }
+    })
     return native.normalize({
       ...call,
-      arguments: { ...call.arguments, portfolio: { ...call.arguments?.portfolio, scenarios } },
+      arguments: { ...call.arguments, portfolio: { ...rest, scenarios } },
     })
   }
   return { schema, normalize }

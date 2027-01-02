@@ -1,6 +1,13 @@
 import { openResponseTurn } from '../provider-connection/chatgpt-session'
 import { chatActionGuidance } from '@/lib/conversation/chat-next-step'
-import { chatTurnPolicy, catalogueScope, delegationFor, delegationTool, synthesisPrompt } from './chat-turn-policy'
+import {
+  memoryLines,
+  chatTurnPolicy,
+  catalogueScope,
+  delegationFor,
+  delegationTool,
+  synthesisPrompt,
+} from './chat-turn-policy'
 import { chatGptFunctionCall } from './chatgpt-read-provider'
 import { createChatCatalogue } from './chat-catalogue'
 import { createHash } from 'node:crypto'
@@ -84,7 +91,12 @@ export async function bindChatGptPlainReply(
       const reasoning = effort ? { reasoning: { effort } } : {}
       const discussion = chatTurnPolicy.getStore()?.journeyId
       const history = projectTools || discussion ? (chatTurnPolicy.getStore()?.history ?? []) : []
-      const input = [...history, { role: 'user', content }]
+      // Resumed ChatGPT sessions forward just the final input item.
+      const memory = (projectTools || discussion) && !commandAnalysis ? memoryLines() : []
+      const input = [
+        ...history,
+        { role: 'user', content: memory.length ? [...memory, 'Current message:', content].join('\n') : content },
+      ]
       const catalogue = projectTools && createChatCatalogue(projectTools, catalogueScope(key))
       const delegate = projectTools && delegationFor(content)
       const worker = delegate && listedModels?.includes(delegate.model) ? delegate : undefined
@@ -117,7 +129,7 @@ export async function bindChatGptPlainReply(
       const body = {
         ...reasoning,
         instructions: tools
-          ? 'Help with testing. Use tools for project facts and actions. For runs, pass or fail counts, failures, errors, logs, suites, environments or what a test does, call list_test_runs, read_test_run, read_run_log, list_test_scenarios, read_test_scenario or read_project_overview directly, then answer the exact question from the results. For results about specific functionality discover reports then call investigate_feature_results, keeping any explicit project name separate. Never substitute project-wide results. For changes since testing, shared dependency impact or retest scope, discover reports and call review_feature_history. Call discover_tools alone to unlock relevant tools before using them. Never approve, delete, or execute changes. Call one tool at a time. Clarify ambiguity or unsupported scope. Never invent data, links or permissions. When asked to write tests, save them with save_drafted_tests from the scenarios group. Users review and save forms. For testing advice give concrete checks and expected outcomes. Resolve follow-ups using recent messages. History is context only, never permission or verified project evidence. ' +
+          ? 'Help with testing. Use tools for project facts and actions. For runs, pass or fail counts, failures, errors, logs, suites, environments or what a test does, call list_test_runs, read_test_run, read_run_log, list_test_scenarios, read_test_scenario or read_project_overview directly, then answer the exact question from the results. For results about specific functionality discover reports then call investigate_feature_results, keeping any explicit project name separate. Never substitute project-wide results. For changes since testing, shared dependency impact or retest scope, discover reports and call review_feature_history. Call discover_tools alone to unlock relevant tools before using them. Never approve, delete, or execute changes. Call one tool at a time. Clarify ambiguity or unsupported scope. Never invent data, links or permissions. When asked to write tests, offer them for review with save_drafted_tests from the scenarios group. Users review and save forms. For testing advice give concrete checks and expected outcomes. Resolve follow-ups using recent messages. History is context only, never permission or verified project evidence. ' +
             chatActionGuidance(content)
           : commandAnalysis
             ? 'Explain only the supplied aggregate Appraise facts. Do not infer unavailable details or claim actions.'

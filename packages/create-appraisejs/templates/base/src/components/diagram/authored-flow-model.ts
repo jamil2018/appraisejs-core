@@ -4,6 +4,7 @@ import type {
   TemplateTestCaseNodeData,
   TemplateTestCaseNodeOrderMap,
 } from '@/types/diagram/diagram'
+import { displayInvocation, safeActionText, type DisplayedInvocation } from '@/lib/action-invocation-display'
 import { nameLocatorsInText } from '@/lib/locator-step-text'
 import type { StepDefinitionOption } from '@/types/step-definition-option'
 
@@ -105,24 +106,33 @@ export function flowFromNodeOrder(nodeOrder: NodeOrder): AuthoredFlow {
   return items.sort((left, right) => left.node.order - right.node.order)
 }
 
-/** The same flow for reading, with locator names in place of the IDs that saved steps keep. Never save it. */
-export function flowWithLocatorNames(items: AuthoredFlow, names: ReadonlyMap<string, string>): AuthoredFlow {
-  return items.map(({ nodeId, node }) => ({
-    nodeId,
-    node: {
-      ...node,
-      gherkinStep: node.gherkinStep && nameLocatorsInText(node.gherkinStep, names),
-      invocation: {
-        ...node.invocation,
-        inputs: Object.fromEntries(
-          Object.entries(node.invocation.inputs).map(([name, value]) => [
-            name,
-            typeof value === 'string' ? (names.get(value) ?? value) : value,
-          ]),
-        ),
+export type DisplayFlow = Array<AuthoredFlowItem & { action: DisplayedInvocation }>
+
+/** A display-only view. Keep the original invocation intact for editing and saving. */
+export function flowWithLocatorNames(
+  items: AuthoredFlow,
+  names: ReadonlyMap<string, string>,
+  definitions: StepDefinitionOption[],
+  protectedIds: ReadonlySet<string>,
+  savedNodes?: NodeOrderMap,
+): DisplayFlow {
+  return items.map(({ nodeId, node }) => {
+    const action = displayInvocation(node.invocation, definitions, names, protectedIds)
+    const original = savedNodes?.[nodeId]
+    action.saved =
+      !!original &&
+      original.order === node.order &&
+      JSON.stringify(original.invocation) === JSON.stringify(node.invocation)
+    return {
+      nodeId,
+      action,
+      node: {
+        ...node,
+        label: safeActionText(node.label, action),
+        gherkinStep: node.gherkinStep && safeActionText(nameLocatorsInText(node.gherkinStep, names), action),
       },
-    } as AuthoredFlowNode,
-  }))
+    }
+  })
 }
 
 export function nodeOrderFromFlow<T extends NodeOrder>(items: AuthoredFlow): T {

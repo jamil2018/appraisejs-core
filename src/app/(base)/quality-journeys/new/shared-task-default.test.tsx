@@ -44,7 +44,7 @@ it('seeds both scoped destinations from the same ready pair and honors an explic
         provider: 'CHATGPT',
         ready: false,
         state: 'sign_in',
-        settingsHref: '/collaboration/ai-providers',
+        settingsHref: '/settings/ai-providers',
         reason: 'Connect ChatGPT',
         actionLabel: 'Connect ChatGPT',
       },
@@ -52,7 +52,7 @@ it('seeds both scoped destinations from the same ready pair and honors an explic
         provider: 'CODEX',
         ready: true,
         state: 'ready',
-        settingsHref: '/collaboration/ai-providers',
+        settingsHref: '/settings/ai-providers',
         reason: null,
         actionLabel: null,
       },
@@ -60,7 +60,7 @@ it('seeds both scoped destinations from the same ready pair and honors an explic
         provider: 'CLAUDE_CODE',
         ready: true,
         state: 'ready',
-        settingsHref: '/collaboration/ai-providers',
+        settingsHref: '/settings/ai-providers',
         reason: null,
         actionLabel: null,
       },
@@ -80,9 +80,11 @@ it('seeds both scoped destinations from the same ready pair and honors an explic
 
   const pair = { provider: 'CLAUDE_CODE', model: 'sonnet' }
   expect(
-    chat.props.children.props.composer.props.children.find(
-      (child: { type?: unknown } | false) => child && child.type === ConversationComposer,
-    )?.props.initialReplySelection,
+    chat.props.children
+      .find((child: { props?: { composer?: unknown } }) => child?.props?.composer)
+      .props.composer.props.children.find(
+        (child: { type?: unknown } | false) => child && child.type === ConversationComposer,
+      )?.props.initialReplySelection,
   ).toEqual(pair)
   expect(journey.props.defaultSelection).toEqual(pair)
   expect(explicit.props.preferredProvider).toBe('CODEX')
@@ -105,9 +107,11 @@ it('loads distinct settings for new work, leaving explicit Journey routes author
   })
   const searchParams = Promise.resolve({ project: 'review-project' })
   const page = await NewConversationPage({ searchParams })
-  const composer = page.props.children.props.composer.props.children.find(
-    (child: { type?: unknown } | false) => child && child.type === ConversationComposer,
-  )
+  const composer = page.props.children
+    .find((child: { props?: { composer?: unknown } }) => child?.props?.composer)
+    .props.composer.props.children.find(
+      (child: { type?: unknown } | false) => child && child.type === ConversationComposer,
+    )
   expect(composer.props).toMatchObject({
     initialReplySelection: chat,
     useJourneyDefaults: true,

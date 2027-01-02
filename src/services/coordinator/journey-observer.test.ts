@@ -488,6 +488,37 @@ describe('owned design observation', () => {
     expect(before.mock.calls.map(([item]) => item.action)).toEqual(['navigate', 'fill', 'fill'])
     expect(hits).toEqual(['GET /explore'])
   }, 12000)
+  it('records an explicit empty live response without verifying the missing suggestion', async () => {
+    const html =
+      '<main>' +
+      form +
+      '<section></section></main>' +
+      `<script>document.querySelector('input').oninput=()=>document.querySelector('section').innerHTML='<h2>No posts found</h2>'</script>`
+    const { checks } = await run(
+      html,
+      [
+        {
+          route: '/explore',
+          id: 'live-absent',
+          kind: 'search',
+          region: 'main',
+          fieldName: 'Find a post',
+          live: true,
+          query: 'Apricot',
+          expected: 'Apricot pie',
+        },
+      ],
+      true,
+      true,
+      true,
+    )
+    expect(checks[0]).toMatchObject({
+      status: 'UNRESOLVED',
+      reason: 'SIGNAL_NOT_FOUND',
+      signal: 'Live search showed an empty result state.',
+    })
+    expect(hits).toEqual(['GET /explore'])
+  }, 12000)
   it('keeps a completed live fill as action-only evidence when no response appears', async () => {
     const html = '<main>' + form + '<section></section></main>'
     const { checks, observations } = await run(html, [

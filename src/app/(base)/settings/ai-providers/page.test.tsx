@@ -58,16 +58,15 @@ async function renderProviders(searchParams: Record<string, string> = {}) {
   return view
 }
 
-it('keeps provider management in Integrations without requiring a selected project', async () => {
-  const settings = render(await SettingsPage({ searchParams: Promise.resolve({}) }))
-  expect(screen.queryByRole('heading', { name: 'AI providers' })).toBeNull()
-  settings.unmount()
+it('keeps provider management in Settings without requiring a selected project', async () => {
+  const settings = await SettingsPage({ searchParams: Promise.resolve({}) })
+  expect(settings.props.children[0].props.title).toBe('Personal defaults')
   await renderProviders({})
   expect(queries.prepare).toHaveBeenCalledOnce()
   expect(screen.getByRole('heading', { name: 'AI providers' })).toBeVisible()
   expect(screen.getByRole('link', { name: 'ChatGPT' })).toHaveAttribute(
     'href',
-    '/collaboration/ai-providers?provider=chatgpt',
+    '/settings/ai-providers?provider=chatgpt',
   )
   expect(screen.getByRole('link', { name: 'ChatGPT' })).toHaveAttribute('aria-current', 'page')
   expect(await screen.findByText(/ChatGPT is unavailable in this review/)).toBeVisible()
@@ -139,6 +138,6 @@ it('keeps navigation and offers a retry when a check fails', async () => {
   expect(screen.getByRole('status')).toHaveTextContent('Couldn’t check your Grok Build connection.')
   expect(screen.getByRole('link', { name: 'Try again' })).toHaveAttribute(
     'href',
-    '/collaboration/ai-providers?provider=cursor',
+    '/settings/ai-providers?provider=cursor',
   )
 })

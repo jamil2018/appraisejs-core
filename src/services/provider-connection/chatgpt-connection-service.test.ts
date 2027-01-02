@@ -210,7 +210,7 @@ describe('ChatGPT loopback sign-in', () => {
         expect(response.status).toBe(200)
         const message = await response.text()
         expect(message).toContain('AppraiseJS is still finishing ChatGPT sign-in')
-        expect(message).toContain('Integrations → AI providers')
+        expect(message).toContain('Settings → AI providers')
         expect(message).not.toMatch(/connected|synthetic-access|private helper detail/i)
         await reached
         expect(await connection.status()).toEqual({ state: 'verifying' })

@@ -61,12 +61,17 @@ const CreateTestRun = async ({
       <TestRunForm
         key={project.id}
         projectId={project.id}
+        nativeReview={process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1'}
+        independentTargetReview={process.env.APPRAISE_ENGINE_NATIVE_INDEPENDENT_TARGETS === '1'}
         initialSelection={defaults.selection}
         defaultValues={{
           ...testRunFormOpts.defaultValues,
           name: formatRunName(defaults.runNamePattern, project.displayName),
           environmentId: preferredEnvironment(pageData.environments, defaults) ?? '',
-          browserEngine: defaults.browser ?? testRunFormOpts.defaultValues.browserEngine,
+          browserEngine:
+            process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1'
+              ? 'CHROMIUM'
+              : (defaults.browser ?? testRunFormOpts.defaultValues.browserEngine),
         }}
         moduleId={selectedModule?.id}
         testSuites={

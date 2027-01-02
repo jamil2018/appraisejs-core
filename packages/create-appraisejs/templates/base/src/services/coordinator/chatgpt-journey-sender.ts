@@ -1,4 +1,3 @@
-import { openResponseTurn, type ResponseTurn } from '@/services/provider-connection/chatgpt-session'
 import { createHash } from 'node:crypto'
 import {
   journeyRuntimeKey,
@@ -33,7 +32,7 @@ import { assertChatGptJourneySchema } from './chatgpt-journey-schema'
 const proposalBytes = 1_000_000
 const changed = () =>
   new ServiceError(
-    'Reconnect the ChatGPT account originally used for this Journey in Integrations → AI providers.',
+    'Reconnect the ChatGPT account originally used for this Journey in Settings → AI providers.',
     'CONFLICT',
   )
 // Only the proposal goes on to its owner. A second one is refused, whatever else was said.
@@ -143,7 +142,6 @@ export async function bindChatGptJourneySender(
       outputSchema: object | undefined,
       signal: AbortSignal,
       reportProgress?: ReportManagedProviderProgress,
-      session?: ResponseTurn,
     ) {
       if (outputSchema) assertChatGptJourneySchema(outputSchema)
       if (Buffer.byteLength(prompt, 'utf8') > proposalBytes)
@@ -181,27 +179,21 @@ export async function bindChatGptJourneySender(
             }
           : {}),
       }
-      const verify = async () =>
-        (await chatGptConnection.readLookupAccessToken(accountKey, token)) === token &&
-        generation === chatGptConnection.generation
-      const turn =
-        session && scope ? await openResponseTurn(session, 'journey', token, model, signal, verify) : undefined
-      let eligible = false
       try {
         ended = false
-        const response = turn
-          ? turn.send(body)
-          : await fetch('https://api.openai.com/v1/responses', {
-              method: 'POST',
-              headers: {
-                Authorization: 'Bearer ' + token,
-                'Content-Type': 'application/json',
-                Accept: 'text/event-stream',
-              },
-              redirect: 'error',
-              signal,
-              body: JSON.stringify({ model, store: false, stream: true, ...body }),
-            })
+        // Journey assignments contain their complete current context. A fresh
+        // HTTP request avoids relying on a long-lived socket for large replies.
+        const response = await fetch('https://api.openai.com/v1/responses', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer ' + token,
+            'Content-Type': 'application/json',
+            Accept: 'text/event-stream',
+          },
+          redirect: 'error',
+          signal,
+          body: JSON.stringify({ model, store: false, stream: true, ...body }),
+        })
         if (!response.ok) bindings.delete(fetch)
         if (response.ok) reportProgress?.('REQUEST_SENT')
         const updates =
@@ -233,15 +225,16 @@ export async function bindChatGptJourneySender(
         const proposal = readProposal(messages, reportProgress && (outputSchema ? 'property' : 'text'))
         if (Buffer.byteLength(proposal, 'utf8') > proposalBytes)
           throw new ServiceError('The Journey proposal exceeds its output budget.', 'CONFLICT')
-        if (turn && !(await verify())) throw changed()
-        eligible = true
+        if (
+          (await chatGptConnection.readLookupAccessToken(accountKey, token)) !== token ||
+          generation !== chatGptConnection.generation
+        )
+          throw changed()
         return proposal
       } catch (error) {
         const failure = asChatGptRequestError(error)
         if (failure?.ended) ended = true
         throw failure ?? error
-      } finally {
-        turn?.finish(eligible)
       }
     },
   }

@@ -49,13 +49,15 @@ function Step({
   )
 }
 
-/** Shown on Projects until the first project exists. */
+/** Shown at first launch until the first project exists. */
 export function FirstJourneyStart({
   providers,
   registration,
+  nativeReview,
 }: {
   providers: FirstJourneyProviders
   registration: ReactNode
+  nativeReview?: boolean
 }) {
   const { refresh } = useRouter()
   const connected = providers.connected.length > 0
@@ -68,14 +70,14 @@ export function FirstJourneyStart({
   }, [providers, connected, refresh])
 
   return (
-    <section aria-labelledby="first-journey" className="min-w-0 max-w-3xl space-y-4">
-      <div className="space-y-1">
-        <h2 id="first-journey" className="text-lg font-medium tracking-tight">
-          Start your first Journey
+    <section aria-labelledby="first-journey" className="mx-auto min-w-0 max-w-3xl space-y-6">
+      <div className="space-y-2">
+        <h2 id="first-journey" className="text-xl font-semibold tracking-tight">
+          Set up your first project
         </h2>
         <p className="max-w-prose text-sm text-muted-foreground">
-          Say what should work in your app. AppraiseJS plans the tests with you, runs them in a real browser and shows
-          you what it found.
+          Connect an AI provider and register the app you want to test. Then describe what should work and AppraiseJS
+          will help plan your first Journey.
         </p>
       </div>
       <ol className="app-surface divide-y divide-border rounded-xl">
@@ -113,9 +115,11 @@ export function FirstJourneyStart({
       <EvidenceDisclosure title="Or test one page without AI">
         <div className="space-y-3">
           <p className="max-w-prose text-sm text-muted-foreground">
-            AppraiseJS opens the page, saves a test for its heading and runs it. You can start a Journey afterwards.
+            AppraiseJS opens the page and saves a test for its heading.{' '}
+            {nativeReview ? 'Review the source before starting a run.' : 'The test runs automatically.'} You can start a
+            Journey afterwards.
           </p>
-          <FirstTestForm />
+          <FirstTestForm nativeReview={nativeReview} />
         </div>
       </EvidenceDisclosure>
     </section>

@@ -5,6 +5,7 @@ import { reserveChat, reconcileChat } from './chat-journal'
 import { z } from 'zod'
 import { editorPrefill, editorRecordKinds } from './editor-handoff'
 import { savedRunSchema } from '@/lib/conversation/saved-test-request'
+import { chatDraftSchema } from './drafted-tests'
 import { suitePrefillSchema } from './suite-prefill'
 import { journeyConversationPrefix } from '@/lib/conversation/journey-thread'
 import { createHash, randomUUID } from 'node:crypto'
@@ -329,7 +330,22 @@ const replyRecords = (
       (record.kind !== 'EXPORT_CI' || !/^[a-f0-9]{64}$/.test(record.exportReview))
     )
       return bad('Export reference is invalid.')
+    if (
+      record.testDraft !== undefined &&
+      (record.kind !== 'TEST_CASE' ||
+        record.destination !== 'create' ||
+        record.editorPrefill ||
+        !chatDraftSchema.safeParse(record.testDraft).success)
+    )
+      return bad('The proposed test group is invalid.')
+    if (
+      record.testPreview !== undefined &&
+      (record.kind !== 'TEST_CASE' || record.destination || record.testPreview !== true)
+    )
+      return bad('Saved test preview is invalid.')
     const result: ConversationRecord = {
+      ...(record.testDraft === undefined ? {} : { testDraft: chatDraftSchema.parse(record.testDraft) }),
+      ...(record.testPreview ? { testPreview: true } : {}),
       ...(record.savedRun === undefined ? {} : { savedRun: { ...record.savedRun } }),
       ...(record.exportReview === undefined ? {} : { exportReview: record.exportReview }),
       ...(record.rerunRole === undefined ? {} : { rerunRole: record.rerunRole }),

@@ -18,7 +18,7 @@ export async function readPublicExamples(
   try {
     const { page } = browser
     let failed = false
-    const guard = await guardObserverPage(page, scope, reason => {
+    const guard = await guardObserverPage(page, { ...scope, publicExamples: true }, reason => {
       if (requiredForVisibility(reason)) failed = true
     })
     await page.goto(guard.allow(route), { waitUntil: 'load', timeout: 20000 })

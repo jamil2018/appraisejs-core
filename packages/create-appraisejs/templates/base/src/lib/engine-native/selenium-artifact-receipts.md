@@ -1,0 +1,9 @@
+# Native Selenium staged-file custody
+
+The native node:test reporter emits a bounded metadata receipt only after the generated Action completed, staged bytes were re-opened with no-follow semantics, file identity/single-link/size checked and SHA-256 recomputed, and cancellation was rechecked. An already passed Action's receipt is retained when a later Action fails or the case is cooperatively cancelled. A failed, skipped or uncompleted producer never receives a passing artifact receipt. No file contents, absolute filesystem paths, credentials, browser headers or download response data are emitted.
+
+The receipt fields are `caseId, stepId, artifactId, kind, relativePath, fileName, size, sha256`. ID is opaque UUID v4; kind screenshot or download; path is strict generated POSIX `native-artifacts-<6 alphanumeric>/<artifactId>/<fileName>`; filenames are portable safe basenames excluding trailing dots and DOS device names, and screenshot name is exactly `screenshot.png`. Hash is prefixed `sha256:`. Limits remain 16 MiB per file, 32 MiB / 16 per case; metadata projection enforces 64 MiB / 64 per run.
+
+`parseSeleniumNativeArtifactEvidence(input)` verifies actual native case/step results and exact artifact identity, path, order and bounds; optional `expectedArtifactSteps: Array<{caseId,stepId,kind}>` enforces exactly one receipt for every passed reviewed producer and none for a non-producer. It returns `Array<{caseId, artifacts}>`. This parser validates metadata, not post-process filesystem custody: the managed supervisor independently opens only those relative paths with component/no-follow/single-link checks and recomputes exact size/hash before ingestion. A valid-looking hash is not evidence of matching file bytes.
+
+Previously qualified selected-loopback download, screenshot top-level environment, stored-file upload, native mutation, cancellation, and policy restrictions remain in force. No automatic report sharing or publication is implied.

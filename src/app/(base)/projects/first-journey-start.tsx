@@ -49,7 +49,7 @@ function Step({
   )
 }
 
-/** Shown on Projects until the first project exists. */
+/** Shown at first launch until the first project exists. */
 export function FirstJourneyStart({
   providers,
   registration,
@@ -70,14 +70,14 @@ export function FirstJourneyStart({
   }, [providers, connected, refresh])
 
   return (
-    <section aria-labelledby="first-journey" className="min-w-0 max-w-3xl space-y-4">
-      <div className="space-y-1">
-        <h2 id="first-journey" className="text-lg font-medium tracking-tight">
-          Start your first Journey
+    <section aria-labelledby="first-journey" className="mx-auto min-w-0 max-w-3xl space-y-6">
+      <div className="space-y-2">
+        <h2 id="first-journey" className="text-xl font-semibold tracking-tight">
+          Set up your first project
         </h2>
         <p className="max-w-prose text-sm text-muted-foreground">
-          Say what should work in your app. AppraiseJS plans the tests with you, runs them in a real browser and shows
-          you what it found.
+          Connect an AI provider and register the app you want to test. Then describe what should work and AppraiseJS
+          will help plan your first Journey.
         </p>
       </div>
       <ol className="app-surface divide-y divide-border rounded-xl">

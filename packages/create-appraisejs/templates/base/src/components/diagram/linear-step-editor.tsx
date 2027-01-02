@@ -3,6 +3,8 @@
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useMemo } from 'react'
 
+import { protectedLocatorIds } from '@/lib/action-invocation-display'
+import { ActionInvocationSummary } from './action-invocation-summary'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { locatorStepNames } from '@/lib/locator-step-text'
@@ -11,18 +13,14 @@ import type { StepDefinitionOption } from '@/types/step-definition-option'
 import type { Environment, Locator, LocatorGroup, Module } from '@prisma/client'
 import type { InlineLocatorSaveResult } from '@/app/(base)/locators/create/create-locator-workspace-helpers'
 
-import {
-  flowFromNodeOrder,
-  flowWithLocatorNames,
-  type AuthoredFlow,
-  type AuthoredFlowItem,
-} from './authored-flow-model'
+import { flowFromNodeOrder, flowWithLocatorNames, type DisplayFlow } from './authored-flow-model'
 import { FlowInvocationEditor, type FlowInvocationController } from './flow-invocation-controller'
 import { StepDefinitionPicker } from './step-definition-picker'
 
 const EMPTY_RESOURCES: never[] = []
 
 export type LinearStepEditorProps = {
+  savedNodes?: NodeOrderMap
   nodeOrder: NodeOrderMap | TemplateTestCaseNodeOrderMap
   stepDefinitions: StepDefinitionOption[]
   onNodeOrderChange: (nodeOrder: NodeOrderMap | TemplateTestCaseNodeOrderMap) => void
@@ -30,6 +28,7 @@ export type LinearStepEditorProps = {
   locatorGroups?: Array<Pick<LocatorGroup, 'id' | 'name' | 'route' | 'moduleId'>>
   environments?: Array<Pick<Environment, 'id' | 'name'>>
   modules?: Array<Pick<Module, 'id' | 'name' | 'parentId'>>
+  nativeFixtureProjectId?: string
   onInlineLocatorSave?: (result: InlineLocatorSaveResult) => void
   flowBlocks?: FlowBlock[]
   onFlowBlocksChange?: (flowBlocks: FlowBlock[]) => void
@@ -38,7 +37,7 @@ export type LinearStepEditorProps = {
 }
 
 type LinearStepListProps = {
-  flow: AuthoredFlow
+  flow: DisplayFlow
   onEdit: (nodeId: string) => void
   onInsert: (nodeId: string) => void
   onMove: (nodeId: string, afterNodeId: string | null) => void
@@ -56,7 +55,7 @@ function LinearStepRow({
   onMove,
   onRemove,
 }: {
-  item: AuthoredFlowItem
+  item: DisplayFlow[number]
   index: number
   canMoveUp: boolean
   precedingNodeId: string | null
@@ -73,6 +72,7 @@ function LinearStepRow({
       <div className="min-w-48 flex-1">
         <p className="font-medium">{node.label}</p>
         <p className="text-sm text-muted-foreground">{node.gherkinStep}</p>
+        <ActionInvocationSummary action={item.action} proposed={!item.action?.saved} />
       </div>
       <Button type="button" size="sm" variant="outline" data-invocation-edit={nodeId} onClick={() => onEdit(nodeId)}>
         <Pencil className="size-3" aria-hidden /> Edit
@@ -141,18 +141,27 @@ function LinearStepList({ flow, onEdit, onInsert, onMove, onRemove }: LinearStep
 
 export function LinearStepEditor({
   nodeOrder,
+  savedNodes,
   stepDefinitions,
   locators = EMPTY_RESOURCES,
   locatorGroups = EMPTY_RESOURCES,
   environments = EMPTY_RESOURCES,
   modules = EMPTY_RESOURCES,
   onInlineLocatorSave,
+  nativeFixtureProjectId,
   invocationController,
   showReusableSteps,
 }: LinearStepEditorProps) {
   const flow = useMemo(
-    () => flowWithLocatorNames(flowFromNodeOrder(nodeOrder), locatorStepNames(locators, locatorGroups)),
-    [locatorGroups, locators, nodeOrder],
+    () =>
+      flowWithLocatorNames(
+        flowFromNodeOrder(nodeOrder),
+        locatorStepNames(locators, locatorGroups),
+        stepDefinitions,
+        protectedLocatorIds(locators),
+        savedNodes,
+      ),
+    [locatorGroups, locators, nodeOrder, savedNodes, stepDefinitions],
   )
   const editor = invocationController
   const addStep = useCallback(() => editor.startInserting(flow.at(-1)?.nodeId ?? null), [editor, flow])
@@ -181,7 +190,7 @@ export function LinearStepEditor({
       </div>
       <FlowInvocationEditor
         controller={editor}
-        resources={{ locators, locatorGroups, environments, modules, onInlineLocatorSave }}
+        resources={{ locators, locatorGroups, environments, modules, onInlineLocatorSave, nativeFixtureProjectId }}
       />
     </section>
   )

@@ -1,5 +1,7 @@
 'use client'
 
+import { useParkComposerDraft } from './composer-draft'
+
 import { ProviderIcon } from '@/components/quality-journey/provider-icon'
 import {
   managedWorkerProviderLabels,
@@ -11,14 +13,10 @@ import {
   ArchiveRestore,
   ArrowDownWideNarrow,
   ChevronRight,
-  Folder,
   Moon,
-  Plus,
-  ListCollapse,
   PanelLeftClose,
   PanelLeftOpen,
   Route,
-  Settings,
   SquarePen,
   Sun,
 } from 'lucide-react'
@@ -28,8 +26,6 @@ import { useTheme } from 'next-themes'
 import { type ReactNode, useState } from 'react'
 
 import Logo from '@/components/logo'
-import EditProjectDialog from '@/components/projects/edit-project-dialog'
-import RegisterProjectDialog from '@/components/projects/register-project-dialog'
 import { useThemeHydrated } from '@/components/theme/theme-provider'
 import { Button } from '@/components/ui/button'
 import {
@@ -49,6 +45,7 @@ import ActionsNavigation from './actions-navigation'
 import WorkspaceNavigation from './workspace-navigation'
 import NavCommand from './nav-command'
 import SettingsNavigation from './settings-navigation'
+import { useProjectResume, useSectionHref } from './project-resume'
 import ProjectSelector from './project-selector'
 import {
   archiveKey,
@@ -59,12 +56,7 @@ import {
   useSidebarPreferences,
 } from './sidebar-preferences'
 import { SidebarResizeHandle } from './sidebar-resize-handle'
-import {
-  aiProvidersNavigationItem,
-  integrationNavigationItems,
-  type NavigationCommandItem,
-  type NavigationSection,
-} from './nav-command-helpers'
+import { integrationNavigationItems, type NavigationCommandItem, type NavigationSection } from './nav-command-helpers'
 import {
   currentNavigationArea,
   emptyNavigationProjects,
@@ -300,107 +292,24 @@ export function SidebarArchive({
 }
 
 function RecentItems({
-  projects,
   recentItems,
   projectId,
   pathname,
   sort,
-  expandedProjects,
-  onToggleProject,
 }: {
-  projects: NonNullable<ProjectNavigationProps['projects']>
   recentItems: NonNullable<AppSidebarProps['recentItems']>
-  projectId?: string
+  projectId: string
   pathname: string
   sort: 'recent' | 'title'
-  expandedProjects: Record<string, boolean>
-  onToggleProject: (projectId: string) => void
 }) {
   const { archive } = useSidebarPreferences()
+  const items = recentWorkspaceItems(recentItems[projectId] ?? [], sort, projectId, archive)
   return (
-    <div className="space-y-1">
-      {projects.map(project => {
-        const items = recentWorkspaceItems(recentItems[project.id] ?? [], sort, project.id, archive)
-        return (
-          <div key={project.id} data-active={project.id === projectId} className="group/row relative">
-            <details
-              open={expandedProjects[project.id] ?? project.id === projectId}
-              className="group/project"
-              data-project-journeys={project.id}
-            >
-              <summary
-                onClick={event => {
-                  event.preventDefault()
-                  onToggleProject(project.id)
-                }}
-                className="app-focus flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-xl px-2 text-sm font-medium text-foreground hover:bg-muted group-has-[[data-project-actions]:focus-within]/row:pr-[5.5rem] group-has-[[data-project-actions]:hover]/row:pr-[5.5rem] group-has-[summary:focus-visible]/row:pr-[5.5rem] group-has-[summary:hover]/row:pr-[5.5rem] group-data-[active=true]/row:pr-[5.5rem] [&::-webkit-details-marker]:hidden [@media(hover:none)]:pr-[5.5rem]"
-              >
-                <ChevronRight
-                  className="size-3 shrink-0 group-open/project:rotate-90 motion-safe:transition-transform"
-                  aria-hidden="true"
-                />
-                <Folder className="size-3.5 shrink-0" aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate" title={project.displayName}>
-                  {project.displayName}
-                </span>
-              </summary>
-              <div className="ml-3.5 space-y-3 border-l border-border pb-2 pl-2.5 pt-1 motion-safe:duration-150 motion-safe:fade-in motion-safe:slide-in-from-top-1 motion-safe:group-open/project:animate-in">
-                {!items.length && (
-                  <p className="px-2 py-1 text-xs text-muted-foreground">No recent chats or Journeys</p>
-                )}
-                {items.map(item => (
-                  <RecentItemLink key={item.kind + item.id} item={item} projectId={project.id} activePath={pathname} />
-                ))}
-              </div>
-            </details>
-            <div
-              data-project-actions
-              className="absolute right-1 top-0 flex h-8 items-center opacity-0 focus-within:translate-x-0 focus-within:opacity-100 hover:translate-x-0 hover:opacity-100 group-has-[summary:focus-visible]/row:translate-x-0 group-has-[summary:hover]/row:translate-x-0 group-has-[summary:focus-visible]/row:opacity-100 group-has-[summary:hover]/row:opacity-100 group-data-[active=true]/row:translate-x-0 group-data-[active=true]/row:opacity-100 motion-safe:translate-x-1 motion-safe:transition-[opacity,transform] motion-safe:duration-200 [@media(hover:none)]:translate-x-0 [@media(hover:none)]:opacity-100"
-            >
-              {[
-                { label: 'New chat', href: '/conversations/new', Icon: SquarePen },
-                { label: 'New journey', href: '/quality-journeys/new', Icon: Route },
-              ].map(({ label, href, Icon }) => (
-                <Link
-                  key={href}
-                  href={withProjectScope(href, project.id)}
-                  aria-label={`${label} in ${project.displayName}`}
-                  title={label}
-                  className={projectActionClass}
-                >
-                  <Icon className="size-3.5" aria-hidden="true" />
-                </Link>
-              ))}
-              {project.id !== projectId ? (
-                <Link
-                  href={withProjectScope('/projects?configure=1', project.id)}
-                  aria-label={`Project settings in ${project.displayName}`}
-                  title="Project settings"
-                  className={projectActionClass}
-                >
-                  <Settings className="size-3.5" aria-hidden="true" />
-                </Link>
-              ) : (
-                <EditProjectDialog
-                  project={project}
-                  title="Project settings"
-                  popover
-                  trigger={
-                    <button
-                      type="button"
-                      aria-label={`Project settings in ${project.displayName}`}
-                      title="Project settings"
-                      className={projectActionClass}
-                    >
-                      <Settings className="size-3.5" aria-hidden="true" />
-                    </button>
-                  }
-                />
-              )}
-            </div>
-          </div>
-        )
-      })}
+    <div className="space-y-1" data-project-journeys={projectId}>
+      {!items.length && <p className="px-2 py-1 text-xs text-muted-foreground">No recent chats or Journeys</p>}
+      {items.map(item => (
+        <RecentItemLink key={item.kind + item.id} item={item} projectId={projectId} activePath={pathname} />
+      ))}
     </div>
   )
 }
@@ -450,7 +359,7 @@ function SectionLinks({
     )
   }
   if (area === 'integrations') {
-    return <>{(projectId ? integrationNavigationItems : [aiProvidersNavigationItem]).map(renderItem)}</>
+    return <>{(projectId ? integrationNavigationItems : []).map(renderItem)}</>
   }
 
   if (area === 'workspace') {
@@ -474,7 +383,6 @@ function SidebarSection({
   pathname,
   projectId,
   children,
-  projectActions,
 }: {
   actionDrafts?: ActionDraftLink[]
   area: SidebarArea
@@ -483,19 +391,17 @@ function SidebarSection({
   pathname: string
   projectId?: string
   children: ReactNode
-  projectActions?: ReactNode
 }) {
   const chats = area === 'chats'
   return (
     <nav
       className="flex min-h-0 flex-1 flex-col"
-      aria-label={chats ? 'Recent chats and Journeys by project' : 'Section navigation'}
+      aria-label={chats ? 'Recent chats and Journeys' : 'Section navigation'}
     >
       {chats ? (
         <>
-          <div className="group/projects-header flex shrink-0 items-center justify-between px-4 pb-1 pt-2">
-            <h2 className="text-[15px] font-medium text-muted-foreground">Projects</h2>
-            {projectActions}
+          <div className="shrink-0 px-4 pt-3">
+            <h2 className="text-xs font-medium text-muted-foreground">Recent</h2>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">{children}</div>
         </>
@@ -524,15 +430,18 @@ function SidebarRailLink({
   current?: 'true' | 'page'
   projectId?: string
 }) {
+  const park = useParkComposerDraft()
+  const sectionHref = useSectionHref(projectId, href)
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <Link
-            href={projectScopedHref(href, projectId)}
+            href={id.startsWith('new-') ? projectScopedHref(href, projectId) : sectionHref}
             aria-label={label}
             aria-current={current}
             className="app-focus grid size-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:bg-accent aria-[current=true]:bg-accent aria-[current=page]:text-foreground aria-[current=true]:text-foreground"
+            onNavigate={id === 'chats' || id.startsWith('new-') ? undefined : park}
             data-area={id}
           />
         }
@@ -580,6 +489,7 @@ function SidebarThemeControl() {
 }
 
 function SidebarRail({
+  projects,
   area,
   projectId,
   collapsed,
@@ -587,6 +497,7 @@ function SidebarRail({
 }: {
   area: SidebarArea
   projectId?: string
+  projects: NonNullable<ProjectNavigationProps['projects']>
   collapsed: boolean
   onToggle: () => void
 }) {
@@ -596,7 +507,12 @@ function SidebarRail({
         aria-label="App sections"
         className="group/rail flex w-[3.25rem] shrink-0 flex-col items-center gap-1 border-r border-border/35 bg-background py-3"
       >
-        {collapsed && <SidebarToggle collapsed onToggle={onToggle} />}
+        {collapsed && (
+          <>
+            <SidebarToggle collapsed onToggle={onToggle} />
+            <ProjectSelector compact projects={projects} cookieProjectId={projectId} />
+          </>
+        )}
         {collapsed && (
           <SidebarRailLink
             item={{ id: 'new-chat', label: 'New chat', Icon: SquarePen, href: '/conversations/new' }}
@@ -610,7 +526,7 @@ function SidebarRail({
           />
         )}
         {areas
-          .filter(item => item.id !== 'settings' && !(collapsed && projectId && item.id === 'chats'))
+          .filter(item => item.id !== 'settings')
           .map(item => (
             <SidebarRailLink
               key={item.id}
@@ -764,14 +680,15 @@ export default function AppSidebar({
     projects,
     cookieProjectId,
   })
+  useProjectResume(projectId, cookieProjectId, pathname)
   const area = currentNavigationArea(pathname)
   const { navigationCollapsed: collapsed, navigationWidth: savedWidth } = useSidebarPreferences()
   const [dragWidth, setDragWidth] = useState<number | null>(null)
   const navigationWidth = dragWidth ?? savedWidth
   const [sort, setSort] = useState<'recent' | 'title'>('recent')
-  const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({})
-  const [registerOpen, setRegisterOpen] = useState(false)
   const chats = area === 'chats'
+
+  if (!projects.length && pathname === '/projects') return null
 
   function toggleNavigation() {
     saveSidebarPreferences({ navigationCollapsed: !collapsed })
@@ -781,7 +698,13 @@ export default function AppSidebar({
 
   return (
     <aside className="sticky top-0 z-40 hidden h-dvh shrink-0 lg:flex" data-persistent-navigation>
-      <SidebarRail area={area} projectId={projectId} collapsed={collapsed} onToggle={toggleNavigation} />
+      <SidebarRail
+        projects={projects}
+        area={area}
+        projectId={projectId}
+        collapsed={collapsed}
+        onToggle={toggleNavigation}
+      />
       <SidebarPane
         collapsed={collapsed}
         navigationWidth={navigationWidth}
@@ -840,16 +763,10 @@ export default function AppSidebar({
               <SidebarToggle onToggle={toggleNavigation} />
             </div>
           </div>
-          <CreationLinks area={area} projectId={projectId} />
-          {!chats && (
-            <div className="flex items-center gap-1">
-              <ProjectSelector
-                projects={projects}
-                cookieProjectId={cookieProjectId}
-                className="h-8 min-w-0 flex-1 text-xs"
-              />
-            </div>
+          {!collapsed && (
+            <ProjectSelector projects={projects} cookieProjectId={cookieProjectId} className="h-9 w-full text-sm" />
           )}
+          <CreationLinks area={area} projectId={projectId} />
         </div>
         <SidebarSection
           actionDrafts={actionDrafts}
@@ -858,48 +775,14 @@ export default function AppSidebar({
           sections={sections}
           pathname={pathname}
           projectId={projectId}
-          projectActions={
-            chats && (
-              <>
-                <div className="flex items-center opacity-0 transition-opacity group-focus-within/projects-header:opacity-100 group-hover/projects-header:opacity-100 [@media(hover:none)]:opacity-100">
-                  <button
-                    type="button"
-                    className={projectActionClass}
-                    aria-label="Add project"
-                    title="Add project"
-                    onClick={() => setRegisterOpen(true)}
-                  >
-                    <Plus className="size-3.5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className={projectActionClass}
-                    aria-label="Collapse all project chats"
-                    title="Collapse all project chats"
-                    onClick={() =>
-                      setExpandedProjects(Object.fromEntries(projects.map(project => [project.id, false])))
-                    }
-                  >
-                    <ListCollapse className="size-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-                <RegisterProjectDialog open={registerOpen} onOpenChange={setRegisterOpen} hideTrigger />
-              </>
-            )
-          }
         >
-          <RecentItems
-            projects={projects}
+          {projectId && <RecentItems recentItems={recentItems} projectId={projectId} pathname={pathname} sort={sort} />}
+          <SidebarArchive
+            key={projectId}
+            projects={projects.filter(project => project.id === projectId)}
             recentItems={recentItems}
-            projectId={projectId}
             pathname={pathname}
-            sort={sort}
-            expandedProjects={expandedProjects}
-            onToggleProject={id =>
-              setExpandedProjects(current => ({ ...current, [id]: !(current[id] ?? id === projectId) }))
-            }
           />
-          <SidebarArchive projects={projects} recentItems={recentItems} pathname={pathname} />
         </SidebarSection>
       </SidebarPane>
     </aside>

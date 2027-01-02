@@ -286,6 +286,10 @@ async function dispatchNext(
       return takeAutonomousStep(next, next.role, client)
     case 'TRIAGER': {
       const triage = await startAppManagedTriage(next, client)
+      if (triage && !('awaitingOperator' in triage && triage.awaitingOperator)) {
+        const { investigateAutomatically } = await import('./investigation-service')
+        await investigateAutomatically(client, next).catch(() => console.warn('Follow-up investigation unavailable'))
+      }
       return !(triage && 'awaitingOperator' in triage && triage.awaitingOperator)
     }
   }

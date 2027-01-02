@@ -93,7 +93,7 @@ it('does not mistake a connected lookup status for managed Journey readiness', a
   )
   expect(screen.getByRole('link', { name: 'Manage Claude Code in Integrations' })).toHaveAttribute(
     'href',
-    `/collaboration/ai-providers?${new URLSearchParams({ provider: 'claude-code', project: 'project-1', returnTo: draftHref })}`,
+    `/settings/ai-providers?${new URLSearchParams({ provider: 'claude-code', project: 'project-1', returnTo: draftHref })}`,
   )
   expect(screen.queryByRole('link', { name: 'Continue your brief' })).not.toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Use Codex for this brief' })).toHaveAttribute(
@@ -120,7 +120,7 @@ it('links to the canonical Grok Build connection and shows other ready providers
   )
   expect(screen.getByRole('link', { name: 'Manage Grok Build in Integrations' })).toHaveAttribute(
     'href',
-    `/collaboration/ai-providers?${new URLSearchParams({ provider: 'cursor', project: 'project-1', returnTo: draftHref })}`,
+    `/settings/ai-providers?${new URLSearchParams({ provider: 'cursor', project: 'project-1', returnTo: draftHref })}`,
   )
   expect(screen.getByRole('link', { name: 'Use Codex for this brief' })).toHaveAttribute(
     'href',

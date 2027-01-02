@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { ServiceError } from '@/services/shared/errors'
 
-const settings = 'Integrations → AI providers'
+const settings = 'Settings → AI providers'
 
 // OpenAI's own message is never kept: it can quote keys, account names or the request itself.
 // Only a recognized code, or an identifier in one of these shapes, can reach the screen or a log.

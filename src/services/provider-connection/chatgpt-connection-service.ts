@@ -284,7 +284,7 @@ export function createChatGptConnection(
       sendCallbackResponse(
         response,
         200,
-        'Sign-in did not finish. Return to Appraise Integrations → AI providers to try again.',
+        'Sign-in did not finish. Return to Appraise Settings → AI providers to try again.',
       )
       return
     }
@@ -292,7 +292,7 @@ export function createChatGptConnection(
     sendCallbackResponse(
       response,
       200,
-      'AppraiseJS is still finishing ChatGPT sign-in. Return to Integrations → AI providers in AppraiseJS to see the result.',
+      'AppraiseJS is still finishing ChatGPT sign-in. Return to Settings → AI providers in AppraiseJS to see the result.',
     )
     try {
       const record = await exchange(listener, callback)

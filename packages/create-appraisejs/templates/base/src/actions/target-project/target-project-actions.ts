@@ -6,6 +6,7 @@ import { z } from 'zod'
 
 import { ACTIVE_PROJECT_COOKIE, requireActiveProjectForMutation } from '@/lib/active-project'
 import { deriveCoordinatorProjectIdentity } from '@/lib/coordinator-api/project-identity'
+import { selectUnconfiguredProjectEngine } from '@/services/engine-native/project-engine-selection'
 import { ServiceError } from '@/services/shared/errors'
 import {
   registerTargetProject,
@@ -27,7 +28,7 @@ const registrationSchema = z.union([
       managedWorkspaceId: z.guid(),
       displayName: z.string().trim().min(1),
       description: z.string().trim().max(1000).optional(),
-      automationFramework: z.literal('PLAYWRIGHT').optional(),
+      automationFramework: z.enum(['PLAYWRIGHT', 'SELENIUM']).optional(),
       environment: localEnvironmentSchema,
     })
     .strict(),
@@ -36,7 +37,7 @@ const registrationSchema = z.union([
       url: z.string().trim().url(),
       displayName: z.string().trim().min(1).optional(),
       description: z.string().trim().max(1000).optional(),
-      automationFramework: z.literal('PLAYWRIGHT').optional(),
+      automationFramework: z.enum(['PLAYWRIGHT', 'SELENIUM']).optional(),
     })
     .strict(),
 ])
@@ -62,6 +63,8 @@ export async function registerTargetProjectAction(
 ): Promise<ActionResponse & { data?: { targetProjectId: string } & Record<string, unknown> }> {
   try {
     const value = registrationSchema.parse(input)
+    if (value.automationFramework === 'SELENIUM' && process.env.APPRAISE_ENGINE_NATIVE_REVIEW !== '1')
+      return { status: 400, success: false, message: 'Playwright is the supported project automation framework.' }
     const targetProject = await registerTargetProject(value)
     const marker =
       targetProject.kind === 'LOCAL_WORKSPACE'
@@ -93,11 +96,30 @@ export async function registerTargetProjectAction(
         status: 400,
         success: false,
         message: unsupported
-          ? 'Playwright is the supported project automation framework.'
+          ? process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1'
+            ? 'Choose Playwright or Selenium and check the project details.'
+            : 'Playwright is the supported project automation framework.'
           : 'Enter a project name for a local app or a valid remote app URL.',
       }
     }
     return errorResponse(error, 'Project registration failed')
+  }
+}
+
+export async function selectNativeProjectEngineAction(input: unknown): Promise<ActionResponse> {
+  try {
+    if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW !== '1')
+      throw new ServiceError('Native engine selection is not enabled.', 'CONFLICT', 409)
+    const value = z
+      .object({ targetProjectId: z.guid(), automationFramework: z.enum(['PLAYWRIGHT', 'SELENIUM']) })
+      .strict()
+      .parse(input)
+    await requireActiveProjectForMutation(value.targetProjectId)
+    const targetProject = await selectUnconfiguredProjectEngine(value.targetProjectId, value.automationFramework)
+    revalidatePath('/', 'layout')
+    return { status: 200, success: true, data: { targetProject } }
+  } catch (error) {
+    return errorResponse(error, 'Engine selection failed')
   }
 }
 
@@ -116,6 +138,18 @@ export async function renameTargetProjectAction(input: unknown): Promise<ActionR
         : { status: 'skipped' as const }
     revalidatePath('/projects')
     return { status: 200, success: true, data: { targetProject, marker } }
+  } catch (error) {
+    return errorResponse(error, 'Project rename failed')
+  }
+}
+
+/** Edits only project metadata from the global selector, including a project that is not active. */
+export async function renameProjectMetadataFromSelectorAction(input: unknown): Promise<ActionResponse> {
+  try {
+    const value = renameSchema.parse(input)
+    const targetProject = await renameTargetProject(value)
+    revalidatePath('/', 'layout')
+    return { status: 200, success: true, data: { targetProject } }
   } catch (error) {
     return errorResponse(error, 'Project rename failed')
   }

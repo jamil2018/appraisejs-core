@@ -10,7 +10,7 @@ import { createFirstTestAction } from '@/actions/first-test/first-test-actions'
 
 import ProjectManagement from './project-management'
 
-const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }))
+const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => router }))
 vi.mock('@/actions/first-test/first-test-actions', () => ({ createFirstTestAction: vi.fn() }))
 vi.mock('@/actions/target-project/target-project-actions', () => ({
@@ -69,15 +69,12 @@ describe('ProjectManagement registration', () => {
   it('leads a new user from connecting a provider to registering a project', () => {
     vi.useFakeTimers()
     try {
-      const view = render(<ProjectManagement projects={[]} providers={{ connected: [], checking: true }} />)
-      expect(screen.getByRole('link', { name: 'Connect a provider' })).toHaveAttribute(
-        'href',
-        '/collaboration/ai-providers',
-      )
+      const view = render(<ProjectManagement providers={{ connected: [], checking: true }} />)
+      expect(screen.getByRole('link', { name: 'Connect a provider' })).toHaveAttribute('href', '/settings/ai-providers')
       vi.advanceTimersByTime(2_000)
       expect(router.refresh).toHaveBeenCalledOnce()
 
-      view.rerender(<ProjectManagement projects={[]} providers={{ connected: ['Grok Build'], checking: true }} />)
+      view.rerender(<ProjectManagement providers={{ connected: ['Grok Build'], checking: true }} />)
       expect(screen.getByRole('heading', { name: 'AI provider connected' })).toBeVisible()
       expect(screen.getByText('You can use Grok Build for your Journeys.')).toBeVisible()
       vi.advanceTimersByTime(10_000)
@@ -93,7 +90,7 @@ describe('ProjectManagement registration', () => {
       success: false,
       error: 'example.com answered with error 404.',
     })
-    render(<ProjectManagement projects={[]} />)
+    render(<ProjectManagement />)
     await user.click(screen.getByText('Or test one page without AI'))
     await user.type(screen.getByRole('textbox', { name: 'Web address' }), 'example.com')
     await user.click(screen.getByRole('button', { name: 'Create and run test' }))
@@ -110,19 +107,17 @@ describe('ProjectManagement agent readiness', () => {
     render(
       <ProjectManagement
         highlightedPreflightId="receipt-1"
-        projects={[
-          {
-            id: 'target-1',
-            kind: 'LOCAL_WORKSPACE',
-            displayName: 'Notes',
-            description: null,
-            canonicalIdentity: 'path:/targets/notes',
-            canonicalPath: '/targets/notes',
-            normalizedRemoteOrigin: null,
-            lastDetectedAt: new Date('2026-07-18T02:00:00.000Z'),
-            preflight: receipt,
-          },
-        ]}
+        project={{
+          id: 'target-1',
+          kind: 'LOCAL_WORKSPACE',
+          displayName: 'Notes',
+          description: null,
+          canonicalIdentity: 'path:/targets/notes',
+          canonicalPath: '/targets/notes',
+          normalizedRemoteOrigin: null,
+          lastDetectedAt: new Date('2026-07-18T02:00:00.000Z'),
+          preflight: receipt,
+        }}
       />,
     )
 

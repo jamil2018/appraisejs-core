@@ -3,6 +3,7 @@ import { z } from 'zod'
 
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
 import { chromiumOriginGuard, journeyOriginGuard, journeyOutsideFiles } from './chromium-origin-guard'
+import { collectionBinding, collectionRuntime, collectionSteps, inventoryDescriptions } from './runtime-collection'
 
 import { nativeContracts, nativeOperation, type CompilerVersion } from './capabilities'
 import { emitStorageStep } from './storage'
@@ -164,12 +165,18 @@ const failureScreenshot = `
  * The portable entry names the deployment input and never reads the app's environment records.
  * An authored test is one that a person saved outside a Journey. It checks what the page shows, not what an action caused.
  */
-export function compilePortablePlaywrightPlan(steps: NativePlan['steps'], changesData = false, authored = false) {
+export function compilePortablePlaywrightPlan(
+  steps: NativePlan['steps'],
+  changesData = false,
+  authored = false,
+  reference?: string,
+) {
   const reviewSteps: PortableReviewStep[] = []
   const compiled = compile({ version: 1, baseUrl: portableBaseUrl, steps }, 'playwright', {
     portable: true,
     changesData,
     authored,
+    reference,
     reviewSteps,
   })
   return { ...compiled, reviewSteps }
@@ -260,12 +267,14 @@ function compile(
     portable = false,
     changesData = false,
     authored = false,
+    reference,
     localHelperPreview = false,
     reviewSteps,
   }: {
     portable?: boolean
     changesData?: boolean
     authored?: boolean
+    reference?: string
     localHelperPreview?: boolean
     reviewSteps?: PortableReviewStep[]
   },
@@ -280,12 +289,32 @@ function compile(
   if (!opensTarget(plan.steps[0])) throw new Error('The first step must open the frozen target.')
   if (portable && (target !== 'playwright' || plan.baseUrl !== portableBaseUrl))
     throw new Error('Portable compilation requires Playwright and a named deployment input.')
-  const planHash = digest(canonicalContractJson(portable ? { ...plan, deploymentInput: portableTargetVariable } : plan))
+  const binding =
+    portable && !changesData && !authored && reference ? collectionBinding(plan.steps, reference) : undefined
+  const planHash = digest(
+    canonicalContractJson(
+      portable
+        ? { ...plan, deploymentInput: portableTargetVariable, ...(binding ? { runtimeCollection: binding } : {}) }
+        : plan,
+    ),
+  )
   const getRuntime = portable
     ? 'const runtimeRequire = require'
     : "const runtimeRequire = process.argv[2] ? require('node:module').createRequire(process.argv[2]) : require"
   const targetSource = portable ? `process.env.${portableTargetVariable}` : literal(plan.baseUrl)
-  const { version, strict, code: rendered } = renderSteps(plan, target, authored ? () => undefined : expectedChange)
+  const { version, strict, code: original } = renderSteps(plan, target, authored ? () => undefined : expectedChange)
+  const rendered = binding ? collectionSteps(binding, original, plan.steps) : original
+  const reported =
+    binding?.kind === 'inventory'
+      ? {
+          ...plan,
+          steps: plan.steps.slice(0, 4).map((step, i) => ({
+            ...step,
+            stepId: 'inventory_' + i,
+            operationId: ['reference.open', 'reference.collect', 'listing.collect', 'listing.compare'][i],
+          })),
+        }
+      : plan
   const journey = version === '11'
   const launchSource = launchBrowser(target, portable, journey)
   const deploymentCheck = portable
@@ -308,7 +337,7 @@ ${getRuntime}
 const timeoutMs = ${journey ? journeyTimeoutMs : 5000}
 const baseUrl = ${targetSource}
 const report = { version: 1, target: ${literal(target)}, planHash: ${literal(planHash)}, status: 'PASSED',
-  steps: ${JSON.stringify(plan.steps.map(step => ({ stepId: step.stepId, status: 'SKIPPED' })))} }
+  steps: ${JSON.stringify(reported.steps.map(step => ({ stepId: step.stepId, status: 'SKIPPED' })))} }
 
 function diagnosticExcerpt(value) {
   const safe = String(value).replace(/(?:https?:\\/\\/)[^\\s/@]+@/gi, '[redacted URL]')
@@ -361,9 +390,10 @@ ${changesData ? changesCheck(authored) : ''}${deploymentCheck}  proxy = await st
     report.status = interrupted ? 'ERROR' : row.status
   }
 `
-  if (reviewSteps) recordStepLines(plan, rendered, prefix, reviewSteps)
+  const bodyPrefix = prefix + (binding ? collectionRuntime(binding) : '')
+  if (reviewSteps) recordStepLines(reported, rendered, bodyPrefix, reviewSteps)
   const source =
-    prefix +
+    bodyPrefix +
     (localHelperPreview
       ? [
           rendered[0],
@@ -383,6 +413,12 @@ run().catch(() => { report.status = 'ERROR' }).finally(async () => {
 })
 `
   return {
+    ...(binding
+      ? {
+          runtimeCollection: binding,
+          runtimeDescriptions: binding.kind === 'inventory' ? inventoryDescriptions : undefined,
+        }
+      : {}),
     compiler: { id: nativeCompilerIdentity.id, version },
     target,
     filename: `appraise.${target}.cjs`,

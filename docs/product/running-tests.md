@@ -126,10 +126,16 @@ set the flag as a repository variable.
 
 ### Run them in GitHub Actions
 
+For a [connected automation repository](collaboration.md#save-automation-in-a-repository), enable
+**Include GitHub Actions workflow** under **Settings → Project defaults → Repository**.
+Review the files in **Integrations → Changes**. Runnable tests are always included.
+Journey review determines which tests [check current public data](collaboration.md#check-current-public-data).
+ZIP downloads retain the saved examples. Configure the repository variable below before committing. A local commit must be pushed before GitHub can run it.
+
 The ZIP also holds `.github/workflows/appraise-playwright.yml`. It needs no AI key.
 
 1. Copy `appraise-playwright` and `.github/workflows/appraise-playwright.yml` into your repository, or use
-   **Set up GitHub Actions** on the same page.
+   **Set up GitHub Actions** when shown for a registered source checkout.
 2. In GitHub, open **Settings**, **Secrets and variables**, **Actions** (GitHub Actions), **Variables**. Add `APPRAISE_BASE_URL` with the
    address of the site to test. GitHub must be able to reach it. A run without it fails and says so.
 

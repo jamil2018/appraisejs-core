@@ -1,3 +1,6 @@
+import { saveTest } from './helpers/save-test'
+import { ensureBuiltInStepDefinitionReadiness } from '../src/services/step-definition/built-in-readiness-service'
+import { readCollaborationSnapshot } from '../src/lib/repository-collaboration/reader'
 import { expect, test } from '@playwright/test'
 import type { TargetProjectKind } from '@prisma/client'
 import { execFileSync } from 'node:child_process'
@@ -106,7 +109,9 @@ test('reaches Git & CI by rail, mobile menu and keyboard, and manages providers 
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { name: 'Integrations' })).toBeVisible()
   await expect(main.getByRole('link', { name: 'Select project' })).toBeVisible()
-  await main.getByRole('link', { name: /AI providers/ }).click()
+  await expect(page.getByRole('link', { name: 'AI providers' })).toHaveCount(0)
+  await page.goto('/settings')
+  await page.getByRole('link', { name: 'AI providers', exact: true }).click()
   await expect(main.getByRole('heading', { name: 'AI providers' })).toBeVisible()
   const providers = main.getByRole('navigation', { name: 'AI providers' })
   await expect(providers.getByRole('link', { name: 'ChatGPT' })).toHaveAttribute('aria-current', 'page')
@@ -210,6 +215,7 @@ test('keeps repository connection and repair visible while collapsing advanced s
   const project = await createProject('Repository connection fixture', { canonicalPath: checkout })
   const repository = hub + '/repository?project='
   await page.goto(repository + project.id)
+  await page.getByText('Source checkout and team sync').click()
   await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeVisible()
   await expect(page.getByLabel('Tracked branch', { exact: true })).toBeVisible()
 
@@ -245,11 +251,122 @@ test('keeps repository connection and repair visible while collapsing advanced s
 
   const remote = await createProject('Remote-only repository fixture', { kind: 'REMOTE_BLACK_BOX' })
   await page.goto(repository + remote.id)
-  await expect(page.getByRole('heading', { name: 'Local checkout required', exact: true })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Manage projects' })).toHaveAttribute(
-    'href',
-    '/projects?project=' + remote.id,
+  await expect(page.getByRole('button', { name: /Connect GitHub/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Local Git/ })).toBeVisible()
+  await expect(page.getByText('Source checkout and team sync')).toHaveCount(0)
+})
+
+test('publishes portable definitions to a separate local Git folder for a URL project', async ({ page }, testInfo) => {
+  const project = await createProject('Separate destination', { kind: 'REMOTE_BLACK_BOX' })
+  await ensureBuiltInStepDefinitionReadiness(prisma)
+  const targetProjectId = project.id
+  await prisma.environment.create({ data: { name: 'Staging', baseUrl: 'https://example.test', targetProjectId } })
+  const owner = await prisma.module.create({ data: { name: 'Shop', targetProjectId } })
+  const suite = await prisma.testSuite.create({ data: { name: 'Smoke', moduleId: owner.id, targetProjectId } })
+  const group = await prisma.locatorGroup.create({
+    data: { name: 'Shop', route: '/shop', moduleId: owner.id, targetProjectId },
+  })
+  const heading = await prisma.locator.create({
+    data: { name: 'Heading', value: 'h1', locatorGroupId: group.id, targetProjectId },
+  })
+  await saveTest(targetProjectId, 'Shop opens', suite.id, [
+    ['browser.navigation.goto', { url: '/shop' }],
+    ['browser.assertions.text', { target: heading.id, text: 'Shop' }],
+  ])
+  const checkout = testInfo.outputPath('destination')
+  await mkdir(checkout, { recursive: true })
+  const git = (...args: string[]) => execFileSync('git', ['-C', checkout, ...args], { encoding: 'utf8' }).trim()
+  git('init', '--initial-branch=main')
+  git('config', 'user.name', 'Automation fixture')
+  git('config', 'user.email', 'test@example.org')
+  await page.goto(hub + '/repository?project=' + project.id)
+  await page.getByRole('button', { name: /Local Git/ }).click()
+  await page.getByPlaceholder('Absolute path to your Git checkout').fill(checkout)
+  await page.getByRole('button', { name: 'Check repository' }).click()
+  await page.getByLabel('Subdirectory').check()
+  await page.getByLabel('Automation directory').fill('packages/e2e')
+  await page.getByRole('button', { name: 'Connect repository' }).click()
+  await page.getByRole('link', { name: 'Review changes' }).click()
+  await expect(page.getByRole('button', { name: 'Publish options' })).toHaveCount(0)
+  await page.goto('/settings/project?project=' + project.id)
+  const workflow = page.getByLabel('Include GitHub Actions workflow')
+  await expect(workflow).not.toBeChecked()
+  await workflow.click()
+  await expect(workflow).toBeChecked()
+  await page.goto(hub + '/changes?project=' + project.id)
+  const manifest = 'packages/e2e/appraise/definitions/manifest.json'
+  await expect(page.getByRole('button', { name: 'Shop opens', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Smoke', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Heading', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Shop opens', exact: true }).click()
+  await expect(page.getByRole('group', { name: 'packages/e2e/scenarios/001.cjs' })).toBeVisible()
+  expect(git('ls-files')).toBe('')
+  await prisma.module.update({ where: { id: owner.id }, data: { name: 'Revised shop' } })
+  await page.getByRole('button', { name: 'Commit to local Git' }).click()
+  await expect(page.getByRole('alert').filter({ hasText: 'The tests or repository changed' })).toBeVisible()
+  expect(git('ls-files')).toBe('')
+  await page.getByRole('button', { name: 'Review files' }).click()
+  await page.getByRole('button', { name: 'Commit to local Git' }).click()
+  await expect(page.getByText(/Last automation commit/)).toBeVisible()
+  expect(git('ls-files')).toContain(manifest)
+  expect(git('ls-files')).toContain('packages/e2e/tests/project.spec.cjs')
+  expect(git('show', 'HEAD:.github/workflows/appraise-playwright.yml')).toContain('working-directory: ./packages/e2e/')
+  const decoded = await readCollaborationSnapshot(checkout + '/packages/e2e/appraise/definitions')
+  expect(decoded.records.find(item => item.kind === 'test-case')?.payload.steps).toHaveLength(2)
+  expect(git('status', '--porcelain')).toBe('')
+  await page.reload()
+  await expect(page.getByText('Up to date', { exact: true })).toBeVisible()
+  await expect(page.getByText('Before', { exact: true })).toHaveCount(0)
+  await expect(page.getByLabel('Commit message')).toHaveCount(0)
+  await prisma.module.update({ where: { id: owner.id }, data: { name: 'Shop v2' } })
+  await page.getByRole('button', { name: 'Refresh changes' }).click()
+  await expect(page.getByText('1 artifact', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Revised shop/).first()).toBeVisible()
+  await page.getByRole('button', { name: 'Shop v2', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Full file' }).last()).toBeVisible()
+  await page.goto(hub + '/repository?project=' + project.id)
+  await page.getByRole('button', { name: 'Disconnect', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm disconnect' }).click()
+  await expect(page.getByRole('button', { name: /Local Git/ })).toBeVisible()
+  expect(git('ls-files')).toContain(manifest)
+  await page.getByRole('button', { name: /Local Git/ }).click()
+  await page.getByPlaceholder('Absolute path to your Git checkout').fill(checkout)
+  await page.getByRole('button', { name: 'Check repository' }).click()
+  await page.getByLabel('Automation directory').fill('packages/e2e')
+  await page.getByRole('button', { name: 'Connect repository' }).click()
+  await expect(page.getByText(/Last automation commit/)).toBeVisible()
+})
+
+test('guides GitHub installation and reuse without a manual credential field', async ({ page }) => {
+  const project = await createProject('GitHub setup', { kind: 'REMOTE_BLACK_BOX' })
+  const repository = hub + '/repository?project=' + project.id
+  const install = 'https://appraisejs-github-auth.hasnatjamil2018.workers.dev/github/start?state=test'
+  let saved = false
+  await page.route('**/api/automation-repository/github?*', route => {
+    const params = new URL(route.request().url()).searchParams
+    expect(params.get('project')).toBe(project.id)
+    return route.fulfill({
+      json:
+        saved && params.get('manage') !== '1'
+          ? { account: { login: 'tester', repositories: [{ name: 'team/allowed', branch: 'main' }] } }
+          : { url: install },
+    })
+  })
+  await page.route('https://appraisejs-github-auth.hasnatjamil2018.workers.dev/**', route =>
+    route.fulfill({ contentType: 'text/html', body: '<h1>GitHub installation fixture</h1>' }),
   )
-  await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('link', { name: /GitHub access/ })).toHaveCount(0)
+  await page.goto(repository)
+  await page.getByRole('button', { name: /Connect GitHub/ }).click()
+  await expect(page).toHaveURL(install)
+  saved = true
+  await page.goto(repository)
+  await page.getByRole('button', { name: /Connect GitHub/ }).click()
+  await expect(page.getByRole('button', { name: /team\/allowed/ })).toBeVisible()
+  await expect(page.locator('input[type=password]')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Manage repository access' }).click()
+  await expect(page).toHaveURL(install)
+  await page.goto(repository + '&github=cancelled')
+  await expect(page.getByRole('alert').filter({ hasText: 'cancelled' })).toBeVisible()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(page.getByRole('button', { name: /Local Git/ })).toBeVisible()
 })

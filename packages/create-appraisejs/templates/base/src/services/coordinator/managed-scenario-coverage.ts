@@ -26,3 +26,14 @@ export function isDesignerPreSubmissionRejection(failure: {
     return Array.isArray(rejection.missingRequirementIds) && rejection.missingRequirementIds.length > 0
   return rejection?.kind === 'SCHEMA' && Array.isArray(rejection.issues) && rejection.issues.length > 0
 }
+
+// The portfolio validator includes the scenario index. Older receipts used the intent-relative path.
+export function rejectedCoverageCheck(issues: { path?: string; code?: string }[]) {
+  const issue = issues[0]
+  return (
+    issues.length === 1 &&
+    issue?.code === 'custom' &&
+    typeof issue.path === 'string' &&
+    /^(?:scenarios\[(?:0|[1-9]\d*)\]\.)?behavioralIntent\.coverageChecks$/.test(issue.path)
+  )
+}

@@ -18,6 +18,9 @@ import {
   managedJourneyProviderEnabled,
 } from '@/services/coordinator/app-managed-provider-sender'
 import { JourneyProviderReadinessRefresh } from './journey-provider-readiness-refresh'
+import { InvestigatorPanel } from './investigator-panel'
+import { readSelectedRegressions } from '@/services/coordinator/regression-designer'
+import { RegressionProposals } from './regression-proposals'
 import { ClosurePanel } from './closure-panel'
 import { ManagedJourneyOwnershipControl } from './managed-journey-ownership-control'
 import { ManagedJourneyProgression } from './managed-journey-progression'
@@ -123,7 +126,7 @@ import { readPreparedScenarioData } from './prepared-scenario-data'
 
 type PageProps = {
   params: Promise<{ journeyId: string }>
-  searchParams?: Promise<{ project?: string; before?: string; view?: string }>
+  searchParams?: Promise<{ project?: string; before?: string; view?: string; investigationScenario?: string }>
 }
 
 function LinkedFollowUpAction({
@@ -248,6 +251,7 @@ async function loadJourneyDetail(
     targets,
     attempts,
     requirement,
+    selectedRegressions,
     { discoverySetup, preparationRecovery, designCorrection },
     { triageRecovery, discoveryCaptureStatus, managedScoutEvidenceReview, manualPreparation, operatorTriageAvailable },
   ] = await Promise.all([
@@ -277,6 +281,9 @@ async function loadJourneyDetail(
       orderBy: { revision: 'asc' },
       select: { contentJson: true },
     }),
+    ['ANALYSIS', 'ANALYSIS_REVIEW', 'DISCOVERY', 'SCENARIO_DESIGN', 'SCENARIO_REVIEW'].includes(journey.journey.stage)
+      ? readSelectedRegressions(prisma, journeyId, projectId)
+      : [],
     loadDesignStageContext(journeyId, projectId, journey.journey.stage),
     loadRunStageContext(journeyId, projectId, journey.journey.stage, journey.journey.stateHash, Boolean(designer)),
   ])
@@ -290,6 +297,7 @@ async function loadJourneyDetail(
       journey.journey.hostingMode,
     ),
     designer,
+    selectedRegressions,
     activeAnalysis,
     previousAnalyses: analysis.revisions
       .filter(item => revision && item.revision < revision.revision)
@@ -665,6 +673,19 @@ function JourneyCurrentWork({
               role="TEST_SCENARIO_DESIGNER"
             />
           ) : null}
+          {stage === 'SCENARIO_REVIEW' &&
+            detail.designer &&
+            workerEnabled &&
+            journey.journey.status === 'ACTIVE' &&
+            !execution.cycles.length &&
+            detail.scenarios?.portfolio?.scenarios.every(s => !s.decisions.length) && (
+              <RegressionProposals
+                key={stateHash}
+                projectId={projectId}
+                journeyId={journeyId}
+                expectedStateHash={stateHash}
+              />
+            )}
           <ScenarioPortfolioReview
             placement={detail.placement}
             coverageScope={
@@ -1327,6 +1348,17 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           />
         </div>
       )}
+      {activeReport &&
+        journey.journey.hostingMode === 'APP_SERVER_LOCAL_V1' &&
+        ['REPORT_REVIEW', 'CLOSED'].includes(stage) && (
+          <InvestigatorPanel
+            key={activeReport.reportRevisionId + '-' + (parameters?.investigationScenario ?? '')}
+            initialScenarioId={parameters?.investigationScenario}
+            journeyId={journeyId}
+            reportId={activeReport.reportRevisionId}
+            active={stage === 'REPORT_REVIEW' && managedActive}
+          />
+        )}
       {stage === 'AUTOMATION' && (
         <PinnedStage scope={{ targetProjectId: project.id, journeyId }} point="BEFORE_EXECUTION" />
       )}
@@ -1335,6 +1367,27 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           scope={{ targetProjectId: project.id, journeyId, executionCycleId: latestCycle.id }}
           point="AFTER_RESULTS"
         />
+      )}
+      {!!detail.selectedRegressions.length && (
+        <details id="selected-regressions" className="my-3 rounded-xl border p-3 text-sm">
+          <summary className="cursor-pointer font-medium">
+            Selected regressions · {detail.selectedRegressions.length}
+          </summary>
+          {detail.selectedRegressions.map((item, index) => (
+            <div className="mt-3 space-y-1 border-t pt-3" key={index}>
+              <h3 className="font-medium">{item.title}</h3>
+              <p>{item.action}</p>
+              <p>
+                <span className="text-muted-foreground">Expected </span>
+                {item.expected}
+              </p>
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer">{item.feature || 'Source'}</summary>
+                {item.source}
+              </details>
+            </div>
+          ))}
+        </details>
       )}
       {designerFirst ? designerPanel : null}
       {!paused && !legacy && !detail.designer?.permission ? (

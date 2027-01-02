@@ -1,3 +1,5 @@
+import { connection } from '@/services/automation-repository/store'
+import { WorkflowPreference } from './workflow-preference'
 import Link from 'next/link'
 import { ChooseNativeEngine } from '@/components/projects/choose-native-engine'
 import { requireActiveProject } from '@/lib/active-project'
@@ -13,7 +15,11 @@ export default async function ProjectDefaultsPage({ searchParams }: SettingsPage
   const params = await searchParams
   const project = await requireActiveProject(params.project)
   const nativeReview = process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1'
-  const [defaults, rows] = await Promise.all([readProjectDefaults(project.id), listJourneyEnvironments(project.id)])
+  const [defaults, rows, saved] = await Promise.all([
+    readProjectDefaults(project.id),
+    listJourneyEnvironments(project.id),
+    connection(project),
+  ])
   const environments = rows.map(({ id, name, browserScope }) => ({ id, name, explorable: Boolean(browserScope) }))
   return (
     <div className="min-w-0 space-y-4">
@@ -38,6 +44,9 @@ export default async function ProjectDefaultsPage({ searchParams }: SettingsPage
           nativeReview={nativeReview}
           project={{ id: project.id, name: project.displayName, defaults, environments }}
         />
+        {saved.destination && (
+          <WorkflowPreference projectId={project.id} revision={saved.revision} enabled={!!saved.workflow} />
+        )}
         <Link
           className="app-focus inline-flex text-sm text-primary underline"
           href={withProjectScope('/environments', project.id)}

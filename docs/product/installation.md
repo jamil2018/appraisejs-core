@@ -62,7 +62,7 @@ npm run launcher -- remove   # remove the shortcut only
 ```
 
 Opening starts the local production server if needed. Another click reuses the server and opens
-the workspace in your default browser. Select an existing target under **Projects** if prompted.
+the workspace in your default browser. On first launch, follow the project setup screen. Later launches reopen the last project used in this browser.
 Closing a tab leaves the server running. Finish active work before stopping. For a manual
 `npm run start`, use Ctrl+C in its terminal. No login item or machine startup service is installed.
 

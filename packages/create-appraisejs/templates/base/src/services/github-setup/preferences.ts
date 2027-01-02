@@ -8,7 +8,12 @@ import type { ActiveProjectContext } from '@/services/target-project/target-proj
 import { githubSetupPreference, type GithubSetupPreference } from './github-setup'
 
 export async function privateGithubDirectory(
-  name: 'github-setup' | 'github-branch-receipts' | 'land-proposal-reviews' | 'land-proposal-jobs',
+  name:
+    | 'automation-destinations'
+    | 'github-setup'
+    | 'github-branch-receipts'
+    | 'land-proposal-reviews'
+    | 'land-proposal-jobs',
   create: boolean,
 ) {
   const root = join(/* turbopackIgnore: true */ await realpath(process.cwd()), '.appraise')

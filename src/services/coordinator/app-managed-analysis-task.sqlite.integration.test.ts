@@ -8,6 +8,10 @@ import { registerAppraiseOperations } from '../../../packages/appraisejs/src/mcp
 import { copyMigratedTestDatabase, createTargetProjectFixture } from '@/test/migrated-test-database'
 import * as correctionService from './app-managed-analysis-correction'
 import { getAppManagedAnalysisCorrection, issueAppManagedAnalysisCorrection } from './app-managed-analysis-correction'
+import {
+  getAppManagedAnalysisInterruption,
+  issueAppManagedAnalysisInterruption,
+} from './app-managed-analysis-interruption'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import * as journeyService from './quality-journey-service'
@@ -446,6 +450,91 @@ async function strandFixtureTask(
 }
 
 describe('explicit input-bound Analysis correction grants', () => {
+  it('replaces an expired unconfirmed ChatGPT send with a distinct fenced assignment', async () => {
+    const f = await setup(true, true)
+    await f.client.qualityJourney.update({
+      where: { id: f.input.journeyId },
+      data: { managedWorkerProvider: 'CHATGPT', managedChatGptAccountKey: 'a'.repeat(64) },
+    })
+    const task = await f.prepare()
+    const failure = {
+      stage: 'NATIVE_SEND',
+      state: 'UNKNOWN',
+      reason: 'NATIVE_SEND_DID_NOT_COMPLETE',
+      senderCleanupVerified: false,
+      nativeSendStarted: true,
+      recoveryEligible: false,
+      detail: 'ChatGPT did not confirm a reply before the connection closed. The outcome is unknown.',
+    }
+    const request = await strandFixtureTask(f, task, failure)
+    await f.client.qualityJourneyWorkAttempt.update({
+      where: { id: task.binding.attemptId },
+      data: {
+        managedWorkerPoolDispatch: true,
+        managedDispatchIdentityJson: canonicalContractJson({
+          provider: 'CHATGPT',
+          protocol: 'chatgpt-plan-responses/v1',
+          accountFingerprint: 'a'.repeat(64),
+          model: 'fixture-model',
+        }),
+      },
+    })
+    await f.client.qualityJourneyManagedWorkerSlot.update({
+      where: { id: 1 },
+      data: {
+        reservationId: 'fixture-interrupted-send',
+        journeyId: f.input.journeyId,
+        targetProjectId: f.input.targetProjectId,
+        attemptId: task.binding.attemptId,
+        setupExpiresAt: null,
+      },
+    })
+    await f.client.qualityJourneyWorkAttempt.update({
+      where: { id: task.binding.attemptId },
+      data: {
+        failureJson: canonicalContractJson({
+          ...failure,
+          detail: 'ChatGPT didn’t finish within the time limit. The outcome is unknown.',
+        }),
+      },
+    })
+    expect(await getAppManagedAnalysisInterruption(request, f.client)).toBeNull()
+    await expect(issueAppManagedAnalysisInterruption(request, f.client)).rejects.toMatchObject({ code: 'CONFLICT' })
+    expect(await f.client.qualityJourneyManagedWorkerSlot.count({ where: { attemptId: task.binding.attemptId } })).toBe(
+      1,
+    )
+    await f.client.qualityJourneyWorkAttempt.update({
+      where: { id: task.binding.attemptId },
+      data: { failureJson: canonicalContractJson(failure) },
+    })
+    expect(await getAppManagedAnalysisCorrection(request, f.client)).toBeNull()
+    expect(await getAppManagedAnalysisInterruption(request, f.client)).toMatchObject({
+      attemptId: request.attemptId,
+      failureHash: request.failureHash,
+      expectedStateHash: request.expectedStateHash,
+    })
+    await expect(
+      issueAppManagedAnalysisInterruption({ ...request, failureHash: `sha256:${'f'.repeat(64)}` }, f.client),
+    ).rejects.toMatchObject({ code: 'CONFLICT' })
+    const issued = await issueAppManagedAnalysisInterruption(request, f.client)
+    expect(issued.predecessorAttemptId).toBe(task.binding.attemptId)
+    expect(issued.workItemId).not.toBe(task.binding.workItemId)
+    expect(issued.nativeSend).toBe(false)
+    const old = await f.client.qualityJourneyWorkAttempt.findUniqueOrThrow({ where: { id: task.binding.attemptId } })
+    expect(old.status).toBe('FAILED')
+    expect(old.failureJson).toBe(canonicalContractJson(failure))
+    expect(old.dispatchStartedAt).toBeNull()
+    expect(await f.client.qualityJourneyManagedWorkerSlot.count({ where: { attemptId: task.binding.attemptId } })).toBe(
+      0,
+    )
+    await expect(issueAppManagedAnalysisInterruption(request, f.client)).rejects.toMatchObject({ code: 'CONFLICT' })
+    const replacement = await f.prepare()
+    expect(replacement.binding.workItemId).toBe(issued.workItemId)
+    expect(replacement.binding.attemptId).not.toBe(task.binding.attemptId)
+    expect(replacement.submissionIdempotencyKey).not.toBe(task.submissionIdempotencyKey)
+    replacement.delivery.fence()
+  }, 20_000)
+
   it('preserves an exhausted original cap, submits a distinct correction, and admits a later genuinely new human cause', async () => {
     const f = await setup(true, true)
     const first = await f.prepare()

@@ -48,7 +48,7 @@ describe('ProjectRequiredEmptyState', () => {
       description: '',
       environment: { name: 'Local', baseUrl: 'http://127.0.0.1:44151/checkout' },
     })
-    expect(replace).toHaveBeenCalledWith(`/projects?project=${targetProjectId}`)
+    expect(replace).toHaveBeenCalledWith(`/quality-journeys/new?project=${targetProjectId}`)
   })
   it('keeps a registration failure focused inside the dialog until the draft changes', async () => {
     const user = userEvent.setup()
@@ -93,6 +93,6 @@ describe('ProjectRequiredEmptyState', () => {
       automationFramework: 'PLAYWRIGHT',
       description: '',
     })
-    expect(replace).toHaveBeenCalledWith(`/projects?project=${targetProjectId}`)
+    expect(replace).toHaveBeenCalledWith(`/quality-journeys/new?project=${targetProjectId}`)
   })
 })

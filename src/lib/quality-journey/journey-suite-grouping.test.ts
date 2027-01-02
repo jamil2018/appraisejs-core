@@ -25,6 +25,25 @@ const row = (id: string, refs: string[] = []) => ({
   enrichmentJson: JSON.stringify({ resourceAssumptionIds: refs }),
 })
 
+it('distinguishes live result groups from submitted checks while preserving older placements', () => {
+  const rows = ['word', 'phrase'].map(id => {
+    const item = row(id)
+    const intent = JSON.parse(item.behavioralIntentJson)
+    intent.steps.push({ action: 'Observe the live search results' })
+    return { ...item, behavioralIntentJson: JSON.stringify(intent) }
+  })
+  expect(reviewedPlacements(rows, resolution, true)).toMatchObject([
+    {
+      name: 'Live search · Checks on /checkout',
+      scenarioRevisionIds: ['phrase', 'word'],
+      caseTitles: ['Live results · phrase', 'Live results · word'],
+    },
+  ])
+  expect(reviewedPlacements(rows, resolution)?.[0].name).toBe('Checks on /checkout')
+  const mixed = [rows[0], row('submitted')]
+  expect(reviewedPlacements(mixed, resolution, true)).toEqual(reviewedPlacements(mixed, resolution))
+})
+
 it('partitions only the reviewed members by compatible module before grouping pages', () => {
   const rows = [row('card'), row('bank'), row('invoice', ['module:orders'])]
   expect(reviewedPlacements(rows, resolution)).toEqual([

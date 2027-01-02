@@ -20,5 +20,7 @@ export const journeyAutonomyOptions: Record<JourneyAutonomy, { label: string; de
 }
 
 export function readJourneyAutonomy(value: unknown): JourneyAutonomy {
+  // Applies equally to a newly requested step and an already queued one after upgrade.
+  if (process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1') return 'ASK'
   return journeyAutonomySchema.safeParse(value).data ?? 'ASK'
 }

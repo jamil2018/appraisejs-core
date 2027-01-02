@@ -94,13 +94,62 @@ it('reuses verified model availability across isolated assignments and reports a
       'RESPONSE_STARTED',
     ])
   }
-  expect(auth.read).toHaveBeenCalledTimes(5)
+  expect(auth.read).toHaveBeenCalledTimes(7)
   expect(f.catalog).toHaveBeenCalledOnce()
   expect(f.requests).toHaveLength(2)
   expect(f.requests[1]).toMatchObject({ store: false, input: [{ role: 'user', content: 'designer' }] })
   expect(f.requests[1]).not.toHaveProperty('previous_response_id')
   await f.bind('other')
   expect(f.catalog).toHaveBeenCalledTimes(2)
+})
+
+it('sends each complete Journey assignment through fresh HTTP, including schema-bound work', async () => {
+  const f = chatGptFixture()
+  const schema = {
+    type: 'object',
+    properties: { result: { type: 'string' } },
+    required: ['result'],
+    additionalProperties: false,
+  }
+  const first = await f.bind()
+  await expect(first.run('Full analyzer assignment', undefined, new AbortController().signal)).resolves.toBe('{}')
+  const second = await f.bind()
+  await expect(second.run('Full designer assignment', schema, new AbortController().signal)).resolves.toBe('{}')
+  expect(f.requests).toHaveLength(2)
+  expect(f.requests[0]).toMatchObject({
+    store: false,
+    stream: true,
+    input: [{ role: 'user', content: 'Full analyzer assignment' }],
+  })
+  expect(f.requests[1]).toMatchObject({
+    store: false,
+    stream: true,
+    input: [{ role: 'user', content: 'Full designer assignment' }],
+    text: { format: { type: 'json_schema' } },
+  })
+  for (const request of f.requests) expect(request).not.toHaveProperty('previous_response_id')
+})
+
+it('keeps an interrupted HTTP reply unconfirmed and never replays its assignment', async () => {
+  const requests: object[] = []
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (!url.endsWith('/responses')) return Response.json({ data: [{ id: 'gpt-7-sol' }] })
+    requests.push(JSON.parse(String(init.body)))
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('data: {"type":"response.output_text.delta","delta":"{"}\n\n'))
+        queueMicrotask(() => controller.error(new Error('connection lost')))
+      },
+    })
+    return new Response(body, { headers: { 'content-type': 'text/event-stream' } })
+  })
+  const sender = await bindChatGptJourneySender('fixture', 'gpt-7-sol')
+  await expect(sender.run('Full assignment', undefined, new AbortController().signal)).rejects.toThrow(
+    'connection lost',
+  )
+  expect(sender.requestEnded()).toBe(false)
+  await expect(sender.run('Full assignment', undefined, new AbortController().signal)).rejects.toThrow('already used')
+  expect(requests).toHaveLength(1)
 })
 
 it('rechecks after idle expiry or sign-in changes and blocks a stale assignment before sending', async () => {

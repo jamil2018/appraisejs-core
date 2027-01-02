@@ -22,11 +22,15 @@ The UI and canonical requirement contract accept an objective alone. Starting co
 records rather than private per-user records. Confirmed drafts are immutable, and archive is recoverable rather than
 destructive.
 
-New public Journeys use app-managed hosting. Confirmation carries the selected Codex, Claude Code, or Grok Build provider
+New public Journeys use app-managed hosting. Confirmation carries the selected ChatGPT, Codex, Claude Code, or Grok Build provider
 and model from the exact saved draft into the Journey. Existing records default to Codex. The project chat lookup
 provider can change independently.
 The worker can return structured proposals through its assigned role gateway. Appraise owns accepted artifacts, human
 decisions, and execution consent. An interrupted dispatch stays attached to the original attempt.
+For a managed ChatGPT Analyzer send with an unknown outcome and no saved response, explicit replacement
+requires an expired lease and current project, owner, slot, attempt, failure and state checks. The transaction
+supersedes the old work, preserves its failure evidence and issues new work with distinct authorization.
+Only the successor can resume. Reopening a Journey never replays an uncertain send.
 The local Journey page supports migration for eligible unowned legacy Journeys.
 See [the operator guide](quality-journey-operator-guide.md) for worker availability and recovery.
 
@@ -43,6 +47,14 @@ See [the operator guide](quality-journey-operator-guide.md) for worker availabil
 New Journeys group Discovery and scenario drafting into **Scenario design** in the timeline. **Scenario review**
 shows the proposal for approval. The grouping preserves canonical stages, revision identities, commands and
 approval gates. Existing Journeys retain their recorded workflow.
+
+At managed scenario review, the optional regression design pass uses the Journey provider and evidence-backed
+project summaries. Only issued citation indices and supported input transformations can be returned for review.
+The suggestions have no execution authority. Selecting proposals requests a fresh analysis revision in the same
+Journey. This requires the exact undecided portfolio, matching design version, no active workers, and no execution.
+Previous artifacts remain historical. New criteria require review, fresh route-scoped discovery and a new portfolio.
+Current examples supply the operands for deterministic checks. Neither the provider response nor historical data
+is executable input.
 
 The Journey detail page polls a project- and Journey-scoped snapshot every ten seconds while visible. The current
 task shows a sanitized runtime observation for internally hosted Journeys: queued, running, waiting, blocked,
@@ -362,3 +374,25 @@ For implementation boundaries, see [process supervision](../tasks/internal/journ
 ## Internal pause and restart (M11)
 
 [M11 recovery](quality-journey-recovery.md) fences canonical worker authority before stopping original owned local turns. Accepted artifacts remain independently recoverable, and unproved provider effects remain UNKNOWN. Human waits create no model turns; resume and deferred terminal publication retain their canonical transactions and human gates.
+
+### Supplemental investigation at report review
+
+An active app-managed Journey can investigate each inconclusive failed scenario independently.
+ASK requires explicit start. BALANCED and FULL permit automatic follow-up after managed triage.
+The coordinator verifies the active report, assignment, cycle and sealed report bytes. It supplies
+approved intent and requirements, scoped execution steps and filtered project memory, excluding prior
+investigation conclusions. The Investigator can choose up to three experiments per round. It starts with six checks and earns
+three additional checks when new reliable evidence arrives near the limit. It stops at 18 checks,
+nine planning rounds, two consecutive unproductive batches, the time budget, or a justified stop.
+A reproduction-only stop prompts a request for a controlled comparison when scope permits. Public
+browser actions require a current signed-out recheck grant. The guarded observer enforces the route
+and interaction boundaries. No provider can request arbitrary scripts, credentials or unrestricted URLs.
+
+A separate Triager receives the observations, approved context and Investigator interpretation.
+The coordinator verifies the experiment ledger and evidence citations, then rechecks scope before
+saving. JourneyInvestigationAttempt binds each attempt to the exact project, Journey, report hash
+and scenario. A unique attempt number fences duplicate claims. The managed worker and provider
+reservations bound each run, with a ten-minute recovery lease and three attempts per scenario for this protocol.
+Earlier JourneyInvestigation records remain readable. Understandings projects the latest verified
+supplemental assessment and separately cited observations. Each observation must reference reliable
+browser checks. Sealed execution alone cannot support a new observation. Original execution, review, consent and closure remain independent.

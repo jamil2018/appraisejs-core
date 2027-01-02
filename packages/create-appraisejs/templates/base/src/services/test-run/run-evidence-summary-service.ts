@@ -1,3 +1,5 @@
+import { advancedMetricSchema } from '@/lib/engine-native/advanced-artifact-bundle'
+import { nativeVariableDiagnostic } from '@/lib/engine-native/native-variable-diagnostic'
 import prisma from '@/config/db-config'
 import {
   independentScenarioMatcher,
@@ -21,6 +23,9 @@ import {
   type ReportByteVerification,
 } from './journey-report-seal'
 import { testRunEvidenceLinks } from './test-run-evidence-links'
+import { readNativeArtifact } from '@/lib/engine-native/artifact'
+import { hashRuntimeCapsuleValue } from '@/lib/runtime-capsule/contracts'
+import { verifyNativeQualificationReceipt } from '@/services/engine-native/qualification-history'
 
 export type TestRunEvidenceHealthValue =
   | 'valid'
@@ -64,7 +69,13 @@ export type RunEvidenceSummary = {
   logExcerpt: string[]
   completed: boolean
 }
-type EvidenceClient = Pick<PrismaClient, 'testRun' | 'testRunLog'>
+type EvidenceClient = Pick<PrismaClient, 'testRun' | 'testRunLog'> &
+  Partial<
+    Pick<
+      PrismaClient,
+      'report' | 'engineNativeRunPermission' | 'engineNativeCredentialIssue' | 'engineNativeRunArtifact' | '$queryRaw'
+    >
+  >
 
 type TestRunForEvidence = NonNullable<Awaited<ReturnType<typeof loadTestRunForEvidence>>>
 type ScenarioForEvidence = ParsedReport['features'][number]['scenarios'][number]
@@ -192,6 +203,7 @@ async function loadTestRunForEvidence(runId: string, client: EvidenceClient = pr
     where: { runId, ...scope },
     include: {
       targetProject: true,
+      engineNativeQualification: { include: { artifact: true } },
       ...journeyReportSealInclude,
       testCases: {
         include: {
@@ -310,6 +322,241 @@ function summaryFromClassification(
   }
 }
 
+async function summarizeNativeRunEvidence(testRun: TestRunForEvidence, client: EvidenceClient, logExcerpt: string[]) {
+  const counts = { ...emptyCounts(), expectedTestCases: testRun.testCases.length }
+  const invalid = (reason: string, health: TestRunEvidenceHealthValue = 'invalid_stale_runtime') =>
+    summaryFromClassification(
+      testRun,
+      { evidenceHealth: health, blockers: [reason], missingArtifacts: [], counts },
+      logExcerpt,
+    )
+  const receipt = testRun.engineNativeQualification
+  if (
+    !receipt ||
+    receipt.testRunId !== testRun.id ||
+    receipt.environmentId !== testRun.environmentId ||
+    testRun.runtimeCapsule ||
+    testRun.runtimeCapsuleExecutionAttempt
+  )
+    return invalid('Native TestRun has no exact receipt binding.')
+  if (testRun.intent === 'QUALITY_JOURNEY') {
+    try {
+      const binding = testRun.qualityJourneyExecutionBinding
+      const cycle = binding?.executionCycle
+      if (
+        !binding ||
+        !cycle ||
+        receipt.journeyExecutionCycleId !== cycle.id ||
+        testRun.environmentSnapshotHash !== cycle.environmentSnapshotHash ||
+        testRun.environmentSnapshotJson !== cycle.environmentSnapshotJson
+      )
+        throw Error('Native Journey cycle')
+      const frozen = JSON.parse(cycle.preparedCapsulesJson)
+      if (hashRuntimeCapsuleValue(frozen) !== cycle.preparedCapsulesHash) throw Error('Native Journey frozen scope')
+      const selected = frozen.find(
+        (s: { preparedCapsuleId: string }) => s.preparedCapsuleId === binding.preparedCapsuleId,
+      )
+      if (
+        selected?.retainedNativeSource?.artifactHash !== receipt.artifactHash ||
+        selected.nativeTarget !== receipt.engine
+      )
+        throw Error('Native Journey source')
+      if (testRun.qualityJourneyExecutionEvidence) {
+        const envelope = JSON.parse(testRun.qualityJourneyExecutionEvidence.evidenceJson)
+        if (
+          hashRuntimeCapsuleValue(envelope) !== testRun.qualityJourneyExecutionEvidence.receiptHash ||
+          envelope.nativeReceiptHash !== receipt.receiptHash ||
+          envelope.nativeArtifactHash !== receipt.artifactHash ||
+          envelope.nativePolicyScope !== receipt.policyScope
+        )
+          throw Error('Native Journey evidence seal')
+      }
+    } catch {
+      return invalid('Native Journey run does not match its frozen execution authority.')
+    }
+  } else if (receipt.journeyExecutionCycleId) return invalid('Native Journey evidence is not an independent run.')
+
+  if (receipt.cancelledAt && testRun.status === 'CANCELLED' && testRun.result === 'CANCELLED') {
+    if (receipt.ownedProcessGroupId !== null) {
+      try {
+        const closure = JSON.parse(receipt.closureJson ?? 'null')
+        if (
+          closure.kind !== 'group_exit_observed' ||
+          closure.groupId !== receipt.ownedProcessGroupId ||
+          !['NEVER_LAUNCHED', 'CLOSE_ACKNOWLEDGED'].includes(closure.runtimeBrowserCleanup) ||
+          closure.supervisorProtocol !== 'appraise.owned-supervisor/v1'
+        )
+          throw Error('closure')
+      } catch {
+        return invalid('Native cancellation has no verified browser/process closure.', 'infrastructure_failure')
+      }
+    }
+    return invalid('Native execution was stopped; no completed test evidence is available.', 'invalid_missing_report')
+  }
+  if (receipt.status !== 'COMPLETED')
+    return invalid(
+      receipt.status === 'RUNNING' ? 'Native qualification is in progress.' : 'Native qualification did not complete.',
+      receipt.status === 'ERROR' ? 'infrastructure_failure' : 'invalid_missing_report',
+    )
+  try {
+    if (!client.report) throw Error('Native report storage unavailable.')
+    if (receipt.engine !== 'playwright' && receipt.engine !== 'selenium') throw Error('Unknown native engine.')
+    const retained = readNativeArtifact({
+      projectId: testRun.targetProjectId,
+      engine: receipt.engine,
+      artifactHash: receipt.artifactHash,
+      artifactJson: receipt.artifact.artifactJson,
+    })
+    if (
+      receipt.artifact.executableHash !== retained.artifact.executableHash ||
+      receipt.artifact.planHash !== retained.artifact.planHash
+    )
+      throw Error('Native source metadata changed.')
+    const result = verifyNativeQualificationReceipt(receipt, retained)
+    if (
+      [
+        'http-loopback-credential-broker-v1',
+        'http-loopback-credential-dom-v1',
+        'http-loopback-credential-login-v1',
+        'http-loopback-credential-auth-v1',
+      ].includes(receipt.policyScope ?? '')
+    ) {
+      if (!client.engineNativeCredentialIssue) throw Error('Native credential ledger unavailable.')
+      const { verifyNativeQualificationCredentialLedger } =
+        await import('@/services/engine-native/qualification-history')
+      await verifyNativeQualificationCredentialLedger(
+        { engineNativeCredentialIssue: client.engineNativeCredentialIssue },
+        receipt,
+        retained,
+      )
+    }
+    if (
+      receipt.policyScope === 'http-loopback-per-request-v1' ||
+      receipt.policyScope === 'https-loopback-per-request-v1' ||
+      receipt.policyScope === 'https-direct-authorized-per-request-v1' ||
+      receipt.policyScope === 'https-direct-session-authorized-per-request-v1' ||
+      receipt.policyScope === 'http-loopback-credential-login-v1' ||
+      receipt.policyScope === 'http-loopback-credential-auth-v1'
+    ) {
+      if (!client.engineNativeRunPermission) throw Error('Native permission ledger unavailable.')
+      const { verifyNativeQualificationPermissionLedger } =
+        await import('@/services/engine-native/qualification-history')
+      await verifyNativeQualificationPermissionLedger(
+        { engineNativeRunPermission: client.engineNativeRunPermission },
+        receipt,
+        retained,
+      )
+    }
+    if (
+      receipt.artifactManifestHash ||
+      retained.artifact.files.some(
+        f => f.path === 'actions.cjs' && f.source.includes('// appraise-native-artifact-custody: v1'),
+      )
+    ) {
+      if (!client.engineNativeRunArtifact || !client.$queryRaw)
+        throw Error('Native staged artifact custody unavailable.')
+      const { verifyNativeQualificationArtifactLedger } = await import('@/services/engine-native/qualification-history')
+      await verifyNativeQualificationArtifactLedger(
+        { engineNativeRunArtifact: client.engineNativeRunArtifact, $queryRaw: client.$queryRaw.bind(client) },
+        receipt,
+        retained,
+        result,
+      )
+    }
+    const membership = new Map(testRun.testCases.map(c => [c.testCaseId, c]))
+    if (result.cases.length !== membership.size || membership.size !== testRun.testCases.length)
+      throw Error('Native membership changed.')
+    const reports = await client.report.findMany({
+      where: { testRunId: testRun.id, targetProjectId: testRun.targetProjectId },
+      include: {
+        features: { include: { scenarios: { include: { steps: { orderBy: { order: 'asc' } } } } } },
+        testCases: true,
+      },
+    })
+    if (reports.length !== 1 || reports[0].features.length !== 1) throw Error('Native report projection missing.')
+    const scenarios = reports[0].features[0].scenarios
+    if (scenarios.length !== result.cases.length || reports[0].testCases.length !== result.cases.length)
+      throw Error('Native report case mapping changed.')
+    if (reports[0].features[0].uri !== 'native:' + retained.artifactHash)
+      throw Error('Native report source binding changed.')
+    for (const c of result.cases) {
+      const m = membership.get(c.caseId)
+      const matching = scenarios.filter(s => s.cucumberId === c.caseId && s.type === 'native')
+      if (
+        !m ||
+        matching.length !== 1 ||
+        m.status !== 'COMPLETED' ||
+        m.result !== (c.status === 'passed' ? 'PASSED' : c.status === 'failed' ? 'FAILED' : 'UNTESTED')
+      )
+        throw Error('Native TestRun case mapping changed.')
+      const scenario = matching[0]
+      const title = retained.artifact.cases.find(item => item.caseId === c.caseId)?.title ?? receipt.caseTitle
+      if (!title || scenario.name !== title) throw Error('Native report title changed.')
+      const links = reports[0].testCases.filter(
+        link =>
+          link.testCaseId === c.caseId && link.reportScenarioId === scenario.id && link.testRunTestCaseId === m.id,
+      )
+      if (links.length !== 1 || scenario.steps.length !== c.steps.length)
+        throw Error('Native report case relation changed.')
+      const mappings = retained.artifact.stepMappings.filter(s => s.caseId === c.caseId)
+      for (const [i, s] of scenario.steps.entries()) {
+        const expected = c.steps[i]
+        const status =
+          expected.status === 'passed'
+            ? 'PASSED'
+            : expected.status === 'failed'
+              ? 'FAILED'
+              : expected.status === 'skipped'
+                ? 'SKIPPED'
+                : 'UNDEFINED'
+        if (
+          s.errorMessage !==
+            (expected.status === 'failed'
+              ? 'Native assertion failed.'
+              : expected.status === 'error'
+                ? 'Native execution error.'
+                : null) ||
+          s.nativeFlowSkipReason !== (expected.status === 'skipped' ? (expected.skipReason ?? null) : null) ||
+          s.nativeDiagnosticJson !==
+            ('diagnostic' in expected && expected.diagnostic !== undefined
+              ? JSON.stringify(nativeVariableDiagnostic.parse(expected.diagnostic))
+              : null) ||
+          s.nativeAdvancedMetricJson !==
+            ('advancedMetric' in expected && expected.advancedMetric !== undefined
+              ? JSON.stringify(advancedMetricSchema.parse(expected.advancedMetric))
+              : null) ||
+          s.matchLocation !== 'native:' + expected.stepId ||
+          s.name !== mappings[i].action.id ||
+          s.status !== status ||
+          s.duration !== String(Math.round((expected.durationMs ?? 0) * 1e6)) ||
+          s.order !== i + 1
+        )
+          throw Error('Native report step changed.')
+      }
+    }
+    const blocked = result.cases.some(c => c.status === 'error' || c.status === 'skipped')
+    const expectedResult = blocked ? 'BLOCKED' : result.cases.some(c => c.status === 'failed') ? 'FAILED' : 'PASSED'
+    if (testRun.status !== 'COMPLETED' || testRun.result !== expectedResult) throw Error('Native run outcome changed.')
+    counts.features = 1
+    counts.scenarios = result.cases.length
+    counts.matchedScenarios = result.cases.length
+    counts.steps = result.cases.reduce((sum, c) => sum + c.steps.length, 0)
+    return summaryFromClassification(
+      testRun,
+      {
+        evidenceHealth: blocked ? 'infrastructure_failure' : 'valid',
+        blockers: blocked ? ['Native runner was blocked or incomplete.'] : [],
+        missingArtifacts: [],
+        counts,
+      },
+      logExcerpt,
+      result.cases.some(c => c.status === 'failed') ? ['Native assertion failed.'] : [],
+    )
+  } catch {
+    return invalid('Native receipt, source, or report projection could not be verified.')
+  }
+}
+
 export async function summarizeRunEvidence(
   runId: string,
   client: EvidenceClient = prisma,
@@ -322,6 +569,7 @@ export async function summarizeRunEvidence(
   }
 
   const logExcerpt = tailExcerpt(testRun.logs?.logs)
+  if (testRun.engineNativeQualification) return summarizeNativeRunEvidence(testRun, client, logExcerpt)
   const missingArtifacts: string[] = []
   const blockers: string[] = []
 

@@ -1,3 +1,4 @@
+import { currentReviewedGroup } from './journey-suite-custody'
 import { groupedRunId, preparedRunMembers, matchesRunCases } from '@/lib/quality-journey/execution-groups'
 import { assertDesignMappings } from './journey-design-gates-service'
 import { exactReviewedScenarioRevision } from './prepared-scenario-approval'
@@ -17,6 +18,7 @@ import {
   automationTargetBindingSchema,
   hashAutomationMaterialization,
   hashAutomationTargetBinding,
+  targetHashes,
   preparedRuntimeCapsuleSchema,
 } from '@/lib/quality-journey/automation-contracts'
 import { hashResourceResolutionBundle, resourceResolutionBundleSchema } from '@/lib/quality-journey/discovery-contracts'
@@ -683,25 +685,13 @@ async function readMaterializationSource(
       canonicalContractJson(packet) !== targetBinding.bindingJson ||
       hashAutomationTargetBinding(packet) !== targetBinding.testCaseHash ||
       hashAutomationMaterialization(packet.testCase.steps) !== targetBinding.stepHash ||
-      hashAutomationMaterialization({
-        targetProjectId: packet.targetProjectId,
-        moduleId: packet.moduleId,
-        suite: packet.suite,
-      }) !== targetBinding.suiteHash ||
-      hashAutomationMaterialization({
-        schemaVersion: packet.schemaVersion,
-        targetProjectId: packet.targetProjectId,
-        moduleId: packet.moduleId,
-        suite: { name: packet.suite.name, description: packet.suite.description },
-        testCase: {
-          title: packet.testCase.title,
-          description: packet.testCase.description,
-          steps: packet.testCase.steps,
-        },
-      }) !== targetBinding.semanticHash
+      targetHashes(packet).suiteHash !== targetBinding.suiteHash ||
+      targetHashes(packet).semanticHash !== targetBinding.semanticHash
     )
       return refuse('MATERIALIZATION_BINDING_CANONICAL_HASH_OR_SCOPE')
-    if (!retainedExecution) {
+    if (!retainedExecution && packet.suite.membership) {
+      if (!(await currentReviewedGroup(tx, packet))) return refuse('MATERIALIZATION_CURRENT_BINDING_CONTENT_CHANGED')
+    } else if (!retainedExecution) {
       const [suite, testCase, steps] = await Promise.all([
         tx.testSuite.findUnique({
           where: { id: packet.suite.id },
@@ -711,6 +701,8 @@ async function readMaterializationSource(
             moduleId: true,
             name: true,
             description: true,
+            // Historical shared owners can overlap one root. Validate this individual
+            // association here. Fresh Run authority checks the entire live suite.
             testCases: { where: { id: packet.testCase.id }, select: { id: true }, take: 2 },
           },
         }),

@@ -1,3 +1,4 @@
+import { recordJourneyKnowledge } from './project-knowledge-service'
 import { regressionRef } from '@/lib/quality-journey/regression-scope'
 import { readAppManagedAnalysisCorrectionIssuanceInTransaction } from './app-managed-analysis-correction'
 import { parseAnalysisCriteriaFeedback } from '@/lib/quality-journey/analysis-feedback'
@@ -1534,6 +1535,7 @@ async function decideQualityJourneyAnalysisInTransaction(
       ? readAnalysisDiscoveryTarget(priorArtifact.artifactJson)
       : await prepareManagedAnalysisDiscoveryTarget(journey, command.payload.discoveryTargetUrl, tx, pages)
     await ensureAnalysisDecision({ command, journey, revision, reviewHash, discoveryTarget }, tx)
+    if (!priorDecision) await recordJourneyKnowledge(tx, journey.targetProjectId, journey.id)
     await ensureQualityJourneyDiscoveryForApprovedAnalysis(
       { journeyId: journey.id, targetProjectId: journey.targetProjectId },
       tx,

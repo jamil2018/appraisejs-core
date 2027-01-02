@@ -3,7 +3,12 @@ import { builtInStepDefinitions } from '../../../packages/cucumber-runtime/src/s
 import { computeStepDefinitionHashes } from '../../../packages/cucumber-runtime/src/step-definitions/contracts'
 import { defaultOperationDefinitions } from '@/lib/operation-catalog'
 import { hashAutomationMaterialization } from '@/lib/quality-journey/automation-contracts'
-import { pinnedDiscoveryOperation, projectAppManagedDiscoverySelection } from './app-managed-discovery-projection'
+import { featureMapSchema } from '@/lib/quality-journey/discovery-contracts'
+import {
+  projectFeatureMap,
+  pinnedDiscoveryOperation,
+  projectAppManagedDiscoverySelection,
+} from './app-managed-discovery-projection'
 
 const hash = `sha256:${'a'.repeat(64)}`
 const definition = builtInStepDefinitions.find(row => row.identity.id === 'browser.navigation.goto')!
@@ -118,4 +123,30 @@ describe('managed Discovery pinned executable resources', () => {
       'conflicts with its pinned operation',
     )
   })
+})
+
+it('binds feature relationships to selected observations and sorted requirements only', () => {
+  const feature = {
+    path: ['Browse', 'Search'],
+    factIndexes: [4],
+    requirementIndexes: [0],
+    relationships: [{ target: 1, kind: 'opens' as const }],
+  }
+  const project = () =>
+    projectFeatureMap(
+      [feature, { ...feature, path: ['Details'], relationships: [] }],
+      [1, 4],
+      [{ observationId: 'one' }, { observationId: 'two' }],
+      [{ requirementId: 'b' }, { requirementId: 'a' }],
+    )
+  expect(featureMapSchema.parse(project())[0]).toMatchObject({ observationIds: ['two'], requirementIds: ['a'] })
+  feature.relationships[0].target = 0
+  expect(featureMapSchema.safeParse(project()).success).toBe(false)
+  feature.relationships[0].target = 2
+  expect(featureMapSchema.safeParse(project()).success).toBe(false)
+  feature.factIndexes = [3]
+  expect(project).toThrow(/outside selected/)
+  feature.factIndexes = [1]
+  feature.requirementIndexes = [5]
+  expect(project).toThrow(/outside selected/)
 })

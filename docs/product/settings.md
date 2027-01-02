@@ -1,6 +1,6 @@
 # Set defaults for new work
 
-**Settings** opens **Personal defaults**. Choose **Appearance**, **Project defaults**, **Workspace links** or
+**Settings** opens **Personal defaults**. Choose **AI providers**, **Appearance**, **Project defaults**, **Workspace links** or
 **Help** directly in the sidebar. On a small screen, reopen the navigation menu to choose a section.
 
 In **Personal defaults**, expand a group, make your choices and select **Save personal defaults**.
@@ -44,6 +44,12 @@ To restore inheritance, clear the project field or select **Inherit personal def
 - A preference cannot expand reviewed scope. A verified design still requires its exact environment and Chromium.
   Review the actual run permission. An environment preference grants no lasting access to credentials.
   Changing settings leaves earlier runs, evidence, approvals and saved work intact.
+
+## Repository
+
+After connecting a repository, open **Settings → Project defaults → Repository** to include a
+[GitHub Actions workflow](running-tests.md#run-them-in-github-actions). This is off by default for each new connection.
+Saving the setting only changes the next review. Turning it off leaves existing workflow files and triggers intact.
 
 ## Workspace and authoring
 

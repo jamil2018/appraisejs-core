@@ -34,7 +34,7 @@ const issued = new WeakSet<Page>()
 
 export function guardObserverPage(
   page: Page,
-  scope: ObserverScope,
+  scope: ObserverScope & { publicExamples?: boolean },
   onPartialRender?: (reason: string) => void,
   readDocument?: Parameters<typeof guardVerifiedPage>[3],
 ) {

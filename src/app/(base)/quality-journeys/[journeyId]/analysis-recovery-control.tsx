@@ -81,6 +81,12 @@ function RecoveryButton({
     <>
       {choice && (!stalledAttempt || choice.attemptId === stalledAttempt) && (
         <div className="space-y-2">
+          {choice.kind === 'interrupted' && (
+            <p className="text-sm text-muted-foreground">
+              ChatGPT disconnected before confirming a reply. The earlier request will stay marked unknown. Both
+              requests may count toward usage.
+            </p>
+          )}
           {choice.kind === 'environment' && (
             <p className="text-sm text-muted-foreground">
               Appraise can link the selected environment to the saved criteria without asking the agent again.
@@ -109,9 +115,11 @@ function RecoveryButton({
                   : 'Retry browser exploration'
                 : pending
                   ? 'Resuming…'
-                  : choice.kind === 'replacement'
-                    ? 'Resume criteria revision'
-                    : 'Finish saving criteria'}
+                  : choice.kind === 'interrupted'
+                    ? 'Start new analysis request'
+                    : choice.kind === 'replacement'
+                      ? 'Resume criteria revision'
+                      : 'Finish saving criteria'}
             </Button>
           )}
         </div>

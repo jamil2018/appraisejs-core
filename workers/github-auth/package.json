@@ -1,0 +1,17 @@
+{
+  "name": "appraisejs-github-auth",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "wrangler deploy --dry-run",
+    "setup": "node setup.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  },
+  "dependencies": {
+    "jose": "6.3.1"
+  }
+}

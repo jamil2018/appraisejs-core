@@ -1,3 +1,4 @@
+import { portableOperation } from './portable-operation'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
 import { nativeContracts, nativeOperation } from '@/lib/native-compiler/capabilities'
 import { compileNativePlan, compilePortablePlaywrightPlan, type NativePlan } from '@/lib/native-compiler/compiler'
@@ -82,10 +83,11 @@ function hasCurrentHandler({ operation }: PreparedStep) {
   )
 }
 
-function unsupportedReason(manifest: PreparedManifest, step: PreparedStep, index: number) {
+function unsupportedReason(manifest: PreparedManifest, step: PreparedStep, index: number, portable: boolean) {
   const { id } = step.operation
   if (!nativeContracts.has(id) && !journeyContract(id)) return 'Export does not support this kind of step yet.'
-  if (!hasCurrentHandler(step)) return 'This step was prepared with another version of AppraiseJS. Prepare it again.'
+  if (portable ? !portableOperation(step.operation) : !hasCurrentHandler(step))
+    return 'This step was prepared with another version of AppraiseJS. Prepare it again.'
   if (index === 0 && id !== nativeOperation.navigate && id !== journeyOperation.goto)
     return 'An exported test must start by opening a page.'
   if (!exportStep(manifest, step)) return 'Export cannot reproduce the approved values or element for this step.'
@@ -100,7 +102,7 @@ function openedSites({ steps }: PreparedManifest) {
 }
 
 /** Decide whether an approved, prepared check can become standalone code. This does not affect which runner AppraiseJS uses. */
-export function assessJourneyExport(manifestJson: string): JourneyExportCompatibility {
+export function assessJourneyExport(manifestJson: string, portable = false): JourneyExportCompatibility {
   const native = assessNativeJourneyCompatibility(manifestJson)
   if (native.eligible) return { eligible: true, operations: native.operations, selenium: true }
   const parsed = preparedManifest.safeParse(readJson(manifestJson))
@@ -114,7 +116,7 @@ export function assessJourneyExport(manifestJson: string): JourneyExportCompatib
     return { eligible: false, reason: 'Export supports tests with one to 128 operations.' }
   if (openedSites(manifest).size > 1) return { eligible: false, reason: 'Export supports tests that stay on one site.' }
   for (const [index, step] of steps.entries()) {
-    const reason = unsupportedReason(manifest, step, index)
+    const reason = unsupportedReason(manifest, step, index, portable)
     if (reason) return { eligible: false, reason, stepId: step.stepId, operationId: step.operation.id }
   }
   const selenium = steps.every(step =>
@@ -146,6 +148,11 @@ export function exportReviewedJourney(input: ReviewedCompilation & { changesData
   }
 }
 
+const portablePlan = {
+  ...exportPlan,
+  assess: (json: string) => assessJourneyExport(json, true),
+  operation: portableOperation,
+}
 const portableAssertions = new Set<string>([nativeOperation.title, nativeOperation.urlContains])
 
 /** Opening the configured page, its title and optionally its route. These exports keep their original source. */
@@ -160,13 +167,16 @@ function isPageCheck(steps: Array<{ operation: { id: string } }>) {
 }
 
 /** Compile one approved check without any site address, so it can run against any deployment of the same app. */
-export function compileReviewedPortablePlaywright(input: ReviewedNativeSource & { changesData?: boolean }) {
+export function compileReviewedPortablePlaywright(
+  input: ReviewedNativeSource & { changesData?: boolean },
+  reference?: string,
+) {
   const manifest = preparedManifest.parse(readJson(input.identity.manifestJson))
   const { steps, approvedStepIds } = isPageCheck(manifest.steps)
     ? normalizeReviewedJourney(input)
-    : normalizeReviewedJourney(input, exportPlan)
+    : normalizeReviewedJourney(input, portablePlan)
   if (!steps.every(isPortable)) throw new Error('This check names one site address. Check the page path instead.')
-  return { ...compilePortablePlaywrightPlan(steps, input.changesData), approvedStepIds, steps }
+  return { ...compilePortablePlaywrightPlan(steps, input.changesData, false, reference), approvedStepIds, steps }
 }
 
 export function isPortable({ operationId, inputs }: NativePlan['steps'][number]) {

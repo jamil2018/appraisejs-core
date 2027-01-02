@@ -5,13 +5,13 @@ import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetState
 
 import type { FlowBlock } from '@/types/diagram/diagram'
 
-import type { AuthoredFlow } from './authored-flow-model'
+import type { AuthoredFlow, DisplayFlow } from './authored-flow-model'
 import { groupedNodeIds, updatedFlowBlockMembership } from './authored-flow-blocks'
 import type { DiagramNodeData } from './flow-diagram-surface'
 import type { FlowInvocationController } from './flow-invocation-controller'
 
 type FlowGraphOptions = {
-  flow: AuthoredFlow
+  flow: DisplayFlow
   controller: Pick<FlowInvocationController, 'flowBlocks' | 'removeNode' | 'moveNode' | 'reorderNodes'>
   onEdit: (nodeId: string) => void
   onInsert: (nodeId: string) => void
@@ -23,16 +23,6 @@ function distinctBlockMembership(blocks: FlowBlock[]): Map<string, string> {
   return memberships
 }
 
-function displayParameterValue(value: unknown): string {
-  if (typeof value === 'string') return value || 'Not set'
-  if (value === undefined) return 'Not set'
-  try {
-    return JSON.stringify(value) ?? String(value)
-  } catch {
-    return String(value)
-  }
-}
-
 export function isValidFlowConnection(
   connection: Pick<Connection, 'source' | 'target'>,
   membership: ReadonlyMap<string, string>,
@@ -42,7 +32,7 @@ export function isValidFlowConnection(
 }
 
 function flowNodes(
-  flow: AuthoredFlow,
+  flow: DisplayFlow,
   onEdit: (nodeId: string) => void,
   onInsert: (nodeId: string) => void,
   onRemove: (nodeId: string) => void,
@@ -64,10 +54,7 @@ function flowNodes(
     data: {
       label: item.node.label,
       gherkinStep: item.node.gherkinStep,
-      parameters: Object.entries(item.node.invocation.inputs).map(([name, value]) => ({
-        name,
-        value: displayParameterValue(value),
-      })),
+      action: item.action,
       onEdit,
       onInsert,
       onRemove,
@@ -285,7 +272,9 @@ export function useFlowNodeSearch(flow: AuthoredFlow) {
     const normalizedQuery = query.trim().toLowerCase()
     if (!normalizedQuery) return []
     return flow.filter(item =>
-      `${item.node.label} ${item.node.gherkinStep ?? ''}`.toLowerCase().includes(normalizedQuery),
+      `${item.node.label} ${item.node.gherkinStep ?? ''} ${item.node.invocation.step.id}`
+        .toLowerCase()
+        .includes(normalizedQuery),
     )
   }, [flow, query])
   const close = useCallback(() => setIsOpen(false), [])

@@ -37,11 +37,15 @@ export function exactReviewedScenarioRevision(scenario: Prepared['materializatio
   }
 }
 
+export function automaticNativeDecision(key?: string) {
+  return process.env.APPRAISE_ENGINE_NATIVE_REVIEW === '1' && key?.startsWith('chat-scenarios:autonomy:')
+}
+
 export function readApprovedScenario(prepared: Prepared) {
   const { materialization: material } = prepared
   const { scenarioRevision: scenario, portfolioRevision: portfolio, decision } = material
   const exact = exactReviewedScenarioRevision(scenario)
-  if (!exact) return null
+  if (!exact || automaticNativeDecision(decision.idempotencyKey)) return null
   if (hash(exact) !== material.scenarioContentHash || scenario.contentHash !== material.scenarioContentHash) return null
   if (
     !matches(portfolio, {
@@ -95,7 +99,7 @@ export async function verifiedApprovalChain(
       where: { id, portfolioRevision: { targetProjectId: scope.targetProjectId, journeyId: scope.journeyId } },
       include: includeDecision,
     })
-    if (!current) return false
+    if (!current || automaticNativeDecision(current.idempotencyKey)) return false
     const scenario = current.scenarioRevision,
       portfolio = current.portfolioRevision
     if (

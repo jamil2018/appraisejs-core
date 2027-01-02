@@ -59,6 +59,7 @@ it('opens commands from the toolbar without inserting text or replacing a draft'
   const user = userEvent.setup()
   render(<ConversationComposer projectId="project-1" allowProviderReply />)
   const message = screen.getByRole('textbox', { name: 'Message the assistant' })
+  expect(screen.queryByText(/receives this message|Workspace changes and approvals/)).toBeNull()
   const commands = screen.getByRole('button', { name: 'Chat commands' })
   const send = screen.getByRole('button', { name: 'Send message' })
   expect(send).toBeDisabled()
@@ -131,7 +132,7 @@ it('explains disabled providers without changing the chat selection', async () =
   const claude = await screen.findByRole('option', { name: 'Claude Code' })
   expect(claude).toHaveAttribute('aria-disabled', 'true')
   await user.hover(claude.parentElement!)
-  expect(await screen.findByText('Set up Claude Code in Integrations → AI providers to use it.')).toBeVisible()
+  expect(await screen.findByText('Set up Claude Code in Settings → AI providers to use it.')).toBeVisible()
   expect(screen.getByRole('option', { name: 'ChatGPT' })).toHaveAttribute('aria-selected', 'true')
 })
 

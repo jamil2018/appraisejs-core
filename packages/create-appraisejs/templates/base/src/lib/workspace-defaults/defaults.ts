@@ -69,7 +69,10 @@ export const personalDefaultsSchema = z
     reportView: z.enum(['overview', 'detail']).optional(),
   })
   .strict()
-export type PersonalDefaults = z.infer<typeof personalDefaultsSchema>
+export const nativePersonalDefaultsSchema = personalDefaultsSchema.extend({
+  newProjectEngine: z.enum(['PLAYWRIGHT', 'SELENIUM']).optional(),
+})
+export type PersonalDefaults = z.infer<typeof nativePersonalDefaultsSchema>
 
 const environmentId = z
   .string()

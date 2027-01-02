@@ -33,7 +33,7 @@ async function chatGptDiscussion(account: string | null, model: string) {
     model,
   )
   if (bound.status !== 'ready')
-    throw new ServiceError('Check ChatGPT in Integrations → AI providers and try again.', 'CONFLICT')
+    throw new ServiceError('Check ChatGPT in Settings → AI providers and try again.', 'CONFLICT')
   return Object.assign(bound.send, {
     identity: { accountFingerprint: account, protocol: 'chatgpt-plan-responses/v1' as const },
   })
@@ -92,7 +92,7 @@ export async function replyToJourneyDiscussion(input: {
   const provider = journey.managedWorkerProvider
   const name = chatReplyProviderNames[provider]
   const model = journey.managedWorkerModel ?? (await getManagedJourneyModelOptions(provider))?.[0]?.value
-  if (!model) throw new ServiceError('Check ' + name + ' in Integrations → AI providers and try again.', 'CONFLICT')
+  if (!model) throw new ServiceError('Check ' + name + ' in Settings → AI providers and try again.', 'CONFLICT')
   const revision = JSON.parse(journey.activeRevisionIdsJson).analysis
   const analysis =
     typeof revision === 'string'

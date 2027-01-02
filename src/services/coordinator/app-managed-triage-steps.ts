@@ -1,7 +1,9 @@
 import type { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import { hashQualityJourneyExecutionValue as hash } from '@/lib/quality-journey'
-import { designPinSchema } from '@/lib/quality-journey/designer-pin'
+import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
+import { publicTerm } from '../../../packages/cucumber-runtime/src/verified-navigation'
+import { readDesignPin } from '@/lib/quality-journey/designer-pin'
 import { reviewSealedRuns } from './app-managed-operator-triage'
 import type { readAppManagedTriageEvidence } from './app-managed-triage-evidence'
 import type { TriageInput } from './quality-journey-triage-input'
@@ -49,21 +51,38 @@ function preparedSteps(
   }
 }
 
-function hasVerifiedDesign(enrichmentJson: string | undefined) {
-  try {
-    const note = JSON.parse(enrichmentJson ?? '{}').feasibilityNotes?.[0]
-    return designPinSchema.safeParse(JSON.parse(note)).success
-  } catch {
-    return false
-  }
+const publicValue = z.string().min(1).max(80).refine(publicTerm)
+const comparisonSchema = z
+  .object({
+    caseId: z.string(),
+    index: z.number().int().nonnegative(),
+    rule: z
+      .object({ source: z.literal('public'), variant: z.string(), first: z.boolean(), articlesOnly: z.boolean() })
+      .passthrough(),
+    region: z.enum(['main', 'header']),
+    query: publicValue,
+    expected: publicValue,
+    actual: publicValue,
+    check: z.enum(['field', 'empty', 'suggestion']),
+  })
+  .strict()
+
+// Only accept the exact public rule, case, operation and successful comparison sealed by this run.
+function comparison(value: unknown, caseId: string | undefined, index: number, operation: string, pin?: string) {
+  const parsed = comparisonSchema.safeParse(value)
+  if (!parsed.success || !pin) return
+  const data = parsed.data
+  if (data.caseId !== caseId || data.index !== index || hashCanonical(['public-record/v1', null, data.rule]) !== pin)
+    return
+  const field = data.check === 'field'
+  if (
+    operation !== (field ? 'browser.assertions.value' : 'browser.text.assertion.assert.element.equals.text') ||
+    data.actual !== (field ? data.query : data.expected)
+  )
+    return
+  return { ...data, queryLength: data.query.length }
 }
 
-/**
- * The Cucumber report names each assertion but not the value it compared, so a
- * reviewer cannot tell from the report alone that a passing step checked the
- * approved text. Add that value only where the approved step already states it.
- * Selectors, inputs and values selected at run time are never sent.
- */
 export async function readReportedSteps(
   input: TriageInput,
   artifacts: Awaited<ReturnType<typeof readAppManagedTriageEvidence>>,
@@ -91,16 +110,24 @@ export async function readReportedSteps(
     const approved = approvedStepsSchema.safeParse(
       input.scenarios.find(s => s.revisionId === scenarioRevisionId)?.intent.steps,
     )
-    const verifiedDesign = hasVerifiedDesign(
-      revisions.find(r => r.scenarioRevisionId === scenarioRevisionId)?.enrichmentJson,
+    const caseId = input.runs.find(
+      r => r.testRunId === testRunId && r.scenarioRevisionId === scenarioRevisionId,
+    )?.testCaseId
+    const verifiedDesign = readDesignPin(
+      revisions.find(r => r.scenarioRevisionId === scenarioRevisionId)?.enrichmentJson ?? '',
     )
     return {
       testRunId,
       scenarioRevisionId,
-      steps: steps.map(({ name, status }, reportStepIndex) => {
+      steps: steps.map(({ name, status, publicComparison }, reportStepIndex) => {
         const step = { reportStepIndex, name, status }
         const source = prepared.length === steps.length ? prepared[reportStepIndex] : undefined
         const intent = approved.data?.find(s => s.stepId === source?.stepId)
+        const runtimeComparison =
+          source &&
+          status === 'passed' &&
+          comparison(publicComparison, caseId, reportStepIndex, source.operation.id, verifiedDesign?.publicDataHash)
+        if (runtimeComparison) return { ...step, runtimeComparison }
         const comparedWith = source && intent && comparedValue(source, intent.expected)
         if (!comparedWith) return step
         return {

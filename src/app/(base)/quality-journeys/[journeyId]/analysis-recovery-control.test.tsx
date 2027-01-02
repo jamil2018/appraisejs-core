@@ -20,6 +20,20 @@ const state = {
   lifecycle: { status: 'ACTIVE', stage: 'ANALYSIS', stateHash: 'hash' },
   activity: { id: 'failed', needsRecovery: true, role: 'REQUIREMENT_ANALYZER' },
 }
+it('warns about duplicate usage and waits for an explicit new request', async () => {
+  const choice = { kind: 'interrupted', attemptId: 'failed', failureHash: 'proof' }
+  mocks.observation.mockReturnValue({ snapshot: state })
+  mocks.read.mockResolvedValueOnce(choice).mockResolvedValue(null)
+  mocks.resume.mockReset().mockResolvedValue({ success: true })
+  render(<AnalysisRecoveryControl journeyId="journey" />)
+  const button = await screen.findByRole('button', { name: 'Start new analysis request' })
+  expect(screen.getByText(/Both requests may count/)).toBeTruthy()
+  expect(mocks.resume).not.toHaveBeenCalled()
+  fireEvent.click(button)
+  await waitFor(() =>
+    expect(mocks.resume).toHaveBeenCalledWith({ journeyId: 'journey', expectedStateHash: 'hash', recovery: choice }),
+  )
+})
 it('offers the verified recovery for the currently displayed attempt', async () => {
   const choice = { kind: 'replacement', attemptId: 'failed', failureHash: 'proof' }
   mocks.observation.mockReturnValue({ snapshot: state })

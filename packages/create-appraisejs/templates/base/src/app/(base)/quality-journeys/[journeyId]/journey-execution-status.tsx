@@ -214,6 +214,15 @@ export function JourneyExecutionConsentControls({
                 {consent.scope.nativeTarget ? `Native ${readable(consent.scope.nativeTarget)}` : 'Cucumber'}
                 {consent.scope.nativePreflight && ' · Typed preflight v1'}
               </p>
+              {consent.scope.nativeSourceHashes && (
+                <ul aria-label="Retained native source" className="break-all font-mono text-xs">
+                  {Object.entries(consent.scope.nativeSourceHashes).map(([id, hash]) => (
+                    <li key={id}>
+                      {id}: {String(hash)}
+                    </li>
+                  ))}
+                </ul>
+              )}
               <p className="break-all text-xs">{consent.scope.actions.join(', ')}</p>
               <p className="break-all font-mono text-xs">{consent.scopeHash}</p>
               <p className="break-all text-xs">{consent.scope.preparedRuntimeCapsuleIds.join(', ')}</p>

@@ -82,6 +82,17 @@ export const stepExecutionBindingSchema = z.discriminatedUnion('kind', [
     handlerVersion: stepDefinitionVersionSchema,
     runtime: z.enum(['browser', 'api', 'node', 'database']),
   }),
+  // Source-owned engine-native actions are never dispatched through a legacy handler.
+  z
+    .object({
+      kind: z.literal('native-operation'),
+      handlerId: stepDefinitionIdSchema,
+      handlerVersion: stepDefinitionVersionSchema,
+      runtime: z.enum(['browser', 'api', 'node']),
+      admission: z.enum(['independent', 'independent-and-reviewed-journey']),
+      implementations: z.object({ playwright: stepDefinitionHashSchema, selenium: stepDefinitionHashSchema }).strict(),
+    })
+    .strict(),
   z.object({
     kind: z.literal('composition'),
     steps: z

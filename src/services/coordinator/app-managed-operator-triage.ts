@@ -53,7 +53,7 @@ export type OperatorFinding = z.infer<typeof operatorFindingSchema>
 function sealedScenarios(text?: string) {
   if (!text) return []
   try {
-    return parseCucumberReportText(text).features.flatMap(f => f.scenarios)
+    return parseCucumberReportText(text, 'sealed report', true).features.flatMap(f => f.scenarios)
   } catch {
     // A malformed report cannot support a target defect attribution.
     return []
@@ -83,6 +83,7 @@ export function reviewSealedRuns(
     const steps = (matches.length === 1 ? matches[0].steps : []).map(step => ({
       name: step.name.slice(0, 500),
       status: step.status,
+      publicComparison: step.publicComparison,
       error: step.errorMessage?.slice(0, 1000),
     }))
     return {

@@ -747,7 +747,37 @@ model ProjectDefaults {
   updatedAt       DateTime      @updatedAt
 }
 
+model ProjectUnderstanding {
+  id              String @id
+  targetProjectId String
+  project         TargetProject @relation(fields: [targetProjectId], references: [id], onDelete: Cascade)
+  kind            String
+  statement       String
+  route           String?
+  sources         UnderstandingSource[]
+
+  @@unique([targetProjectId, id])
+}
+
+model UnderstandingSource {
+  id                String @id
+  targetProjectId   String
+  understandingId   String
+  understanding     ProjectUnderstanding @relation(fields: [targetProjectId, understandingId], references: [targetProjectId, id], onDelete: Cascade)
+  journeyId         String
+  analysisId        String
+  discoveryId       String?
+  anchor            String
+  label             String?
+  featuresJson      String
+  createdAt         DateTime @default(now())
+
+  @@index([targetProjectId, journeyId, anchor])
+  @@index([targetProjectId, understandingId])
+}
+
 model TargetProject {
+  understandings ProjectUnderstanding[]
   engineNativeArtifacts                  EngineNativeArtifact[]
   engineNativeFixtures                   EngineNativeFixture[]
   defaults ProjectDefaults?
@@ -3290,7 +3320,49 @@ model QualityJourneyTriageAssignment {
 }
 
 /// Published reports and review receipts are immutable, including unresolved outcomes.
+/// A bounded investigation supplements an immutable report. Never replaces a run receipt.
+model JourneyInvestigation {
+  reportId        String @id
+  report          QualityJourneyTriageReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  reportHash      String
+  journeyId       String
+  targetProjectId String
+  scenarioId      String
+  attemptId       String @unique
+  attempts        Int @default(1)
+  status          String
+  phase           String
+  resultJson      String?
+  resultHash      String?
+  startedAt       DateTime @default(now())
+  completedAt     DateTime?
+
+  @@index([targetProjectId, journeyId])
+}
+
+model JourneyInvestigationAttempt {
+  reportId        String
+  report          QualityJourneyTriageReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  reportHash      String
+  journeyId       String
+  targetProjectId String
+  scenarioId      String
+  attemptId       String @id
+  attempts        Int @default(1)
+  status          String
+  phase           String
+  resultJson      String?
+  resultHash      String?
+  startedAt       DateTime @default(now())
+  completedAt     DateTime?
+
+  @@unique([reportId, scenarioId, attempts])
+  @@index([targetProjectId, journeyId])
+}
+
 model QualityJourneyTriageReport {
+  investigations JourneyInvestigationAttempt[]
+  investigation       JourneyInvestigation?
   closure             QualityJourneyClosure?
   activeForJourney    QualityJourney?                 @relation("ActiveTriageReport")
   id                  String                          @id

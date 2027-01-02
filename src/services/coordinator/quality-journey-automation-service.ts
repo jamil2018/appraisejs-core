@@ -107,7 +107,7 @@ const idFor = (kind: string, ...parts: string[]) =>
 const tokenHash = (value: string) => createHash('sha256').update(value).digest('hex')
 
 type ApprovedInput = {
-  reviewedPlacement?: boolean
+  reviewedPlacement?: boolean | 'current'
   correctionSequence?: number
   remediation?: NonNullable<Awaited<ReturnType<typeof qualityJourneyRemediationScope>>>
   journey: Awaited<ReturnType<typeof activeAutomationJourney>>
@@ -1282,6 +1282,7 @@ async function planMaterializationTarget(
  * reuse their complete packet, never adopt by a mutable name or add to a retained suite. */
 async function groupNewManagedTargets(
   request: AutomationMaterializationRequest,
+  distinguishLive: boolean,
   plans: PlannedMaterialization[],
   resources: AutomationResourceAuthority,
   tx: Prisma.TransactionClient,
@@ -1291,6 +1292,7 @@ async function groupNewManagedTargets(
   const groups = reviewedPlacements(
     plans.map(plan => plan.scenario),
     resources.resolution,
+    distinguishLive,
   )
   if (!groups) throw new ServiceError('Review one compatible destination module for each scenario.', 'CONFLICT')
   for (const group of groups) {
@@ -1306,8 +1308,9 @@ async function groupNewManagedTargets(
       throw new ServiceError('Review duplicate scenarios before preparing this group.', 'CONFLICT')
     const groupHash = hash(originals.map(target => target.semanticHash).sort())
     const suiteId = idFor('suite-group-v1', request.targetProjectId, group.moduleId, groupHash)
-    const testCases = originals.map(target => ({
+    const testCases = originals.map((target, index) => ({
       ...target.testCase,
+      title: group.caseTitles?.[index] ?? target.testCase.title,
       id: idFor('case-group-v1', suiteId, target.semanticHash),
     }))
     const suite: AutomationTargetBinding['suite'] = {
@@ -1396,7 +1399,7 @@ async function applyReviewedPlacement(
   ownScope: E2BusinessScope | null,
 ) {
   if (approved.reviewedPlacement && !approved.remediation) {
-    await groupNewManagedTargets(request, plans, resources, tx, ownScope)
+    await groupNewManagedTargets(request, approved.reviewedPlacement === 'current', plans, resources, tx, ownScope)
   }
   if (approved.reviewedPlacement) await assertDistinctNewTargets(request.targetProjectId, plans, tx)
 }

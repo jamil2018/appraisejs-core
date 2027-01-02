@@ -1,29 +1,18 @@
 'use client'
 
-import { ArrowRight, CircleCheck, CircleHelp, CircleX, Pencil, Search, Trash2 } from 'lucide-react'
-import { useMemo, useState, useTransition } from 'react'
+import { ArrowRight, CircleCheck, CircleHelp, CircleX, Folder, Pencil } from 'lucide-react'
+import Link from 'next/link'
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 
-import { deleteTargetProjectAction, selectTargetProjectAction } from '@/actions/target-project/target-project-actions'
+import DeleteProjectDialog from '@/components/projects/delete-project-dialog'
 import { Button } from '@/components/ui/button'
-import { CollectionEmpty } from '@/components/data-state/collection-layout'
+import { ChooseNativeEngine } from '@/components/projects/choose-native-engine'
 import EditProjectDialog from '@/components/projects/edit-project-dialog'
 import RegisterProjectDialog from '@/components/projects/register-project-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { toast } from '@/hooks/use-toast'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import type { AgentPreflightReceiptSummary } from '@/lib/agent-preflight/contracts'
 import { withProjectScope } from '@/lib/project-scope'
 
@@ -34,7 +23,7 @@ type Project = {
   kind: 'LOCAL_WORKSPACE' | 'REMOTE_BLACK_BOX'
   displayName: string
   description: string | null
-  automationFramework?: 'PLAYWRIGHT' | null
+  automationFramework?: 'PLAYWRIGHT' | 'SELENIUM' | null
   canonicalIdentity: string
   canonicalPath: string | null
   normalizedRemoteOrigin: string | null
@@ -51,216 +40,101 @@ function projectIdentityLabel(
 const projectDateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 
 export default function ProjectManagement({
-  settingsProjectId,
-  projects,
+  project,
   highlightedPreflightId,
-  returnTo,
-  registrationReturnTo,
-  activeProjectId,
+  nativeReview,
+  registrationReturnTo = '/quality-journeys/new',
   providers = { connected: [], checking: false },
 }: {
-  /** Used only while there are no projects. */
+  project?: Project
   providers?: FirstJourneyProviders
   registrationReturnTo?: string
-  activeProjectId?: string
-  settingsProjectId?: string
-  projects: Project[]
+  nativeReview?: boolean
   highlightedPreflightId?: string
-  returnTo?: string
 }) {
   const { replace } = useRouter()
-  const [query, setQuery] = useState('')
-  const filteredProjects = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase()
-    if (!normalized) return projects
-    return projects.filter(project =>
-      [project.displayName, project.description ?? '', projectIdentityLabel(project)].some(value =>
-        value.toLocaleLowerCase().includes(normalized),
-      ),
-    )
-  }, [projects, query])
 
-  const registration = (
-    <RegisterProjectDialog
-      triggerVariant={projects.length || providers.connected.length ? 'default' : 'outline'}
-      onRegistered={
-        registrationReturnTo === undefined
-          ? undefined
-          : projectId => replace(withProjectScope(registrationReturnTo, projectId))
-      }
-    />
-  )
-  if (!projects.length) {
-    return <FirstJourneyStart providers={providers} registration={registration} />
+  if (!project) {
+    return (
+      <FirstJourneyStart
+        nativeReview={nativeReview}
+        providers={providers}
+        registration={
+          <RegisterProjectDialog
+            nativeReview={nativeReview}
+            triggerVariant={providers.connected.length ? 'default' : 'outline'}
+            onRegistered={projectId => replace(withProjectScope(registrationReturnTo, projectId))}
+          />
+        }
+      />
+    )
   }
 
   return (
     <Card className="min-w-0">
-      <CardHeader className="flex-row flex-wrap items-start justify-between gap-3 p-4 pb-3">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <CardTitle>Registered projects</CardTitle>
-          <CardDescription>
-            Search, select, rename, or permanently remove registered local and remote targets.
-          </CardDescription>
+      <CardHeader className="gap-3 p-5 sm:p-6">
+        <div className="flex items-start gap-3">
+          <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+            <Folder className="size-5" aria-hidden="true" />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <CardTitle className="break-words">{project.displayName}</CardTitle>
+            <CardDescription>{project.description || 'Project details and settings'}</CardDescription>
+          </div>
         </div>
-        {registration}
       </CardHeader>
-      <CardContent className="flex min-w-0 flex-col gap-3 p-4 pt-0">
-        <div className="relative max-w-md">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            aria-label="Search registered projects"
-            className="pl-9"
-            value={query}
-            onChange={event => setQuery(event.target.value)}
-            placeholder="Search projects..."
-            type="search"
-          />
-        </div>
-
-        {filteredProjects.length === 0 ? (
-          <CollectionEmpty title={`No projects match “${query}”.`} icon={<Search />} role="status">
-            <Button type="button" variant="outline" onClick={() => setQuery('')}>
-              Clear filters
-            </Button>
-          </CollectionEmpty>
-        ) : (
-          <Table scrollLabel="Projects" role="table" className="block min-w-0 xl:table">
-            <TableHeader role="rowgroup" className="sr-only xl:not-sr-only">
-              <TableRow role="row">
-                <TableHead role="columnheader" scope="col">
-                  Project
-                </TableHead>
-                <TableHead role="columnheader" scope="col">
-                  Target identity
-                </TableHead>
-                <TableHead role="columnheader" scope="col">
-                  Last detected
-                </TableHead>
-                {highlightedPreflightId ? (
-                  <TableHead role="columnheader" scope="col">
-                    Agent readiness
-                  </TableHead>
-                ) : null}
-                <TableHead role="columnheader" scope="col" className="text-right">
-                  Actions
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody role="rowgroup" className="block xl:table-row-group">
-              {filteredProjects.map(project => (
-                <ProjectRow
-                  key={project.id + (settingsProjectId === project.id ? '-settings' : '')}
-                  project={project}
-                  active={project.id === activeProjectId}
-                  returnTo={returnTo}
-                  openSettings={settingsProjectId === project.id}
-                  showPreflight={Boolean(highlightedPreflightId)}
-                  highlightPreflight={project.preflight?.id === highlightedPreflightId}
-                />
-              ))}
-            </TableBody>
-          </Table>
+      <CardContent className="space-y-6 p-5 pt-0 sm:p-6 sm:pt-0">
+        <dl className="grid gap-4 rounded-xl border border-border/70 bg-muted/30 p-4 text-sm sm:grid-cols-2">
+          <div className="min-w-0 space-y-1">
+            <dt className="text-xs text-muted-foreground">Target</dt>
+            <dd className="break-all font-mono text-xs">{projectIdentityLabel(project)}</dd>
+          </div>
+          <div className="space-y-1">
+            <dt className="text-xs text-muted-foreground">Last detected</dt>
+            <dd>{projectDateFormatter.format(new Date(project.lastDetectedAt))}</dd>
+          </div>
+        </dl>
+        {project.preflight && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 p-4 text-sm">
+            <span>Agent readiness</span>
+            <AgentPreflightDialog
+              receipt={project.preflight}
+              initiallyOpen={project.preflight.id === highlightedPreflightId}
+            />
+          </div>
         )}
-      </CardContent>
-    </Card>
-  )
-}
-
-function ProjectRow({
-  project,
-  active,
-  showPreflight,
-  highlightPreflight,
-  openSettings,
-  returnTo,
-}: {
-  project: Project
-  active: boolean
-  returnTo?: string
-  showPreflight: boolean
-  highlightPreflight: boolean
-  openSettings: boolean
-}) {
-  const { push } = useRouter()
-  const [isPending, startTransition] = useTransition()
-
-  return (
-    <TableRow role="row" className="grid gap-2 px-1 py-3 hover:bg-transparent xl:table-row xl:hover:bg-accent/40">
-      <TableCell role="cell" className="min-w-0 p-0 xl:min-w-48 xl:px-3 xl:py-2">
-        <div className="break-words font-medium">
-          {project.displayName}
-          {active && (
-            <Badge variant="outline" className="ml-2 border-success-border bg-success-surface py-0.5 text-success">
-              Active
-            </Badge>
-          )}
-        </div>
-        {project.description ? (
-          <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{project.description}</p>
-        ) : null}
-      </TableCell>
-      <TableCell role="cell" className="min-w-0 max-w-md p-0 xl:min-w-56 xl:px-3 xl:py-2">
-        <span aria-hidden="true" className="mb-0.5 block text-xs text-muted-foreground xl:hidden">
-          Target identity
-        </span>
-        <span className="font-mono text-xs [overflow-wrap:anywhere]">{projectIdentityLabel(project)}</span>
-      </TableCell>
-      <TableCell
-        role="cell"
-        className="p-0 text-xs text-muted-foreground xl:whitespace-nowrap xl:px-3 xl:py-2 xl:text-sm"
-      >
-        <span aria-hidden="true" className="mr-1 xl:hidden">
-          Last detected
-        </span>
-        {projectDateFormatter.format(new Date(project.lastDetectedAt))}
-      </TableCell>
-      {showPreflight ? (
-        <TableCell role="cell" className="p-0 xl:px-3 xl:py-2">
-          <AgentPreflightDialog receipt={project.preflight} initiallyOpen={highlightPreflight} />
-        </TableCell>
-      ) : null}
-      <TableCell role="cell" className="p-0 xl:px-3 xl:py-2">
-        <div className="flex flex-wrap gap-2 xl:flex-nowrap xl:justify-end">
+        <div className="flex flex-wrap items-center gap-2">
+          {nativeReview &&
+            (project.automationFramework ? (
+              <span className="text-sm">
+                {project.automationFramework === 'PLAYWRIGHT' ? 'Native Playwright' : 'Native Selenium WebDriver'}
+              </span>
+            ) : (
+              <ChooseNativeEngine project={project} />
+            ))}
           <EditProjectDialog
             project={project}
-            initiallyOpen={openSettings}
+            title="Project settings"
+            popover
             trigger={
-              <Button
-                aria-label={`Rename ${project.displayName}`}
-                variant="outline"
-                size="sm"
-                title="Rename project"
-                className="min-h-9 px-2.5"
-              >
-                <Pencil aria-hidden="true" /> <span className="whitespace-nowrap">Rename</span>
+              <Button variant="outline" size="sm">
+                <Pencil aria-hidden="true" /> Edit project
               </Button>
             }
           />
           <Button
-            aria-label={`Select ${project.displayName}`}
-            disabled={isPending}
-            onClick={() =>
-              startTransition(async () => {
-                const response = await selectTargetProjectAction({ targetProjectId: project.id })
-                if (response.success) push(withProjectScope(returnTo ?? '/', project.id))
-                else toast({ title: 'Project selection failed', description: response.message, variant: 'destructive' })
-              })
-            }
+            nativeButton={false}
             size="sm"
-            variant="outline"
-            className="min-h-9 px-2.5"
-            title="Select project"
+            render={<Link href={withProjectScope('/quality-journeys/new', project.id)} />}
           >
-            <ArrowRight aria-hidden="true" /> <span className="whitespace-nowrap">Select</span>
+            Open project <ArrowRight aria-hidden="true" />
           </Button>
-          <DeleteProjectDialog project={project} />
+          <div className="ml-auto">
+            <DeleteProjectDialog project={project} />
+          </div>
         </div>
-      </TableCell>
-    </TableRow>
+      </CardContent>
+    </Card>
   )
 }
 
@@ -367,83 +241,6 @@ function AgentPreflightDialog({
           <p>MCP surface: {receipt.mcpSurfaceVersion}</p>
           <p>Server started: {new Date(receipt.mcpServerStartedAt).toLocaleString()}</p>
         </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function DeleteProjectDialog({ project }: { project: Project }) {
-  const { refresh } = useRouter()
-  const [open, setOpen] = useState(false)
-  const [confirmation, setConfirmation] = useState('')
-  const [isPending, startTransition] = useTransition()
-
-  function removeProject() {
-    startTransition(async () => {
-      const response = await deleteTargetProjectAction({ targetProjectId: project.id })
-      if (!response.success) {
-        toast({ title: 'Project removal failed', description: response.message, variant: 'destructive' })
-        return
-      }
-      setOpen(false)
-      toast({ title: 'Project removed', description: `${project.displayName} and its associated data were deleted.` })
-      refresh()
-    })
-  }
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={nextOpen => {
-        setOpen(nextOpen)
-        setConfirmation('')
-      }}
-    >
-      <DialogTrigger
-        render={
-          <Button
-            aria-label={`Remove ${project.displayName}`}
-            size="sm"
-            className="min-h-9 px-2.5 hover:bg-danger-surface hover:text-danger"
-            title="Remove project"
-            variant="ghost"
-          />
-        }
-      >
-        <Trash2 aria-hidden="true" /> <span className="whitespace-nowrap">Remove</span>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Remove {project.displayName}?</DialogTitle>
-          <DialogDescription>
-            This permanently deletes the project and all associated authored data, plans, runs, reports, logs, metrics,
-            evidence, and supporting records. This action cannot be undone.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={`confirm-delete-${project.id}`}>
-            Type <span className="font-semibold text-foreground">{project.displayName}</span> to confirm
-          </Label>
-          <Input
-            id={`confirm-delete-${project.id}`}
-            autoComplete="off"
-            value={confirmation}
-            onChange={event => setConfirmation(event.target.value)}
-          />
-        </div>
-        <DialogFooter>
-          <Button type="button" variant="outline" disabled={isPending} onClick={() => setOpen(false)}>
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={isPending || confirmation !== project.displayName}
-            onClick={removeProject}
-          >
-            {isPending ? 'Removing...' : 'Remove project'}
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

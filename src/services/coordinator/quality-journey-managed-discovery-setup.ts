@@ -134,11 +134,9 @@ export async function getQualityJourneyAnalysisDiscoverySetup(
   const prerequisites = discoveryPrerequisites(registry)
   const brief = await readBrief(journey, db)
   const environments = eligibleEnvironments(registry, brief.environmentIds ?? [])
-  const planned = plannedTarget(
-    (await readCriteriaCheck(db, scope))?.pages,
-    brief.objective,
-    await currentBrowserPreview(db, scope),
-  )
+  const checkedPages = (await readCriteriaCheck(db, scope))?.pages
+  const preview = await currentBrowserPreview(db, scope)
+  const planned = plannedTarget(checkedPages, brief.objective, preview)
   if (planned) return planned
   let url = suggestedTarget(registry, brief, !prerequisites.ready)
   if (pageFromBrief(brief.objective) === undefined && environments.length <= 1) {
@@ -147,8 +145,10 @@ export async function getQualityJourneyAnalysisDiscoverySetup(
     if (answer && (base || (!brief.environmentIds?.length && !environments.length)))
       return { ready: true, missing: [], suggestedTargetUrl: answer }
     if (!base) return { ready: false, missing: [], needsTargetUrl: true }
-    const preview = await currentBrowserPreview(db, scope)
     if (preview && preview.environmentId === environments[0]?.id && preview.origin === new URL(base).origin) {
+      // A shared header also exists on the home page, even when only a deeper page supplies the test data.
+      if (checkedPages?.length === 1 && new URL(checkedPages[0]).origin === preview.origin)
+        return { ready: true, missing: [], suggestedTargetUrl: checkedPages[0] }
       const observed = preview.pages.filter(page => page.observed && page.controls.length)
       const relevant = observed.filter(page =>
         page.controls.some(

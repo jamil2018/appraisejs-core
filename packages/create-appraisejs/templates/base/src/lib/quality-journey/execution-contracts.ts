@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
+import { nativeJourneyPolicyScopeSchema, isNativeHttpsPolicyScope } from '@/lib/engine-native/managed-policy-scope'
 import { qualityJourneyContractVersion, qualityJourneyIdentifierSchema } from './contracts'
 
 const id = qualityJourneyIdentifierSchema
@@ -65,7 +66,10 @@ export const qualityJourneyExecutionConsentScopeSchema = z
     schemaVersion: z.literal(qualityJourneyContractVersion),
     checkpoint: z.string().min(1).max(200),
     nativeTarget: z.enum(['playwright', 'selenium']).optional(),
-    automationFramework: z.literal('PLAYWRIGHT').optional(),
+    automationFramework: z.enum(['PLAYWRIGHT', 'SELENIUM']).optional(),
+    nativeSourceHashes: z.record(z.string(), digest).optional(),
+    nativePolicyScopes: z.record(z.string(), nativeJourneyPolicyScopeSchema).optional(),
+    nativeTlsTrustHashes: z.record(z.string(), digest).optional(),
     nativePreflight: z.literal('typed-v1').optional(),
     targetProjectId: id,
     targetFingerprint: z.string().min(1).max(512),
@@ -80,9 +84,35 @@ export const qualityJourneyExecutionConsentScopeSchema = z
   .strict()
   .refine(scope => !scope.nativePreflight || Boolean(scope.nativeTarget), 'Typed preflight requires a native runner.')
   .refine(
-    scope => !scope.automationFramework || scope.nativeTarget !== 'selenium',
-    'Playwright projects require a Playwright runner.',
+    scope =>
+      !scope.nativeSourceHashes ||
+      (!!scope.nativeTarget &&
+        Object.keys(scope.nativeSourceHashes).length === scope.preparedRuntimeCapsuleIds.length &&
+        scope.preparedRuntimeCapsuleIds.every(id => !!scope.nativeSourceHashes?.[id])),
+    'Native consent must bind every exact retained source.',
   )
+  .refine(
+    scope =>
+      !scope.nativePolicyScopes ||
+      (!!scope.nativeSourceHashes &&
+        Object.keys(scope.nativePolicyScopes).length === scope.preparedRuntimeCapsuleIds.length &&
+        scope.preparedRuntimeCapsuleIds.every(id => !!scope.nativePolicyScopes?.[id])),
+    'Native mutation consent must bind the exact per-request policies and retained source.',
+  )
+  .refine(
+    scope =>
+      !scope.automationFramework ||
+      !scope.nativeTarget ||
+      scope.automationFramework.toLowerCase() === scope.nativeTarget,
+    'The selected project and native runner engines must match.',
+  )
+  .refine(scope => {
+    const https = Object.entries(scope.nativePolicyScopes ?? {})
+      .filter(([, policy]) => isNativeHttpsPolicyScope(policy))
+      .map(([id]) => id)
+    const hashes = scope.nativeTlsTrustHashes ?? {}
+    return Object.keys(hashes).length === https.length && https.every(id => !!hashes[id])
+  }, 'HTTPS native consent must bind exact public TLS trust for each HTTPS source.')
 
 /** Runtime remains out of the coordinator transaction. The durable cycle and
  * TestRun reservations are the only launch authority; adapter calls are safe

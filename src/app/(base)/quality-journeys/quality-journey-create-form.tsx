@@ -1,12 +1,13 @@
 'use client'
+
+import { ComposerTextarea } from '@/components/ui/composer-textarea'
 import type { AnalysisBrowserGrant } from '@/lib/quality-journey/analysis-browser'
 
 import { useRegressionPlanning, JourneyRegressionReview } from './journey-regression-review'
 import { useComposerDraft } from '@/components/navigation/composer-draft'
 import { ComposerModeSwitch } from '@/components/navigation/composer-mode-switch'
-import { WorkspaceHistorySearch } from '@/components/navigation/workspace-history-search'
 import { AgentWorking } from '@/components/agent-activity/agent-activity'
-import { History, Paperclip, Plus } from 'lucide-react'
+import { Paperclip, Plus } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -49,7 +50,7 @@ function briefGuidance(objective: string) {
   if (/(?:^|[\s("“'])\/[a-z]/i.test(objective) && !/https?:\/\//i.test(objective)) {
     return 'To start on a specific page, include its full URL. A path alone starts exploration at the environment URL.'
   }
-  return 'Describe what should happen and any risks to check.'
+  return null
 }
 
 function BriefContext({ draft, recordContext }: { draft?: DraftSnapshot; recordContext?: JourneyRecordContext }) {
@@ -77,7 +78,6 @@ export function QualityJourneyCreateForm({
   chatOffer,
   projectId,
   projectName,
-  projectSelector,
   predecessorJourneyId,
   preferredProvider,
   defaultSelection,
@@ -96,7 +96,6 @@ export function QualityJourneyCreateForm({
   chatOffer?: ChatJourneyOffer
   projectId: string
   projectName?: string
-  projectSelector?: ReactNode
   predecessorJourneyId?: string
   preferredProvider?: ManagedWorkerProvider
   defaultSelection?: JourneyDefaultSelection
@@ -257,6 +256,7 @@ export function QualityJourneyCreateForm({
         </Button>
       </section>
     )
+  const guidance = briefGuidance(state.objective)
   const editor = (
     <>
       {conversationHref && (
@@ -281,11 +281,7 @@ export function QualityJourneyCreateForm({
                 Not now
               </Button>
             </div>
-          ) : (
-            <p className="mb-2 px-2 text-xs leading-5 text-muted-foreground" id="quality-journey-brief-help">
-              {briefGuidance(state.objective)}
-            </p>
-          )}
+          ) : null}
         </>
       )}
       {state.managedWorkerProvider === 'CODEX' && (
@@ -343,8 +339,8 @@ export function QualityJourneyCreateForm({
           <Label htmlFor="quality-journey-objective" className="sr-only">
             What do you want to validate?
           </Label>
-          <textarea
-            aria-describedby="quality-journey-brief-help"
+          <ComposerTextarea
+            aria-describedby={(conversationHref && chatOffer) || guidance ? 'quality-journey-brief-help' : undefined}
             className="journey-composer-field"
             disabled={isPending}
             readOnly={!hydrated}
@@ -524,6 +520,11 @@ export function QualityJourneyCreateForm({
           </div>
         </div>
       </form>
+      {guidance && !(conversationHref && chatOffer) && (
+        <p className="px-2 text-xs text-muted-foreground" id="quality-journey-brief-help">
+          {guidance}
+        </p>
+      )}
     </>
   )
   if (conversationHref)
@@ -563,20 +564,6 @@ export function QualityJourneyCreateForm({
       <div className="mx-auto w-full max-w-[50rem] flex-1 px-4 pt-2 sm:px-6">
         <div className="space-y-1.5">
           {editor}
-          <p className="px-2 text-xs text-muted-foreground" id="quality-journey-brief-help">
-            {briefGuidance(state.objective)}
-          </p>
-          <div className="flex min-w-0 items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
-            {projectSelector ?? <p className="truncate">{projectName}</p>}
-            <WorkspaceHistorySearch
-              className="app-focus flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 hover:bg-muted hover:text-foreground"
-              projectId={projectId}
-              defaultFilter="journeys"
-              label="Journey history"
-            >
-              <History aria-hidden="true" className="size-3.5" /> History
-            </WorkspaceHistorySearch>
-          </div>
           {headerAction}
         </div>
       </div>

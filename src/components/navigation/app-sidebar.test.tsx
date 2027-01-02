@@ -34,11 +34,8 @@ vi.mock('./sidebar-resize-handle', () => ({
 }))
 vi.mock('./workspace-history-search', () => ({ WorkspaceHistorySearch: () => null }))
 vi.mock('./project-selector', () => ({ default: () => <button type="button">Active project</button> }))
-vi.mock('@/components/projects/edit-project-dialog', () => ({
-  default: ({ trigger }: { trigger: React.ReactNode }) => trigger,
-}))
-vi.mock('@/components/projects/register-project-dialog', () => ({
-  default: ({ open }: { open: boolean }) => open && <div role="dialog" aria-label="New project" />,
+vi.mock('@/actions/target-project/target-project-actions', () => ({
+  selectTargetProjectAction: vi.fn(async () => ({ success: true })),
 }))
 
 import AppSidebar from './app-sidebar'
@@ -60,31 +57,17 @@ const recentItems = {
   ],
 }
 
-it('shows project actions in the heading and collapses every project while allowing reopening', async () => {
-  const user = userEvent.setup()
+it('shows only the selected project history below the shared switcher', () => {
   render(<AppSidebar projects={projects} recentItems={recentItems} />)
-
-  const navigation = screen.getByRole('navigation', { name: 'Recent chats and Journeys by project' })
-  expect(within(navigation).getByRole('heading', { name: 'Projects' })).toBeVisible()
-  expect(screen.queryByRole('button', { name: 'Active project' })).not.toBeInTheDocument()
-  expect(within(navigation).getByRole('button', { name: 'Add project' })).toBeInTheDocument()
-  const blogen = navigation.querySelector('[data-project-journeys="project-1"]') as HTMLDetailsElement
-  const shop = navigation.querySelector('[data-project-journeys="project-2"]') as HTMLDetailsElement
-  expect(blogen.open).toBe(true)
-  expect(shop.open).toBe(false)
-  await user.click(within(navigation).getByText('Shop'))
-  expect(shop.open).toBe(true)
-  await user.click(within(navigation).getByRole('button', { name: 'Collapse all project chats' }))
-  expect(blogen.open).toBe(false)
-  expect(shop.open).toBe(false)
-  await user.click(within(navigation).getByText('Blogen'))
-  expect(blogen.open).toBe(true)
-  expect(within(blogen).getByRole('link', { name: /Login check/ })).toHaveAttribute(
+  const navigation = screen.getByRole('navigation', { name: 'Recent chats and Journeys' })
+  expect(within(navigation).getByRole('heading', { name: 'Recent' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Active project' })).toBeVisible()
+  expect(screen.queryByText('Shop')).toBeNull()
+  expect(screen.queryByText('Checkout check')).toBeNull()
+  expect(within(navigation).getByRole('link', { name: /Login check/ })).toHaveAttribute(
     'href',
     '/conversations/chat-1?project=project-1',
   )
-  await user.click(within(navigation).getByRole('button', { name: 'Add project' }))
-  expect(screen.getByRole('dialog', { name: 'New project' })).toBeVisible()
 })
 
 it('places workspace search immediately before collapse and animates width outside resizing', async () => {
@@ -177,6 +160,7 @@ it('opens settings sections directly and keeps environments out of preferences',
   const links = within(screen.getByRole('navigation', { name: 'Section navigation' }))
   expect(links.getAllByRole('link').map(link => link.textContent)).toEqual([
     'Personal defaults',
+    'AI providers',
     'Appearance',
     'Project defaults',
     'Workspace links',

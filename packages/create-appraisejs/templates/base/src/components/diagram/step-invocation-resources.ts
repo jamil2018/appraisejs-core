@@ -2,10 +2,12 @@ import type { InlineLocatorSaveResult } from '@/app/(base)/locators/create/creat
 import { useCallback, useMemo, useState } from 'react'
 
 export type StepInvocationResources = {
+  savedNodes?: import('@/types/diagram/diagram').NodeOrderMap
   locators: Array<{ id: string; name: string; locatorGroupId: string | null }>
   locatorGroups: Array<{ id: string; name: string; route: string; moduleId: string }>
   environments: Array<{ id: string; name: string }>
   modules: Array<{ id: string; name: string; parentId: string | null }>
+  nativeFixtureProjectId?: string
   onInlineLocatorSave?: (result: InlineLocatorSaveResult) => void
 }
 
@@ -22,6 +24,7 @@ export function useStepInvocationResources({
   locatorGroups,
   environments,
   modules,
+  nativeFixtureProjectId,
 }: StepInvocationResourceInputs): StepInvocationResources {
   const [inlineLocators, setInlineLocators] = useState<StepInvocationResources['locators']>([])
   const [inlineLocatorGroups, setInlineLocatorGroups] = useState<StepInvocationResources['locatorGroups']>([])
@@ -43,8 +46,18 @@ export function useStepInvocationResources({
       locatorGroups: mergeResourceRows(locatorGroups, inlineLocatorGroups),
       environments,
       modules,
+      nativeFixtureProjectId,
       onInlineLocatorSave,
     }),
-    [environments, inlineLocatorGroups, inlineLocators, locatorGroups, locators, modules, onInlineLocatorSave],
+    [
+      environments,
+      inlineLocatorGroups,
+      inlineLocators,
+      locatorGroups,
+      locators,
+      modules,
+      nativeFixtureProjectId,
+      onInlineLocatorSave,
+    ],
   )
 }

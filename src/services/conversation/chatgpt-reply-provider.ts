@@ -1,6 +1,13 @@
 import { openResponseTurn } from '../provider-connection/chatgpt-session'
 import { chatActionGuidance } from '@/lib/conversation/chat-next-step'
-import { chatTurnPolicy, catalogueScope, delegationFor, delegationTool, synthesisPrompt } from './chat-turn-policy'
+import {
+  memoryLines,
+  chatTurnPolicy,
+  catalogueScope,
+  delegationFor,
+  delegationTool,
+  synthesisPrompt,
+} from './chat-turn-policy'
 import { chatGptFunctionCall } from './chatgpt-read-provider'
 import { createChatCatalogue } from './chat-catalogue'
 import { createHash } from 'node:crypto'
@@ -84,7 +91,12 @@ export async function bindChatGptPlainReply(
       const reasoning = effort ? { reasoning: { effort } } : {}
       const discussion = chatTurnPolicy.getStore()?.journeyId
       const history = projectTools || discussion ? (chatTurnPolicy.getStore()?.history ?? []) : []
-      const input = [...history, { role: 'user', content }]
+      // Resumed ChatGPT sessions forward just the final input item.
+      const memory = (projectTools || discussion) && !commandAnalysis ? memoryLines() : []
+      const input = [
+        ...history,
+        { role: 'user', content: memory.length ? [...memory, 'Current message:', content].join('\n') : content },
+      ]
       const catalogue = projectTools && createChatCatalogue(projectTools, catalogueScope(key))
       const delegate = projectTools && delegationFor(content)
       const worker = delegate && listedModels?.includes(delegate.model) ? delegate : undefined

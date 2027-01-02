@@ -21,7 +21,13 @@ export function legacyIntentHash(rows: Scenario[]) {
     rows.map(({ scenarioRevisionId, behavioralIntentHash }) => ({ scenarioRevisionId, behavioralIntentHash })),
   )
 }
-async function placementPlan(db: Db, portfolio: Portfolio, targetProjectId: string, journeyId: string) {
+async function placementPlan(
+  db: Db,
+  portfolio: Portfolio,
+  targetProjectId: string,
+  journeyId: string,
+  distinguishLive = true,
+) {
   if (!portfolio.discoveryRevisionId) return null
   const discovery = await db.qualityJourneyDiscoveryRevision.findFirst({
     where: {
@@ -39,7 +45,7 @@ async function placementPlan(db: Db, portfolio: Portfolio, targetProjectId: stri
   const rows = [...portfolio.scenarios]
     .sort((a, b) => a.scenarioRevisionId.localeCompare(b.scenarioRevisionId))
     .filter(row => !row.decisions.some(decision => decision.decision === 'REJECTED'))
-  const plan = reviewedPlacements(rows, resolution)
+  const plan = reviewedPlacements(rows, resolution, distinguishLive)
   if (!plan) return null
   const frozen = JSON.parse(discovery.resourceScopeJson) as { resources: Array<{ id: string; contentHash: string }> }
   const modules = await db.module.findMany({
@@ -122,7 +128,11 @@ export async function readReviewPlacement(
     ]),
   )
   const present = (groups: typeof plan.groups) =>
-    groups.map(group => ({ ...group, suite: group.name, titles: group.scenarioRevisionIds.map(id => titles.get(id)!) }))
+    groups.map(group => ({
+      ...group,
+      suite: group.name,
+      titles: group.caseTitles ?? group.scenarioRevisionIds.map(id => titles.get(id)!),
+    }))
   const groups = present(plan.groups)
   return {
     hash: plan.hash,
@@ -146,7 +156,10 @@ export async function hasReviewedPlacement(
   )
   if (legacyIntentHash(ordered) === portfolio.approvedIntentHash) return false
   const plan = await placementPlan(db, { ...portfolio, scenarios }, targetProjectId, journeyId)
-  if (!plan || plan.hash !== portfolio.approvedIntentHash)
+  if (plan && plan.hash === portfolio.approvedIntentHash) return 'current' as const
+  // Previously reviewed suites must retain their original approved names.
+  const original = await placementPlan(db, { ...portfolio, scenarios }, targetProjectId, journeyId, false)
+  if (!original || original.hash !== portfolio.approvedIntentHash)
     throw new ServiceError('The approved module or suite placement has changed.', 'CONFLICT')
   return true
 }

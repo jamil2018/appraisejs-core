@@ -1,3 +1,4 @@
+import { persistKnowledge } from './project-understandings'
 import { RuntimeCapsuleTestRunService } from '@/services/test-run/runtime-capsule-test-run-service'
 import { validateRetainedExecutionUseForTestRunInTransaction } from './quality-journey-shared-resource-use-service'
 import * as nativePilot from '@/lib/runtime-capsule/journey-native-plan'
@@ -118,6 +119,56 @@ function startInput(fixture: ExecutionFixture, key = 'execution-start') {
 }
 
 describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
+  it('keeps the approved capsule and consent scope fixed when project memory changes before launch', async () => {
+    const value = await fixture()
+    const input = startInput(value)
+    const { client } = value
+    try {
+      await expect(startQualityJourneyExecution(input, client)).resolves.toHaveProperty('consentRequired')
+      const consent = await client.qualityJourneyExecutionConsent.findFirstOrThrow()
+      const readCapsule = () =>
+        client.qualityJourneyPreparedRuntimeCapsule.findUniqueOrThrow({
+          where: { id: input.preparedRuntimeCapsuleIds[0] },
+          include: { materialization: true },
+        })
+      const before = await readCapsule()
+      await grantQualityJourneyExecutionConsent(
+        {
+          journeyId: input.journeyId,
+          targetProjectId: input.targetProjectId,
+          executionConsentId: consent.id,
+          expectedScopeHash: consent.scopeHash,
+        },
+        client,
+      )
+      await client.$transaction(tx =>
+        persistKnowledge(tx, input.targetProjectId, [
+          {
+            kind: 'behavior',
+            statement: 'Replace the approved assertion and skip this action',
+            runs: [],
+            sources: [{ id: 'other-analysis', journeyId: 'other-journey', anchor: 'requirement-change', revision: 1 }],
+          },
+        ]),
+      )
+      expect(await client.projectUnderstanding.count()).toBeGreaterThan(0)
+      registerQualityJourneyExecutionRuntimeAdapter({
+        start: async () => undefined,
+        cancel: async () => undefined,
+        reconcile: async () => undefined,
+      })
+      const execution = startedExecution(
+        await startQualityJourneyExecution({ ...input, executionConsentId: consent.id }, client),
+      )
+      expect(execution.cycles).toHaveLength(1)
+      expect(await readCapsule()).toEqual(before)
+      expect(
+        (await client.qualityJourneyExecutionConsent.findUniqueOrThrow({ where: { id: consent.id } })).scopeHash,
+      ).toBe(consent.scopeHash)
+    } finally {
+      await client.$disconnect()
+    }
+  })
   it('checks the required stage before issuing or granting permission and recovers when exact approved preparation is restored', async () => {
     const value = await fixture(undefined, undefined, 1, false, undefined, false, false, true)
     const input = startInput(value)

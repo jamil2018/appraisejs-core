@@ -1,5 +1,5 @@
 import { chatActionGuidance } from '@/lib/conversation/chat-next-step'
-import { delegateMarker, delegationFor, priorChatContext } from './chat-turn-policy'
+import { delegateMarker, delegationFor, priorChatContext, memoryLines } from './chat-turn-policy'
 import { z } from 'zod'
 
 import type { ConversationRecord } from '@/lib/conversation/workspace-records'
@@ -111,6 +111,7 @@ export function nativeProjectRead(
     ...(delegation ? [delegation.instructions] : []),
     'Never invent data or claim changes. Clarify unsupported requests, but follow simple directions about the reply itself, such as its wording or length. When asked to write tests, offer them for review with save_drafted_tests from the scenarios group. For testing advice, give concrete checks and expected outcomes. Never reply with just a title or a restatement. Continue the last unfinished task when asked to continue.',
     chatActionGuidance(message),
+    ...memoryLines(),
     'User message: ' + JSON.stringify(message),
   ]
   const history = priorChatContext()
@@ -238,6 +239,7 @@ export function nativeProjectRead(
           'Tools: ' + JSON.stringify([...offered.values()]),
           ...priorChatContext(),
           ...(results.length ? [answerFromResults, 'Lookup results: ' + JSON.stringify(results)] : []),
+          ...memoryLines(),
           'User message: ' + JSON.stringify(message),
         ].join('\n')
         try {

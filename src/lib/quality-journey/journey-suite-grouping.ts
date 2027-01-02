@@ -81,7 +81,7 @@ export function reviewedModule(row: Row, resolution: ModuleResolution) {
   return modules.length === 1 && compatible ? modules[0]!.slice('module:'.length) : null
 }
 
-export function reviewedPlacements(rows: readonly Row[], resolution: ModuleResolution) {
+export function reviewedPlacements(rows: readonly Row[], resolution: ModuleResolution, distinguishLive = false) {
   const partitions = new Map<string, Row[]>()
   for (const row of rows) {
     const moduleId = reviewedModule(row, resolution)
@@ -90,7 +90,20 @@ export function reviewedPlacements(rows: readonly Row[], resolution: ModuleResol
     partition.push(row)
     partitions.set(moduleId, partition)
   }
+  const live = new Map<string, string>()
+  if (distinguishLive) {
+    for (const row of rows) {
+      const intent = scope.parse(JSON.parse(row.behavioralIntentJson))
+      if (intent.steps?.some(step => step.action === 'Observe the live search results'))
+        live.set(row.scenarioRevisionId, 'Live results · ' + intent.title)
+    }
+  }
   return [...partitions].flatMap(([moduleId, members]) =>
-    reviewedScenarioSuiteGroups(members).map(group => ({ moduleId, ...group })),
+    reviewedScenarioSuiteGroups(members).map(group => {
+      const ids = group.scenarioRevisionIds
+      const labelLive = !group.sharedTarget && ids.length > 1 && ids.every(id => live.has(id))
+      const caseTitles = labelLive ? ids.map(id => live.get(id)!) : undefined
+      return { moduleId, ...group, ...(caseTitles && { name: 'Live search · ' + group.name, caseTitles }) }
+    }),
   )
 }

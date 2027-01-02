@@ -2,12 +2,26 @@ import type { PrismaClient } from '@prisma/client'
 import { expect, it } from 'vitest'
 import { hashQualityJourneyExecutionValue as hash } from '@/lib/quality-journey'
 import { readReportedSteps } from './app-managed-triage-steps'
+import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import type { TriageInput } from './quality-journey-triage-input'
 
 const text = 'browser.text.assertion.assert.element.equals.text'
 const digest = 'sha256:' + 'a'.repeat(64)
+const rule = { source: 'public', variant: 'WORD_SPACE', articlesOnly: true, first: true, role: 'heading' }
+const attached = {
+  caseId: 'case',
+  index: 1,
+  rule,
+  region: 'header',
+  query: 'Apricot ',
+  expected: 'Apricot pie',
+  actual: 'Apricot pie',
+  check: 'suggestion',
+}
 
 async function reported({
+  comparison = undefined as typeof attached | undefined,
+  status = 'passed',
   parameters = [
     { name: 'shouldEqual', value: true },
     { name: 'elementText', value: 'Shipping takes two days' },
@@ -29,6 +43,7 @@ async function reported({
     observationId: 'seen',
     evidenceHash: digest,
     mappingHash: digest,
+    ...(comparison && { publicDataHash: hashCanonical(['public-record/v1', null, rule]) }),
     operations: [['browser.mouse.click', text]],
   }
   const client = {
@@ -60,6 +75,7 @@ async function reported({
     runs: [
       {
         testRunId: 'run',
+        ...(comparison && { testCaseId: 'case' }),
         scenarioRevisionId: 'scenario',
         preparedCapsuleId: 'capsule',
         evidenceReceiptId: 'receipt',
@@ -70,9 +86,19 @@ async function reported({
   const steps = ['Click “Shipping” [operation 1]', 'Click “Shipping” [operation 2]'].map(name => ({
     name,
     keyword: 'Then',
-    result: { status: 'passed' },
+    result: { status },
+    ...(comparison && {
+      embeddings: [
+        {
+          mime_type: 'application/vnd.appraisejs.public-comparison.v1+json',
+          data: Buffer.from(JSON.stringify(comparison)).toString('base64'),
+        },
+      ],
+    }),
   }))
-  const report = JSON.stringify([{ tags: [], elements: [{ name: 'Shipping', tags: [], steps }] }])
+  const report = JSON.stringify([
+    { tags: [], elements: [{ name: 'Shipping', tags: comparison ? [{ name: '@tc_case' }] : [], steps }] },
+  ])
   const [run] = await readReportedSteps(
     input,
     [{ receiptId: 'receipt', artifactKind: 'report', contentHash: digest, size: report.length, text: report }],
@@ -80,6 +106,21 @@ async function reported({
   )
   return run.steps
 }
+
+it('binds a live comparison to the successful step, case, sealed manifest and approved selection rule', async () => {
+  const steps = await reported({ comparison: attached })
+  expect(steps[1]).toMatchObject({ runtimeComparison: { ...attached, queryLength: 8 } })
+  expect(steps[0]).not.toHaveProperty('runtimeComparison')
+  for (const options of [
+    { status: 'skipped' },
+    { manifestHash: digest },
+    { comparison: { ...attached, caseId: 'other' } },
+    { comparison: { ...attached, rule: { ...rule, first: false } } },
+    { comparison: { ...attached, actual: 'Other' } },
+  ]) {
+    expect((await reported({ comparison: attached, ...options }))[1]).not.toHaveProperty('runtimeComparison')
+  }
+})
 
 it('tells the reviewer which approved text a passing assertion compared, and nothing else about the step', async () => {
   expect(await reported({})).toEqual([

@@ -32,6 +32,7 @@ export interface ParsedReport {
         errorMessage?: string
         errorTrace?: string
         screenshotPath?: string
+        publicComparison?: unknown
         hidden: boolean
         order: number
       }>
@@ -91,6 +92,18 @@ interface CucumberJsonFeature {
     line: number
   }>
   uri: string
+}
+
+function publicComparison(embeddings?: Array<{ data?: string; mime_type?: string }>) {
+  const matches = embeddings?.filter(e => e.mime_type === 'application/vnd.appraisejs.public-comparison.v1+json')
+  const encoded = matches?.length === 1 && matches[0].data
+  if (!encoded || encoded.length > 4096) return
+  try {
+    const bytes = Buffer.from(encoded, 'base64')
+    if (bytes.toString('base64') === encoded) return JSON.parse(bytes.toString('utf8')) as unknown
+  } catch {
+    // A malformed attachment supplies no comparison evidence.
+  }
 }
 
 function extractScreenshotPath(
@@ -262,7 +275,11 @@ export async function parseCucumberReport(reportPath: string): Promise<ParsedRep
   }
 }
 
-export function parseCucumberReportText(fileContent: string, source = 'managed artifact'): ParsedReport {
+export function parseCucumberReportText(
+  fileContent: string,
+  source = 'managed artifact',
+  includeComparisons = false,
+): ParsedReport {
   try {
     const cucumberData: CucumberJsonFeature[] = JSON.parse(fileContent)
 
@@ -302,6 +319,8 @@ export function parseCucumberReportText(fileContent: string, source = 'managed a
               errorMessage,
               errorTrace,
               screenshotPath,
+              ...(includeComparisons &&
+                stepStatus === 'passed' && { publicComparison: publicComparison(step.embeddings) }),
               hidden: step.hidden || false,
               order: index,
             })
