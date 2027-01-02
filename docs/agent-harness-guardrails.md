@@ -6,8 +6,8 @@ the PR template.
 ## Drift Rules
 
 - Root `AGENTS.md` is the compact entry point; detailed workflow guidance belongs in `docs/agent-*`.
-- Every project-engineering task receives a bounded routing classification. Coordinator-only with zero subagents is a
-  valid fast path, not a missing swarm run.
+- Every project-engineering task is first checked against the simple-task rule in `AGENTS.md#task-routing`. Simple tasks
+  are coordinator-only, and need neither the swarm skill nor a receipt.
 - Compact routing receipts are proportional: require them for meaningful, delegated, anomalous, or consequential
   work, not truly trivial coordinator-only edits.
 - Keep the engineering swarm separate from Appraise-owned lifecycle transitions.

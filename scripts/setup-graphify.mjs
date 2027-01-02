@@ -3,6 +3,9 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
+// The Graphify version that .agents/skills/graphify was written for.
+const graphifyPackage = 'graphifyy==0.8.50'
+
 const graphifyCommand = findCommand('graphify')
 
 if (graphifyCommand) {
@@ -18,13 +21,13 @@ if (graphifyCommand) {
 const uvCommand = findCommand('uv')
 
 if (!uvCommand) {
-  console.warn('Graphify CLI not found; install uv and run: uv tool install graphifyy')
+  console.warn(`Graphify CLI not found; install uv and run: uv tool install ${graphifyPackage}`)
   console.warn('Graphify setup is optional for app runtime, but agents use it for repo graph refreshes.')
   process.exit(0)
 }
 
 console.log('Installing Graphify CLI with uv...')
-const install = spawnSync(uvCommand, ['tool', 'install', 'graphifyy'], {
+const install = spawnSync(uvCommand, ['tool', 'install', graphifyPackage], {
   encoding: 'utf8',
   stdio: 'inherit',
 })
@@ -35,7 +38,7 @@ if (install.status === 0) {
 }
 
 console.warn('Graphify CLI install did not complete. Run manually when agent graph refreshes are needed:')
-console.warn('uv tool install graphifyy')
+console.warn(`uv tool install ${graphifyPackage}`)
 process.exit(0)
 
 function findCommand(command) {

@@ -4,13 +4,11 @@ Use these short recipes to choose the first files and focused validation for com
 
 ## Universal Engineering Intake
 
-Before selecting a recipe, classify the task with the swarm routing contract. Use coordinator-only for trivial or
-localized work with strong deterministic checks; investigate missing facts; use a solver only after evidence exists;
-use the standard or advanced executor for settled work; and add an independent judge only when consequence and
-residual uncertainty justify it. Record a compact route receipt for meaningful, delegated, anomalous, or
-consequential work. Appraise lifecycle gates remain governed by the lifecycle recipe below.
+Before selecting a recipe, apply the simple-task rule in [task routing](../AGENTS.md#task-routing). Only tasks that are
+not simple load the swarm skill and its routing contract. Appraise lifecycle gates remain governed by the lifecycle
+recipe below.
 
-Read [development harness operation](development-harness.md) for bounded lesson retrieval at intake, observation and
+For a task that is not simple, read [development harness operation](development-harness.md) for bounded lesson retrieval at intake, observation and
 proposal capture at completion, and proposal IDs at handoff. Proposed or deferred improvements do not block unrelated
 feature completion. Only explicit user guidance authorizes policy implementation; advisory learning never changes
 models, roles, permissions, or quality gates.

@@ -22,7 +22,7 @@ const versionCheck = spawnSync(graphifyCommand ?? 'graphify', ['--version'], {
 
 if (!graphifyCommand || versionCheck.error?.code === 'ENOENT') {
   console.error('Graphify CLI was not found on PATH.')
-  console.error('Install it with: uv tool install graphifyy')
+  console.error('Install it with: uv tool install graphifyy==0.8.50')
   console.error(
     'Then make sure the uv tool bin directory is on PATH, for example: export PATH="$HOME/.local/bin:$PATH"',
   )
