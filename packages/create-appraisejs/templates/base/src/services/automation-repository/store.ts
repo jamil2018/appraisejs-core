@@ -2,7 +2,7 @@ import { publicCollectionPath } from '@/lib/native-compiler/runtime-collection'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { open, rename, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { z } from 'zod'
 import { privateGithubDirectory } from '@/services/github-setup/preferences'
 import { ServiceError } from '@/services/shared/errors'
@@ -93,8 +93,13 @@ export async function changeConnection(
 ) {
   const path = await location(project)
   const lock = path + '.lock'
-  const handle = await open(lock, 'wx', 0o600).catch(() => {
-    throw new ServiceError('Repository update in progress. Wait for it to finish before retrying.', 'CONFLICT')
+  const handle = await open(lock, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EEXIST') throw error
+    // A slow publication can still update the branch. Never reclaim a lock based on age.
+    throw new ServiceError(
+      `Repository update locked (${basename(lock)}). Wait for it to finish. If interrupted, see “Recover an interrupted repository update” in the guide.`,
+      'CONFLICT',
+    )
   })
   const temp = path + '.' + randomUUID()
   try {

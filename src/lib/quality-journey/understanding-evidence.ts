@@ -15,6 +15,7 @@ export const evidenceLabels = {
 export type EvidenceState = Exclude<keyof typeof evidenceLabels, 'behavior' | 'fact'>
 type Evidence = {
   completedAt: Date
+  coverageCompletedAt?: Date
   state?: EvidenceState
   designWarning?: boolean
   investigation?: { verdict: string }
@@ -22,20 +23,20 @@ type Evidence = {
 
 export function newestEvidence<T extends Evidence>(runs: T[]) {
   const priority = {
-    validation: 2,
-    environment: 2,
-    data: 2,
-    intermittent: 2,
-    defect: 4,
-    regression: 3,
-    inconclusive: 2,
-    blocked: 1,
+    validation: 3,
+    environment: 3,
+    data: 3,
+    intermittent: 3,
+    defect: 5,
+    regression: 4,
+    inconclusive: 3,
+    blocked: 2,
     verified: 0,
     unconfirmed: 1,
   }
   return [...runs].sort(
     (a, b) =>
-      b.completedAt.getTime() - a.completedAt.getTime() ||
+      (b.coverageCompletedAt ?? b.completedAt).getTime() - (a.coverageCompletedAt ?? a.completedAt).getTime() ||
       priority[b.state ?? 'verified'] - priority[a.state ?? 'verified'],
   )
 }

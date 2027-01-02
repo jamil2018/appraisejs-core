@@ -123,11 +123,16 @@ it('adapts experiments across rounds and sends evidence to a separate Triager', 
   expect(providerCleanupChecked.mock.calls).toEqual([[true], [true], [true], [true]])
 })
 it('reports uncertain native cleanup before permitting another provider call', async () => {
-  bind.mockResolvedValue({ run: runs, assertReady: vi.fn(), cleanupVerified: () => false })
+  const cleanupVerified = vi.fn().mockReturnValue(false)
+  bind.mockResolvedValue({ run: runs, assertReady: vi.fn(), cleanupVerified })
   await expect(assessInvestigation(base, client())).rejects.toThrow('did not confirm cleanup')
   expect(runs).toHaveBeenCalledTimes(1)
   expect(providerDispatchStarted).toHaveBeenCalledOnce()
   expect(providerCleanupChecked).toHaveBeenCalledWith(false)
+  const [observe] = providerDispatchStarted.mock.calls[0]
+  cleanupVerified.mockReturnValue(true)
+  expect(observe()).toBe(true)
+  expect(cleanupVerified).toHaveBeenLastCalledWith(runs.mock.calls[0][2].attemptId)
 })
 it('can reassess sealed evidence when browser scope has no approved routes', async () => {
   runs

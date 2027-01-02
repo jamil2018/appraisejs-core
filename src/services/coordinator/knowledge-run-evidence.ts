@@ -85,6 +85,7 @@ export const knowledgeRunSelect = {
 export type RunSource = {
   id: string
   completedAt: Date
+  coverageCompletedAt?: Date
   scenarioIds?: string[]
   state?: EvidenceState
   designWarning?: boolean
@@ -203,117 +204,101 @@ export function evidenceRuns(row: Scope, excludeInvestigationReportId?: string) 
               ),
           )
           if (!matched.length) return []
-          let designWarning = false
-          let state: EvidenceState = 'verified'
+          const citations: RunSource[] = []
           for (const item of matched) {
-            if (fullyEvidencedPass(item)) continue
+            const scenarioId = item.scenarioRevisionId
+            const citation = { id, completedAt: run.completedAt, scenarioIds: [scenarioId] }
+            if (fullyEvidencedPass(item)) {
+              citations.push({ ...citation, state: coverage.outcome === 'PASSED' ? 'verified' : 'unconfirmed' })
+              continue
+            }
             const finding = report.findings.find(
               f =>
                 f.testRunId === id &&
-                f.scenarioRevisionId === item.scenarioRevisionId &&
+                f.scenarioRevisionId === scenarioId &&
                 f.evidenceReceiptId === item.evidenceReceiptId &&
                 f.requirementIds.includes(coverage.requirementId),
             )
             if (!finding || coverage.outcome === 'PASSED') return []
-            if (finding.kind === 'TARGET_DEFECT' && item.evidence.result === 'FAILED') state = 'regression'
-            else if (finding.kind === 'INCONCLUSIVE' && item.evidence.result === 'FAILED') {
-              const scenario = source.scenarios.find(s => s.revisionId === item.scenarioRevisionId)
-              if (state !== 'regression') state = 'inconclusive'
-              if (scenario && missingDesignSignal(row, scenario)) designWarning = true
-            } else if (finding.targetOutcome === 'NOT_EVALUATED') {
-              if (state === 'verified') state = 'blocked'
-            } else return []
-          }
-
-          const scenarioIds = matched.map(item => item.scenarioRevisionId)
-          const relevantFailures = matched.filter(item => item.evidence.result === 'FAILED')
-          const adaptive =
-            state === 'inconclusive' && relevantFailures.length === 1 && active.id !== excludeInvestigationReportId
-              ? readAdaptive(
-                  active.investigations?.find(r => r.scenarioId === relevantFailures[0].scenarioRevisionId),
-                  {
-                    targetProjectId: row.targetProjectId,
-                    journeyId: row.journeyId,
-                    reportId: active.id,
-                    reportHash: active.contentHash,
-                    scenarioId: relevantFailures[0].scenarioRevisionId,
-                  },
-                )
-              : undefined
-          const assessment =
-            state === 'inconclusive' &&
-            active.id !== excludeInvestigationReportId &&
-            scenarioIds.length === 1 &&
-            readAssessment(active.investigation, {
+            if (finding.kind === 'TARGET_DEFECT' && item.evidence.result === 'FAILED') {
+              citations.push({ ...citation, state: 'regression' })
+              continue
+            }
+            if (finding.kind !== 'INCONCLUSIVE' || item.evidence.result !== 'FAILED') {
+              if (finding.targetOutcome !== 'NOT_EVALUATED') return []
+              citations.push({ ...citation, state: 'blocked' })
+              continue
+            }
+            const scenario = source.scenarios.find(s => s.revisionId === scenarioId)
+            const designWarning = scenario && missingDesignSignal(row, scenario)
+            const scope = {
               targetProjectId: row.targetProjectId,
               journeyId: row.journeyId,
               reportId: active.id,
               reportHash: active.contentHash,
-              scenarioId: scenarioIds[0],
-            })
-          const labels = {
-            exact: 'Full title',
-            word: 'Single word',
-            phrase: 'Two words',
-            absent: 'Absent term',
-            suggestion: 'Autocomplete',
-          }
-          const investigation = adaptive
-            ? {
-                journeyId: row.journeyId,
-                reportId: active.id,
-                scenarioId: relevantFailures[0].scenarioRevisionId,
-                attemptId: active.investigations?.find(r => r.scenarioId === relevantFailures[0].scenarioRevisionId)
-                  ?.attemptId,
-                verdict: adaptive.verdict,
-                summary: adaptive.behaviors?.length
-                  ? adaptive.triager
-                  : adaptive.learning || 'The investigation did not establish a new behavior.',
-                behaviors: adaptive.behaviors?.map(behavior => ({
-                  ...behavior,
-                  route: adaptive.experiments[behavior.citations.find(index => index > 0)! - 1]?.route,
-                })),
-              }
-            : assessment
+              scenarioId,
+            }
+            const attempt = active.investigations?.find(r => r.scenarioId === scenarioId)
+            const include = active.id !== excludeInvestigationReportId
+            const adaptive = include && readAdaptive(attempt, scope)
+            const assessment = include && !adaptive && readAssessment(active.investigation, scope)
+            const labels = {
+              exact: 'Full title',
+              word: 'Single word',
+              phrase: 'Two words',
+              absent: 'Absent term',
+              suggestion: 'Autocomplete',
+            }
+            const investigation = adaptive
               ? {
                   journeyId: row.journeyId,
                   reportId: active.id,
-                  verdict: assessment.verdict,
-                  summary: assessment.observations.map(o => labels[o.probe] + ' · ' + o.outcome).join('  /  '),
+                  scenarioId,
+                  attemptId: attempt?.attemptId,
+                  verdict: adaptive.verdict,
+                  summary: adaptive.behaviors?.length
+                    ? adaptive.triager
+                    : adaptive.learning || 'The investigation did not establish a new behavior.',
+                  behaviors: adaptive.behaviors?.map(behavior => ({
+                    ...behavior,
+                    route: adaptive.experiments[behavior.citations.find(index => index > 0)! - 1]?.route,
+                  })),
                 }
-              : undefined
-          return [
-            {
-              id,
-              completedAt: run.completedAt,
-              scenarioIds,
+              : assessment
+                ? {
+                    journeyId: row.journeyId,
+                    reportId: active.id,
+                    verdict: assessment.verdict,
+                    summary: assessment.observations.map(o => labels[o.probe] + ' · ' + o.outcome).join('  /  '),
+                  }
+                : undefined
+            citations.push({
+              ...citation,
               ...(investigation && { investigation }),
-              ...(designWarning && state === 'inconclusive' && { designWarning }),
-              state,
-            },
-          ]
+              ...(designWarning && { designWarning }),
+              state: 'inconclusive',
+            })
+          }
+          return [citations]
         })
         if (linked.length !== coverage.testRunIds.length) continue
-        // A passing test and an unevaluated requirement are separate facts. Keep the
-        // run citation without promoting a partial or redacted check to verified coverage.
-        if (
-          coverage.outcome === 'NOT_EVALUATED' &&
-          linked.every(run => run.state === 'verified') &&
-          coverage.scenarioRevisionIds.every(id => linked.some(run => run.scenarioIds.includes(id)))
-        ) {
-          evidence.set(
-            coverage.requirementId,
-            linked.map(run => ({ ...run, state: 'unconfirmed' })),
-          )
-          continue
+        const citations = linked.flat()
+        const complete = coverage.scenarioRevisionIds.every(id => citations.some(run => run.scenarioIds?.includes(id)))
+        if (citations.every(run => run.state === 'verified' || run.state === 'unconfirmed')) {
+          if (!complete || !['PASSED', 'NOT_EVALUATED'].includes(coverage.outcome)) continue
         }
-        // A successful subset cannot override another run that prevented coverage.
-        const relevant = coverage.outcome === 'PASSED' ? linked : linked.filter(run => run.state !== 'verified')
-        if (relevant.length) evidence.set(coverage.requirementId, relevant)
+        // Rank sibling citations as one assessment so a later partial pass cannot
+        // hide a failure. Preserve the actual completion time on each dated link.
+        const coverageCompletedAt = new Date(Math.max(...citations.map(run => run.completedAt.getTime())))
+        evidence.set(
+          coverage.requirementId,
+          citations.map(run => ({ ...run, coverageCompletedAt })),
+        )
       }
       for (const [key, values] of evidence) {
         const runs = history.get(key) ?? []
-        for (const run of values) if (!runs.some(r => r.id === run.id)) runs.push(run)
+        for (const run of values)
+          if (!runs.some(r => r.id === run.id && r.scenarioIds?.[0] === run.scenarioIds?.[0])) runs.push(run)
         history.set(key, runs)
       }
       // Report edits replace an assessment. Reruns have their own execution

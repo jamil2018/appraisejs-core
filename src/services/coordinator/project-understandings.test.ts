@@ -193,3 +193,15 @@ it('rejects shared generic labels, partial overlaps and stale equivalence links'
   a.sources[0].features = b.sources[0].features = [feature('Global', 'Search')]
   expect(reconcileBehaviors('p', [a, b])).toHaveLength(2)
 })
+
+it('merges repeated citations only for the same scenario within a run', () => {
+  const a = claim('a')
+  const b = claim('b')
+  const run = { id: 'group', completedAt: new Date() }
+  a.runs = [{ ...run, scenarioIds: ['first'], state: 'unconfirmed' }]
+  b.runs = [...a.runs, { ...run, scenarioIds: ['second'], state: 'regression' }]
+  const items = reconcileBehaviors('p', [a, b])
+  expect(items).toHaveLength(1)
+  expect(items[0].runs).toEqual(b.runs)
+  expect(knowledgeContext('p', items, 'article')[0].summary.evidence).toBe('Potential regression')
+})

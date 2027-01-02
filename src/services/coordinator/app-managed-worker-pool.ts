@@ -9,6 +9,7 @@ import { grokJourneyDeadlineMs, type ReportManagedProviderProgress } from '@/lib
 import { recordAppManagedWorkerProgress } from './app-managed-worker-progress'
 import { appendJourneyAgentMessage } from '@/services/conversation/journey-conversation-thread-storage'
 import {
+  armedInvestigation,
   assertManagedJourneyProviderQuiescent,
   hasUnreconciledProviderEffects,
   readHistoricalProviderHubConflict,
@@ -76,6 +77,17 @@ export type AppManagedWorkerReservation = {
   ) => Promise<T>
 }
 
+// The send has settled. Recheck the original dispatch through the provider's
+// one-minute cleanup window. Losing custody or exhausting retries retains the slot.
+async function reconcileInvestigation(verified: () => boolean, release: () => Promise<boolean>) {
+  for (let poll = 0; poll < 65; poll++) {
+    await delay(1000, undefined, { ref: false })
+    if (!verified()) continue
+    return release()
+  }
+  return false
+}
+
 /** Reserve capacity before any work claim. A setup lease alone never authorizes a native send. */
 export async function withAppManagedWorker<T>(
   scope: Start,
@@ -104,7 +116,7 @@ export async function withAppManagedWorker<T>(
         conflict('This Journey has a provider dispatch that requires reconciliation.')
       if (availability === 'CAPACITY') throw new AppManagedWorkerCapacityError()
       await tx.qualityJourneyManagedWorkerSlot.updateMany({
-        where: { attemptId: null, setupExpiresAt: { lte: now } },
+        where: { attemptId: null, setupExpiresAt: { lte: now, not: armedInvestigation } },
         data: clearSlot,
       })
       const slot = await tx.qualityJourneyManagedWorkerSlot.findFirst({
@@ -132,13 +144,21 @@ export async function withAppManagedWorker<T>(
   logManagedJourney('worker.reserved', { ...scope, provider, elapsedMs: Date.now() - started })
   let canRelease = true
   let armedAttemptId: string | undefined
-  const release = async () => {
+  const release = async (lateInvestigation = false) => {
     for (let retry = 0; ; retry++) {
       try {
-        await serializeWorkerPoolWrite(() =>
-          client.qualityJourneyManagedWorkerSlot.updateMany({ where: { reservationId }, data: clearSlot }),
+        const released = await serializeWorkerPoolWrite(() =>
+          client.qualityJourneyManagedWorkerSlot.updateMany({
+            where: {
+              reservationId,
+              journeyId: scope.journeyId,
+              targetProjectId: scope.targetProjectId,
+              ...(lateInvestigation ? { attemptId: null, setupExpiresAt: armedInvestigation } : {}),
+            },
+            data: clearSlot,
+          }),
         )
-        return
+        return released.count === 1
       } catch (error) {
         if (
           retry === 2 ||
@@ -172,9 +192,7 @@ export async function withAppManagedWorker<T>(
           where: setup(),
           // The slot FK is for QualityJourneyWorkAttempt only. An investigation
           // owns its namespaced reservation until explicit provider cleanup.
-          data: investigationId
-            ? { setupExpiresAt: new Date('9999-12-31T00:00:00Z') }
-            : { attemptId, setupExpiresAt: null },
+          data: investigationId ? { setupExpiresAt: armedInvestigation } : { attemptId, setupExpiresAt: null },
         })
         if (updated.count !== 1) conflict('The managed worker setup reservation is no longer current.')
         admission = reserveAgentTurn({
@@ -231,13 +249,21 @@ export async function withAppManagedWorker<T>(
                     .catch(() => console.error('Could not save scoped Journey agent commentary.'))
                 }
               })
+              if (investigationId && !cleanupVerified()) conflict('Investigation cleanup remains unknown.')
               recordCleanup(true)
               return response
             })
             if (!controller.signal.aborted) recordAppManagedWorkerProgress(attemptScope, 'CHECKING_RESPONSE')
             return outcome
           } catch (error) {
-            recordCleanup(cleanupVerified())
+            const verified = cleanupVerified()
+            if (investigationId && !verified) {
+              void reconcileInvestigation(cleanupVerified, () => release(true))
+                .then(released => {
+                  if (released) logManagedJourney('dispatch.cleanup', dispatchContext())
+                })
+                .catch(error => logManagedJourney('worker.failed', { ...dispatchContext(), error }))
+            } else recordCleanup(verified)
             throw error
           }
         })()

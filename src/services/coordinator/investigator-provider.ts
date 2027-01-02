@@ -100,7 +100,7 @@ export type InvestigationAssessmentInput = {
   routes: string[]
   run: (action: Experiment) => Promise<Observation>
   beforeTriage: () => Promise<void>
-  providerDispatchStarted: () => void
+  providerDispatchStarted: (observeCleanup: () => boolean) => void
   providerCleanupChecked: (verified: boolean) => void
 }
 
@@ -154,7 +154,7 @@ export async function assessInvestigation(input: InvestigationAssessmentInput, c
     )
     if ('assertReady' in sender) sender.assertReady?.()
     signal.throwIfAborted()
-    input.providerDispatchStarted()
+    input.providerDispatchStarted(() => sender.cleanupVerified(dispatchId))
     let cleaned = false
     let reply: string
     try {

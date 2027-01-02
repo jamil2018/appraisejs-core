@@ -181,3 +181,25 @@ it('keeps earlier proof while surfacing a newer blocked check and potential regr
     ])
   }
 })
+
+it('links each scenario in a mixed run without marking the requirement verified', () => {
+  const run = item.runs[0]
+  const mixed: KnowledgeItem = {
+    ...item,
+    runs: [
+      { ...run, state: 'unconfirmed' },
+      { ...run, state: 'blocked', scenarioIds: ['other'] },
+    ],
+  }
+  const graph = memoryMap([mixed, item], 'p', 'Blog', '')
+  const point = graph.nodes.find(n => n.id === 'item-0')!
+  expect(point.status).toBe('Verification blocked')
+  expect(point.testedWith).toEqual([])
+  expect(point.links.filter(link => link.href.includes('/test-runs/'))).toEqual([
+    { href: '/test-runs/pass?scenario=other&project=p', label: expect.stringContaining('Verification blocked') },
+    {
+      href: '/test-runs/pass?scenario=browse&project=p',
+      label: expect.stringContaining('Test passed · Coverage unconfirmed'),
+    },
+  ])
+})

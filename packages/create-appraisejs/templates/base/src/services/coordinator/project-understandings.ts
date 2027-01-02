@@ -254,7 +254,8 @@ export function reconcileBehaviors(projectId: string, items: KnowledgeItem[]) {
         !prior.sources.some(s => s.id === source.id && s.anchor === source.anchor && s.journeyId === source.journeyId)
       )
         prior.sources.push(source)
-    for (const run of item.runs) if (!prior.runs.some(r => r.id === run.id)) prior.runs.push(run)
+    for (const run of item.runs)
+      if (!prior.runs.some(r => r.id === run.id && r.scenarioIds?.[0] === run.scenarioIds?.[0])) prior.runs.push(run)
   }
   const links = new Map<string, string>()
   for (const [id, item] of byId) {
@@ -278,7 +279,8 @@ export function reconcileBehaviors(projectId: string, items: KnowledgeItem[]) {
     const alias = byId.get(id)!
     target.sources.push(...alias.sources.map(source => ({ ...source, originalStatement: alias.statement })))
     byId.set(key, target)
-    for (const run of alias.runs) if (!target.runs.some(r => r.id === run.id)) target.runs.push(run)
+    for (const run of alias.runs)
+      if (!target.runs.some(r => r.id === run.id && r.scenarioIds?.[0] === run.scenarioIds?.[0])) target.runs.push(run)
     byId.delete(id)
   }
   return [...byId.values()]

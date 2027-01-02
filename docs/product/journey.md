@@ -81,7 +81,9 @@ Understandings shows the latest evidence for each behavior as soon as a sealed r
 **Inconclusive** means the run failed and the cause is uncertain. **Potential regression** flags either a failure
 attributed to the app or an inconclusive run whose approved Discovery check also missed the expected result.
 In the latter case the dated run still says **Inconclusive**.
-A passing scenario can remain verified when another scenario fails in the same run. Open the dated links to
+A requirement can remain verified when a scenario for another requirement fails in the same run.
+When scenarios share a requirement, a passing check keeps its own **Test passed · Coverage unconfirmed**
+link. A failed or blocked sibling still determines the overall status. Open the dated scenario links to
 compare results with earlier runs. Agent summaries include the evidence state and omit raw reports and run IDs.
 
 **Expected behavior** lists approved requirements without that evidence. **Observed facts** lists visible controls captured during
@@ -256,3 +258,9 @@ inconclusive.
 
 Use **Retry investigation** to retry an interrupted or inconclusive investigation up to twice. The original test, run, report and
 review decision remain unchanged.
+
+If cleanup is uncertain, Appraise holds the worker and blocks retries, resume and coordinator transfer.
+Keep the original host open so it can check the interrupted request for late cleanup confirmation.
+Reload Results after confirmation. If the host lost contact with the provider, keep the Journey paused
+and follow [manual recovery](../quality-journey-operator-guide.md#pause-cancellation-and-manual-recovery).
+Waiting or restarting alone cannot establish cleanup.

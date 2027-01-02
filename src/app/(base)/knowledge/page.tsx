@@ -1,3 +1,4 @@
+import { evidenceHref } from './memory-map'
 import { evidenceLabels, evidenceState, newestEvidence } from '@/lib/quality-journey/understanding-evidence'
 import { MemoryGraph } from './memory-graph'
 import { BookOpen, ArrowUpRight, List, Network } from 'lucide-react'
@@ -207,7 +208,7 @@ export default async function ProjectKnowledgePage({
                         run =>
                           run.investigation && (
                             <Link
-                              key={run.investigation.reportId}
+                              key={JSON.stringify([run.investigation.reportId, run.scenarioIds])}
                               className="app-focus inline-flex items-center gap-1 rounded text-xs text-muted-foreground hover:underline"
                               href={
                                 withProjectScope(
@@ -227,8 +228,8 @@ export default async function ProjectKnowledgePage({
                       )}
                       {newestEvidence(runs).map(run => (
                         <Link
-                          key={run.id}
-                          href={withProjectScope('/test-runs/' + encodeURIComponent(run.id), project.id)}
+                          key={evidenceHref(run, project.id)}
+                          href={evidenceHref(run, project.id)}
                           className="app-focus inline-flex items-center gap-1 rounded text-xs text-muted-foreground hover:underline"
                         >
                           {evidenceLabels[run.state ?? 'verified']} ·{' '}

@@ -1,3 +1,9 @@
+import { withAppManagedWorker } from './app-managed-worker-pool'
+import {
+  armedInvestigation,
+  hasUnreconciledProviderEffects,
+  assertProviderEffectsQuiescent,
+} from './quality-journey-provider-recovery'
 import { seedHistoricalJourney } from '@/test/historical-journey-fixture'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -202,6 +208,78 @@ async function appendCleanupFixture(scope: Scope, client: PrismaClient, rewrite:
     },
   })
 }
+
+describe('Investigator worker custody', () => {
+  async function start() {
+    const f = await fixture()
+    const journey = await f.client.qualityJourney.findUniqueOrThrow({ where: { id: f.scope.journeyId } })
+    const input = { ...f.scope, role: 'INVESTIGATOR', investigationId: 'probe-1', expectedStateHash: journey.stateHash }
+    return { ...f, input }
+  }
+
+  it('arms without a WorkAttempt FK and releases only after a verified dispatch', async () => {
+    const { client, scope, input } = await start()
+    await withAppManagedWorker(input, client, async worker => {
+      expect(await hasUnreconciledProviderEffects(scope, client)).toBe(false)
+      await expect(assertProviderEffectsQuiescent(scope, client)).rejects.toMatchObject({ code: 'CONFLICT' })
+      await client.$transaction(tx => worker.arm(tx, input.investigationId))
+      expect(await client.qualityJourneyManagedWorkerSlot.findFirst({ where: scope })).toMatchObject({
+        attemptId: null,
+        setupExpiresAt: armedInvestigation,
+        reservationId: expect.stringMatching(/^investigation:probe-1:/),
+      })
+      expect(await hasUnreconciledProviderEffects(scope, client)).toBe(true)
+      for (const unrelated of [
+        { journeyId: 'other' },
+        { targetProjectId: 'other' },
+        { attemptId: 'probe-1' },
+        { workItemId: 'other' },
+      ])
+        expect(await hasUnreconciledProviderEffects({ ...scope, ...unrelated }, client)).toBe(false)
+      await expect(
+        worker.run(
+          async () => 'done',
+          () => true,
+        ),
+      ).resolves.toBe('done')
+    })
+    expect(await hasUnreconciledProviderEffects(scope, client)).toBe(false)
+  })
+
+  it.each([false, true])(
+    'retains unknown cleanup across reconnect and fences late recovery (replaced=%s)',
+    async replaced => {
+      const { client, scope, input, connect } = await start()
+      let verified = false
+      await expect(
+        withAppManagedWorker(input, client, async worker => {
+          await client.$transaction(tx => worker.arm(tx, input.investigationId))
+          return worker.run(
+            async () => {
+              throw new Error('interrupted')
+            },
+            () => verified,
+          )
+        }),
+      ).rejects.toThrow('interrupted')
+      const reopened = connect()
+      await pauseCurrent(scope, reopened)
+      const change = await transferInput(scope, reopened, 'EXTERNAL_LEGACY')
+      await expect(transfer(change, reopened)).rejects.toMatchObject({ code: 'CONFLICT' })
+      if (replaced)
+        await reopened.qualityJourneyManagedWorkerSlot.updateMany({
+          where: scope,
+          data: { reservationId: 'investigation:probe-2:new' },
+        })
+      await new Promise(resolve => setTimeout(resolve, 1100))
+      expect(await hasUnreconciledProviderEffects(scope, reopened)).toBe(true)
+      verified = true
+      await new Promise(resolve => setTimeout(resolve, 1200))
+      expect(await hasUnreconciledProviderEffects(scope, reopened)).toBe(replaced)
+      if (!replaced) await transfer(change, reopened)
+    },
+  )
+})
 
 describe('M12 explicit hosting mode transfer', () => {
   it('reviews and migrates a reconciled mapped legacy owner in place for the local UI principal', async () => {

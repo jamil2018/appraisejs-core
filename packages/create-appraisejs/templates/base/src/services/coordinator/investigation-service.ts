@@ -285,7 +285,7 @@ async function execute(client: PrismaClient, scope: Scope, ctx: Context, attempt
         const { assessInvestigation } = await import('./investigator-provider')
         const observed: Observation[] = []
         const executed: z.infer<typeof experimentSchema>[] = []
-        let providerCleanupVerified = true
+        let providerCleanupVerified = () => true
         const answer = await worker.run(
           workerSignal => {
             const boundedSignal = AbortSignal.any([signal, workerSignal])
@@ -297,11 +297,11 @@ async function execute(client: PrismaClient, scope: Scope, ctx: Context, attempt
                 context: background,
                 routes: browser?.scope.routes ?? [],
                 signal: boundedSignal,
-                providerDispatchStarted: () => {
-                  providerCleanupVerified = false
+                providerDispatchStarted: observeCleanup => {
+                  providerCleanupVerified = observeCleanup
                 },
                 providerCleanupChecked: verified => {
-                  providerCleanupVerified = verified
+                  if (verified) providerCleanupVerified = () => true
                 },
                 run: async input => {
                   await check(client, 'browser')
@@ -337,7 +337,7 @@ async function execute(client: PrismaClient, scope: Scope, ctx: Context, attempt
               client,
             )
           },
-          () => providerCleanupVerified,
+          () => providerCleanupVerified(),
         )
         if (hash(answer.observations) !== hash(observed) || hash(answer.experiments) !== hash(executed))
           throw new Error('Experiment ledger mismatch')

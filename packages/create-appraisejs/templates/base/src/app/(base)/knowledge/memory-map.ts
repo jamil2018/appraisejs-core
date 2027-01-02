@@ -82,6 +82,12 @@ function arrange(points: MemoryPoint[], edges: Branch[]) {
   }
 }
 
+export function evidenceHref(run: KnowledgeItem['runs'][number], projectId: string) {
+  const scenario = run.scenarioIds?.[0]
+  const query = scenario ? '?scenario=' + encodeURIComponent(scenario) : ''
+  return withProjectScope('/test-runs/' + encodeURIComponent(run.id) + query, projectId)
+}
+
 export function memoryMap(entries: KnowledgeItem[], projectId: string, name: string, filters: string) {
   const points = new Map<string, MemoryPoint>()
   const edges = new Map<string, { id: string; source: string; target: string }>()
@@ -186,7 +192,7 @@ export function memoryMap(entries: KnowledgeItem[], projectId: string, name: str
       const date = run.completedAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
       point.links.push({
         label: evidenceLabels[run.state ?? 'verified'] + ' · ' + date,
-        href: withProjectScope('/test-runs/' + encodeURIComponent(run.id), projectId),
+        href: evidenceHref(run, projectId),
       })
       if (run.state && run.state !== 'verified') continue
       for (const scenario of run.scenarioIds ?? []) {

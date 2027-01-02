@@ -32,6 +32,22 @@ and your application settings unchanged.
    values. Edit the commit message and confirm. GitHub commits immediately to the chosen branch and may start CI.
    A local commit stays on this computer until you push it with Git.
 
+### Recover an interrupted repository update
+
+If you see **Repository update locked**, wait for any ongoing update to finish. A slow publication can
+still commit changes. If AppraiseJS stopped unexpectedly and the lock persists, save the filename in the error.
+
+1. Stop all AppraiseJS instances using this workspace and confirm no publication or Git operation is running.
+   If unsure, leave the lock in place.
+2. Check the destination branch for a completed commit. An interruption can occur after the commit but
+   before AppraiseJS saves its local record.
+3. In the AppraiseJS workspace, open `.appraise/automation-destinations/`. Move only the exact
+   `.json.lock` file named in the error out of the directory. Keep the matching `.json` file and all
+   other files intact. The JSON file holds the connection and publication history.
+4. Restart AppraiseJS and review **Changes** again. If the commit already landed, verify its contents
+   before publishing again. If the saved history no longer matches, preserve the commit and use a
+   fresh output location.
+
 ### Check current public data
 
 During scenario review, check the agent’s proposal for each repository test. **Fixed values** checks

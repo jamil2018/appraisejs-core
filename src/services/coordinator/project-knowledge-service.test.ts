@@ -2,7 +2,7 @@ import { groundedAssessment, investigationHash } from './investigation-result'
 import { evidenceState } from '@/lib/quality-journey/understanding-evidence'
 import { hashQualityJourneyExecutionValue as hash } from '@/lib/quality-journey/execution-contracts'
 import { evidenceRuns } from './knowledge-run-evidence'
-import type { PrismaClient } from '@prisma/client'
+import type { PrismaClient, TestRun } from '@prisma/client'
 import { describe, expect, it, vi } from 'vitest'
 
 import { qualityJourneyContractVersion } from '@/lib/quality-journey/contracts'
@@ -241,7 +241,10 @@ function closedRun(outcome = 'PASSED', health = 'valid') {
     recommendations: ['Repeat on release'],
   }
   const contentHash = hash({ report, source })
-  const testRun = {
+  const testRun: Pick<
+    TestRun,
+    'id' | 'runId' | 'targetProjectId' | 'completedAt' | 'status' | 'result' | 'intent' | 'evidenceHealth'
+  > = {
     id: 'test-1',
     runId: 'run-1',
     targetProjectId: 'project-1',
@@ -308,11 +311,7 @@ it('links only the passing run named by the closed report for the approved requi
   expect(evidenceRuns(row).size).toBe(0)
 })
 
-it.each([
-  ['TARGET_DEFECT', 'regression'],
-  ['AUTOMATION_BLOCKED', 'blocked'],
-  ['INCONCLUSIVE', 'inconclusive'],
-])('separates %s from a sibling pass in a failed group', (kind, state) => {
+function siblingChecks(kind: string, state: string, shared = false, separate = false) {
   const row = closedRun()
   const active = row.journey.triageReports[0]
   const source = JSON.parse(active.assignment.inputJson)
@@ -346,10 +345,69 @@ it.each([
     competingHypotheses: [],
     postmortem: { observation: 'Missing', expectedBehavior: 'Visible', causalAnalysis: 'Check', nextAction: 'Review' },
   })
+  if (shared) {
+    source.scenarios[1].intent.requirementIds = report.findings[0].requirementIds = ['REQ-1']
+    report.coverage[0].scenarioRevisionIds.push('other')
+    report.coverage[0].outcome = report.coverage.pop().outcome
+  }
+  if (separate) {
+    const cycle = active.assignment.executionCycle
+    const testRun = { ...cycle.testRuns[0].testRun, id: 'test-2', runId: 'run-2', completedAt: new Date(0) }
+    cycle.testRuns.push({ runId: testRun.runId, testRun })
+    cycle.testRuns[0].testRun.result = source.runs[0].evidence.runResult = 'PASSED'
+    source.runs[1].testRunId = report.findings[0].testRunId = testRun.id
+    source.runs[1].runId = testRun.runId
+    report.coverage[0].testRunIds.push(testRun.id)
+  }
+  if (state === 'verified') {
+    active.assignment.executionCycle.testRuns[0].testRun.result = source.runs[0].evidence.runResult = 'PASSED'
+    source.runs[1].evidence.result = source.runs[1].evidence.runResult = 'PASSED'
+    report.findings = []
+    report.coverage[0].outcome = 'PASSED'
+  }
   report.inputHash = hash(source)
   active.reportJson = JSON.stringify(report)
   active.assignment.inputJson = JSON.stringify(source)
   active.contentHash = hash({ report, source })
+  return row
+}
+
+it.each([
+  ['TARGET_DEFECT', 'regression'],
+  ['AUTOMATION_BLOCKED', 'blocked'],
+  ['INCONCLUSIVE', 'inconclusive'],
+])('keeps the passing citation alongside %s for one requirement, even if the pass finishes last', (kind, state) => {
+  for (const separate of [false, true]) {
+    const row = siblingChecks(kind, state, true, separate)
+    const active = row.journey.triageReports[0]
+    active.closure.reportHash = active.contentHash
+    const runs = evidenceRuns(row).get('REQ-1')!
+    expect(runs).toMatchObject([
+      { id: 'test-1', scenarioIds: ['scenario-1'], state: 'unconfirmed' },
+      { id: separate ? 'test-2' : 'test-1', scenarioIds: ['other'], state },
+    ])
+    expect(evidenceState({ kind: 'behavior', runs })).toBe(state)
+    if (separate) expect(runs[1].completedAt).toEqual(new Date(0))
+  }
+})
+
+it('verifies both citations when all scenarios for the requirement passed', () => {
+  const row = siblingChecks('', 'verified', true)
+  const active = row.journey.triageReports[0]
+  active.closure.reportHash = active.contentHash
+  expect(evidenceRuns(row).get('REQ-1')).toMatchObject([
+    { scenarioIds: ['scenario-1'], state: 'verified' },
+    { scenarioIds: ['other'], state: 'verified' },
+  ])
+})
+
+it.each([
+  ['TARGET_DEFECT', 'regression'],
+  ['AUTOMATION_BLOCKED', 'blocked'],
+  ['INCONCLUSIVE', 'inconclusive'],
+])('separates %s from a sibling pass in a failed group', (kind, state) => {
+  const row = siblingChecks(kind, state)
+  const active = row.journey.triageReports[0]
   expect(evidenceRuns(row).size).toBe(0)
   const pin = {
     kind: 'verified-design/v1',

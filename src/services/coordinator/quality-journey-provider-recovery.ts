@@ -17,6 +17,10 @@ const runScope = (scope: RunScope) => ({
   ...(scope.attemptId ? { attemptId: scope.attemptId } : {}),
 })
 
+// SQLite requires a non-null setup timestamp when there is no WorkAttempt FK.
+// This value marks custody, not a renewable or expiring setup lease.
+export const armedInvestigation = new Date('9999-12-31T00:00:00Z')
+
 /** Physical uncertainty survives logical cancellation, expiry and accepted output. */
 export async function hasUnreconciledProviderEffects(scope: RunScope, tx: Prisma.TransactionClient) {
   const [intents, slots, managedSlots] = await Promise.all([
@@ -32,8 +36,16 @@ export async function hasUnreconciledProviderEffects(scope: RunScope, tx: Prisma
       where: {
         journeyId: scope.journeyId,
         targetProjectId: scope.targetProjectId,
-        attemptId: scope.attemptId ?? { not: null },
-        ...(scope.workItemId ? { attempt: { workItemId: scope.workItemId } } : {}),
+        OR: [
+          {
+            attemptId: scope.attemptId ?? { not: null },
+            ...(scope.workItemId ? { attempt: { workItemId: scope.workItemId } } : {}),
+          },
+          // Investigation attempts are independent of the work-item hierarchy.
+          ...(!scope.workItemId && !scope.attemptId
+            ? [{ attemptId: null, reservationId: { startsWith: 'investigation:' }, setupExpiresAt: armedInvestigation }]
+            : []),
+        ],
       },
     }),
   ])
@@ -41,6 +53,9 @@ export async function hasUnreconciledProviderEffects(scope: RunScope, tx: Prisma
 }
 
 export async function assertProviderEffectsQuiescent(scope: Scope, tx: Prisma.TransactionClient) {
+  // A live setup can still arm. Fence it during ownership changes, but never
+  // count it as a physical send in the worker's own pre-arm check.
+  await assertNoManagedWorkerReservation(scope, tx)
   const pending = await tx.qualityJourneyProviderDispatchIntent.count({
     where: { run: runScope(scope), reconciledAt: null, invalidatedAt: null },
   })
