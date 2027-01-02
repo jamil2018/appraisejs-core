@@ -1,7 +1,19 @@
 name: Native macOS browser lifecycle
 on:
+  workflow_dispatch:
   push:
-    branches: [codex/engine-native-macos-lifecycle, codex/engine-native-runtime-review, codex/native-full-action-parity-review, codex/native-advanced-automation-review, codex/appraise-1.0-combined-review]
+    branches: [appraise-1.0]
+    paths:
+      - .github/workflows/native-engine-macos-lifecycle.yml
+      - e2e/**native**
+      - packages/cucumber-runtime/**
+      - scripts/*native*
+      - src/lib/engine-native/**
+      - src/services/engine-native/**
+# A newer merge replaces a run that hasn't finished.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:

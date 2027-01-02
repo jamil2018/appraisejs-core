@@ -1,7 +1,19 @@
 name: Native Playwright direct authorized HTTPS
 on:
+  workflow_dispatch:
   push:
-    branches: [codex/appraise-1.0-combined-review, codex/engine-native-playwright-direct-https, codex/engine-native-playwright-direct-https-dns-pin, codex/engine-native-playwright-direct-https-anonymous-cookie, codex/engine-native-playwright-direct-https-session]
+    branches: [appraise-1.0]
+    paths:
+      - .github/workflows/engine-native-playwright-direct-https.yml
+      - e2e/**native**
+      - packages/cucumber-runtime/**
+      - scripts/*native*
+      - src/lib/engine-native/**
+      - src/services/engine-native/**
+# A newer merge replaces a run that hasn't finished.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
